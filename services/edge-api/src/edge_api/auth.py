@@ -2,7 +2,7 @@
 
 On AWS the Application Load Balancer signs people in with the firm's identity provider (OIDC) and forwards a signed
 ``x-amzn-oidc-data`` JWT. We verify it with the ALB's public key for that key id and region, check it came from our
-load balancer (when ``CONCLAVE_ALB_ARN`` is configured), and map a claim to an Conclave principal. Locally, a header (or
+load balancer (when ``CONCLAVE_ALB_ARN`` is configured), and map a claim to a Conclave principal. Locally, a header (or
 ``?as=`` on a WebSocket, since browsers can't set headers there) names the person; that mode is refused unless
 explicitly enabled.
 """

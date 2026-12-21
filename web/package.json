@@ -2,6 +2,7 @@
   "name": "conclave-web",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.28.0",
   "scripts": {
     "start": "ng serve --proxy-config proxy.conf.json",
     "build": "ng build",
