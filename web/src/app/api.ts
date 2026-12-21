@@ -1,0 +1,716 @@
+/** The edge API. Locally the signed-in person is picked on the sign-in screen and sent as a header; on AWS the load
+ * balancer signs people in and the browser sends nothing extra. */
+
+export type Space = {
+  space_id: string;
+  kind: "personal" | "private" | "division";
+  name: string;
+  current_epoch: number;
+  division_id?: string | null;
+  member: boolean;
+};
+export type RoleGrant = {
+  role: "platform_admin" | "division_admin" | "compliance_admin";
+  scope_id: string;
+};
+export type Person = {
+  principal_id: string;
+  display_name: string;
+  is_compliance?: boolean;
+  roles?: RoleGrant[];
+};
+export type Division = {
+  division_id: string;
+  display_name: string;
+  group_ids: string[];
+  enabled_tools: string[];
+  label_mode: "per_person" | "strict";
+  token_budget_per_task: number;
+  max_concurrent_tasks_per_room: number;
+  allow_cross_division_rooms: boolean;
+};
+export type PlatformConfig = {
+  version: number;
+  lead_model: string;
+  specialist_model: string;
+  default_label_mode: "per_person" | "strict";
+  max_task_runtime_seconds: number;
+  max_concurrent_tasks_per_room: number;
+  actions_frozen: boolean;
+  disabled_servers: string[];
+  disabled_tools: string[];
+  export_deny_regex: string;
+  changed_by?: string;
+  reason?: string;
+};
+export type ConnectorConfig = {
+  server_id: string;
+  display_name: string;
+  url: string;
+  enabled: boolean;
+  rollout_scope: "global" | "divisions" | "spaces";
+  allowed_divisions: string[];
+  allowed_spaces: string[];
+  replay_safe_tools: string[];
+  timeout_seconds: number;
+};
+export type ApprovalPolicy = {
+  policy_id: string;
+  name: string;
+  description: string;
+  owner_tier: "platform" | "compliance" | "division";
+  division_id: string | null;
+  space_kind: "personal" | "private" | "division" | null;
+  space_id: string | null;
+  tool_pattern: string;
+  require_when_untrusted_only: boolean;
+  label_groups: string[];
+  arg_rules: Record<string, any>;
+  stages: {
+    role: "requester" | "division_admin" | "compliance";
+    division_id?: string;
+  }[];
+  enabled: boolean;
+  version: number;
+};
+export type Playbook = {
+  playbook_id: string;
+  division_id: string | null;
+  space_id: string | null;
+  slug: string;
+  name: string;
+  description: string;
+  version: number;
+  prompt_template: string;
+  role: string;
+  steps: { kind: string; role?: string }[];
+  allowed_tools: string[];
+  schedule_cron: string | null;
+  schedule_timezone?: string;
+  schedule_enabled: boolean;
+  diff_threshold_pct?: number;
+  last_run_at?: string | null;
+};
+export type PlaybookDiff = {
+  baseline?: boolean;
+  changed?: boolean;
+  material?: boolean;
+  reasons?: string[];
+  added_items?: string[];
+  removed_items?: string[];
+  added_sources?: string[];
+  removed_sources?: string[];
+  numeric_deltas?: {
+    metric: string;
+    before: number;
+    after: number;
+    delta: number;
+    pct_change: number;
+  }[];
+};
+export type PlaybookRun = {
+  run_id: string;
+  playbook_id: string;
+  playbook_slug: string;
+  division_id: string | null;
+  space_id: string;
+  task_id: string;
+  trigger_kind: "scheduled" | "manual";
+  triggered_by: string;
+  status: string;
+  delivered_message_id: string | null;
+  summary_text?: string | null;
+  previous_run_id?: string | null;
+  diff_summary: PlaybookDiff;
+  material_change: boolean;
+  started_at: string;
+  completed_at: string | null;
+};
+export type ScheduleStatus = {
+  schedule_id: string;
+  playbook_id?: string;
+  paused: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  num_actions: number;
+  running_actions: number;
+};
+export type SpaceDetail = Space & { members: string[]; people: Person[] };
+export type SourceCitation = {
+  server: string;
+  object_ref: string;
+  kind?: string;
+  title?: string;
+};
+export type CitationEvidence = {
+  server: string;
+  object_ref: string;
+  kind: string;
+  title: string;
+  verified_live: boolean;
+  space_id: string;
+  space_name: string;
+  epoch: number;
+  task_id: string;
+  root_task_id: string;
+  read_at: string;
+  evidence: Record<string, any>;
+  related_artifacts: {
+    artifact_id: string;
+    name: string;
+    kind: string;
+    size_bytes?: number;
+  }[];
+};
+export type ChannelBinding = {
+  binding_id: string;
+  space_id: string;
+  space_name?: string;
+  space_kind?: string;
+  provider: "teams" | "slack";
+  external_channel_id: string;
+  external_channel_name: string;
+  webhook_url: string;
+  signing_secret?: string;
+  allowed_external_users: Record<string, string>;
+  mapped_user_count?: number;
+  confirmed_users?: string[];
+  can_manage?: boolean;
+  my_pending_links?: string[];
+  my_confirmed_links?: string[];
+  post_agent_answers: boolean;
+  post_approvals: boolean;
+  enabled: boolean;
+  created_by: string;
+  created_at: string;
+};
+export type ChannelDelivery = {
+  delivery_id: string;
+  binding_id: string;
+  space_id: string;
+  epoch: number;
+  provider: "teams" | "slack";
+  kind: "agent_answer" | "approval_card" | "playbook_alert" | "approval_update";
+  reference_id: string;
+  card_payload: Record<string, any>;
+  status: string;
+  error?: string | null;
+  created_at: string;
+};
+export type Message = {
+  message_id: string;
+  epoch: number;
+  author: string;
+  kind: "chat" | "agent" | "event" | "task" | "approval";
+  body: Record<string, any>;
+  task_id: string | null;
+  thread_root_id?: string | null;
+  reply_count?: number;
+  created_at: string;
+};
+export type ApprovalStage = {
+  stage?: number;
+  role: string;
+  division_id?: string;
+  status?: string;
+  decided_by?: string | null;
+  decided_at?: string | null;
+};
+export type Approval = {
+  approval_id: string;
+  task_id: string;
+  approver: string;
+  tool: string;
+  status: string;
+  summary: Record<string, any>;
+  stages?: ApprovalStage[];
+  current_stage?: number;
+  space_id?: string;
+  space_name?: string;
+};
+export type Artifact = {
+  artifact_id: string;
+  name: string;
+  kind: string;
+  size_bytes: number | null;
+  created_at: string;
+  task_id: string | null;
+};
+export type TaskStep = {
+  stepId: string;
+  rootTaskId: string;
+  taskId: string;
+  role: string;
+  tool: string;
+  label: string;
+  replaySafe: boolean;
+  status: "running" | "waiting" | "done" | "failed";
+  createdAt?: string;
+};
+export type TaskSteer = {
+  steerId: string;
+  rootTaskId: string;
+  author: string;
+  text: string;
+  applied: boolean;
+  createdAt?: string;
+};
+export type RunState = {
+  task_id: string;
+  status: string;
+  requested_by: string;
+  role: string;
+  workflow: {
+    phase: string;
+    activations: number;
+    pendingApprovals: number;
+    steps?: TaskStep[];
+    steers?: TaskSteer[];
+  } | null;
+};
+export type TaskDetails = {
+  task: {
+    task_id: string;
+    space_id: string;
+    epoch: number;
+    requested_by: string;
+    agent_role: string;
+    scope: string[];
+    status: string;
+    created_at?: string;
+  };
+  prompt: string | null;
+  space: { space_id: string; kind: string; name: string };
+  participants: string[];
+  children: {
+    task_id: string;
+    agent_role: string;
+    status: string;
+    scope: string[];
+  }[];
+  sources: SourceCitation[];
+  artifacts: Artifact[];
+  approvals: Approval[];
+  workflow: RunState["workflow"];
+};
+export type WallCrossing = {
+  crossing_id: string;
+  principal_id: string;
+  principal_name?: string;
+  space_id: string;
+  space_name?: string;
+  requested_by: string;
+  requester_name?: string;
+  purpose: string;
+  duration_hours: number;
+  status: string;
+  approver?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+};
+export type ReleaseRequest = {
+  release_id: string;
+  source_message_id: string;
+  source_space_id: string;
+  source_space_name?: string;
+  target_space_id: string;
+  target_space_name?: string;
+  requested_by: string;
+  requester_name?: string;
+  original_text?: string;
+  redacted_text: string;
+  justification: string;
+  status: string;
+  approver?: string | null;
+  released_message_id?: string | null;
+  label_details?: { label_id: number; all_of: string[]; any_of: string[] }[];
+  created_at: string;
+};
+export type LineageGraph = {
+  compliance_view: boolean;
+  space_id: string;
+  epoch: number;
+  nodes: { id: string; kind: string; title: string; [k: string]: any }[];
+  edges: { from: string; to: string; relation: string }[];
+  labels?: { all_of: string[]; any_of: string[] }[] | null;
+};
+export type AuditExport = {
+  export_id: string;
+  batch_seq: number;
+  prev_hash: string;
+  bundle_hash: string;
+  record_count: number;
+  counts: Record<string, number>;
+  s3_uri: string;
+  to_ts: string;
+  created_at: string;
+};
+export type InboxAlert = {
+  run_id: string;
+  playbook_id: string;
+  playbook_slug: string;
+  playbook_name: string;
+  space_id: string;
+  space_name: string;
+  task_id: string;
+  trigger_kind: "scheduled" | "manual";
+  message_id: string | null;
+  diff: PlaybookDiff;
+  text: string;
+  completed_at: string;
+};
+export type InboxData = {
+  approvals: Approval[];
+  alerts?: InboxAlert[];
+  finished: {
+    message_id: string;
+    space_id: string;
+    space_name: string;
+    author: string;
+    task_id: string | null;
+    text: string;
+    note?: string;
+    created_at: string;
+  }[];
+  mentions: {
+    message_id: string;
+    space_id: string;
+    space_name: string;
+    author: string;
+    author_name: string;
+    text: string;
+    created_at: string;
+  }[];
+};
+
+const KEY = "conclave.user";
+export const signedInAs = () => localStorage.getItem(KEY);
+export const signInAs = (who: string | null) =>
+  who ? localStorage.setItem(KEY, who) : localStorage.removeItem(KEY);
+
+export class ApiError extends Error {
+  status: number;
+  detail: any;
+  constructor(status: number, message: string, detail?: any) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function req<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  const who = signedInAs();
+  if (who) headers["X-Conclave-User"] = who;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) {
+    let message = r.statusText;
+    let rawDetail: any;
+    try {
+      const d = await r.json();
+      rawDetail = d.detail;
+      message =
+        typeof d.detail === "string"
+          ? d.detail
+          : (d.detail?.reason ?? JSON.stringify(d.detail));
+    } catch {
+      /* keep statusText */
+    }
+    throw new ApiError(r.status, message, rawDetail);
+  }
+  return (r.status === 204 ? undefined : await r.json()) as T;
+}
+
+export const api = {
+  me: () => req<Person>("GET", "/api/me"),
+  people: (q = "") =>
+    req<Person[]>("GET", `/api/people?q=${encodeURIComponent(q)}`),
+  inbox: () => req<InboxData>("GET", "/api/inbox"),
+  spaces: () => req<Space[]>("GET", "/api/spaces"),
+  space: (id: string) => req<SpaceDetail>("GET", `/api/spaces/${id}`),
+  checkInvite: (
+    candidate: string,
+    existing_members: string[] = [],
+    space_id?: string,
+  ) =>
+    req<{ allowed: boolean; reason: string | null }>(
+      "POST",
+      "/api/spaces/check-invite",
+      { candidate, existing_members, space_id },
+    ),
+  newRoom: (name: string, members: string[]) =>
+    req<{ space_id: string }>("POST", "/api/spaces", { name, members }),
+  join: (id: string) => req<unknown>("POST", `/api/spaces/${id}/join`),
+  invite: (id: string, principal_id: string) =>
+    req<unknown>("POST", `/api/spaces/${id}/members`, { principal_id }),
+  leave: (id: string) => req<unknown>("DELETE", `/api/spaces/${id}/members/me`),
+  messages: (id: string, threadRootId?: string) =>
+    req<Message[]>(
+      "GET",
+      `/api/spaces/${id}/messages${threadRootId ? `?thread_root_id=${encodeURIComponent(threadRootId)}` : ""}`,
+    ),
+  post: (id: string, text: string, thread_root_id?: string) =>
+    req<{ message_id: string }>(
+      "POST",
+      `/api/spaces/${id}/messages`,
+      thread_root_id ? { text, thread_root_id } : { text },
+    ),
+  shareMessage: (messageId: string, target_space_id: string) =>
+    req<{ message_id: string; space_id: string; epoch: number }>(
+      "POST",
+      `/api/messages/${messageId}/share`,
+      { target_space_id },
+    ),
+  startRun: (id: string, prompt: string, thread_root_id?: string) =>
+    req<{ task_id: string }>(
+      "POST",
+      `/api/spaces/${id}/runs`,
+      thread_root_id ? { prompt, thread_root_id } : { prompt },
+    ),
+  run: (taskId: string) => req<RunState>("GET", `/api/runs/${taskId}`),
+  taskDetails: (taskId: string) =>
+    req<TaskDetails>("GET", `/api/runs/${taskId}/details`),
+  steerRun: (taskId: string, text: string) =>
+    req<{ steered: boolean; steer: TaskSteer }>(
+      "POST",
+      `/api/runs/${taskId}/steer`,
+      { text },
+    ),
+  cancelRun: (taskId: string) =>
+    req<unknown>("POST", `/api/runs/${taskId}/cancel`),
+  approvals: () => req<Approval[]>("GET", "/api/approvals"),
+  approval: (id: string) => req<Approval>("GET", `/api/approvals/${id}`),
+  decide: (id: string, allow: boolean) =>
+    req<Approval>("POST", `/api/approvals/${id}`, { allow }),
+  artifacts: (id: string) =>
+    req<Artifact[]>("GET", `/api/spaces/${id}/artifacts`),
+  wallCrossings: (status?: string) =>
+    req<WallCrossing[]>(
+      "GET",
+      `/api/wall-crossings${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    ),
+  requestWallCrossing: (
+    principal_id: string,
+    space_id: string,
+    purpose: string,
+    duration_hours = 72,
+  ) =>
+    req<WallCrossing>("POST", "/api/wall-crossings", {
+      principal_id,
+      space_id,
+      purpose,
+      duration_hours,
+    }),
+  decideWallCrossing: (id: string, allow: boolean, duration_hours?: number) =>
+    req<WallCrossing>("POST", `/api/wall-crossings/${id}/decide`, {
+      allow,
+      duration_hours,
+    }),
+  revokeWallCrossing: (id: string) =>
+    req<WallCrossing>("POST", `/api/wall-crossings/${id}/revoke`),
+  releases: (status?: string) =>
+    req<ReleaseRequest[]>(
+      "GET",
+      `/api/releases${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    ),
+  requestRelease: (
+    source_message_id: string,
+    target_space_id: string,
+    redacted_text: string,
+    justification: string,
+  ) =>
+    req<ReleaseRequest>("POST", "/api/releases", {
+      source_message_id,
+      target_space_id,
+      redacted_text,
+      justification,
+    }),
+  decideRelease: (id: string, allow: boolean) =>
+    req<ReleaseRequest>("POST", `/api/releases/${id}/decide`, { allow }),
+  lineage: (params: {
+    message_id?: string;
+    artifact_id?: string;
+    task_id?: string;
+    approval_id?: string;
+  }) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+    return req<LineageGraph>("GET", `/api/lineage?${q.toString()}`);
+  },
+  auditExports: () => req<AuditExport[]>("GET", "/api/audit/exports"),
+  auditExportNow: () =>
+    req<AuditExport & { exported: boolean }>("POST", "/api/audit/export"),
+  auditVerify: () =>
+    req<{
+      valid: boolean;
+      checked: number;
+      head_hash?: string;
+      error?: string;
+    }>("GET", "/api/audit/verify"),
+  platformConfig: () => req<PlatformConfig>("GET", "/api/config/platform"),
+  updatePlatformConfig: (body: Record<string, any>) =>
+    req<PlatformConfig>("POST", "/api/config/platform", body),
+  connectors: () => req<ConnectorConfig[]>("GET", "/api/connectors"),
+  saveConnector: (body: Record<string, any>) =>
+    req<ConnectorConfig>("POST", "/api/connectors", body),
+  divisions: () => req<Division[]>("GET", "/api/divisions"),
+  patchDivision: (id: string, body: Record<string, any>) =>
+    req<Division>("PATCH", `/api/divisions/${id}`, body),
+  createDivisionSpace: (divisionId: string, body: Record<string, any>) =>
+    req<{ space_id: string; epoch: number }>(
+      "POST",
+      `/api/divisions/${divisionId}/spaces`,
+      body,
+    ),
+  previewAdmission: (spaceId: string, body: Record<string, any>) =>
+    req<{
+      current_members: number;
+      would_remove_count: number;
+      running_tasks_to_cancel: number;
+      permitted_labels_before: number;
+      permitted_labels_after: number;
+    }>("POST", `/api/spaces/${spaceId}/admission/preview`, body),
+  updateAdmission: (spaceId: string, body: Record<string, any>) =>
+    req<{ space_id: string; epoch: number; removed_count: number }>(
+      "PATCH",
+      `/api/spaces/${spaceId}/admission`,
+      body,
+    ),
+  approvalPolicies: () =>
+    req<ApprovalPolicy[]>("GET", "/api/approval-policies"),
+  saveApprovalPolicy: (body: Record<string, any>) =>
+    req<ApprovalPolicy>("POST", "/api/approval-policies", body),
+  toggleApprovalPolicy: (id: string, enabled: boolean) =>
+    req<ApprovalPolicy>("PATCH", `/api/approval-policies/${id}`, { enabled }),
+  simulateApproval: (body: Record<string, any>) =>
+    req<{
+      required: boolean;
+      matched_policies: {
+        policy_id: string;
+        name: string;
+        owner_tier: string;
+      }[];
+      stages: { role: string; division_id?: string }[];
+    }>("POST", "/api/policies/simulate-approval", body),
+  playbooks: () => req<Playbook[]>("GET", "/api/playbooks"),
+  createPlaybook: (body: Record<string, any>) =>
+    req<Playbook>("POST", "/api/playbooks", body),
+  togglePlaybookSchedule: (id: string, schedule_enabled: boolean) =>
+    req<Playbook>("PATCH", `/api/playbooks/${id}/schedule`, {
+      schedule_enabled,
+    }),
+  runPlaybook: (id: string, space_id?: string, input = "") =>
+    req<{ task_id: string; run_id?: string }>(
+      "POST",
+      `/api/playbooks/${id}/run`,
+      {
+        space_id,
+        input,
+      },
+    ),
+  schedules: () => req<ScheduleStatus[]>("GET", "/api/schedules"),
+  triggerPlaybookSchedule: (id: string) =>
+    req<{ triggered: boolean; schedule_id: string }>(
+      "POST",
+      `/api/playbooks/${id}/trigger-schedule`,
+    ),
+  playbookRuns: (id: string) =>
+    req<PlaybookRun[]>("GET", `/api/playbooks/${id}/runs`),
+  citation: (params: {
+    server: string;
+    object_ref: string;
+    message_id?: string;
+    task_id?: string;
+  }) => {
+    const q = new URLSearchParams({
+      server: params.server,
+      object_ref: params.object_ref,
+    });
+    if (params.message_id) q.set("message_id", params.message_id);
+    if (params.task_id) q.set("task_id", params.task_id);
+    return req<CitationEvidence>("GET", `/api/citations?${q}`);
+  },
+  adminDivisionSpaces: () => req<Space[]>("GET", "/api/admin/division-spaces"),
+  channelBindings: (spaceId?: string) =>
+    req<ChannelBinding[]>(
+      "GET",
+      `/api/channel-bindings${spaceId ? `?space_id=${encodeURIComponent(spaceId)}` : ""}`,
+    ),
+  createChannelBinding: (body: Record<string, any>) =>
+    req<ChannelBinding>("POST", "/api/channel-bindings", body),
+  patchChannelBinding: (id: string, body: Record<string, any>) =>
+    req<ChannelBinding>("PATCH", `/api/channel-bindings/${id}`, body),
+  deleteChannelBinding: (id: string) =>
+    req<{ deleted: boolean }>("DELETE", `/api/channel-bindings/${id}`),
+  confirmChannelLink: (id: string, externalUserId: string) =>
+    req<{ confirmed: boolean }>(
+      "POST",
+      `/api/channel-bindings/${id}/confirm-link`,
+      { external_user_id: externalUserId },
+    ),
+  rotateChannelSecret: (id: string) =>
+    req<{ binding_id: string; signing_secret: string }>(
+      "POST",
+      `/api/channel-bindings/${id}/rotate-secret`,
+      {},
+    ),
+  channelDeliveries: (id: string) =>
+    req<ChannelDelivery[]>("GET", `/api/channel-bindings/${id}/deliveries`),
+  async download(a: { artifact_id: string; name: string }) {
+    const headers: Record<string, string> = {};
+    const who = signedInAs();
+    if (who) headers["X-Conclave-User"] = who;
+    const r = await fetch(`/api/artifacts/${a.artifact_id}`, { headers });
+    if (!r.ok) throw new ApiError(r.status, "You can't open this file.");
+    const url = URL.createObjectURL(await r.blob());
+    const link = Object.assign(document.createElement("a"), {
+      href: url,
+      download: a.name,
+    });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+};
+
+/** New messages and my pending approvals, pushed by the edge. Reconnects after a drop. */
+export function live(
+  spaceId: string,
+  onUpdate: (u: { messages: Message[]; approvals: Approval[] }) => void,
+): () => void {
+  let ws: WebSocket | undefined;
+  let stopped = false;
+  let retry: number | undefined;
+  const open = () => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const who = signedInAs();
+    ws = new WebSocket(
+      `${proto}://${location.host}/api/spaces/${spaceId}/live${who ? `?as=${encodeURIComponent(who)}` : ""}`,
+    );
+    ws.onmessage = (e) => {
+      try {
+        onUpdate(JSON.parse(e.data));
+      } catch {
+        /* ignore malformed ws frame */
+      }
+    };
+    ws.onclose = (e) => {
+      if (!stopped && e.code !== 4404 && e.code !== 4403)
+        retry = window.setTimeout(open, 2000);
+    };
+  };
+  open();
+  return () => {
+    stopped = true;
+    window.clearTimeout(retry);
+    ws?.close();
+  };
+}

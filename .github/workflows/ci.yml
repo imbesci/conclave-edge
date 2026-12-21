@@ -1,0 +1,74 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# conclave-core is private and checked out next to this repo: the API tests boot a real core.
+# CONCLAVE_REPOS_TOKEN: a fine-grained token (or GitHub App token) with read access to imbesci/conclave-core.
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: conclave-edge }
+      - uses: actions/checkout@v4
+        with: { repository: imbesci/conclave-core, path: conclave-core, token: "${{ secrets.CONCLAVE_REPOS_TOKEN }}" }
+      - uses: astral-sh/setup-uv@v5
+      - working-directory: conclave-edge
+        run: |
+          uv sync --all-packages
+          uv run ruff check .
+          uv run pytest
+        env:
+          CONCLAVE_TEST_PG: postgresql://postgres@localhost:5432
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: |
+          helm lint deploy/helm/conclave-edge
+          helm template deploy/helm/conclave-edge > /tmp/rendered.yaml
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary -ignore-missing-schemas /tmp/rendered.yaml
+
+  image:
+    needs: [api, web, chart]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+      - run: |
+          docker build -t ${{ steps.ecr.outputs.registry }}/conclave-edge:${{ github.sha }} .
+          docker push ${{ steps.ecr.outputs.registry }}/conclave-edge:${{ github.sha }}

@@ -1,0 +1,255 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from "@angular/core";
+
+import { api, type Artifact, type TaskDetails } from "./api";
+import {
+  CitationDrawerComponent,
+  type CitationTarget,
+} from "./citation-drawer";
+import { IconComponent, sourceLabel } from "./ui";
+
+const FINISHED = ["done", "failed", "cancelled"];
+
+@Component({
+  selector: "conclave-task-detail",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, CitationDrawerComponent],
+  host: { style: "display: contents" },
+  template: `
+    @if (details(); as d) {
+      <main class="main" style="padding: 20px 28px 28px; overflow-y: auto">
+        <button class="link-btn" type="button" (click)="back.emit()">← Back to {{ d.space.name }}</button>
+        <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+            <h1 style="margin: 0; font-size: 22px; font-weight: 600">{{ title() }}</h1>
+            <span class="pill" [class]="phase()">{{ statusLabel() }}</span>
+          </div>
+          @if (!finished() && d.task.requested_by === me()) {
+            <button class="btn" type="button" (click)="stop()">Cancel task</button>
+          }
+        </header>
+        <div class="lbl" style="font-size: 13px">
+          Started by {{ d.task.requested_by }} · pinned to epoch {{ d.task.epoch }} · everyone in the space can watch
+        </div>
+        @if (d.prompt) {
+          <p style="margin: 10px 0 0; font-size: 14px; color: var(--soft)">“{{ d.prompt }}”</p>
+        }
+
+        <div class="detail-grid">
+          <section class="card" aria-label="Steps">
+            <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Steps</h2>
+            <div class="lbl" style="margin-bottom: 6px">
+              Each step survives a worker restart. Tool calls carry their own 5-minute token.
+            </div>
+            @for (st of steps(); track st.stepId) {
+              <div class="step-row">
+                @if (st.status === "done") {
+                  <conclave-icon name="check" color="#1F7A4D" />
+                } @else if (st.status === "running" || st.status === "waiting") {
+                  <conclave-icon name="spin" color="#2F5BD3" />
+                } @else {
+                  <conclave-icon name="circle" color="#a33" />
+                }
+                <div>
+                  <b>{{ st.label }}</b>
+                  <div class="mono">{{ st.tool }}</div>
+                  <div class="lbl">
+                    {{ st.replaySafe ? "Safe to replay after a crash" : "Not replayed after a crash: the agent checks state first" }}
+                  </div>
+                </div>
+              </div>
+            } @empty {
+              <div class="step-row">
+                <conclave-icon [name]="finished() ? 'check' : 'spin'" [color]="finished() ? '#1F7A4D' : '#2F5BD3'" />
+                <div><b>Plan and answer</b><div class="lbl">Model call</div></div>
+              </div>
+            }
+
+            <div style="border-top: 1px solid #efede7; padding-top: 12px; margin-top: 8px">
+              @for (s of steers(); track s.steerId) {
+                <div class="steer-note">
+                  <b>{{ s.author }}:</b> {{ s.text }}
+                  <div class="lbl" style="margin-top: 2px">{{ s.applied ? "Applied" : "Steer queued · joins after the current tool round" }}</div>
+                </div>
+              }
+              @if (!finished()) {
+                <form class="steer-form" (submit)="sendSteer($event)">
+                  <label class="sr-only" for="st">Steer this task</label>
+                  <input id="st" [value]="steerText()" (input)="steerText.set($any($event.target).value)" placeholder="Steer this task" />
+                  <button class="btn" type="submit" [disabled]="!steerText().trim()">Send</button>
+                </form>
+              }
+              @if (steerError()) {
+                <p class="error">{{ steerError() }}</p>
+              }
+            </div>
+          </section>
+
+          <section class="card" aria-label="Sandbox and files">
+            <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Sandbox &amp; outputs</h2>
+            <div class="lbl" style="margin-bottom: 12px">
+              Its own VM · no network · no credentials inside · shared by this task's agents
+            </div>
+            <div style="font-size: 13px; font-weight: 500; margin-bottom: 6px">Exported files</div>
+            @if (d.artifacts.length) {
+              <ul class="file-list">
+                @for (f of d.artifacts; track f.artifact_id) {
+                  <li class="mono">
+                    <span>{{ f.name }}</span>
+                    <button class="btn small" type="button" (click)="download(f)">Download</button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <div class="empty" style="padding: 4px 0 12px">No files exported by this task yet.</div>
+            }
+
+            @if (d.sources.length) {
+              <div style="font-size: 13px; font-weight: 500; margin: 12px 0 6px">Sources read (click to verify)</div>
+              <div class="chips">
+                @for (src of d.sources; track src.server + ':' + src.object_ref) {
+                  <button class="chip" type="button"
+                    (click)="inspectingCitation.set({ source: src, taskId: d.task.task_id })">
+                    ✓ {{ formatSource(src) }}
+                  </button>
+                }
+              </div>
+            }
+
+            @if (phase() !== "failed" && phase() !== "cancelled") {
+              <div class="safe-note">
+                Everything in this task and sandbox came from sources everyone in the space can read, so its outputs can post here.
+              </div>
+            }
+          </section>
+        </div>
+      </main>
+
+      @if (inspectingCitation(); as cit) {
+        <conclave-citation-drawer [target]="cit" (closed)="inspectingCitation.set(undefined)" />
+      } @else {
+        <aside class="aside" aria-label="About this task">
+          <h2>About this task</h2>
+          <dl class="facts">
+            <div><dt class="lbl">Requested by</dt><dd>{{ d.task.requested_by }}</dd></div>
+            <div><dt class="lbl">Audience</dt><dd>{{ d.participants.join(", ") || d.space.name }} (epoch {{ d.task.epoch }})</dd></div>
+            <div><dt class="lbl">Agents</dt><dd>{{ roles().join(", ") }}</dd></div>
+            <div><dt class="lbl">Tools allowed</dt><dd class="mono" style="line-height: 1.6">{{ d.task.scope.join("\n") }}</dd></div>
+            <div><dt class="lbl">Credentials</dt><dd>Minted per call (5 min), never shown to agents</dd></div>
+            <div><dt class="lbl">Delivery</dt><dd>Checked against the room again when results post</dd></div>
+          </dl>
+        </aside>
+      }
+    } @else if (loadError()) {
+      <main class="main" style="padding: 28px">
+        <button class="link-btn" type="button" (click)="back.emit()">← Back</button>
+        <div class="alert-box" style="margin-top: 16px">{{ loadError() }}</div>
+      </main>
+    } @else {
+      <main class="main"><div class="welcome">Loading task…</div></main>
+    }
+  `,
+})
+export class TaskDetailComponent {
+  readonly taskId = input.required<string>();
+  readonly me = input.required<string>();
+  readonly back = output<void>();
+
+  protected readonly details = signal<TaskDetails | undefined>(undefined);
+  protected readonly loadError = signal<string | undefined>(undefined);
+  protected readonly steerText = signal("");
+  protected readonly steerError = signal<string | undefined>(undefined);
+  protected readonly inspectingCitation = signal<CitationTarget | undefined>(
+    undefined,
+  );
+  protected readonly formatSource = sourceLabel;
+
+  protected readonly phase = computed(
+    () =>
+      this.details()?.workflow?.phase ??
+      this.details()?.task.status ??
+      "running",
+  );
+  protected readonly finished = computed(() => FINISHED.includes(this.phase()));
+  protected readonly steps = computed(
+    () => this.details()?.workflow?.steps ?? [],
+  );
+  protected readonly steers = computed(
+    () => this.details()?.workflow?.steers ?? [],
+  );
+  protected readonly roles = computed(() => [
+    ...new Set((this.details()?.children ?? []).map((c) => c.agent_role)),
+  ]);
+  protected readonly title = computed(() => {
+    const role = this.details()?.task.agent_role ?? "lead";
+    return `${role[0]!.toUpperCase()}${role.slice(1)} agent task`;
+  });
+  protected readonly statusLabel = computed(() => {
+    const p = this.phase();
+    const n = this.steps().length;
+    if (p === "running")
+      return n ? `Running · ${n} step${n === 1 ? "" : "s"}` : "Running";
+    if (p === "asleep") return "Waiting for approval";
+    if (p === "done") return "Finished";
+    if (p === "cancelled") return "Cancelled";
+    return p;
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const id = this.taskId();
+      this.loadError.set(undefined);
+      let stop = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tick = async () => {
+        try {
+          const d = await api.taskDetails(id);
+          if (stop) return;
+          this.details.set(d);
+          const p = d.workflow?.phase ?? d.task.status;
+          if (!FINISHED.includes(p)) timer = setTimeout(tick, 2000);
+        } catch (err) {
+          if (!stop)
+            this.loadError.set(
+              (err as Error).message || "Could not load task.",
+            );
+        }
+      };
+      void tick();
+      onCleanup(() => {
+        stop = true;
+        clearTimeout(timer);
+      });
+    });
+  }
+
+  protected async sendSteer(e: Event) {
+    e.preventDefault();
+    const text = this.steerText().trim();
+    if (!text) return;
+    this.steerError.set(undefined);
+    try {
+      await api.steerRun(this.taskId(), text);
+      this.steerText.set("");
+      this.details.set(await api.taskDetails(this.taskId()));
+    } catch (err) {
+      this.steerError.set((err as Error).message);
+    }
+  }
+
+  protected async stop() {
+    await api.cancelRun(this.taskId());
+    this.details.set(await api.taskDetails(this.taskId()));
+  }
+
+  protected download(f: Artifact) {
+    void api.download(f).catch(() => undefined);
+  }
+}

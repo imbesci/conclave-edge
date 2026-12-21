@@ -1,0 +1,43 @@
+image:
+  repository: 000000000000.dkr.ecr.us-east-1.amazonaws.com/conclave-edge
+  tag: latest
+  pullPolicy: IfNotPresent
+
+aws:
+  region: us-east-1
+
+host: conclave.example.com
+certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
+
+# The ALB signs people in with the firm's OIDC identity provider and forwards a signed x-amzn-oidc-data header.
+oidc:
+  issuer: https://login.example.com
+  authorizationEndpoint: https://login.example.com/oauth2/authorize
+  tokenEndpoint: https://login.example.com/oauth2/token
+  userInfoEndpoint: https://login.example.com/oauth2/userinfo
+  clientSecretName: conclave-edge-oidc # Secret with clientID and clientSecret keys
+  principalClaim: preferred_username
+  # Optional firm email domain to enforce when principalClaim is an email address (e.g. "example.com").
+  emailDomain: ""
+  # The ALB's ARN, so the edge accepts sign-ins only from it. Fill in after the first deploy creates it.
+  albArn: ""
+  # Temporary bootstrap toggle for first deploy before albArn exists; set false once albArn is populated (N1).
+  allowAnyAlbBootstrap: false
+  # VPC CIDR from which the internal ALB reaches edge pods on port 8080.
+  albSubnetCidr: 10.0.0.0/16
+
+core:
+  sessionUrl: http://conclave-session.core.svc.cluster.local
+  policyUrl: http://conclave-policy.core.svc.cluster.local
+agentsUrl: http://conclave-agents-api.agents.svc.cluster.local
+
+# Optional non-OIDC ALB Ingress exposing /api/bridges/* for HMAC-SHA256-verified Teams/Slack webhooks.
+bridgeWebhook:
+  ingress:
+    enabled: false
+    host: webhooks.conclave.example.com
+    certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
+    albSubnetCidr: 10.0.0.0/16
+
+replicas: 2
+resources: { requests: { cpu: 200m, memory: 256Mi }, limits: { memory: 512Mi } }

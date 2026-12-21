@@ -1,0 +1,527 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from "@angular/core";
+
+import {
+  api,
+  type Approval,
+  type Artifact,
+  type Message,
+  type Person,
+  type RunState,
+  type SourceCitation,
+} from "./api";
+import {
+  AvatarComponent,
+  IconComponent,
+  nameOf,
+  sourceLabel,
+  time,
+} from "./ui";
+
+const PHASE_TEXT: Record<string, string> = {
+  running: "Working",
+  asleep: "Waiting",
+  delivering: "Posting the answer",
+  done: "Done",
+  failed: "Couldn't finish",
+  cancelled: "Stopped",
+};
+const FINISHED = ["done", "failed", "cancelled"];
+
+export const phaseOf = (run: RunState | undefined) =>
+  run?.workflow?.phase ?? run?.status ?? "running";
+
+/** A task's state, polled every 2 seconds until it finishes (or once, when `live` is false). */
+export function runState(taskId: () => string | null, live = true) {
+  const state = signal<RunState | undefined>(undefined);
+  effect((onCleanup) => {
+    const id = taskId();
+    if (!id) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const s = await api.run(id);
+        if (stop) return;
+        state.set(s);
+        if (live && !FINISHED.includes(phaseOf(s)))
+          timer = setTimeout(tick, 2000);
+      } catch {
+        if (!stop && live) timer = setTimeout(tick, 5000);
+      }
+    };
+    void tick();
+    onCleanup(() => {
+      stop = true;
+      clearTimeout(timer);
+    });
+  });
+  return state.asReadonly();
+}
+
+@Component({
+  selector: "conclave-task-card",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
+  template: `
+    <article class="card" aria-label="Task">
+      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
+        <span style="display: flex; align-items: center; gap: 8px">
+          <conclave-icon name="term" />
+          <b>{{ author() }}</b> asked the {{ m().body["role"] ?? "lead" }} agent · {{ when() }}
+        </span>
+        <span style="display: flex; align-items: center; gap: 12px">
+          <span class="status">
+            <span class="dot" [class]="phase()"></span>
+            {{ waiting() ? "Waiting for an approval" : (phaseText[phase()] ?? phase()) }}
+          </span>
+          @if (m().task_id) {
+            <button class="link-btn" type="button" (click)="openTask.emit(m().task_id!)">Open task</button>
+          }
+        </span>
+      </div>
+      <div class="answer">{{ m().body["prompt"] }}</div>
+      @if (steps().length) {
+        <ol class="step-mini">
+          @for (st of steps().slice(-5); track st.stepId) {
+            <li>
+              @if (st.status === "done") {
+                <conclave-icon name="check" color="#1F7A4D" [size]="14" />
+              } @else if (st.status === "running" || st.status === "waiting") {
+                <conclave-icon name="spin" color="#2F5BD3" [size]="14" />
+              } @else {
+                <conclave-icon name="circle" color="#6B6A65" [size]="14" />
+              }
+              <span>{{ st.label }}</span>
+            </li>
+          }
+        </ol>
+      }
+      @if (!finished() && m().task_id) {
+        <form class="steer-form" (submit)="sendSteer($event)">
+          <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
+          <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
+            placeholder="Reply to steer this task, e.g. also include Q3" />
+          @if (steerText().trim()) {
+            <button class="btn small" type="submit">Steer</button>
+          }
+          @if (m().author === me() || m().author.startsWith("svc:")) {
+            <button class="btn small" type="button" (click)="stop()">Cancel task</button>
+          }
+        </form>
+      }
+      @if (steered()) {
+        <div class="lbl" style="margin-top: 6px">Steer queued · joins after the current tool round</div>
+      }
+      @if (error()) {
+        <div class="alert-box" role="alert" style="margin-top: 8px">{{ error() }}</div>
+      }
+    </article>
+  `,
+})
+export class TaskCardComponent {
+  readonly m = input.required<Message>();
+  readonly people = input.required<Person[]>();
+  readonly me = input.required<string>();
+  readonly openTask = output<string>();
+
+  protected readonly phaseText = PHASE_TEXT;
+  private readonly run = runState(() => this.m().task_id);
+  protected readonly phase = computed(() => phaseOf(this.run()));
+  protected readonly steps = computed(() => this.run()?.workflow?.steps ?? []);
+  protected readonly waiting = computed(
+    () =>
+      this.run()?.workflow?.phase === "asleep" &&
+      (this.run()?.workflow?.pendingApprovals ?? 0) > 0,
+  );
+  protected readonly finished = computed(() => FINISHED.includes(this.phase()));
+  protected readonly author = computed(() =>
+    nameOf(this.people(), this.m().author),
+  );
+  protected readonly when = computed(() => time(this.m().created_at));
+  protected readonly steerText = signal("");
+  protected readonly steered = signal(false);
+  protected readonly error = signal<string | undefined>(undefined);
+
+  protected async sendSteer(e: Event) {
+    e.preventDefault();
+    const text = this.steerText().trim();
+    if (!text || !this.m().task_id) return;
+    this.error.set(undefined);
+    try {
+      await api.steerRun(this.m().task_id!, text);
+      this.steerText.set("");
+      this.steered.set(true);
+    } catch (err) {
+      this.error.set((err as Error).message);
+    }
+  }
+
+  protected async stop() {
+    this.error.set(undefined);
+    try {
+      await api.cancelRun(this.m().task_id!);
+    } catch (err) {
+      this.error.set((err as Error).message);
+    }
+  }
+}
+
+@Component({
+  selector: "conclave-agent-card",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
+  template: `
+    <article class="card" [class.note]="m().body['note']" aria-label="Agent answer">
+      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
+        <span style="display: flex; align-items: center; gap: 8px">
+          <conclave-icon name="spark" color="#2F5BD3" />
+          <b>{{ author() }}</b> · {{ when() }}
+          @if (m().body["released"]) {
+            <span class="pill done">Compliance-approved release</span>
+          }
+        </span>
+        @if (m().body["shared_by_name"]) {
+          <span class="lbl">{{ m().body["shared_by_name"] }} shared this from {{ m().body["shared_from"] }}</span>
+        }
+      </div>
+      @if (m().body["note"]) {
+        <p class="lbl" style="margin-top: 8px">{{ m().body["note"] }}</p>
+      }
+      @if (m().body["playbook_diff"]; as diff) {
+        <div [class]="m().body['material_change'] ? 'safe-note' : 'lbl'" style="margin: 8px 0">
+          @if (m().body["material_change"]) {
+            <b>{{ m().body["playbook_name"] || m().body["playbook_slug"] }} · Changes since last brief:</b>
+            {{ (diff["reasons"] || []).join(" · ") }}
+          } @else {
+            {{ m().body["playbook_name"] || m().body["playbook_slug"] }} · No material change since previous brief
+          }
+        </div>
+      }
+      <div class="answer">{{ m().body["text"] }}</div>
+      @if (sources().length || artifacts().length) {
+        <div class="chips">
+          @for (src of sources(); track src.server + ':' + src.object_ref) {
+            <button class="chip" type="button" title="Click to verify source citation"
+              (click)="inspectCitation.emit({ source: src, messageId: m().message_id, taskId: m().task_id })">
+              {{ formatSource(src) }}
+            </button>
+          }
+          @for (id of artifacts(); track id) {
+            <button class="chip" type="button" (click)="download(id)">↓ {{ named(id) }}</button>
+          }
+        </div>
+      }
+      <div class="foot">
+        <span class="lbl" style="display: inline-flex; align-items: center; gap: 6px">
+          <conclave-icon name="check" color="#1F7A4D" [size]="14" />
+          Everyone who can see this answer can open every source it used
+        </span>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+          @if (spaceKind() === "division") {
+            <button class="link-btn" type="button" (click)="openThread.emit(m())">
+              {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies in thread" : "Reply in thread" }}
+            </button>
+          }
+          <button class="link-btn" type="button" (click)="openLineage.emit(m().message_id)">Lineage</button>
+          <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? '#2F5BD3' : null"
+            [style.color]="spaceKind() === 'personal' ? '#1E3F9E' : null"
+            (click)="share.emit(m())">
+            {{ spaceKind() === "personal" ? "Share to a room…" : "Share outside the room" }}
+          </button>
+        </div>
+      </div>
+    </article>
+  `,
+})
+export class AgentCardComponent {
+  readonly m = input.required<Message>();
+  readonly people = input.required<Person[]>();
+  readonly files = input.required<Artifact[]>();
+  readonly spaceKind = input<"personal" | "private" | "division">("private");
+  readonly share = output<Message>();
+  readonly openThread = output<Message>();
+  readonly openLineage = output<string>();
+  readonly inspectCitation = output<{
+    source: SourceCitation;
+    messageId?: string | null;
+    taskId?: string | null;
+  }>();
+
+  protected readonly formatSource = sourceLabel;
+  protected readonly artifacts = computed<string[]>(
+    () => this.m().body["artifacts"] ?? [],
+  );
+  protected readonly sources = computed<SourceCitation[]>(
+    () => this.m().body["sources"] ?? [],
+  );
+  protected readonly when = computed(() => time(this.m().created_at));
+  protected readonly author = computed(() => {
+    const a = this.m().author;
+    return a.startsWith("agent:")
+      ? `${a[6]!.toUpperCase()}${a.slice(7)} agent`
+      : nameOf(this.people(), a);
+  });
+
+  protected named(id: string) {
+    return this.files().find((f) => f.artifact_id === id)?.name ?? id;
+  }
+
+  protected download(id: string) {
+    void api
+      .download({ artifact_id: id, name: this.named(id) })
+      .catch(() => undefined);
+  }
+}
+
+@Component({
+  selector: "conclave-approval-card",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
+  template: `
+    <article class="card warn" aria-label="Approval request">
+      <div class="who">
+        <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="#8A5300" />
+        <b>{{ m().body["action"] ?? "Action" }}{{ recipients() }}?</b>
+      </div>
+      @if (m().body["subject"]) {
+        <p style="margin: 8px 0 0; font-size: 14px"><b>{{ m().body["subject"] }}</b></p>
+      }
+      @if (m().body["path"]) {
+        <p class="mono" style="margin: 6px 0 0; font-size: 13px">{{ m().body["path"] }}</p>
+      }
+      @if (m().body["preview"]) {
+        <p style="margin: 4px 0 0; font-size: 14px; color: #3d3c38; white-space: pre-wrap">{{ m().body["preview"] }}</p>
+      }
+      @if (error()) {
+        <div class="alert-box" role="alert" style="margin-top: 8px">{{ error() }}</div>
+      }
+      @if (m().body["approver"] === me() || pending()) {
+        @if (done()) {
+          <p class="lbl" style="margin-top: 10px">{{ doneMessage() }}</p>
+        } @else if (pending()) {
+          <p style="margin: 10px 0 4px; font-size: 13px; color: #3d3c38">
+            @if (stageSummary()) {
+              {{ stageSummary() }}
+            } @else if (isEmail()) {
+              Only you can approve: it goes out with your authority. Everyone it goes to can read every source.
+            } @else {
+              Requires your policy sign-off before execution proceeds.
+            }
+          </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+            <button class="btn primary" type="button" [disabled]="busy()" (click)="decide(true)">Approve</button>
+            <button class="btn" type="button" [disabled]="busy()" (click)="decide(false)">Decline</button>
+            <button class="btn" type="button" (click)="openPreview()">{{ isEmail() ? "Preview email" : "Inspect details" }}</button>
+          </div>
+        } @else {
+          <p class="lbl" style="margin-top: 10px">Decided.</p>
+        }
+      } @else {
+        <p style="margin: 6px 0 0; font-size: 14px; color: #3d3c38">
+          @if (stageSummary() || !isEmail()) {
+            Awaiting required policy approval before this action can proceed.
+          } @else {
+            Only {{ approverName() }} can approve this, because it would go out with their authority.
+          }
+        </p>
+      }
+    </article>
+
+    @if (previewOpen()) {
+      <div class="overlay" role="dialog" aria-modal="true" [attr.aria-label]="isEmail() ? 'Preview email' : 'Approval details'" (click)="previewOpen.set(false)">
+        <div class="dialog" style="max-width: 580px" (click)="$event.stopPropagation()">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h2 style="display: flex; align-items: center; gap: 8px">
+              <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="#8A5300" />
+              {{ isEmail() ? "Email preview" : "Approval details" }}
+            </h2>
+            <button class="btn small" type="button" (click)="previewOpen.set(false)">×</button>
+          </div>
+          @if (isEmail()) {
+            <div class="lbl"><b>To:</b> {{ recipientsList() }}</div>
+            <div class="lbl"><b>Subject:</b> {{ m().body["subject"] || "(no subject)" }}</div>
+          } @else {
+            <div class="lbl"><b>Tool:</b> {{ m().body["tool"] || m().body["action"] }}</div>
+          }
+          @if (m().body["integrity"] === "untrusted_data_read") {
+            <div class="lbl" style="color: var(--warn-ink)">
+              Generated after reading external data — inspect carefully before approving.
+            </div>
+          }
+          <pre class="email-body">{{ previewBody() || "Loading details…" }}</pre>
+          <div class="actions">
+            <button class="btn" type="button" (click)="previewOpen.set(false)">Close</button>
+            @if (pending() && !done()) {
+              <button class="btn" type="button" [disabled]="busy()" (click)="decide(false, true)">Decline</button>
+              <button class="btn primary" type="button" [disabled]="busy()" (click)="decide(true, true)">
+                {{ isEmail() ? "Approve & send" : "Approve" }}
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  `,
+})
+export class ApprovalCardComponent {
+  readonly m = input.required<Message>();
+  readonly people = input.required<Person[]>();
+  readonly me = input.required<string>();
+  readonly mine = input.required<Approval[]>();
+
+  protected readonly busy = signal(false);
+  protected readonly done = signal<Approval | undefined>(undefined);
+  protected readonly error = signal<string | undefined>(undefined);
+  protected readonly previewOpen = signal(false);
+  protected readonly previewBody = signal<string | undefined>(undefined);
+  protected readonly pending = computed(() =>
+    this.mine().some((a) => a.approval_id === this.m().body["approval_id"]),
+  );
+  protected readonly isEmail = computed(
+    () =>
+      this.m().body["tool"] === "actions.email_send" ||
+      Boolean(this.m().body["to"]?.length),
+  );
+  protected readonly stageSummary = computed(() => {
+    const stages = this.m().body["stages"] as { role: string }[] | undefined;
+    if (!stages || stages.length <= 1) return undefined;
+    return `Multi-stage policy (${stages.map((s) => s.role).join(" → ")}). Approve your stage to advance.`;
+  });
+  protected readonly doneMessage = computed(() => {
+    const res = this.done();
+    if (!res) return "";
+    if (res.status === "approved") return "Approved (all stages complete).";
+    if (res.status === "declined") return "You declined this.";
+    const nextIdx = res.current_stage ?? 1;
+    const nextRole = res.stages?.[nextIdx]?.role;
+    return nextRole
+      ? `Stage approved · waiting on ${nextRole} sign-off.`
+      : "Stage approved · waiting on next approver.";
+  });
+  protected readonly approverName = computed(() =>
+    nameOf(this.people(), this.m().body["approver"]),
+  );
+  protected readonly recipientsList = computed(() => {
+    const to: string[] = this.m().body["to"] ?? [];
+    return to.map((p) => nameOf(this.people(), p)).join(", ");
+  });
+  protected readonly recipients = computed(() => {
+    const list = this.recipientsList();
+    return list ? ` to ${list}` : "";
+  });
+
+  protected async openPreview() {
+    this.previewOpen.set(true);
+    this.previewBody.set(undefined);
+    try {
+      const full = await api.approval(this.m().body["approval_id"]);
+      this.previewBody.set(
+        full.summary["body"] ||
+          full.summary["preview"] ||
+          JSON.stringify(full.summary["args"] ?? full.summary, null, 2),
+      );
+    } catch {
+      this.previewBody.set(this.m().body["preview"] || "(preview unavailable)");
+    }
+  }
+
+  protected async decide(allow: boolean, closeModal = false) {
+    this.busy.set(true);
+    this.error.set(undefined);
+    try {
+      this.done.set(await api.decide(this.m().body["approval_id"], allow));
+      if (closeModal) this.previewOpen.set(false);
+    } catch (err) {
+      this.error.set((err as Error).message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
+
+@Component({
+  selector: "conclave-message",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    AvatarComponent,
+    TaskCardComponent,
+    AgentCardComponent,
+    ApprovalCardComponent,
+  ],
+  host: { style: "display: contents" },
+  template: `
+    @switch (m().kind) {
+      @case ("event") {
+        @if (m().body["kind_detail"] === "earlier_epoch_finished") {
+          <article class="card" aria-label="Task from before the change">
+            <div style="font-size: 14px">
+              <b>Task from an earlier group finished</b>
+              <span class="lbl"> · started by {{ requesterName() }} before the room changed</span>
+            </div>
+            <p style="margin: 8px 0 0; font-size: 14px; color: var(--soft)">
+              Work started for an earlier group goes back to the person who asked for it. {{ requesterName() }} has the result and can run it again for this room.
+            </p>
+          </article>
+        } @else {
+          <div class="event" role="status">{{ m().body["text"] }}</div>
+        }
+      }
+      @case ("task") { <conclave-task-card [m]="m()" [people]="people()" [me]="me()" (openTask)="openTask.emit($event)" /> }
+      @case ("agent") {
+        <conclave-agent-card [m]="m()" [people]="people()" [files]="files()" [spaceKind]="spaceKind()"
+          (share)="share.emit($event)" (openThread)="openThread.emit($event)"
+          (openLineage)="openLineage.emit($event)" (inspectCitation)="inspectCitation.emit($event)" />
+      }
+      @case ("approval") { <conclave-approval-card [m]="m()" [people]="people()" [me]="me()" [mine]="approvals()" /> }
+      @default {
+        <div class="msg">
+          <conclave-avatar [pid]="m().author" [name]="author()" />
+          <div>
+            <div style="font-size: 13px"><b>{{ author() }}</b> <span class="lbl">{{ when() }}</span></div>
+            <div class="text">{{ m().body["text"] }}</div>
+            @if (spaceKind() === "division" && !inThread()) {
+              <button class="link-btn" type="button" style="margin-top: 4px" (click)="openThread.emit(m())">
+                {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies in thread" : "Reply in thread" }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+    }
+  `,
+})
+export class MessageComponent {
+  readonly m = input.required<Message>();
+  readonly people = input.required<Person[]>();
+  readonly me = input.required<string>();
+  readonly approvals = input.required<Approval[]>();
+  readonly files = input.required<Artifact[]>();
+  readonly spaceKind = input<"personal" | "private" | "division">("private");
+  readonly inThread = input(false);
+  readonly openTask = output<string>();
+  readonly share = output<Message>();
+  readonly openThread = output<Message>();
+  readonly openLineage = output<string>();
+  readonly inspectCitation = output<{
+    source: SourceCitation;
+    messageId?: string | null;
+    taskId?: string | null;
+  }>();
+  readonly rerun = output<string>();
+
+  protected readonly author = computed(() =>
+    nameOf(this.people(), this.m().author),
+  );
+  protected readonly requesterName = computed(() =>
+    nameOf(this.people(), this.m().body["requested_by"] ?? ""),
+  );
+  protected readonly when = computed(() => time(this.m().created_at));
+}
