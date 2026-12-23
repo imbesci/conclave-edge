@@ -16,7 +16,7 @@ import { IconComponent, time } from "./ui";
   selector: "conclave-compliance",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, LineageModalComponent],
-  host: { class: "main", style: "padding: 24px 28px; overflow-y: auto" },
+  host: { class: "main page-pad" },
   template: `
     <div style="max-width: 960px; width: 100%; display: flex; flex-direction: column; gap: 18px">
       <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
@@ -28,7 +28,7 @@ import { IconComponent, time } from "./ui";
             {{ isCompliance() ? "Compliance officer console · wall-crossings, controlled releases, WORM audit chain" : "Your wall-crossing and release requests" }}
           </div>
         </div>
-        <div style="display: flex; gap: 6px">
+        <div class="tab-strip">
           <button class="btn small" type="button" [class.primary]="tab() === 'wall'" (click)="tab.set('wall')">
             Wall-crossings ({{ crossings().length }})
           </button>

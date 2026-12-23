@@ -41,17 +41,15 @@ import { IconComponent } from "./ui";
       </div>
     </header>
 
-    <div style="padding: 20px 28px; max-width: 1080px; width: 100%; display: flex; flex-direction: column; gap: 16px">
+    <div class="page-pad-inner" style="max-width: 1080px; width: 100%; display: flex; flex-direction: column; gap: 16px">
       <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-        <input hlmInput style="max-width: 280px" [value]="search()" (input)="search.set($any($event.target).value)"
+        <input hlmInput class="search-responsive" [value]="search()" (input)="search.set($any($event.target).value)"
           placeholder="Filter by /slug, name, or tag…" aria-label="Search skills" />
-        <div class="chips">
+        <div class="tab-strip">
           @for (sc of scopeTabs; track sc.id) {
             <button hlmBtn [variant]="scopeFilter() === sc.id ? 'default' : 'outline'" size="sm" type="button"
               (click)="scopeFilter.set(sc.id)">{{ sc.label }}</button>
           }
-        </div>
-        <div class="chips" style="margin-left: auto">
           @for (kd of kindTabs; track kd.id) {
             <button hlmBtn [variant]="kindFilter() === kd.id ? 'secondary' : 'ghost'" size="sm" type="button"
               (click)="kindFilter.set(kd.id)">{{ kd.label }}</button>
@@ -63,7 +61,7 @@ import { IconComponent } from "./ui";
         <div class="alert-box" role="alert">{{ error() }}</div>
       }
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px">
+      <div class="card-grid">
         @if (loading() && !skills().length) {
           @for (_ of [1, 2, 3, 4]; track _) {
             <div class="skel-card" aria-hidden="true">
@@ -148,7 +146,7 @@ import { IconComponent } from "./ui";
         <form #editModalEl class="dialog" tabindex="-1" style="max-width: 620px; max-height: 90vh; overflow-y: auto"
           (click)="$event.stopPropagation()" (submit)="save($event)">
           <h2>{{ editingId() ? "Edit skill" : "Create skill / prompt template" }}</h2>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+          <div class="form-grid-2">
             <label class="field">
               Slash command slug
               <input [disabled]="!!editingId()" [value]="formSlug()" (input)="formSlug.set($any($event.target).value)"
@@ -160,7 +158,7 @@ import { IconComponent } from "./ui";
                 placeholder="e.g. LBO Debt Capacity Check" required />
             </label>
           </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px">
+          <div class="form-grid-3">
             <label class="field">
               Type
               <select class="field-select" (change)="formKind.set($any($event.target).value)">
@@ -211,7 +209,7 @@ import { IconComponent } from "./ui";
               <button hlmBtn variant="outline" size="sm" type="button" (click)="addParam()">+ Parameter</button>
             </div>
             @for (p of formParams(); track $index) {
-              <div style="display: grid; grid-template-columns: 1fr 1.1fr 0.8fr 0.9fr auto auto; gap: 6px; align-items: center; margin-bottom: 6px">
+              <div class="skill-param-row">
                 <input hlmInput style="height: 32px; font-size: 12px" placeholder="name" [value]="p.name"
                   (input)="patchParam($index, { name: $any($event.target).value })" />
                 <input hlmInput style="height: 32px; font-size: 12px" placeholder="Label" [value]="p.label"

@@ -280,7 +280,9 @@ export class DiffDrawerComponent implements AfterViewInit, OnDestroy {
   }>();
 
   protected readonly Math = Math;
-  protected readonly layout = signal<"split" | "unified">("split");
+  protected readonly layout = signal<"split" | "unified">(
+    typeof window !== "undefined" && window.innerWidth <= 740 ? "unified" : "split",
+  );
   protected readonly loading = signal(true);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly diff = signal<DiffResult | undefined>(undefined);

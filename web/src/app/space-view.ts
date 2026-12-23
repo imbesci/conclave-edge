@@ -245,6 +245,14 @@ export class TaskRowComponent {
       </div>
     }
     }
+    @if (mobileOpen() && space().kind !== "personal") {
+      <div style="margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line)">
+        <button class="btn small" type="button" style="width: 100%; border-color: var(--alert-line); color: var(--alert-ink)"
+          (click)="leaveRoom.emit()">
+          Leave {{ space().kind === "division" ? "space" : "room" }}
+        </button>
+      </div>
+    }
   `,
 })
 export class AsideComponent {
@@ -260,6 +268,7 @@ export class AsideComponent {
   readonly me = input.required<string>();
   readonly mobileOpen = input<boolean>(false);
   readonly closeMobile = output<void>();
+  readonly leaveRoom = output<void>();
   readonly openTask = output<string>();
   readonly preview = output<string>();
   readonly addMemory = output<{ title: string; body: string }>();
@@ -374,6 +383,9 @@ export class AsideComponent {
           </div>
         }
         <header class="head">
+          <button class="mobile-menu-btn" type="button" aria-label="Open spaces menu" (click)="mobileAsideOpen.set(false); openNav.emit()">
+            <conclave-icon name="menu" [size]="17" />
+          </button>
           <div style="min-width: 0; flex: 1">
             @if (renamingPersonal() && s.kind === "personal") {
               <form style="display: flex; align-items: center; gap: 6px" (submit)="savePersonalRename($event)">
@@ -396,7 +408,7 @@ export class AsideComponent {
                 }
               </div>
             }
-            <div class="lbl" style="margin-top: 2px">
+            <div class="lbl" style="margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ kindLabel() }}
               @if (s.people.length) {
                 · {{ s.people.length }} {{ s.people.length === 1 ? "person" : "people" }}
@@ -409,35 +421,42 @@ export class AsideComponent {
               }
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px">
+          <div style="display: flex; align-items: center; gap: 6px; flex: none">
             @if (presence().length > 0 && s.kind !== "personal") {
               <span hlmBadge variant="success" title="Active viewers in this room right now">
-                <span class="dot done"></span>{{ presence().length }} viewing
+                <span class="dot done"></span>{{ presence().length }}
               </span>
             }
-            @for (p of s.people.slice(0, 6); track p.principal_id) {
-              <span class="av-wrap" [class.online]="onlineSet().has(p.principal_id)"
-                [title]="p.display_name + (onlineSet().has(p.principal_id) ? ' · viewing now' : '')">
-                <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
-                @if (onlineSet().has(p.principal_id)) {
-                  <span class="presence-dot"></span>
-                }
-              </span>
-            }
+            <div class="head-avatars">
+              @for (p of s.people.slice(0, 6); track p.principal_id) {
+                <span class="av-wrap" [class.online]="onlineSet().has(p.principal_id)"
+                  [title]="p.display_name + (onlineSet().has(p.principal_id) ? ' · viewing now' : '')">
+                  <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
+                  @if (onlineSet().has(p.principal_id)) {
+                    <span class="presence-dot"></span>
+                  }
+                </span>
+              }
+            </div>
             @if (s.kind === "private") {
               <button hlmBtn variant="outline" size="sm" type="button" (click)="inviting.set(true)">Invite</button>
             }
             @if (s.kind !== "personal") {
-              <button hlmBtn variant="ghost" size="sm" type="button" (click)="leave()">Leave</button>
+              <button hlmBtn variant="ghost" size="sm" type="button" class="head-leave-btn" (click)="leave()">Leave</button>
             }
             <button hlmBtn variant="outline" size="sm" type="button" class="aside-toggle-btn"
               aria-label="Toggle room details, pins, files, and people" (click)="mobileAsideOpen.set(!mobileAsideOpen())">
-              Details
+              <conclave-icon name="info" [size]="14" />Details
             </button>
           </div>
         </header>
-        <div class="scope" [class.personal]="s.kind === 'personal'" role="note">
-          <b><conclave-icon name="shield" />{{ scope()[0] }}</b>
+        <div class="scope" [class.personal]="s.kind === 'personal'" [class.scope-expanded]="scopeExpanded()"
+          role="note" (click)="scopeExpanded.set(!scopeExpanded())">
+          <b>
+            <conclave-icon name="shield" />
+            <span style="min-width: 0; flex: 1">{{ scope()[0] }}</span>
+            <conclave-icon class="scope-chevron" name="chevron-down" [size]="14" />
+          </b>
           <p>{{ scope()[1] }}</p>
         </div>
         @if (loadError(); as lerr) {
@@ -616,7 +635,8 @@ export class AsideComponent {
             <form (submit)="send($event, s.kind === 'personal')">
               <input #fileInput type="file" multiple accept=".pdf,.xlsx,.docx,.pptx,.csv,.md,.txt,.json" style="display: none"
                 (change)="onFilePicked($event)" />
-              <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Word, Excel, PowerPoint, CSV, or Markdown"
+              <button hlmBtn variant="ghost" size="icon" type="button" class="composer-attach-btn"
+                title="Attach PDF, Word, Excel, PowerPoint, CSV, or Markdown"
                 aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
                 <conclave-icon name="paperclip" [size]="16" />
               </button>
@@ -634,17 +654,31 @@ export class AsideComponent {
                 (keydown)="onComposerKeydown($event, s.kind === 'personal')"
                 (blur)="onComposerBlur()"
                 (paste)="onComposerPaste($event)"
-                [placeholder]="s.kind === 'personal' ? 'Ask your agent · type / for skills, # for files, or drop PDFs' : 'Message ' + s.name + ' · @ for agents/people, / for skills, # for files'"></textarea>
-              @if (s.kind !== "personal") {
-                <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
-              }
-              <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
+                [placeholder]="s.kind === 'personal' ? 'Ask your agent… (/ skills, # files)' : 'Message ' + s.name + '… (@ agents, / skills)'"></textarea>
+              <div class="composer-quick-group" aria-label="Quick triggers">
+                @if (s.kind !== "personal") {
+                  <button class="composer-quick-chip" type="button" aria-label="Mention agent or teammate"
+                    (mousedown)="$event.preventDefault()" (click)="insertTrigger('@')">&#64;</button>
+                }
+                <button class="composer-quick-chip" type="button" aria-label="Insert skill command"
+                  (mousedown)="$event.preventDefault()" (click)="insertTrigger('/')">/</button>
+                @if (files().length) {
+                  <button class="composer-quick-chip" type="button" aria-label="Reference room file"
+                    (mousedown)="$event.preventDefault()" (click)="insertTrigger('#')">#</button>
+                }
+              </div>
+              <div class="composer-submit-group">
+                @if (s.kind !== "personal") {
+                  <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
+                }
+                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
+              </div>
             </form>
           </div>
           @if (error()) {
             <p class="error">{{ error() }}</p>
           }
-          <p class="lbl" style="margin-top: 6px">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to send</p>
+          <p class="lbl composer-hint">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to send</p>
         </div>
       </main>
 
@@ -801,10 +835,14 @@ export class AsideComponent {
           </form>
         </aside>
       } @else {
+        @if (mobileAsideOpen()) {
+          <div class="mobile-scrim" (click)="mobileAsideOpen.set(false)" aria-hidden="true"></div>
+        }
         <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
           [filesLoaded]="filesLoaded()" [memoriesLoaded]="memoriesLoaded()" [peopleLoaded]="peopleLoaded()"
           [presence]="presence()" [approvals]="approvals()" [me]="me()"
           [mobileOpen]="mobileAsideOpen()" (closeMobile)="mobileAsideOpen.set(false)"
+          (leaveRoom)="mobileAsideOpen.set(false); leave()"
           (openTask)="mobileAsideOpen.set(false); openTask.emit($event)"
           (preview)="mobileAsideOpen.set(false); openFilePreview($event)"
           (addMemory)="createManualMemory($event)" (unpinMemory)="removeMemory($event)"
@@ -915,6 +953,7 @@ export class SpaceViewComponent {
   readonly spaceId = input.required<string>();
   readonly me = input.required<string>();
   readonly allSpaces = input<Space[]>([]);
+  readonly openNav = output<void>();
   readonly left = output<void>();
   readonly authExpired = output<void>();
   readonly openTask = output<string>();
@@ -922,6 +961,8 @@ export class SpaceViewComponent {
   readonly startRoom = output<void>();
   readonly openSkills = output<void>();
   readonly activityChanged = output<void>();
+
+  protected readonly scopeExpanded = signal(false);
 
   protected readonly space = signal<SpaceDetail | undefined>(undefined);
   /** Frame-0 room chrome: immediately resolves from SWR cache or sidebar Space summary so room switches never flash blank,
@@ -1230,6 +1271,7 @@ export class SpaceViewComponent {
         this.threadRoot.set(undefined);
         this.replyDraft.set("");
         this.mobileAsideOpen.set(false);
+        this.scopeExpanded.set(false);
         this.previewTargetPage.set(undefined);
         void this.loadProgressive(id);
         void this.loadSkills();
@@ -1754,6 +1796,27 @@ export class SpaceViewComponent {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
     this.notifyTyping(el.value.trim().length > 0);
+  }
+
+  protected insertTrigger(ch: "@" | "/" | "#") {
+    const el = this.composerEl()?.nativeElement;
+    const cur = this.draft();
+    const pos = el?.selectionStart ?? cur.length;
+    const before = cur.slice(0, pos);
+    const after = cur.slice(pos);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    const inserted = (needsSpace ? " " : "") + ch;
+    const next = before + inserted + after;
+    const nextPos = before.length + inserted.length;
+    this.draft.set(next);
+    this.cursorPos.set(nextPos);
+    this.acDismissed.set(false);
+    this.acIndex.set(0);
+    setTimeout(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextPos, nextPos);
+    });
   }
 
   protected syncCaret(e: Event) {

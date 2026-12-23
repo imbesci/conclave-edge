@@ -128,8 +128,8 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
             <table style="width: 100%; border-collapse: collapse; font-size: 13px">
               @for (entry of sqlFields(); track entry.key) {
                 <tr style="border-bottom: 1px solid var(--line)">
-                  <td class="mono" style="padding: 6px 8px 6px 0; color: var(--muted-text); vertical-align: top">{{ entry.key }}</td>
-                  <td style="padding: 6px 0; font-weight: 500; word-break: break-word">{{ entry.value }}</td>
+                  <td class="mono" style="padding: 6px 8px 6px 0; color: var(--muted-text); vertical-align: top; max-width: 42vw; overflow-wrap: anywhere">{{ entry.key }}</td>
+                  <td style="padding: 6px 0; font-weight: 500; overflow-wrap: anywhere">{{ entry.value }}</td>
                 </tr>
               }
             </table>

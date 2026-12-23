@@ -24,7 +24,7 @@ const FINISHED = ["done", "failed", "cancelled"];
   host: { style: "display: contents" },
   template: `
     @if (details(); as d) {
-      <main class="main" style="padding: 20px 28px 28px; overflow-y: auto">
+      <main class="main page-pad">
         <button class="link-btn" type="button" (click)="back.emit()">← Back to {{ d.space.name }}</button>
         <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 6px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
@@ -130,6 +130,17 @@ const FINISHED = ["done", "failed", "cancelled"];
             }
           </section>
         </div>
+
+        <details class="card mobile-only" style="margin-top: 14px">
+          <summary style="cursor: pointer; font-weight: 600; font-size: 13.5px">About this task</summary>
+          <dl class="facts" style="margin-top: 10px">
+            <div><dt class="lbl">Requested by</dt><dd>{{ d.task.requested_by }}</dd></div>
+            <div><dt class="lbl">Audience</dt><dd>{{ d.participants.join(", ") || d.space.name }} (epoch {{ d.task.epoch }})</dd></div>
+            <div><dt class="lbl">Agents</dt><dd>{{ roles().join(", ") || d.task.agent_role }}</dd></div>
+            <div><dt class="lbl">Tools allowed</dt><dd class="mono" style="line-height: 1.6">{{ d.task.scope.join("\n") }}</dd></div>
+            <div><dt class="lbl">Credentials</dt><dd>Minted per call (5 min), never shown to agents</dd></div>
+          </dl>
+        </details>
       </main>
 
       @if (inspectingCitation(); as cit) {

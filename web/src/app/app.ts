@@ -138,10 +138,10 @@ export class SignInComponent {
   selector: "conclave-new-room",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AvatarComponent],
-  host: { class: "main", style: "padding: 28px; overflow-y: auto" },
+  host: { class: "main page-pad" },
   template: `
-    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; max-width: 1020px">
-      <form class="card" aria-label="Start a private room" style="flex: 2 1 460px; display: flex; flex-direction: column; gap: 18px"
+    <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; max-width: 1020px; width: 100%">
+      <form class="card" aria-label="Start a private room" style="flex: 2 1 min(460px, 100%); min-width: 0; display: flex; flex-direction: column; gap: 16px"
         (submit)="$event.preventDefault(); make()">
         <div>
           <h1 style="margin: 0; font-size: 22px; font-weight: 600">Start a private room</h1>
@@ -197,7 +197,7 @@ export class SignInComponent {
         </div>
       </form>
 
-      <section class="card" aria-label="Division spaces you can join" style="flex: 1 1 280px">
+      <section class="card" aria-label="Division spaces you can join" style="flex: 1 1 min(280px, 100%); min-width: 0">
         <h2 style="margin: 0; font-size: 16px; font-weight: 600">Division spaces</h2>
         <p style="margin: 6px 0 14px; font-size: 13px; color: var(--soft); line-height: 1.5">
           Their data is set by an admission policy, so it doesn't change as people come and go. You only see spaces you're invited to or can join.
@@ -292,6 +292,9 @@ export class NewRoomComponent {
 @Component({
   selector: "conclave-root",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    "(window:keydown.escape)": "mobileNavOpen() && mobileNavOpen.set(false)",
+  },
   imports: [
     AdminViewComponent,
     AvatarComponent,
@@ -311,15 +314,24 @@ export class NewRoomComponent {
       <conclave-sign-in [mode]="authMode()" [error]="signInError()" (done)="start()" />
     } @else if (me(); as me) {
       <div class="app">
-        <nav class="nav" [class.mobile-open]="mobileTab() === 'spaces'" aria-label="Spaces">
+        @if (mobileNavOpen()) {
+          <div class="mobile-scrim" (click)="mobileNavOpen.set(false)" aria-hidden="true"></div>
+        }
+        <nav class="nav" [class.mobile-open]="mobileNavOpen()" aria-label="Spaces">
           <div class="brand-row">
             <div class="brand"><span class="logo">Co</span>Conclave</div>
-            <button hlmBtn variant="ghost" size="icon" type="button"
-              [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
-              [title]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
-              (click)="theme.toggle()">
-              <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="15" />
-            </button>
+            <div style="display: flex; align-items: center; gap: 4px">
+              <button hlmBtn variant="ghost" size="icon" type="button"
+                [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+                [title]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+                (click)="theme.toggle()">
+                <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="15" />
+              </button>
+              <button hlmBtn variant="ghost" size="icon" type="button" class="mobile-nav-close"
+                aria-label="Close spaces menu" (click)="mobileNavOpen.set(false)">
+                <conclave-icon name="x" [size]="16" />
+              </button>
+            </div>
           </div>
           <label class="sr-only" for="space-search">Search spaces</label>
           <div class="nav-search-wrap">
@@ -501,11 +513,25 @@ export class NewRoomComponent {
           </div>
         </nav>
 
+        @if (view() !== "space") {
+          <div class="mobile-view-bar">
+            <button class="mobile-menu-btn" type="button" aria-label="Open spaces menu" (click)="mobileNavOpen.set(true)">
+              <conclave-icon name="menu" [size]="17" />
+            </button>
+            <span class="mobile-view-title">{{ mobileViewTitle() }}</span>
+            <button hlmBtn variant="ghost" size="icon" type="button"
+              [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+              (click)="theme.toggle()">
+              <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="16" />
+            </button>
+          </div>
+        }
+
         @if (view() === "inbox") {
           @defer (on immediate) {
             <conclave-inbox [displayName]="me.display_name" (openSpace)="selectSpace($event)" />
           } @loading (after 80ms; minimum 150ms) {
-            <main class="main" style="padding: 24px 28px">
+            <main class="main page-pad">
               <div style="max-width: 680px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 12px">
                 <span class="skel" style="height: 22px; width: 120px"></span>
                 <div class="skel-card"><span class="skel" style="height: 14px; width: 65%"></span><span class="skel" style="height: 12px; width: 90%"></span></div>
@@ -513,7 +539,7 @@ export class NewRoomComponent {
               </div>
             </main>
           } @error {
-            <main class="main" style="padding: 28px">
+            <main class="main page-pad">
               <div class="card" style="max-width: 460px; margin: 40px auto">
                 <h2 style="margin: 0 0 6px; font-size: 16px">Couldn't load Inbox</h2>
                 <p class="lbl" style="margin: 0 0 12px">A network hiccup or new deployment prevented loading this view.</p>
@@ -525,15 +551,15 @@ export class NewRoomComponent {
           @defer (on immediate) {
             <conclave-skills-view [me]="me" [spaces]="spaces()" (openSpace)="selectSpace($event)" />
           } @loading (after 80ms; minimum 150ms) {
-            <main class="main" style="padding: 20px 28px">
-              <div style="max-width: 1080px; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px">
+            <main class="main page-pad">
+              <div class="card-grid" style="max-width: 1080px; width: 100%">
                 @for (_ of [1, 2, 3, 4]; track _) {
                   <div class="skel-card"><span class="skel" style="height: 15px; width: 60%"></span><span class="skel" style="height: 12px; width: 85%"></span></div>
                 }
               </div>
             </main>
           } @error {
-            <main class="main" style="padding: 28px">
+            <main class="main page-pad">
               <div class="card" style="max-width: 460px; margin: 40px auto">
                 <h2 style="margin: 0 0 6px; font-size: 16px">Couldn't load Skills &amp; Prompts</h2>
                 <p class="lbl" style="margin: 0 0 12px">A network hiccup or new deployment prevented loading this view.</p>
@@ -545,14 +571,14 @@ export class NewRoomComponent {
           @defer (on immediate) {
             <conclave-compliance [isCompliance]="!!me.is_compliance" />
           } @loading (after 80ms; minimum 150ms) {
-            <main class="main" style="padding: 24px 28px">
+            <main class="main page-pad">
               <div style="max-width: 960px; width: 100%; display: flex; flex-direction: column; gap: 12px">
                 <span class="skel" style="height: 22px; width: 220px"></span>
                 <div class="skel-card"><span class="skel" style="height: 14px; width: 60%"></span><span class="skel" style="height: 12px; width: 85%"></span></div>
               </div>
             </main>
           } @error {
-            <main class="main" style="padding: 28px">
+            <main class="main page-pad">
               <div class="card" style="max-width: 460px; margin: 40px auto">
                 <h2 style="margin: 0 0 6px; font-size: 16px">Couldn't load Compliance</h2>
                 <p class="lbl" style="margin: 0 0 12px">A network hiccup or new deployment prevented loading this view.</p>
@@ -564,14 +590,14 @@ export class NewRoomComponent {
           @defer (on immediate) {
             <conclave-admin [roles]="me.roles ?? []" [spaces]="spaces()" (openSpace)="selectSpace($event)" (spacesChanged)="refreshSpaces()" />
           } @loading (after 80ms; minimum 150ms) {
-            <main class="main" style="padding: 24px 28px">
+            <main class="main page-pad">
               <div style="max-width: 1020px; width: 100%; display: flex; flex-direction: column; gap: 12px">
                 <span class="skel" style="height: 22px; width: 240px"></span>
                 <div class="skel-card"><span class="skel" style="height: 14px; width: 52%"></span><span class="skel" style="height: 12px; width: 88%"></span></div>
               </div>
             </main>
           } @error {
-            <main class="main" style="padding: 28px">
+            <main class="main page-pad">
               <div class="card" style="max-width: 460px; margin: 40px auto">
                 <h2 style="margin: 0 0 6px; font-size: 16px">Couldn't load Admin config</h2>
                 <p class="lbl" style="margin: 0 0 12px">A network hiccup or new deployment prevented loading this view.</p>
@@ -586,14 +612,14 @@ export class NewRoomComponent {
           @defer (on immediate) {
             <conclave-task-detail [taskId]="tid" [me]="me.principal_id" (back)="closeTask()" />
           } @loading (after 80ms; minimum 150ms) {
-            <main class="main" style="padding: 24px 28px">
+            <main class="main page-pad">
               <div style="max-width: 960px; width: 100%; display: flex; flex-direction: column; gap: 12px">
                 <span class="skel" style="height: 20px; width: 200px"></span>
                 <div class="skel-card"><span class="skel" style="height: 13px; width: 78%"></span><span class="skel" style="height: 13px; width: 62%"></span></div>
               </div>
             </main>
           } @error {
-            <main class="main" style="padding: 28px">
+            <main class="main page-pad">
               <div class="card" style="max-width: 460px; margin: 40px auto">
                 <h2 style="margin: 0 0 6px; font-size: 16px">Couldn't load task details</h2>
                 <p class="lbl" style="margin: 0 0 12px">A network hiccup or new deployment prevented loading this view.</p>
@@ -603,6 +629,7 @@ export class NewRoomComponent {
           }
         } @else if (current(); as id) {
           <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()"
+            (openNav)="mobileNavOpen.set(true)"
             (left)="backToPersonal()" (authExpired)="handleAuthExpired()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)"
             (startRoom)="openNewRoom()" (openSkills)="openSkills()" (activityChanged)="refreshSpaces()" />
         } @else {
@@ -610,18 +637,36 @@ export class NewRoomComponent {
         }
 
         <nav class="mobile-nav" aria-label="Main">
-          <button type="button" [class.active]="mobileTab() === 'inbox'" (click)="openInbox()">
-            Inbox @if (pendingCount() > 0) { ({{ pendingCount() }}) }
+          <button type="button" [class.active]="mobileNavOpen()" (click)="mobileNavOpen.set(!mobileNavOpen())">
+            <conclave-icon name="menu" [size]="18" />
+            <span>Spaces</span>
+            @if (workingPersonal().length > 0) {
+              <span class="mobile-nav-dot" title="Working session active"></span>
+            }
           </button>
-          <button type="button" [class.active]="mobileTab() === 'spaces'" (click)="mobileTab.set('spaces')">Spaces</button>
-          <button type="button" [class.active]="mobileTab() === 'room'" (click)="mobileTab.set('room'); view() === 'inbox' && current() && selectSpace(current()!)">
-            Current
+          <button type="button" [class.active]="!mobileNavOpen() && (view() === 'space' || view() === 'task' || view() === 'new-room')"
+            (click)="openCurrentSpace()">
+            <conclave-icon name="spark" [size]="18" />
+            <span>Chat</span>
           </button>
-          <button type="button"
-            [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
-            (click)="theme.toggle()">
-            <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="16" />
+          <button type="button" [class.active]="!mobileNavOpen() && view() === 'inbox'" (click)="openInbox()">
+            <conclave-icon name="inbox" [size]="18" />
+            <span>Inbox</span>
+            @if (pendingCount() > 0) {
+              <span class="mobile-nav-badge">{{ pendingCount() > 9 ? "9+" : pendingCount() }}</span>
+            }
           </button>
+          @if (hasAdminRole()) {
+            <button type="button" [class.active]="!mobileNavOpen() && view() === 'admin'" (click)="openAdmin()">
+              <conclave-icon name="shield" [size]="18" />
+              <span>Admin</span>
+            </button>
+          } @else {
+            <button type="button" [class.active]="!mobileNavOpen() && view() === 'skills'" (click)="openSkills()">
+              <conclave-icon name="wand" [size]="18" />
+              <span>Skills</span>
+            </button>
+          }
         </nav>
         @if (reauthOverlay()) {
           <div class="overlay" role="dialog" aria-modal="true" aria-label="Session expired — sign in again">
@@ -651,7 +696,25 @@ export class AppComponent {
   >("space");
   protected readonly hasAdminRole = computed(() => Boolean((this.me()?.roles ?? []).length || this.me()?.is_compliance));
   protected readonly activeTaskId = signal<string | undefined>(undefined);
-  protected readonly mobileTab = signal<"room" | "inbox" | "spaces">("room");
+  protected readonly mobileNavOpen = signal(false);
+  protected readonly mobileViewTitle = computed(() => {
+    switch (this.view()) {
+      case "inbox":
+        return "Inbox";
+      case "skills":
+        return "Skills & prompts";
+      case "compliance":
+        return "Compliance";
+      case "admin":
+        return "Admin config";
+      case "new-room":
+        return "Start a room";
+      case "task":
+        return "Task detail";
+      default:
+        return "Conclave";
+    }
+  });
   protected readonly search = signal("");
   protected readonly pendingCount = signal(0);
   protected readonly navError = signal<string | undefined>(undefined);
@@ -1036,10 +1099,21 @@ export class AppComponent {
     return this.spaceView()?.confirmDiscardIfDirty() ?? true;
   }
 
+  protected openCurrentSpace() {
+    this.mobileNavOpen.set(false);
+    if (this.view() === "space") return;
+    const id = this.current() ?? this.personalSessions()[0]?.space_id;
+    if (id) {
+      this.selectSpace(id);
+    } else {
+      this.view.set("space");
+    }
+  }
+
   protected selectSpace(id: string) {
     if (this.view() === "space" && this.current() === id) {
       this.markSpaceSeen(id);
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
@@ -1047,47 +1121,47 @@ export class AppComponent {
     this.current.set(id);
     this.markSpaceSeen(id);
     this.view.set("space");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected openInbox() {
     if (this.view() === "inbox") {
-      this.mobileTab.set("inbox");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
     this.view.set("inbox");
-    this.mobileTab.set("inbox");
+    this.mobileNavOpen.set(false);
   }
 
   protected openSkills() {
     if (this.view() === "skills") {
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
     this.view.set("skills");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected openCompliance() {
     if (this.view() === "compliance") {
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
     this.view.set("compliance");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected openAdmin() {
     if (this.view() === "admin") {
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
     this.view.set("admin");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected refreshSpaces() {
@@ -1099,12 +1173,12 @@ export class AppComponent {
 
   protected openNewRoom() {
     if (this.view() === "new-room") {
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
       return;
     }
     if (!this.canLeaveActiveView()) return;
     this.view.set("new-room");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected closeNewRoom() {
@@ -1115,7 +1189,7 @@ export class AppComponent {
     if (!this.canLeaveActiveView()) return;
     this.activeTaskId.set(taskId);
     this.view.set("task");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected closeTask() {
@@ -1131,7 +1205,7 @@ export class AppComponent {
       await this.refresh();
       this.current.set(id);
       this.view.set("space");
-      this.mobileTab.set("room");
+      this.mobileNavOpen.set(false);
     } catch (err) {
       this.navError.set((err as Error).message);
     }
@@ -1148,7 +1222,7 @@ export class AppComponent {
     this.navError.set(undefined);
     this.current.set(pid);
     this.view.set("space");
-    this.mobileTab.set("room");
+    this.mobileNavOpen.set(false);
   }
 
   protected switchUser() {

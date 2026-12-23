@@ -55,7 +55,7 @@ const STAGE_PRESETS: Record<
   selector: "conclave-admin",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CitationDrawerComponent, DiffDrawerComponent, IconComponent, LineageModalComponent],
-  host: { class: "main", style: "padding: 24px 28px; overflow-y: auto" },
+  host: { class: "main page-pad" },
   template: `
     <div style="max-width: 1020px; width: 100%; display: flex; flex-direction: column; gap: 18px">
       <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
@@ -67,7 +67,7 @@ const STAGE_PRESETS: Record<
             Roles: {{ roleSummary() }} · every configuration change is versioned and WORM-audited
           </div>
         </div>
-        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <div class="tab-strip">
           <button class="btn small" type="button" [class.primary]="tab() === 'approvals'" (click)="tab.set('approvals')">
             Approval rules ({{ policies().length }})
           </button>
@@ -108,7 +108,7 @@ const STAGE_PRESETS: Record<
               Rule name
               <input [value]="polName()" (input)="polName.set($any($event.target).value)" placeholder="e.g. Dual-approve credit exports" />
             </label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+            <div class="form-grid-2">
               <label class="field">
                 Tool pattern
                 <input [value]="polTool()" (input)="polTool.set($any($event.target).value)" placeholder="sandbox.export or actions.*" />
@@ -123,7 +123,7 @@ const STAGE_PRESETS: Record<
                 </select>
               </label>
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+            <div class="form-grid-2">
               <label class="field">
                 Owner tier
                 <select class="field-select" [value]="polTier()" (change)="onPolTierChange($any($event.target).value)">
@@ -237,7 +237,7 @@ const STAGE_PRESETS: Record<
         @if (canCreatePlaybook()) {
         <section class="card" style="display: flex; flex-direction: column; gap: 12px">
           <h2 style="margin: 0; font-size: 16px; font-weight: 600">Create desk playbook / scheduled brief</h2>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px">
+          <div class="form-grid-4">
             <label class="field">
               Slug
               <input [value]="pbSlug()" (input)="pbSlug.set($any($event.target).value)" placeholder="morning-brief" />
@@ -303,7 +303,7 @@ const STAGE_PRESETS: Record<
           @let sc = scheduleFor(pb);
           <article class="card" style="display: flex; flex-direction: column; gap: 10px">
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
-              <div style="flex: 1; min-width: 260px">
+              <div style="flex: 1; min-width: 0">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
                   <b>/{{ pb.slug }}</b> — {{ pb.name }}
                   <span class="lbl">v{{ pb.version }}</span>
@@ -390,7 +390,7 @@ const STAGE_PRESETS: Record<
           <p class="lbl" style="margin: 0">
             Routes answers and multi-stage Adaptive Cards / Slack Block Kit approvals through Conclave's exact epoch, barrier, and flow-check guarantees. Personal workspaces cannot be bridged.
           </p>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px">
+          <div class="form-grid-3">
             <label class="field">
               Conclave space (division or private)
               <select class="field-select" [value]="brSpace()" (change)="brSpace.set($any($event.target).value)">
@@ -411,7 +411,7 @@ const STAGE_PRESETS: Record<
               <input [value]="brChannelId()" (input)="brChannelId.set($any($event.target).value)" placeholder="19:credit-desk@thread.tacv2 or C0123456" />
             </label>
           </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+          <div class="form-grid-2">
             <label class="field">
               External channel display name
               <input [value]="brChannelName()" (input)="brChannelName.set($any($event.target).value)" placeholder="#credit-desk-teams" />
@@ -530,7 +530,7 @@ const STAGE_PRESETS: Record<
         @if (canCreateDivSpace()) {
         <section class="card" style="display: flex; flex-direction: column; gap: 12px">
           <h2 style="margin: 0; font-size: 16px; font-weight: 600">Create division space</h2>
-          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px">
+          <div class="form-grid-3">
             <label class="field">
               Division
               <select class="field-select" [value]="newSpDiv()" (change)="newSpDiv.set($any($event.target).value)">
@@ -561,7 +561,7 @@ const STAGE_PRESETS: Record<
             <p class="lbl" style="margin: 0">
               Preview counts of affected members, running tasks, and permitted labels before rotating a division space's epoch.
             </p>
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px">
+            <div class="form-grid-3">
               <label class="field">
                 Division space
                 <select class="field-select" [value]="editSpId()" (change)="editSpId.set($any($event.target).value); admPreview.set(undefined)">
@@ -632,7 +632,7 @@ const STAGE_PRESETS: Record<
             </div>
           }
           @if (isPlatform()) {
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px">
+            <div class="form-grid-2" style="border-top: 1px solid var(--line); padding-top: 12px">
               <label class="field">
                 Model provider (live switch, no pod restart)
                 <select class="field-select" [value]="modelProvider()" (change)="onProviderChange($any($event.target).value)">
@@ -690,7 +690,7 @@ const STAGE_PRESETS: Record<
               </div>
               <form style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center" (submit)="saveOpenRouterKey($event)">
                 <input type="password" autocomplete="new-password"
-                  style="flex: 1; min-width: 240px; height: 32px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 10px; font: inherit; font-size: 12.5px; background: var(--card); color: var(--text)"
+                  style="flex: 1 1 200px; min-width: 0; height: 34px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 10px; font: inherit; font-size: 12.5px; background: var(--card); color: var(--text)"
                   [value]="openrouterKeyInput()" (input)="openrouterKeyInput.set($any($event.target).value)"
                   placeholder="sk-or-v1-…" aria-label="OpenRouter API key" />
                 <button class="btn primary small" type="submit" [disabled]="secretBusy() || openrouterKeyInput().trim().length < 8">
@@ -732,7 +732,7 @@ const STAGE_PRESETS: Record<
     }
     @if (inspectingCitation(); as cite) {
       <div class="overlay" (click)="inspectingCitation.set(undefined)">
-        <div (click)="$event.stopPropagation()" style="height: 90vh; display: flex">
+        <div class="citation-modal-shell" (click)="$event.stopPropagation()">
           <conclave-citation-drawer [target]="cite" (closed)="inspectingCitation.set(undefined)"
             (openLineage)="inspectingCitation.set(undefined); lineageMsgId.set($event)" />
         </div>

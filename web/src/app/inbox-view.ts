@@ -11,8 +11,7 @@ import { IconComponent, dateTime, time } from "./ui";
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CitationDrawerComponent, DiffDrawerComponent, IconComponent, LineageModalComponent],
   host: {
-    class: "main",
-    style: "padding: 24px 28px; overflow-y: auto",
+    class: "main page-pad",
     "(window:keydown.escape)": "onEscape($event)",
   },
   template: `
@@ -184,7 +183,7 @@ import { IconComponent, dateTime, time } from "./ui";
     }
     @if (inspecting(); as cite) {
       <div class="overlay" (click)="inspecting.set(undefined)">
-        <div (click)="$event.stopPropagation()" style="height: 90vh; display: flex">
+        <div class="citation-modal-shell" (click)="$event.stopPropagation()">
           <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
             (openLineage)="inspecting.set(undefined); lineageMsgId.set($event)" />
         </div>

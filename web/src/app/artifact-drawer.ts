@@ -115,7 +115,7 @@ function parseCsvRows(text: string): { headers: string[]; rows: string[][] } {
           }
         </div>
         <div style="display: flex; align-items: center; gap: 6px; flex: none">
-          <button hlmBtn variant="ghost" size="icon" type="button"
+          <button hlmBtn variant="ghost" size="icon" type="button" class="desktop-only-btn"
             [title]="expanded() ? 'Compact width' : 'Expand split pane'"
             [attr.aria-label]="expanded() ? 'Compact width' : 'Expand split pane'"
             (click)="expanded.set(!expanded())">

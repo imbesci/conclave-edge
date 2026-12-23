@@ -120,7 +120,10 @@ export type IconName =
   | "table"
   | "refresh"
   | "archive"
-  | "x";
+  | "x"
+  | "menu"
+  | "chevron-down"
+  | "info";
 
 @Component({
   selector: "conclave-icon",
@@ -162,6 +165,9 @@ export type IconName =
         @case ("refresh") { <svg:path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><svg:polyline points="21 3 21 8 16 8" /> }
         @case ("archive") { <svg:rect x="2" y="4" width="20" height="5" rx="1" /><svg:path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9" /><svg:path d="M10 13h4" /> }
         @case ("x") { <svg:path d="M18 6 6 18M6 6l12 12" /> }
+        @case ("menu") { <svg:line x1="4" y1="6" x2="20" y2="6" /><svg:line x1="4" y1="12" x2="20" y2="12" /><svg:line x1="4" y1="18" x2="20" y2="18" /> }
+        @case ("chevron-down") { <svg:polyline points="6 9 12 15 18 9" /> }
+        @case ("info") { <svg:circle cx="12" cy="12" r="9" /><svg:line x1="12" y1="16" x2="12" y2="12" /><svg:line x1="12" y1="8" x2="12.01" y2="8" /> }
       }
     </svg>
   `,
