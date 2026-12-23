@@ -39,6 +39,7 @@ spec:
             - { name: CONCLAVE_SESSION_URL, value: {{ .Values.core.sessionUrl | quote }} }
             - { name: CONCLAVE_POLICY_URL, value: {{ .Values.core.policyUrl | quote }} }
             - { name: CONCLAVE_AGENTS_URL, value: {{ .Values.agentsUrl | quote }} }
+            - { name: CONCLAVE_ARTIFACT_BASE, value: {{ .Values.artifacts.base | quote }} }
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
             - { name: PORT, value: "8080" }
@@ -50,7 +51,7 @@ spec:
             - { name: conclave-token, mountPath: /var/run/secrets/conclave, readOnly: true }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - { name: tmp, emptyDir: {} }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
         - name: conclave-token
           projected:
             sources:

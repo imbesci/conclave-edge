@@ -226,7 +226,7 @@ def stack():
         ).raise_for_status()
     core.post(
         f"{session.url}/v1/agent-definitions",
-        json={"role": "lead", "version": 1, "tools": ["store1.*", "actions.email_send"]},
+        json={"role": "lead", "version": 1, "tools": ["store1.*", "room_files.*", "actions.email_send"]},
     ).raise_for_status()
     return {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
 

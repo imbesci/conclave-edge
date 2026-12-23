@@ -17,19 +17,23 @@ import {
   type Approval,
   type Artifact,
   type ChannelBinding,
+  type FilePreview,
   live,
   type Message,
   type Person,
   type Space,
   type SpaceDetail,
+  type StreamDraft,
+  type StreamEvent,
+  type UploadedFile,
 } from "./api";
 import {
   CitationDrawerComponent,
   type CitationTarget,
 } from "./citation-drawer";
-import { MessageComponent, phaseOf, runState } from "./feed";
+import { LiveStreamCardComponent, MessageComponent, phaseOf, runState } from "./feed";
 import { LineageModalComponent } from "./lineage-modal";
-import { AvatarComponent, IconComponent, nameOf } from "./ui";
+import { AvatarComponent, formatBytes, IconComponent, nameOf } from "./ui";
 
 const SCOPE: Record<string, [string, string]> = {
   personal: [
@@ -90,11 +94,14 @@ export class TaskRowComponent {
     <h2>Files</h2>
     @for (f of files(); track f.artifact_id) {
       <div class="row">
-        <span style="overflow: hidden; text-overflow: ellipsis">{{ f.name }}</span>
-        <button class="btn small" type="button" (click)="download(f)">Download</button>
+        <button class="link-btn" type="button" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text)"
+          (click)="f.uploaded_by ? preview.emit(f.artifact_id) : download(f)" [title]="f.name">
+          {{ f.name }}
+        </button>
+        <button class="btn small" type="button" (click)="download(f)">↓</button>
       </div>
     } @empty {
-      <div class="empty">Files agents export appear here.</div>
+      <div class="empty">Drop PDF, Excel, or CSV files here, or export from agents.</div>
     }
     <h2>Sandbox</h2>
     <div style="font-size: 13px; color: var(--soft); padding: 0 10px; line-height: 1.6">
@@ -123,6 +130,7 @@ export class AsideComponent {
   readonly approvals = input<Approval[]>([]);
   readonly me = input.required<string>();
   readonly openTask = output<string>();
+  readonly preview = output<string>();
   protected readonly tasks = computed(() =>
     this.messages()
       .filter((m) => m.kind === "task")
@@ -160,13 +168,27 @@ export class AsideComponent {
     CitationDrawerComponent,
     IconComponent,
     LineageModalComponent,
+    LiveStreamCardComponent,
     MessageComponent,
     AsideComponent,
   ],
   host: { style: "display: contents" },
   template: `
     @if (space(); as s) {
-      <main class="main">
+      <main class="main drop-host"
+        (dragenter)="onDragEnter($event)"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave($event)"
+        (drop)="onDrop($event)">
+        @if (dragActive()) {
+          <div class="drop-overlay" aria-live="polite">
+            <div class="drop-box">
+              <conclave-icon name="upload" color="#2F5BD3" [size]="28" />
+              <b>Drop files to share with {{ s.kind === "personal" ? "your workspace" : s.name }}</b>
+              <span class="lbl">PDF, Excel (.xlsx), CSV, Markdown, TXT, or JSON · up to 15 MB</span>
+            </div>
+          </div>
+        }
         <header class="head">
           <div>
             <h1>{{ s.kind === "personal" ? "My workspace" : (s.kind === "division" ? "# " + s.name : s.name) }}</h1>
@@ -216,33 +238,104 @@ export class AsideComponent {
             <conclave-message [m]="m" [people]="s.people" [me]="me()" [approvals]="approvals()" [files]="files()"
               [spaceKind]="s.kind" (openTask)="openTask.emit($event)" (share)="openShare($event)"
               (openThread)="openThread($event)" (openLineage)="lineageMsgId.set($event)"
-              (inspectCitation)="openCitation($event)" (rerun)="rerunQuestion($event)" />
+              (inspectCitation)="openCitation($event)" (previewFile)="openFilePreview($event)"
+              (rerun)="rerunQuestion($event)" />
           } @empty {
-            <div class="empty">
-              {{ s.kind === "personal" ? "Ask your personal agent anything." : "Nothing here yet. Ask @lead something, or say hello." }}
-            </div>
+            @if (!activeStreams().length) {
+              <div class="empty">
+                {{ s.kind === "personal" ? "Ask your personal agent anything, or drop a PDF/Excel file here." : "Nothing here yet. Ask @lead something, drop a file, or say hello." }}
+              </div>
+            }
+          }
+          @for (st of activeStreams(); track st.task_id) {
+            <conclave-stream-card [draft]="st" (openTask)="openTask.emit($event)" />
           }
         </section>
         <div class="composer">
+          @if (pendingFiles().length || uploading()) {
+            <div class="chips" style="margin-bottom: 8px">
+              @for (pf of pendingFiles(); track pf.artifact_id) {
+                <span class="chip" style="background: var(--accent-bg); border-color: var(--accent-line)">
+                  <conclave-icon name="file" [size]="13" color="#1E3F9E" />
+                  <span>{{ pf.name }}</span>
+                  @if (pf.page_count) { <span class="lbl">· {{ pf.page_count }}{{ pf.kind === 'xlsx' ? 'sh' : 'p' }}</span> }
+                  <button type="button" class="link-btn" style="margin-left: 2px; color: var(--soft)"
+                    aria-label="Remove attachment" (click)="removePendingFile(pf.artifact_id)">×</button>
+                </span>
+              }
+              @if (uploading()) {
+                <span class="chip"><span class="dot running"></span> Uploading &amp; indexing…</span>
+              }
+            </div>
+          }
           <form (submit)="send($event, s.kind === 'personal')">
+            <input #fileInput type="file" multiple accept=".pdf,.xlsx,.csv,.md,.txt,.json" style="display: none"
+              (change)="onFilePicked($event)" />
+            <button class="btn small icon-btn" type="button" title="Attach PDF, Excel, CSV, or Markdown"
+              aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
+              <conclave-icon name="paperclip" [size]="16" />
+            </button>
             <label class="sr-only" for="msg">Message</label>
-            <input id="msg" [value]="draft()" (input)="draft.set($any($event.target).value)"
-              [placeholder]="s.kind === 'personal' ? 'Ask your personal agent' : 'Message ' + s.name + ' · type @lead to ask the agents'" />
+            <textarea id="msg" rows="1" class="composer-area"
+              [value]="draft()"
+              (input)="onDraftInput($event)"
+              (keydown)="onComposerKeydown($event, s.kind === 'personal')"
+              (paste)="onComposerPaste($event)"
+              [placeholder]="s.kind === 'personal' ? 'Ask your personal agent · drop or paste PDF/Excel files' : 'Message ' + s.name + ' · type @lead or drop PDF/Excel files'"></textarea>
             @if (s.kind !== "personal") {
-              <button class="btn" type="button" (click)="send($event, true)">Ask &#64;lead</button>
+              <button class="btn" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
             }
-            <button class="btn primary" type="submit">Send</button>
+            <button class="btn primary" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
           </form>
           @if (error()) {
             <p class="error">{{ error() }}</p>
           }
-          <p class="lbl" style="margin-top: 6px">Signed in as {{ myName() }}</p>
+          <p class="lbl" style="margin-top: 6px">Signed in as {{ myName() }} · Enter to send · Shift+Enter for new line</p>
         </div>
       </main>
 
       @if (inspecting(); as cite) {
         <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
           (openLineage)="inspecting.set(undefined); lineageMsgId.set($event)" />
+      } @else if (previewingFileId()) {
+        <aside class="drawer" role="dialog" aria-label="Uploaded file preview" style="width: 460px; max-width: 92vw">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+            <h2 style="margin: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px">
+              <conclave-icon name="file" color="#2F5BD3" />Room file
+            </h2>
+            <button class="btn small" type="button" aria-label="Close" (click)="closeFilePreview()">×</button>
+          </div>
+          @if (filePreviewError()) {
+            <div class="alert-box">{{ filePreviewError() }}</div>
+          } @else if (filePreview(); as fp) {
+            <div class="card" style="padding: 14px; display: flex; flex-direction: column; gap: 8px">
+              <div style="font-size: 15px; font-weight: 600">{{ fp.name }}</div>
+              <div class="lbl">
+                {{ fp.kind.toUpperCase() }}
+                @if (fp.page_count) { · {{ fp.page_count }} {{ fp.kind === 'xlsx' ? 'sheets' : 'pages' }} }
+                @if (fp.size_bytes) { · {{ fmtBytes(fp.size_bytes) }} }
+                · epoch {{ fp.epoch }}
+              </div>
+              <div>
+                <button class="btn small" type="button" (click)="downloadPreview(fp)">↓ Download original</button>
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px">
+              @for (ch of fp.chunks; track ch.chunk_id) {
+                <div class="card" style="padding: 12px">
+                  <div class="lbl" style="font-weight: 600; margin-bottom: 6px">
+                    {{ ch.heading || (ch.page ? 'Page ' + ch.page : 'Section ' + (ch.ord + 1)) }}
+                  </div>
+                  <div style="font-size: 13px; line-height: 1.55; white-space: pre-wrap; max-height: 240px; overflow-y: auto">{{ ch.text }}</div>
+                </div>
+              } @empty {
+                <div class="empty">No text passages extracted (download original or analyze via sandbox).</div>
+              }
+            </div>
+          } @else {
+            <div class="lbl">Loading file preview…</div>
+          }
+        </aside>
       } @else if (sharing(); as msg) {
         <aside class="drawer" role="dialog" aria-label="Share to a room">
           <div style="display: flex; justify-content: space-between; align-items: center">
@@ -353,7 +446,7 @@ export class AsideComponent {
           </form>
         </aside>
       } @else {
-        <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [approvals]="approvals()" [me]="me()" (openTask)="openTask.emit($event)" />
+        <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [approvals]="approvals()" [me]="me()" (openTask)="openTask.emit($event)" (preview)="openFilePreview($event)" />
       }
 
       @if (inviting()) {
@@ -449,6 +542,28 @@ export class SpaceViewComponent {
   protected readonly draft = signal("");
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly inspecting = signal<CitationTarget | undefined>(undefined);
+  protected readonly fmtBytes = formatBytes;
+
+  // Live streaming state (task_id -> ephemeral streaming draft)
+  protected readonly streamMap = signal<Record<string, StreamDraft>>({});
+  protected readonly activeStreams = computed(() => {
+    const deliveredTasks = new Set(
+      this.messages()
+        .filter((m) => m.kind === "agent" && m.task_id)
+        .map((m) => m.task_id!),
+    );
+    return Object.values(this.streamMap()).filter((d) => !deliveredTasks.has(d.task_id));
+  });
+
+  // Upload & preview state
+  protected readonly pendingFiles = signal<UploadedFile[]>([]);
+  protected readonly uploading = signal(false);
+  protected readonly sending = signal(false);
+  protected readonly dragActive = signal(false);
+  private dragDepth = 0;
+  protected readonly previewingFileId = signal<string | undefined>(undefined);
+  protected readonly filePreview = signal<FilePreview | undefined>(undefined);
+  protected readonly filePreviewError = signal<string | undefined>(undefined);
 
   // Share drawer state
   protected readonly sharing = signal<Message | undefined>(undefined);
@@ -523,31 +638,75 @@ export class SpaceViewComponent {
         this.messages.set([]);
         this.space.set(undefined);
         this.bindings.set([]);
+        this.streamMap.set({});
+        this.pendingFiles.set([]);
         this.inspecting.set(undefined);
+        this.previewingFileId.set(undefined);
+        this.filePreview.set(undefined);
         this.sharing.set(undefined);
         this.threadRoot.set(undefined);
         this.load().catch(() => this.left.emit());
       });
-      onCleanup(
-        live(id, (u) => {
-          this.approvals.set(u.approvals);
-          if (!u.messages.length) return;
-          this.messages.update((old) => {
-            const byId = new Map(old.map((m) => [m.message_id, m]));
-            for (const m of u.messages) byId.set(m.message_id, m);
-            return [...byId.values()].sort((a, b) =>
-              a.created_at.localeCompare(b.created_at),
-            );
+      const stopLive = live(id, (u) => {
+        if (u.reconnected) {
+          // Reset client drafts on WS reconnect so stale cards vanish; active tasks re-populate via SSE snapshots (M9).
+          this.streamMap.set({});
+        }
+        if (u.stream) this.applyStreamEvent(u.stream);
+        if (u.approvals) this.approvals.set(u.approvals);
+        if (u.files) this.files.set(u.files);
+        if (!u.messages?.length) return;
+        this.messages.update((old) => {
+          const byId = new Map(old.map((m) => [m.message_id, m]));
+          for (const m of u.messages!) byId.set(m.message_id, m);
+          return [...byId.values()].sort((a, b) =>
+            a.created_at.localeCompare(b.created_at),
+          );
+        });
+        // Clear any streaming draft whose finalized agent message just arrived.
+        const finishedIds = u.messages
+          .filter((m) => m.kind === "agent" && m.task_id)
+          .map((m) => m.task_id!);
+        if (finishedIds.length) {
+          this.streamMap.update((cur) => {
+            const next = { ...cur };
+            for (const tid of finishedIds) delete next[tid];
+            return next;
           });
-          if (u.messages.some((m) => m.kind === "agent" || m.kind === "event"))
-            void this.load();
-        }),
-      );
+        }
+        if (u.messages.some((m) => m.kind === "agent" || m.kind === "event"))
+          void this.load();
+      });
+      // Expire idle client drafts after 90s so cancelled/disconnected runs never stick on screen (M9).
+      const staleSweep = window.setInterval(() => {
+        const cutoff = Date.now() - 90_000;
+        this.streamMap.update((cur) => {
+          let changed = false;
+          const next: Record<string, StreamDraft> = {};
+          for (const [k, d] of Object.entries(cur)) {
+            if ((d.updatedAt ?? Date.now()) >= cutoff) next[k] = d;
+            else changed = true;
+          }
+          return changed ? next : cur;
+        });
+      }, 15_000);
+      onCleanup(() => {
+        window.clearInterval(staleSweep);
+        stopLive();
+      });
     });
     effect(() => {
       this.messages().length;
+      const streams = this.activeStreams();
+      const streamChars = streams.reduce((n, s) => n + s.text.length + s.activities.length, 0);
+      void streamChars;
       const el = this.feed()?.nativeElement;
-      if (el) setTimeout(() => el.scrollTo({ top: el.scrollHeight }));
+      if (el) {
+        const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+        if (nearBottom || this.messages().length <= 3) {
+          setTimeout(() => el.scrollTo({ top: el.scrollHeight }));
+        }
+      }
     });
     effect((onCleanup) => {
       if (!this.inviting()) return;
@@ -586,19 +745,208 @@ export class SpaceViewComponent {
     void api.leave(this.spaceId()).then(() => this.left.emit());
   }
 
-  protected async send(e: Event, ask: boolean) {
+  private applyStreamEvent(ev: StreamEvent) {
+    const tid = ev.task_id;
+    if (!tid) return;
+    if (ev.kind === "clear") {
+      this.streamMap.update((cur) => {
+        if (!(tid in cur)) return cur;
+        const next = { ...cur };
+        delete next[tid];
+        return next;
+      });
+      return;
+    }
+    this.streamMap.update((cur) => {
+      const prev: StreamDraft = cur[tid] ?? {
+        task_id: tid,
+        role: ev.role || "lead",
+        text: "",
+        thinking: "",
+        activities: [],
+        seq: 0,
+        updatedAt: Date.now(),
+      };
+      const seq = ev.seq ?? 0;
+      // Drop duplicate or out-of-order token/thinking frames (seq <= prev.seq) so deltas never double (H2).
+      if ((ev.kind === "token" || ev.kind === "thinking") && seq && seq <= prev.seq) {
+        return cur;
+      }
+      if (seq && seq < prev.seq && ev.kind !== "snapshot") return cur;
+      const next: StreamDraft = {
+        ...prev,
+        role: ev.role || prev.role,
+        seq: Math.max(prev.seq, seq),
+        updatedAt: Date.now(),
+        activities: [...prev.activities],
+      };
+      if (ev.kind === "snapshot") {
+        next.text = ev.text ?? prev.text;
+        next.thinking = ev.thinking ?? prev.thinking;
+        if (ev.activities) next.activities = [...ev.activities];
+      } else if (ev.kind === "token") {
+        if (typeof ev.text === "string") next.text = ev.text;
+        else if (typeof ev.delta === "string") next.text = ev.reset ? ev.delta : prev.text + ev.delta;
+      } else if (ev.kind === "thinking") {
+        if (typeof ev.thinking === "string") next.thinking = ev.thinking;
+        else if (typeof ev.delta === "string") next.thinking = ev.reset ? ev.delta : prev.thinking + ev.delta;
+      } else if (ev.kind === "activity") {
+        const sid = ev.step_id || ev.tool || String(next.activities.length);
+        const item = {
+          step_id: sid,
+          tool: ev.tool || "",
+          label: ev.label || ev.tool || "",
+          role: ev.role || next.role,
+          status: ev.status || "running",
+        };
+        const idx = next.activities.findIndex((a) => a.step_id === sid);
+        if (idx >= 0) next.activities[idx] = item;
+        else next.activities.push(item);
+      }
+      return { ...cur, [tid]: next };
+    });
+  }
+
+  protected onDraftInput(e: Event) {
+    const el = e.target as HTMLTextAreaElement;
+    this.draft.set(el.value);
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }
+
+  protected onComposerKeydown(e: KeyboardEvent, personal: boolean) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void this.send(e, personal);
+    }
+  }
+
+  protected onComposerPaste(e: ClipboardEvent) {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (files.length) {
+      e.preventDefault();
+      void this.uploadFiles(files, false);
+    }
+  }
+
+  protected onDragEnter(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes("Files")) return;
     e.preventDefault();
-    const text = this.draft().trim();
-    if (!text) return;
+    this.dragDepth++;
+    this.dragActive.set(true);
+  }
+
+  protected onDragOver(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  }
+
+  protected onDragLeave(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    this.dragDepth = Math.max(0, this.dragDepth - 1);
+    if (this.dragDepth === 0) this.dragActive.set(false);
+  }
+
+  protected onDrop(e: DragEvent) {
+    e.preventDefault();
+    this.dragDepth = 0;
+    this.dragActive.set(false);
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length) {
+      // Dropping onto the room shares files into the feed AND stages them as attachments if the user wants to ask @lead.
+      void this.uploadFiles(files, true);
+    }
+  }
+
+  protected onFilePicked(e: Event) {
+    const inp = e.target as HTMLInputElement;
+    const files = Array.from(inp.files ?? []);
+    inp.value = "";
+    if (files.length) void this.uploadFiles(files, false);
+  }
+
+  protected removePendingFile(artifactId: string) {
+    this.pendingFiles.update((list) => list.filter((f) => f.artifact_id !== artifactId));
+  }
+
+  private async uploadFiles(files: File[], postDirectly: boolean) {
     this.error.set(undefined);
+    const skipped = Math.max(0, files.length - 5);
+    this.uploading.set(true);
     try {
-      const mention = /^@(conclave|lead)\b\s*/i;
-      if (ask || mention.test(text))
-        await api.startRun(this.spaceId(), text.replace(mention, ""));
-      else await api.post(this.spaceId(), text);
-      this.draft.set("");
+      for (const f of files.slice(0, 5)) {
+        const uploaded = await api.uploadFile(this.spaceId(), f, { postMessage: postDirectly });
+        if (!postDirectly) {
+          this.pendingFiles.update((list) => [...list, uploaded]);
+        }
+      }
+      await this.load();
+      if (skipped > 0) {
+        this.error.set(`Uploaded the first 5 files (${skipped} extra ${skipped === 1 ? "file was" : "files were"} skipped).`);
+      }
     } catch (err) {
       this.error.set((err as Error).message);
+    } finally {
+      this.uploading.set(false);
+    }
+  }
+
+  protected async openFilePreview(artifactId: string) {
+    this.inspecting.set(undefined);
+    this.sharing.set(undefined);
+    this.threadRoot.set(undefined);
+    this.previewingFileId.set(artifactId);
+    this.filePreview.set(undefined);
+    this.filePreviewError.set(undefined);
+    try {
+      const fp = await api.previewFile(this.spaceId(), artifactId);
+      if (this.previewingFileId() === artifactId) this.filePreview.set(fp);
+    } catch (err) {
+      if (this.previewingFileId() === artifactId) {
+        this.filePreviewError.set((err as Error).message || "Could not load file preview.");
+      }
+    }
+  }
+
+  protected closeFilePreview() {
+    this.previewingFileId.set(undefined);
+    this.filePreview.set(undefined);
+    this.filePreviewError.set(undefined);
+  }
+
+  protected downloadPreview(fp: FilePreview) {
+    void api.download({ artifact_id: fp.artifact_id, name: fp.name }).catch(() => undefined);
+  }
+
+  protected async send(e: Event, ask: boolean) {
+    e.preventDefault();
+    if (this.sending()) return;
+    const text = this.draft().trim();
+    const staged = this.pendingFiles();
+    if (!text && !staged.length) return;
+    this.sending.set(true);
+    this.error.set(undefined);
+    const attIds = staged.map((f) => f.artifact_id);
+    const sentSet = new Set(attIds);
+    try {
+      const mention = /^@(conclave|lead)\b\s*/i;
+      const effectiveText = text || `Analyze ${staged.map((f) => f.name).join(", ")}`;
+      if (ask || mention.test(effectiveText) || attIds.length > 0) {
+        await api.startRun(this.spaceId(), effectiveText.replace(mention, ""), undefined, attIds);
+      } else {
+        await api.post(this.spaceId(), effectiveText);
+      }
+      this.draft.set("");
+      // Only remove the files that were actually sent, preserving any uploaded mid-request (L3).
+      if (sentSet.size > 0) {
+        this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+      }
+    } catch (err) {
+      this.error.set((err as Error).message);
+    } finally {
+      this.sending.set(false);
     }
   }
 
@@ -607,6 +955,7 @@ export class SpaceViewComponent {
   }
 
   protected openCitation(target: CitationTarget) {
+    this.previewingFileId.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(undefined);
     this.inspecting.set(target);

@@ -13,14 +13,83 @@ import os
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote, urlparse
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+import httpx
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .auth import auth, current_user, ws_user
-from .clients import Services, Upstream, read_artifact
+from .clients import Services, Upstream, delete_artifact, read_artifact, write_artifact
+from .uploads import MAX_UPLOAD_BYTES, parse_upload
+
+_UPLOAD_PATH_RE = re.compile(r"^/api/spaces/[^/]+/files$")
+_MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
+
+
+class _UploadSizeLimitMiddleware:
+    """Reject oversized file uploads before Starlette/python-multipart spools them to /tmp (M6)."""
+
+    def __init__(self, asgi_app) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope.get("method") != "POST" or not _UPLOAD_PATH_RE.match(scope.get("path", "")):
+            await self.app(scope, receive, send)
+            return
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        cl = headers.get(b"content-length")
+        if cl is not None:
+            try:
+                if int(cl) > _MAX_UPLOAD_HTTP_BYTES:
+                    resp = JSONResponse(
+                        {"detail": f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+                        status_code=413,
+                    )
+                    await resp(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+
+        received = 0
+        exceeded = False
+
+        async def _limited_receive():
+            nonlocal received, exceeded
+            msg = await receive()
+            if msg.get("type") == "http.request":
+                received += len(msg.get("body", b""))
+                if received > _MAX_UPLOAD_HTTP_BYTES:
+                    exceeded = True
+                    raise _UploadTooLargeError()
+            return msg
+
+        try:
+            await self.app(scope, _limited_receive, send)
+        except _UploadTooLargeError:
+            if exceeded:
+                resp = JSONResponse(
+                    {"detail": f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+                    status_code=413,
+                )
+                await resp(scope, receive, send)
+
+
+class _UploadTooLargeError(Exception):
+    pass
 
 
 @asynccontextmanager
@@ -31,6 +100,7 @@ async def _lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)
+app.add_middleware(_UploadSizeLimitMiddleware)
 svc = Services()
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
@@ -222,7 +292,7 @@ def _ws_origin_ok(ws: WebSocket) -> bool:
 
 @app.websocket("/api/spaces/{space_id}/live")
 async def live(ws: WebSocket, space_id: str) -> None:
-    """New messages and my pending approvals, pushed as they appear. Core is polled per viewer, so filtering holds."""
+    """Real-time room stream: sub-50ms token & tool-activity deltas plus immediate message/file/approval updates."""
     if not _ws_origin_ok(ws):
         await ws.close(code=4403)
         return
@@ -235,36 +305,152 @@ async def live(ws: WebSocket, space_id: str) -> None:
     await ws.accept()
     seen: dict[str, int] = {}
     approvals: set[str] = set()
+    files_sig: tuple[str, ...] = ()
     interval = float(os.environ.get("CONCLAVE_LIVE_INTERVAL", "1.0"))
-    try:
-        while True:
+    send_lock = asyncio.Lock()
+    wake = asyncio.Event()
+    stop_flag = asyncio.Event()
+
+    async def send_safe(payload: dict) -> bool:
+        async with send_lock:
             try:
-                msgs = await svc.core(
-                    "GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}
-                )
-            except Upstream:
-                await ws.close(code=4403)  # no longer a member
-                return
-            fresh = [m for m in msgs if seen.get(m["message_id"]) != m.get("reply_count", 0)]
-            for m in fresh:
-                seen[m["message_id"]] = m.get("reply_count", 0)
+                await ws.send_json(payload)
+                return True
+            except (WebSocketDisconnect, RuntimeError):
+                stop_flag.set()
+                return False
+
+    async def sync_snapshot(*, force_files: bool = False) -> bool:
+        nonlocal approvals, files_sig
+        try:
+            msgs = await svc.core(
+                "GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}
+            )
             mine = await svc.core("GET", "/v1/approvals", params={"principal_id": user})
-            pending = {a["approval_id"] for a in mine}
-            if fresh or pending != approvals:
-                approvals = pending
-                await ws.send_json({"messages": fresh, "approvals": mine})
-            await asyncio.sleep(interval)
-    except WebSocketDisconnect:
-        return
+            arts = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user})
+        except Upstream:
+            stop_flag.set()
+            try:
+                await ws.close(code=4403)
+            except RuntimeError:
+                pass
+            return False
+        fresh = [m for m in msgs if seen.get(m["message_id"]) != m.get("reply_count", 0)]
+        for m in fresh:
+            seen[m["message_id"]] = m.get("reply_count", 0)
+        pending = {a["approval_id"] for a in mine}
+        cur_files = tuple(a["artifact_id"] for a in arts)
+        if fresh or pending != approvals or cur_files != files_sig or force_files:
+            approvals = pending
+            files_sig = cur_files
+            return await send_safe({"messages": fresh, "approvals": mine, "files": arts})
+        return True
+
+    async def sse_relay() -> None:
+        try:
+            while not stop_flag.is_set():
+                try:
+                    async for ev in svc.core_sse(f"/v1/spaces/{space_id}/live-stream", params={"viewer": user}):
+                        if stop_flag.is_set():
+                            return
+                        etype = ev.get("type")
+                        if etype == "revoked":
+                            stop_flag.set()
+                            try:
+                                await ws.close(code=4403)
+                            except RuntimeError:
+                                pass
+                            return
+                        if etype == "stream":
+                            if not await send_safe({"stream": ev}):
+                                return
+                        elif etype == "space_event":
+                            wake.set()
+                except Upstream as exc:
+                    if exc.status in (403, 404):
+                        stop_flag.set()
+                        try:
+                            await ws.close(code=4403)
+                        except RuntimeError:
+                            pass
+                        return
+                    await asyncio.sleep(0.5)
+                except (httpx.HTTPError, OSError, RuntimeError):
+                    if stop_flag.is_set():
+                        return
+                    await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            return
+
+    async def sync_loop() -> None:
+        try:
+            if not await sync_snapshot():
+                return
+            while not stop_flag.is_set():
+                try:
+                    await asyncio.wait_for(wake.wait(), timeout=max(interval, 0.25))
+                    wake.clear()
+                except TimeoutError:
+                    pass
+                if stop_flag.is_set():
+                    return
+                if not await sync_snapshot():
+                    return
+        except asyncio.CancelledError:
+            return
+
+    relay_task = asyncio.create_task(sse_relay())
+    sync_task = asyncio.create_task(sync_loop())
+    stop_waiter = asyncio.create_task(stop_flag.wait())
+    recv_task: asyncio.Task | None = None
+    try:
+        while not stop_flag.is_set():
+            recv_task = asyncio.create_task(ws.receive())
+            done, _ = await asyncio.wait({recv_task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED)
+            if recv_task in done:
+                if recv_task.cancelled():
+                    break
+                exc = recv_task.exception()
+                if exc is not None:
+                    if isinstance(exc, (WebSocketDisconnect, asyncio.CancelledError, RuntimeError)):
+                        break
+                    raise exc
+                msg = recv_task.result()
+                recv_task = None
+                if msg.get("type") == "websocket.disconnect":
+                    break
+            else:
+                recv_task.cancel()
+                await asyncio.gather(recv_task, return_exceptions=True)
+                recv_task = None
+                break
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        pass
+    finally:
+        stop_flag.set()
+        wake.set()
+        tasks: list[asyncio.Task] = [relay_task, sync_task, stop_waiter]
+        if recv_task is not None and not recv_task.done():
+            tasks.append(recv_task)
+        for t in tasks:
+            t.cancel()
+        try:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        except asyncio.CancelledError:
+            pass
 
 
 # ---------------------------------------------------------------- runs
+
+
+ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
 
 
 class RunIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=8000)
     role: str = "lead"
     thread_root_id: str | None = None
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
 
 
 @app.post("/api/spaces/{space_id}/runs", status_code=201)
@@ -275,14 +461,43 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
         msgs = await svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 200})
         if not any(m["message_id"] == body.thread_root_id for m in msgs):
             raise HTTPException(404, "unknown thread")
-    run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": body.prompt, "role": body.role}
+    attached: list[dict] = []
+    for aid in body.artifact_ids:
+        try:
+            art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
+        except Upstream as exc:
+            raise HTTPException(404, "unknown attached file") from exc
+        if art["space_id"] != space_id:
+            raise HTTPException(404, "unknown attached file")
+        attached.append(
+            {
+                "artifact_id": art["artifact_id"],
+                "name": art["name"],
+                "kind": art["kind"],
+                "size_bytes": art.get("size_bytes"),
+                "page_count": art.get("page_count"),
+            }
+        )
+    effective_prompt = body.prompt
+    if attached:
+        desc = ", ".join(
+            f"{a['name']} (artifact_id={a['artifact_id']}, kind={a['kind']}"
+            + (f", pages={a['page_count']}" if a.get("page_count") else "")
+            + ")"
+            for a in attached
+        )
+        effective_prompt = f"{body.prompt}\n\n[Attached room files: {desc}]"
+    run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": body.role}
     if body.thread_root_id:
         run_payload["thread_root_id"] = body.thread_root_id
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
+    msg_body: dict = {"prompt": body.prompt, "role": body.role}
+    if attached:
+        msg_body["attachments"] = attached
     msg_payload: dict = {
         "author": user,
         "kind": "task",
-        "body": {"prompt": body.prompt, "role": body.role},
+        "body": msg_body,
         "task_id": run["task_id"],
     }
     if body.thread_root_id:
@@ -413,6 +628,61 @@ async def decide(approval_id: str, body: DecisionIn, user: str = Depends(current
 async def artifacts(space_id: str, user: str = Depends(current_user)) -> list[dict]:
     await _space_for(space_id, user)
     return await svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user})
+
+
+@app.post("/api/spaces/{space_id}/files", status_code=201)
+async def upload_file(
+    space_id: str,
+    file: Annotated[UploadFile, File(...)],
+    post_message: Annotated[bool, Form()] = True,
+    caption: Annotated[str | None, Form()] = None,
+    user: str = Depends(current_user),
+) -> dict:
+    """Upload a PDF, Excel (.xlsx), CSV, Markdown, text, or JSON file directly into a room."""
+    sp = await _space_for(space_id, user)
+    buf = bytearray()
+    while True:
+        chunk = await file.read(262_144)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+    data = bytes(buf)
+    try:
+        parsed = await asyncio.to_thread(parse_upload, file.filename or "upload", data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    uri = await write_artifact(space_id, int(sp["current_epoch"]), parsed.name, data)
+    try:
+        return await svc.core(
+            "POST",
+            f"/v1/spaces/{space_id}/uploads",
+            json={
+                "uploaded_by": user,
+                "uri": uri,
+                "name": parsed.name,
+                "kind": parsed.kind,
+                "size_bytes": len(data),
+                "page_count": parsed.page_count,
+                "meta": parsed.meta,
+                "chunks": parsed.chunks,
+                "post_message": post_message,
+                "caption": caption,
+            },
+        )
+    except BaseException:
+        # Clean up stored object if core rejects registration (e.g. 403) so no orphan remains (L7).
+        await delete_artifact(uri)
+        raise
+
+
+@app.get("/api/spaces/{space_id}/files/{artifact_id}/preview")
+async def preview_uploaded_file(
+    space_id: str, artifact_id: str, user: str = Depends(current_user)
+) -> dict:
+    await _space_for(space_id, user)
+    return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}", params={"viewer": user})
 
 
 @app.get("/api/artifacts/{artifact_id}")
@@ -564,7 +834,7 @@ async def lineage(
     return await svc.core("GET", "/v1/lineage", params=params)
 
 
-_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "crm", "sandbox"})
+_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "crm", "sandbox"})
 
 
 @app.get("/api/citations")

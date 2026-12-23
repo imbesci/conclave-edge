@@ -88,11 +88,16 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
               <div class="lbl">Matched query: <span class="mono">{{ c.evidence["query"] }}</span></div>
             }
             @if (
+              c.evidence["heading"] ||
               c.evidence["page"] !== undefined ||
               c.evidence["passage"] !== undefined ||
               c.evidence["score"] !== undefined
             ) {
               <div class="lbl">
+                @if (c.evidence["heading"]) {
+                  <b>{{ c.evidence["heading"] }}</b>
+                  @if (c.evidence["page"] !== undefined || c.evidence["passage"] !== undefined || c.evidence["score"] !== undefined) { · }
+                }
                 @if (c.evidence["page"] !== undefined) {
                   Page {{ c.evidence["page"] }}
                   @if (c.evidence["passage"] !== undefined || c.evidence["score"] !== undefined) { · }

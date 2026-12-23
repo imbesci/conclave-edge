@@ -717,3 +717,275 @@ def test_citations_and_channel_bridge_webhook_flow(client, stack):
         assert ask_res.json()["run"]["task_id"].startswith("t_")
     finally:
         client.delete(f"/api/channel-bindings/{binding['binding_id']}", headers=as_("ben")).raise_for_status()
+
+
+def _minimal_pdf(pages: list[str]) -> bytes:
+    """Build a valid multi-page PDF 1.4 with WinAnsi text for upload tests."""
+    objs: list[bytes] = []
+    kids = []
+    page_ids = []
+    for text in pages:
+        esc = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        stream = f"BT /F1 12 Tf 72 720 Td ({esc}) Tj ET\n".encode("latin-1")
+        content_id = 4 + len(objs)
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream")
+        page_id = 4 + len(objs)
+        page_ids.append(page_id)
+        kids.append(f"{page_id} 0 R")
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>".encode()
+        )
+    all_objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Count {len(page_ids)} /Kids [{' '.join(kids)}] >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        *objs,
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for i, obj in enumerate(all_objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(all_objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offs[1:]:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(all_objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def _minimal_xlsx() -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/workbook.xml",
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Valuation" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "xl/sharedStrings.xml",
+            '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<si><t>Issuer</t></si><si><t>Northwind</t></si></sst>",
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>215</v></c></row>'
+            '<row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2"><f>SUM(B1:B1)</f><v>215</v></c></row>'
+            "</sheetData></worksheet>",
+        )
+    return buf.getvalue()
+
+
+def test_in_room_file_upload_security_preview_epoch_isolation_and_live_stream(client, stack):
+    import io
+    import zipfile
+
+    core = stack["core"]
+    s = stack["session"]
+    room = client.post("/api/spaces", json={"name": "Upload & Stream Room", "members": ["ben"]}, headers=as_("ana")).json()["space_id"]
+
+    # 1. Valid 2-page PDF upload + XLSX upload + preview + download
+    pdf_bytes = _minimal_pdf(["Page 1 Northwind Covenant EBITDA 215M", "Page 2 Senior Notes Refinancing 2029"])
+    up_pdf = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("cim-deck.pdf", pdf_bytes, "application/pdf")},
+        data={"post_message": "true", "caption": "Uploaded CIM"},
+        headers=as_("ana"),
+    )
+    assert up_pdf.status_code == 201, up_pdf.text
+    pdf_art = up_pdf.json()
+    assert pdf_art["page_count"] == 2 and pdf_art["chunk_count"] == 2 and pdf_art["message_id"]
+
+    prev = client.get(f"/api/spaces/{room}/files/{pdf_art['artifact_id']}/preview", headers=as_("ben"))
+    assert prev.status_code == 200, prev.text
+    assert [c["page"] for c in prev.json()["chunks"]] == [1, 2]
+    assert "Covenant EBITDA 215M" in prev.json()["chunks"][0]["text"]
+    assert client.get(f"/api/artifacts/{pdf_art['artifact_id']}", headers=as_("ben")).content == pdf_bytes
+
+    up_xlsx = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("model.xlsx", _minimal_xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"post_message": "false"},
+        headers=as_("ben"),
+    )
+    assert up_xlsx.status_code == 201, up_xlsx.text
+    xlsx_prev = client.get(f"/api/spaces/{room}/files/{up_xlsx.json()['artifact_id']}/preview", headers=as_("ana")).json()
+    assert xlsx_prev["meta"]["sheets"] == ["Valuation"]
+    assert "Northwind" in xlsx_prev["chunks"][0]["text"]
+
+    # 2. Security rejections: disallowed extension, spoofed magic bytes, path traversal & XXE inside XLSX
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("evil.exe", b"MZ\x90\x00", "application/octet-stream")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("fake.pdf", b"not-a-pdf", "application/pdf")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    bad_zip = io.BytesIO()
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.writestr("../escape.xml", "<x/>")
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("slip.xlsx", bad_zip.getvalue(), "application/octet-stream")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    xxe_zip = io.BytesIO()
+    with zipfile.ZipFile(xxe_zip, "w") as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><w/>')
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("xxe.xlsx", xxe_zip.getvalue(), "application/octet-stream")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    # M5: DOCTYPE after >4KB comment, malformed XML, deeply nested JSON, oversized CSV field all return 400 (never 500).
+    late_xxe_zip = io.BytesIO()
+    with zipfile.ZipFile(late_xxe_zip, "w") as zf:
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f"<!-- {'x' * 5000} --><!DOCTYPE foo [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]><w/>",
+        )
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("late_xxe.xlsx", late_xxe_zip.getvalue(), "application/octet-stream")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    bad_xml_zip = io.BytesIO()
+    with zipfile.ZipFile(bad_xml_zip, "w") as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", "<broken")
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("badxml.xlsx", bad_xml_zip.getvalue(), "application/octet-stream")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    deep_json = ("[" * 2500 + "]" * 2500).encode()
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("deep.json", deep_json, "application/json")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    big_csv = (b"a,b\n" + b"x" * 140_000 + b",1\n")
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            files={"file": ("bigcell.csv", big_csv, "text/csv")},
+            headers=as_("ana"),
+        ).status_code
+        == 400
+    )
+    # M6: Oversized Content-Length rejected with 413 before multipart disk spooling.
+    assert (
+        client.post(
+            f"/api/spaces/{room}/files",
+            content=b"x",
+            headers={**as_("ana"), "content-length": str(50 * 1024 * 1024), "content-type": "multipart/form-data; boundary=x"},
+        ).status_code
+        == 413
+    )
+    # L1: Path-traversal artifact_ids rejected with 422.
+    assert (
+        client.post(
+            f"/api/spaces/{room}/runs",
+            json={"prompt": "Test", "artifact_ids": ["../spaces/div-credit/messages"]},
+            headers=as_("ana"),
+        ).status_code
+        == 422
+    )
+
+    # 3. Outsider cannot preview or download; newcomer joining later CANNOT see pre-join upload (epoch boundary)!
+    assert client.get(f"/api/spaces/{room}/files/{pdf_art['artifact_id']}/preview", headers=as_("chloe")).status_code == 404
+    assert client.get(f"/api/artifacts/{pdf_art['artifact_id']}", headers=as_("chloe")).status_code == 404
+
+    # 4. Agent room_files search records Click-to-Verify citations with page number, and attaches to runs!
+    run = client.post(
+        f"/api/spaces/{room}/runs",
+        json={"prompt": "Check uploaded CIM", "artifact_ids": [pdf_art["artifact_id"]]},
+        headers=as_("ana"),
+    )
+    assert run.status_code == 201, run.text
+    tid = run.json()["task_id"]
+    srch = core.post(f"{s}/v1/tasks/{tid}/room-files/search", json={"query": "Covenant EBITDA", "k": 5})
+    assert srch.status_code == 200, srch.text
+    items = srch.json()["items"]
+    assert items and items[0]["page"] == 1
+    # M2: Punctuation, short terms, unicode, and LIKE wildcards never cause a 500 in room_files search.
+    for tricky_q in ("x y", "Q 3", "(", "!!!", "日本 語", "100%_test\\"):
+        r_tricky = core.post(f"{s}/v1/tasks/{tid}/room-files/search", json={"query": tricky_q, "k": 5})
+        assert r_tricky.status_code == 200, f"failed on {tricky_q!r}: {r_tricky.text}"
+    ref = items[0]["id"]
+    cite = client.get("/api/citations", params={"server": "room_files", "object_ref": ref, "task_id": tid}, headers=as_("ben"))
+    assert cite.status_code == 200, cite.text
+    assert cite.json()["evidence"]["page"] == 1
+    assert any(a["artifact_id"] == pdf_art["artifact_id"] for a in cite.json()["related_artifacts"])
+
+    # 5. Live token & activity streaming reaches connected WebSocket members immediately without duplication (H2)!
+    with client.websocket_connect(f"/api/spaces/{room}/live?as=ben") as ws:
+        # Drain initial snapshot frame
+        _ = ws.receive_json()
+        core.post(
+            f"{s}/v1/tasks/{tid}/stream",
+            json={"kind": "activity", "seq": 1, "tool": "room_files.search", "label": "Search uploaded room files", "status": "running"},
+        ).raise_for_status()
+        core.post(
+            f"{s}/v1/tasks/{tid}/stream",
+            json={"kind": "token", "seq": 2, "text": "Northwind EBITDA is $215M", "delta": "Northwind EBITDA is $215M"},
+        ).raise_for_status()
+        # Re-posting duplicate seq=2 must be ignored (H2).
+        core.post(
+            f"{s}/v1/tasks/{tid}/stream",
+            json={"kind": "token", "seq": 2, "delta": "Northwind EBITDA is $215M"},
+        ).raise_for_status()
+        saw_activity = False
+        saw_token = False
+        for _ in range(8):
+            frame = ws.receive_json()
+            st = frame.get("stream")
+            if st and st.get("kind") == "activity" and st.get("tool") == "room_files.search":
+                saw_activity = True
+            if st and st.get("kind") == "token" and st.get("text") == "Northwind EBITDA is $215M":
+                saw_token = True
+            if saw_activity and saw_token:
+                break
+        assert saw_activity and saw_token
+
+    # 6. Chloe joins at epoch 2 -> pre-join PDF is invisible to Chloe, epoch-2 agent search, AND sandbox task artifact lookup (M3)!
+    client.post(f"/api/spaces/{room}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
+    assert client.get(f"/api/spaces/{room}/files/{pdf_art['artifact_id']}/preview", headers=as_("chloe")).status_code == 404
+    t2 = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Search files"}, headers=as_("chloe")).json()["task_id"]
+    srch2 = core.post(f"{s}/v1/tasks/{t2}/room-files/search", json={"query": "Covenant EBITDA", "k": 5})
+    assert srch2.status_code == 200 and srch2.json()["items"] == []
+    # M3: Sandbox task_id check rejects pre-join upload in private room.
+    assert core.get(f"{s}/v1/artifacts/{pdf_art['artifact_id']}", params={"task_id": t2}).status_code == 404

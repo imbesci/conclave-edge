@@ -13,10 +13,18 @@ const PALETTE = [
 const SERVER_LABELS: Record<string, string> = {
   store1: "Store 1",
   docs: "Docs",
+  room_files: "Room file",
   crm: "Store 3",
   sandbox: "Sandbox",
   actions: "Actions",
 };
+
+export function formatBytes(n?: number | null): string {
+  if (n === undefined || n === null) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function initials(name: string): string {
   return name
@@ -76,7 +84,20 @@ export class AvatarComponent {
   });
 }
 
-export type IconName = "lock" | "user" | "shield" | "spark" | "mail" | "check" | "term" | "inbox" | "spin" | "circle";
+export type IconName =
+  | "lock"
+  | "user"
+  | "shield"
+  | "spark"
+  | "mail"
+  | "check"
+  | "term"
+  | "inbox"
+  | "spin"
+  | "circle"
+  | "paperclip"
+  | "file"
+  | "upload";
 
 @Component({
   selector: "conclave-icon",
@@ -96,6 +117,9 @@ export type IconName = "lock" | "user" | "shield" | "spark" | "mail" | "check" |
         @case ("inbox") { <svg:polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /><svg:path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> }
         @case ("spin") { <svg:circle cx="12" cy="12" r="8" stroke-dasharray="30 20" /> }
         @case ("circle") { <svg:circle cx="12" cy="12" r="8" /> }
+        @case ("paperclip") { <svg:path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /> }
+        @case ("file") { <svg:path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><svg:polyline points="14 2 14 8 20 8" /> }
+        @case ("upload") { <svg:path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><svg:polyline points="17 8 12 3 7 8" /><svg:line x1="12" y1="3" x2="12" y2="15" /> }
       }
     </svg>
   `,

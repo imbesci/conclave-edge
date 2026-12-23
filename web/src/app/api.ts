@@ -235,6 +235,75 @@ export type Artifact = {
   size_bytes: number | null;
   created_at: string;
   task_id: string | null;
+  uploaded_by?: string | null;
+  page_count?: number | null;
+  meta?: Record<string, any>;
+};
+export type UploadedFile = {
+  artifact_id: string;
+  space_id: string;
+  epoch: number;
+  name: string;
+  kind: string;
+  size_bytes: number;
+  page_count: number | null;
+  chunk_count: number;
+  meta: Record<string, any>;
+  uploaded_by: string;
+  message_id: string | null;
+};
+export type FilePreview = {
+  artifact_id: string;
+  space_id: string;
+  epoch: number;
+  name: string;
+  kind: string;
+  size_bytes: number | null;
+  page_count: number | null;
+  uploaded_by: string | null;
+  meta: Record<string, any>;
+  created_at: string;
+  chunks: {
+    chunk_id: string;
+    page: number | null;
+    ord: number;
+    heading: string;
+    text: string;
+  }[];
+};
+export type StreamActivity = {
+  step_id: string;
+  tool: string;
+  label: string;
+  role: string;
+  status: string;
+};
+export type StreamEvent = {
+  type: "stream";
+  kind: "snapshot" | "token" | "thinking" | "activity" | "clear";
+  task_id: string;
+  space_id: string;
+  epoch?: number;
+  role?: string;
+  seq?: number;
+  text?: string;
+  delta?: string;
+  thinking?: string;
+  reset?: boolean;
+  step_id?: string;
+  tool?: string;
+  label?: string;
+  status?: string;
+  activities?: StreamActivity[];
+};
+export type StreamDraft = {
+  task_id: string;
+  role: string;
+  text: string;
+  thinking: string;
+  activities: StreamActivity[];
+  seq: number;
+  updatedAt?: number;
 };
 export type TaskStep = {
   stepId: string;
@@ -470,12 +539,48 @@ export const api = {
       `/api/messages/${messageId}/share`,
       { target_space_id },
     ),
-  startRun: (id: string, prompt: string, thread_root_id?: string) =>
-    req<{ task_id: string }>(
-      "POST",
-      `/api/spaces/${id}/runs`,
-      thread_root_id ? { prompt, thread_root_id } : { prompt },
-    ),
+  startRun: (
+    id: string,
+    prompt: string,
+    thread_root_id?: string,
+    artifact_ids?: string[],
+  ) =>
+    req<{ task_id: string }>("POST", `/api/spaces/${id}/runs`, {
+      prompt,
+      ...(thread_root_id ? { thread_root_id } : {}),
+      ...(artifact_ids?.length ? { artifact_ids } : {}),
+    }),
+  async uploadFile(
+    spaceId: string,
+    file: File,
+    opts?: { postMessage?: boolean; caption?: string },
+  ): Promise<UploadedFile> {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    fd.append("post_message", String(opts?.postMessage ?? true));
+    if (opts?.caption) fd.append("caption", opts.caption);
+    const headers: Record<string, string> = {};
+    const who = signedInAs();
+    if (who) headers["X-Conclave-User"] = who;
+    const r = await fetch(`/api/spaces/${spaceId}/files`, {
+      method: "POST",
+      headers,
+      body: fd,
+    });
+    if (!r.ok) {
+      let message = r.statusText;
+      try {
+        const d = await r.json();
+        message = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
+      } catch {
+        /* keep statusText */
+      }
+      throw new ApiError(r.status, message);
+    }
+    return (await r.json()) as UploadedFile;
+  },
+  previewFile: (spaceId: string, artifactId: string) =>
+    req<FilePreview>("GET", `/api/spaces/${spaceId}/files/${artifactId}/preview`),
   run: (taskId: string) => req<RunState>("GET", `/api/runs/${taskId}`),
   taskDetails: (taskId: string) =>
     req<TaskDetails>("GET", `/api/runs/${taskId}/details`),
@@ -681,20 +786,33 @@ export const api = {
   },
 };
 
-/** New messages and my pending approvals, pushed by the edge. Reconnects after a drop. */
+export type LiveUpdate = {
+  messages?: Message[];
+  approvals?: Approval[];
+  files?: Artifact[];
+  stream?: StreamEvent;
+  reconnected?: boolean;
+};
+
+/** New messages, files, approvals, and live token/activity stream frames, pushed by the edge. */
 export function live(
   spaceId: string,
-  onUpdate: (u: { messages: Message[]; approvals: Approval[] }) => void,
+  onUpdate: (u: LiveUpdate) => void,
 ): () => void {
   let ws: WebSocket | undefined;
   let stopped = false;
   let retry: number | undefined;
+  let openedOnce = false;
   const open = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const who = signedInAs();
     ws = new WebSocket(
       `${proto}://${location.host}/api/spaces/${spaceId}/live${who ? `?as=${encodeURIComponent(who)}` : ""}`,
     );
+    ws.onopen = () => {
+      if (openedOnce) onUpdate({ reconnected: true });
+      openedOnce = true;
+    };
     ws.onmessage = (e) => {
       try {
         onUpdate(JSON.parse(e.data));

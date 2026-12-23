@@ -31,6 +31,9 @@ core:
   policyUrl: http://conclave-policy.core.svc.cluster.local
 agentsUrl: http://conclave-agents-api.agents.svc.cluster.local
 
+artifacts:
+  base: s3://conclave-artifacts-000000000000/artifacts
+
 # Optional non-OIDC ALB Ingress exposing /api/bridges/* for HMAC-SHA256-verified Teams/Slack webhooks.
 bridgeWebhook:
   ingress:

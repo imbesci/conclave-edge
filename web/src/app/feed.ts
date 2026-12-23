@@ -16,9 +16,12 @@ import {
   type Person,
   type RunState,
   type SourceCitation,
+  type StreamDraft,
 } from "./api";
+import { MarkdownComponent } from "./markdown";
 import {
   AvatarComponent,
+  formatBytes,
   IconComponent,
   nameOf,
   sourceLabel,
@@ -177,7 +180,7 @@ export class TaskCardComponent {
 @Component({
   selector: "conclave-agent-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, MarkdownComponent],
   template: `
     <article class="card" [class.note]="m().body['note']" aria-label="Agent answer">
       <div class="who" style="justify-content: space-between; flex-wrap: wrap">
@@ -205,7 +208,9 @@ export class TaskCardComponent {
           }
         </div>
       }
-      <div class="answer">{{ m().body["text"] }}</div>
+      <div class="answer">
+        <conclave-markdown [content]="m().body['text'] || ''" />
+      </div>
       @if (sources().length || artifacts().length) {
         <div class="chips">
           @for (src of sources(); track src.server + ':' + src.object_ref) {
@@ -448,10 +453,80 @@ export class ApprovalCardComponent {
 }
 
 @Component({
+  selector: "conclave-stream-card",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent, MarkdownComponent],
+  template: `
+    <article class="card stream-card" aria-live="polite" aria-label="Live agent response">
+      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
+        <span style="display: flex; align-items: center; gap: 8px">
+          <span class="dot running"></span>
+          <conclave-icon name="spark" color="#2F5BD3" />
+          <b>{{ roleLabel() }}</b>
+          <span class="pill">{{ draft().text ? "Streaming" : "Working" }}</span>
+        </span>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <button class="link-btn" type="button" (click)="openTask.emit(draft().task_id)">Inspect</button>
+          <button class="btn small" type="button" (click)="stop()">Stop</button>
+        </div>
+      </div>
+
+      @if (draft().activities.length) {
+        <div class="activity-rail">
+          @for (act of draft().activities; track act.step_id) {
+            <span class="activity-pill" [class.done]="act.status === 'done'" [class.failed]="act.status === 'failed'">
+              @if (act.status === "done") {
+                <conclave-icon name="check" color="#1F7A4D" [size]="12" />
+              } @else if (act.status === "running") {
+                <span class="dot running"></span>
+              } @else if (act.status === "waiting") {
+                <span class="dot asleep"></span>
+              } @else {
+                <span class="dot failed"></span>
+              }
+              <span>{{ act.label || act.tool }}</span>
+            </span>
+          }
+        </div>
+      }
+
+      @if (draft().thinking) {
+        <details class="thinking-box">
+          <summary>Reasoning</summary>
+          <div class="thinking-body">{{ draft().thinking }}</div>
+        </details>
+      }
+
+      @if (draft().text) {
+        <div class="answer" style="margin-bottom: 4px">
+          <conclave-markdown [content]="draft().text" [streaming]="true" />
+        </div>
+      } @else if (!draft().activities.length) {
+        <div class="lbl" style="margin-top: 10px">Preparing response…</div>
+      }
+    </article>
+  `,
+})
+export class LiveStreamCardComponent {
+  readonly draft = input.required<StreamDraft>();
+  readonly openTask = output<string>();
+
+  protected readonly roleLabel = computed(() => {
+    const r = this.draft().role || "lead";
+    return r === "lead" ? "Lead agent" : `${r[0]!.toUpperCase()}${r.slice(1)} agent`;
+  });
+
+  protected stop() {
+    void api.cancelRun(this.draft().task_id).catch(() => undefined);
+  }
+}
+
+@Component({
   selector: "conclave-message",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AvatarComponent,
+    IconComponent,
     TaskCardComponent,
     AgentCardComponent,
     ApprovalCardComponent,
@@ -474,7 +549,20 @@ export class ApprovalCardComponent {
           <div class="event" role="status">{{ m().body["text"] }}</div>
         }
       }
-      @case ("task") { <conclave-task-card [m]="m()" [people]="people()" [me]="me()" (openTask)="openTask.emit($event)" /> }
+      @case ("task") {
+        <conclave-task-card [m]="m()" [people]="people()" [me]="me()" (openTask)="openTask.emit($event)" />
+        @if (attachments().length) {
+          <div class="chips" style="margin: -8px 0 4px 4px">
+            @for (att of attachments(); track att.artifact_id) {
+              <button class="chip" type="button" (click)="previewFile.emit(att.artifact_id)">
+                <conclave-icon name="file" [size]="13" />
+                {{ att.name }}
+                @if (att.page_count) { · {{ att.page_count }}p }
+              </button>
+            }
+          </div>
+        }
+      }
       @case ("agent") {
         <conclave-agent-card [m]="m()" [people]="people()" [files]="files()" [spaceKind]="spaceKind()"
           (share)="share.emit($event)" (openThread)="openThread.emit($event)"
@@ -487,6 +575,18 @@ export class ApprovalCardComponent {
           <div>
             <div style="font-size: 13px"><b>{{ author() }}</b> <span class="lbl">{{ when() }}</span></div>
             <div class="text">{{ m().body["text"] }}</div>
+            @if (attachments().length) {
+              <div class="chips" style="margin-top: 8px">
+                @for (att of attachments(); track att.artifact_id) {
+                  <button class="chip" type="button" (click)="previewFile.emit(att.artifact_id)">
+                    <conclave-icon name="file" [size]="13" />
+                    <b>{{ att.name }}</b>
+                    @if (att.page_count) { · {{ att.page_count }} {{ att.kind === 'xlsx' ? 'sheets' : 'pages' }} }
+                    @if (att.size_bytes) { · {{ fmtBytes(att.size_bytes) }} }
+                  </button>
+                }
+              </div>
+            }
             @if (spaceKind() === "division" && !inThread()) {
               <button class="link-btn" type="button" style="margin-top: 4px" (click)="openThread.emit(m())">
                 {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies in thread" : "Reply in thread" }}
@@ -510,6 +610,7 @@ export class MessageComponent {
   readonly share = output<Message>();
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
+  readonly previewFile = output<string>();
   readonly inspectCitation = output<{
     source: SourceCitation;
     messageId?: string | null;
@@ -517,6 +618,10 @@ export class MessageComponent {
   }>();
   readonly rerun = output<string>();
 
+  protected readonly fmtBytes = formatBytes;
+  protected readonly attachments = computed<
+    { artifact_id: string; name: string; kind?: string; size_bytes?: number; page_count?: number }[]
+  >(() => (Array.isArray(this.m().body["attachments"]) ? this.m().body["attachments"] : []));
   protected readonly author = computed(() =>
     nameOf(this.people(), this.m().author),
   );
