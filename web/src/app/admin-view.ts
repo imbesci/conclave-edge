@@ -54,7 +54,7 @@ const STAGE_PRESETS: Record<
       <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
         <div>
           <h1 style="margin: 0; font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px">
-            <conclave-icon name="shield" color="#1E3F9E" />Configuration &amp; policies
+            <conclave-icon name="shield" color="var(--accent-ink)" />Configuration &amp; policies
           </h1>
           <div class="lbl" style="margin-top: 2px">
             Roles: {{ roleSummary() }} · every configuration change is versioned and WORM-audited

@@ -102,7 +102,7 @@ import { IconComponent, dateTime, time } from "./ui";
         <div class="dialog" style="max-width: 580px" (click)="$event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center">
             <h2 style="display: flex; align-items: center; gap: 8px">
-              <conclave-icon [name]="a.tool === 'actions.email_send' ? 'mail' : 'shield'" color="#8A5300" />
+              <conclave-icon [name]="a.tool === 'actions.email_send' ? 'mail' : 'shield'" color="var(--warn-ink)" />
               {{ a.tool === "actions.email_send" ? "Email preview" : "Approval details" }}
             </h2>
             <button class="btn small" type="button" (click)="previewing.set(undefined)">×</button>

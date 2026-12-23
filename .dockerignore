@@ -1,0 +1,9 @@
+.git
+.venv
+.ruff_cache
+.pytest_cache
+__pycache__
+*.pyc
+web/node_modules
+web/dist
+web/.angular

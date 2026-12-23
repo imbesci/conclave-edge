@@ -50,10 +50,10 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
   template: `
-    <aside class="drawer" role="dialog" aria-label="Click-to-verify citation" style="width: 460px; max-width: 92vw">
+    <aside class="drawer wide" role="dialog" aria-label="Click-to-verify citation">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
-        <h2 style="margin: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px">
-          <conclave-icon name="shield" color="#1F7A4D" />Verify source citation
+        <h2 style="margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px">
+          <conclave-icon name="shield" color="var(--ok)" />Verify source citation
         </h2>
         <button class="btn small" type="button" aria-label="Close" (click)="closed.emit()">×</button>
       </div>
@@ -67,7 +67,7 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
         </div>
       } @else if (citation(); as c) {
         <div class="safe-note" style="margin: 0; display: flex; align-items: center; gap: 8px">
-          <conclave-icon name="check" color="#1F7A4D" [size]="15" />
+          <conclave-icon name="check" color="var(--ok)" [size]="15" />
           <span>
             Verified live against your current entitlements · <b>{{ c.space_name }}</b> (epoch {{ c.epoch }})
           </span>
@@ -128,7 +128,7 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
             <table style="width: 100%; border-collapse: collapse; font-size: 13px">
               @for (entry of sqlFields(); track entry.key) {
                 <tr style="border-bottom: 1px solid var(--line)">
-                  <td class="mono" style="padding: 6px 8px 6px 0; color: var(--muted); vertical-align: top">{{ entry.key }}</td>
+                  <td class="mono" style="padding: 6px 8px 6px 0; color: var(--muted-text); vertical-align: top">{{ entry.key }}</td>
                   <td style="padding: 6px 0; font-weight: 500; word-break: break-word">{{ entry.value }}</td>
                 </tr>
               }

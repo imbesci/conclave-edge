@@ -301,7 +301,7 @@ export class AsideComponent {
         <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
           (openLineage)="inspecting.set(undefined); lineageMsgId.set($event)" />
       } @else if (previewingFileId()) {
-        <aside class="drawer" role="dialog" aria-label="Uploaded file preview" style="width: 460px; max-width: 92vw">
+        <aside class="drawer wide" role="dialog" aria-label="Uploaded file preview">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
             <h2 style="margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px">
               <conclave-icon name="file" color="var(--brand-accent)" />Room file

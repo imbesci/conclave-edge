@@ -97,11 +97,11 @@ export function runState(taskId: () => string | null, live = true) {
           @for (st of steps().slice(-5); track st.stepId) {
             <li>
               @if (st.status === "done") {
-                <conclave-icon name="check" color="#1F7A4D" [size]="14" />
+                <conclave-icon name="check" color="var(--ok)" [size]="14" />
               } @else if (st.status === "running" || st.status === "waiting") {
-                <conclave-icon name="spin" color="#2F5BD3" [size]="14" />
+                <conclave-icon name="spin" color="var(--brand-accent)" [size]="14" />
               } @else {
-                <conclave-icon name="circle" color="#6B6A65" [size]="14" />
+                <conclave-icon name="circle" color="var(--muted-text)" [size]="14" />
               }
               <span>{{ st.label }}</span>
             </li>
@@ -346,7 +346,7 @@ export class AgentCardComponent {
         <div class="dialog" style="max-width: 580px" (click)="$event.stopPropagation()">
           <div style="display: flex; justify-content: space-between; align-items: center">
             <h2 style="display: flex; align-items: center; gap: 8px">
-              <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="#8A5300" />
+              <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="var(--warn-ink)" />
               {{ isEmail() ? "Email preview" : "Approval details" }}
             </h2>
             <button class="btn small" type="button" (click)="previewOpen.set(false)">×</button>
@@ -465,7 +465,7 @@ export class ApprovalCardComponent {
           <b>{{ roleLabel() }}</b>
           <span hlmBadge variant="accent">
             <span class="dot running"></span>
-            <span class="shimmer">{{ draft().text ? "Streaming" : "Working" }}</span>
+            <span class="stream-shimmer">{{ draft().text ? "Streaming" : "Working" }}</span>
           </span>
         </span>
         <div style="display: flex; align-items: center; gap: 8px">

@@ -348,6 +348,11 @@ export class NewRoomComponent {
           <button type="button" [class.active]="mobileTab() === 'room'" (click)="mobileTab.set('room'); view() === 'inbox' && current() && selectSpace(current()!)">
             Current
           </button>
+          <button type="button"
+            [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+            (click)="theme.toggle()">
+            <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="16" />
+          </button>
         </nav>
       </div>
     }

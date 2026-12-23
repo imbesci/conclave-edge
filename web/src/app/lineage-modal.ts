@@ -23,7 +23,7 @@ const LABELS: Record<string, string> = {
       <div class="dialog" style="max-width: 720px; max-height: 85vh; overflow-y: auto" (click)="$event.stopPropagation()">
         <div style="display: flex; justify-content: space-between; align-items: center">
           <h2 style="display: flex; align-items: center; gap: 8px">
-            <conclave-icon name="shield" color="#1E3F9E" />Provenance &amp; lineage
+            <conclave-icon name="shield" color="var(--accent-ink)" />Provenance &amp; lineage
           </h2>
           <button class="btn small" type="button" (click)="closed.emit()">×</button>
         </div>
@@ -38,7 +38,7 @@ const LABELS: Record<string, string> = {
 
           @for (group of grouped(); track group.kind) {
             <div style="border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--panel)">
-              <div style="font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; text-transform: uppercase">
+              <div style="font-size: 12px; font-weight: 600; color: var(--muted-text); margin-bottom: 8px; text-transform: uppercase">
                 {{ group.label }}
               </div>
               <div style="display: flex; flex-direction: column; gap: 6px">

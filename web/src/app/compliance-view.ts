@@ -14,7 +14,7 @@ import { IconComponent, time } from "./ui";
       <header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
         <div>
           <h1 style="margin: 0; font-size: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px">
-            <conclave-icon name="shield" color="#1E3F9E" />Compliance &amp; governance
+            <conclave-icon name="shield" color="var(--accent-ink)" />Compliance &amp; governance
           </h1>
           <div class="lbl" style="margin-top: 2px">
             {{ isCompliance() ? "Compliance officer console · wall-crossings, controlled releases, WORM audit chain" : "Your wall-crossing and release requests" }}

@@ -51,11 +51,11 @@ const FINISHED = ["done", "failed", "cancelled"];
             @for (st of steps(); track st.stepId) {
               <div class="step-row">
                 @if (st.status === "done") {
-                  <conclave-icon name="check" color="#1F7A4D" />
+                  <conclave-icon name="check" color="var(--ok)" />
                 } @else if (st.status === "running" || st.status === "waiting") {
-                  <conclave-icon name="spin" color="#2F5BD3" />
+                  <conclave-icon name="spin" color="var(--brand-accent)" />
                 } @else {
-                  <conclave-icon name="circle" color="#a33" />
+                  <conclave-icon name="circle" color="var(--destructive)" />
                 }
                 <div>
                   <b>{{ st.label }}</b>
@@ -67,7 +67,7 @@ const FINISHED = ["done", "failed", "cancelled"];
               </div>
             } @empty {
               <div class="step-row">
-                <conclave-icon [name]="finished() ? 'check' : 'spin'" [color]="finished() ? '#1F7A4D' : '#2F5BD3'" />
+                <conclave-icon [name]="finished() ? 'check' : 'spin'" [color]="finished() ? 'var(--ok)' : 'var(--brand-accent)'" />
                 <div><b>Plan and answer</b><div class="lbl">Model call</div></div>
               </div>
             }

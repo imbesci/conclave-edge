@@ -11,7 +11,7 @@ export function hlm(...inputs: ClassValue[]): string {
 }
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none",
   {
     variants: {
       variant: {
@@ -113,7 +113,7 @@ export class HlmInputDirective {
 
   protected readonly _computedClass = computed(() =>
     hlm(
-      "flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50",
+      "flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50",
       this.userClass(),
     ),
   );
@@ -127,9 +127,14 @@ export class HlmInputDirective {
   },
 })
 export class HlmSeparatorDirective {
+  readonly orientation = input<"horizontal" | "vertical">("horizontal");
   readonly userClass = input<ClassValue>("", { alias: "class" });
 
   protected readonly _computedClass = computed(() =>
-    hlm("shrink-0 bg-border h-px w-full", this.userClass()),
+    hlm(
+      "shrink-0 bg-border",
+      this.orientation() === "vertical" ? "w-px h-full" : "h-px w-full",
+      this.userClass(),
+    ),
   );
 }

@@ -19,6 +19,15 @@ export class ThemeService {
 
   constructor() {
     this.apply(this.mode());
+    if (typeof window !== "undefined") {
+      window.addEventListener("storage", (e) => {
+        if (e.key === STORAGE_KEY) {
+          const next: ThemeMode = e.newValue === "dark" ? "dark" : "light";
+          this.mode.set(next);
+          this.apply(next);
+        }
+      });
+    }
   }
 
   setMode(next: ThemeMode): void {

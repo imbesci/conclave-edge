@@ -5,11 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
     <title>Conclave</title>
+    <style>
+      html.dark {
+        --background: #09090b;
+        --foreground: #fafafa;
+        color-scheme: dark;
+        background: #09090b;
+        color: #fafafa;
+      }
+    </style>
     <script>
       (function () {
         try {
           if (localStorage.getItem("conclave-theme") === "dark") {
             document.documentElement.classList.add("dark");
+            document.documentElement.style.colorScheme = "dark";
           }
         } catch (e) {}
       })();
