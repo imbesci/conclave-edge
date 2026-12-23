@@ -8,6 +8,7 @@ indexing chunks in core.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -99,6 +100,8 @@ def _parse_pdf(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
         raise ValueError("PDF has no pages")
     chunks: list[dict[str, Any]] = []
     extracted_pages = 0
+    empty_pages = 0
+    hit_chunk_cap = False
     for idx, page in enumerate(reader.pages[:MAX_PDF_PAGES], start=1):
         try:
             txt = (page.extract_text() or "").strip()
@@ -106,16 +109,21 @@ def _parse_pdf(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
             raise ValueError(f"could not extract text from PDF page {idx}: {exc}") from exc
         if txt:
             extracted_pages += 1
-            for ch in _pack_chunks(txt, page=idx, heading=f"Page {idx}"):
-                chunks.append(ch)
+            page_chunks = _pack_chunks(txt, page=idx, heading=f"Page {idx}")
+            for ch in page_chunks:
                 if len(chunks) >= MAX_CHUNKS:
+                    hit_chunk_cap = True
                     break
-        if len(chunks) >= MAX_CHUNKS:
+                chunks.append(ch)
+        else:
+            empty_pages += 1
+        if hit_chunk_cap:
             break
     meta = {
         "total_pages": total_pages,
         "extracted_pages": extracted_pages,
-        "truncated": total_pages > MAX_PDF_PAGES or len(chunks) >= MAX_CHUNKS,
+        "empty_pages": empty_pages,
+        "truncated": total_pages > MAX_PDF_PAGES or hit_chunk_cap,
     }
     return total_pages, meta, chunks
 
@@ -186,6 +194,7 @@ def _parse_xlsx(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]
             chunks: list[dict[str, Any]] = []
             sheet_names: list[str] = []
             total_rows = 0
+            truncated = len(sheet_meta) > 25
             for s_idx, (sname, path) in enumerate(sheet_meta[:25], start=1):
                 sheet_names.append(sname)
                 root = _safe_xml(zf.read(path))
@@ -196,6 +205,7 @@ def _parse_xlsx(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]
                         continue
                     row_count += 1
                     if row_count > 200:
+                        truncated = True
                         continue
                     vals: list[str] = []
                     for c_el in row_el:
@@ -215,19 +225,22 @@ def _parse_xlsx(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]
                             elif (child.tag.endswith("}f") or child.tag == "f") and not val and child.text:
                                 val = f"={child.text}"
                         vals.append(val.strip())
+                    if len(vals) > 24:
+                        truncated = True
                     if any(vals):
                         lines.append(" | ".join(vals[:24]))
                 total_rows += row_count
                 if lines:
                     body = "\n".join(lines)
                     for ch in _pack_chunks(body, page=s_idx, heading=f"Sheet: {sname}"):
-                        chunks.append(ch)
                         if len(chunks) >= MAX_CHUNKS:
+                            truncated = True
                             break
+                        chunks.append(ch)
                 if len(chunks) >= MAX_CHUNKS:
                     break
 
-            return len(sheet_names), {"sheets": sheet_names, "rows": total_rows}, chunks
+            return len(sheet_names), {"sheets": sheet_names, "rows": total_rows, "truncated": truncated}, chunks
     except ValueError:
         raise
     except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, KeyError, RuntimeError) as exc:
@@ -244,8 +257,10 @@ def _parse_csv(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
         raise ValueError(f"invalid CSV file: {exc}") from exc
     headers = rows[0][:24] if rows else []
     lines = [" | ".join(c.strip() for c in r[:24]) for r in rows[:300] if any(c.strip() for c in r)]
-    chunks = _pack_chunks("\n".join(lines), page=1, heading="CSV Table")[:MAX_CHUNKS]
-    return 1, {"columns": headers, "rows": len(rows)}, chunks
+    all_chunks = _pack_chunks("\n".join(lines), page=1, heading="CSV Table")
+    truncated = len(rows) > 300 or any(len(r) > 24 for r in rows[:300]) or len(all_chunks) > MAX_CHUNKS
+    chunks = all_chunks[:MAX_CHUNKS]
+    return 1, {"columns": headers, "rows": len(rows), "truncated": truncated}, chunks
 
 
 def _parse_text(data: bytes, kind: str) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
@@ -258,8 +273,9 @@ def _parse_text(data: bytes, kind: str) -> tuple[int, dict[str, Any], list[dict[
             text = json.dumps(parsed, indent=2)
         except (json.JSONDecodeError, RecursionError, ValueError) as exc:
             raise ValueError(f"invalid JSON file: {exc}") from exc
-    chunks = _pack_chunks(text, page=1, heading=kind.upper())[:MAX_CHUNKS]
-    return 1, {"chars": len(text)}, chunks
+    all_chunks = _pack_chunks(text, page=1, heading=kind.upper())
+    chunks = all_chunks[:MAX_CHUNKS]
+    return 1, {"chars": len(text), "truncated": len(all_chunks) > MAX_CHUNKS}, chunks
 
 
 def parse_upload(filename: str, data: bytes) -> ParsedUpload:
@@ -281,5 +297,7 @@ def parse_upload(filename: str, data: bytes) -> ParsedUpload:
         pages, meta, chunks = _parse_csv(data)
     else:
         pages, meta, chunks = _parse_text(data, kind)
+    # Pass2-H3: Hash raw upload bytes so document diffs never misclassify truncated/binary-differing files as identical!
+    meta["raw_sha256"] = "sha256:" + hashlib.sha256(data).hexdigest()
     indexed = [{**ch, "ord": idx} for idx, ch in enumerate(chunks[:MAX_CHUNKS])]
     return ParsedUpload(name=clean, kind=kind, page_count=pages, meta=meta, chunks=indexed)

@@ -14,6 +14,7 @@ const SERVER_LABELS: Record<string, string> = {
   store1: "Store 1",
   docs: "Docs",
   room_files: "Room file",
+  memory: "Pinned memory",
   crm: "Store 3",
   sandbox: "Sandbox",
   actions: "Actions",
@@ -104,7 +105,10 @@ export type IconName =
   | "sun"
   | "moon"
   | "search"
-  | "plus";
+  | "plus"
+  | "pin"
+  | "compare"
+  | "wand";
 
 @Component({
   selector: "conclave-icon",
@@ -132,6 +136,9 @@ export type IconName =
         @case ("moon") { <svg:path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /> }
         @case ("search") { <svg:circle cx="11" cy="11" r="7" /><svg:path d="m21 21-4.3-4.3" /> }
         @case ("plus") { <svg:path d="M12 5v14M5 12h14" /> }
+        @case ("pin") { <svg:path d="M12 17v5" /><svg:path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /> }
+        @case ("compare") { <svg:circle cx="18" cy="18" r="3" /><svg:circle cx="6" cy="6" r="3" /><svg:path d="M13 6h3a2 2 0 0 1 2 2v7" /><svg:path d="M11 18H8a2 2 0 0 1-2-2V9" /> }
+        @case ("wand") { <svg:path d="m15 4-1 1 4 4 1-1a2.83 2.83 0 1 0-4-4Z" /><svg:path d="m13 6-8.5 8.5a2.12 2.12 0 1 0 3 3L16 9" /><svg:path d="M5 4v4M3 6h4" /> }
       }
     </svg>
   `,

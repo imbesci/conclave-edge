@@ -105,7 +105,7 @@ export type PlaybookDiff = {
     before: number;
     after: number;
     delta: number;
-    pct_change: number;
+    pct_change: number | null;
   }[];
 };
 export type PlaybookRun = {
@@ -416,6 +416,7 @@ export type AuditExport = {
 };
 export type InboxAlert = {
   run_id: string;
+  previous_run_id?: string | null;
   playbook_id: string;
   playbook_slug: string;
   playbook_name: string;
@@ -450,6 +451,87 @@ export type InboxData = {
     text: string;
     created_at: string;
   }[];
+};
+export type PresenceViewer = {
+  principal_id: string;
+  display_name: string;
+};
+export type RoomMemory = {
+  memory_id: string;
+  space_id: string;
+  epoch: number;
+  task_id: string | null;
+  source_message_id: string | null;
+  label_ids: number[];
+  title: string;
+  body: string;
+  created_by: string;
+  created_by_name?: string;
+  pinned: boolean;
+  agent_visible?: boolean;
+  created_at: string;
+};
+export type SkillParam = {
+  name: string;
+  label: string;
+  type: "text" | "number" | "select";
+  required?: boolean;
+  placeholder?: string;
+  default?: string;
+  options?: string[];
+};
+export type Skill = {
+  skill_id: string;
+  slug: string;
+  scope: "global" | "division" | "personal";
+  division_id: string | null;
+  owner_id: string | null;
+  kind: "skill" | "template";
+  name: string;
+  description: string;
+  instructions: string;
+  parameters: SkillParam[];
+  preferred_role: "lead" | "analyst" | "researcher" | "reviewer";
+  tags: string[];
+  enabled: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  can_manage?: boolean;
+};
+export type DiffRow = {
+  kind: "equal" | "replace" | "insert" | "delete";
+  left_line: number | null;
+  right_line: number | null;
+  left_text: string;
+  right_text: string;
+  left_page: number | null;
+  right_page: number | null;
+  left_chunk_id: string | null;
+  right_chunk_id: string | null;
+};
+export type DiffHunk = {
+  left_start: number;
+  right_start: number;
+  left_page: number | null;
+  right_page: number | null;
+  rows: DiffRow[];
+};
+export type DiffResult = {
+  kind: "files" | "playbook_runs";
+  space_id?: string;
+  playbook_id?: string;
+  playbook_name?: string;
+  playbook_slug?: string;
+  left: Record<string, any>;
+  right: Record<string, any>;
+  identical: boolean;
+  truncated?: boolean;
+  hunks_truncated?: boolean;
+  no_text?: boolean;
+  stats: { added: number; removed: number; changed: number; total_hunks: number };
+  metric_diff: PlaybookDiff;
+  hunks: DiffHunk[];
 };
 
 const KEY = "conclave.user";
@@ -544,9 +626,11 @@ export const api = {
     prompt: string,
     thread_root_id?: string,
     artifact_ids?: string[],
+    role?: string,
   ) =>
     req<{ task_id: string }>("POST", `/api/spaces/${id}/runs`, {
       prompt,
+      ...(role ? { role } : {}),
       ...(thread_root_id ? { thread_root_id } : {}),
       ...(artifact_ids?.length ? { artifact_ids } : {}),
     }),
@@ -579,8 +663,11 @@ export const api = {
     }
     return (await r.json()) as UploadedFile;
   },
-  previewFile: (spaceId: string, artifactId: string) =>
-    req<FilePreview>("GET", `/api/spaces/${spaceId}/files/${artifactId}/preview`),
+  previewFile: (spaceId: string, artifactId: string, page?: number | null) =>
+    req<FilePreview>(
+      "GET",
+      `/api/spaces/${spaceId}/files/${artifactId}/preview${page && page >= 1 ? `?page=${encodeURIComponent(String(page))}` : ""}`,
+    ),
   run: (taskId: string) => req<RunState>("GET", `/api/runs/${taskId}`),
   taskDetails: (taskId: string) =>
     req<TaskDetails>("GET", `/api/runs/${taskId}/details`),
@@ -770,6 +857,53 @@ export const api = {
     ),
   channelDeliveries: (id: string) =>
     req<ChannelDelivery[]>("GET", `/api/channel-bindings/${id}/deliveries`),
+  memories: (spaceId: string) =>
+    req<RoomMemory[]>("GET", `/api/spaces/${spaceId}/memories`),
+  createMemory: (
+    spaceId: string,
+    body: { title?: string; body?: string; source_message_id?: string; task_id?: string },
+  ) => req<RoomMemory>("POST", `/api/spaces/${spaceId}/memories`, body),
+  deleteMemory: (spaceId: string, memoryId: string) =>
+    req<{ deleted: boolean }>("DELETE", `/api/spaces/${spaceId}/memories/${memoryId}`),
+  skills: (spaceId?: string, includeDisabled = false) => {
+    const q = new URLSearchParams();
+    if (spaceId) q.set("space_id", spaceId);
+    if (includeDisabled) q.set("include_disabled", "true");
+    const qs = q.toString();
+    return req<Skill[]>("GET", `/api/skills${qs ? `?${qs}` : ""}`);
+  },
+  createSkill: (body: Record<string, any>) => req<Skill>("POST", "/api/skills", body),
+  patchSkill: (skillId: string, body: Record<string, any>) =>
+    req<Skill>("PATCH", `/api/skills/${skillId}`, body),
+  deleteSkill: (skillId: string) =>
+    req<{ deleted: boolean }>("DELETE", `/api/skills/${skillId}`),
+  resolveSkill: (spaceId: string, slug: string) =>
+    req<Skill>("POST", `/api/spaces/${spaceId}/skills/resolve`, { slug }),
+  runSkill: (
+    skillId: string,
+    body: {
+      space_id: string;
+      values?: Record<string, string>;
+      extra_note?: string;
+      thread_root_id?: string;
+      artifact_ids?: string[];
+    },
+  ) =>
+    req<{ task_id: string; workflow_id: string; epoch: number; skill_slug: string; skill_name: string }>(
+      "POST",
+      `/api/skills/${skillId}/run`,
+      body,
+    ),
+  diffFiles: (spaceId: string, leftId: string, rightId: string) =>
+    req<DiffResult>(
+      "GET",
+      `/api/spaces/${spaceId}/diff/files?left_id=${encodeURIComponent(leftId)}&right_id=${encodeURIComponent(rightId)}`,
+    ),
+  diffPlaybookRuns: (playbookId: string, leftRunId: string, rightRunId: string) =>
+    req<DiffResult>(
+      "GET",
+      `/api/playbooks/${encodeURIComponent(playbookId)}/diff?left_run_id=${encodeURIComponent(leftRunId)}&right_run_id=${encodeURIComponent(rightRunId)}`,
+    ),
   async download(a: { artifact_id: string; name: string }) {
     const headers: Record<string, string> = {};
     const who = signedInAs();
@@ -790,15 +924,23 @@ export type LiveUpdate = {
   messages?: Message[];
   approvals?: Approval[];
   files?: Artifact[];
+  memories?: RoomMemory[];
+  presence?: PresenceViewer[];
+  typing?: PresenceViewer[];
   stream?: StreamEvent;
   reconnected?: boolean;
 };
 
-/** New messages, files, approvals, and live token/activity stream frames, pushed by the edge. */
+export type LiveHandle = {
+  close: () => void;
+  sendTyping: (typing: boolean) => void;
+};
+
+/** New messages, files, pinned memories, approvals, presence, typing, and live token/activity stream frames. */
 export function live(
   spaceId: string,
   onUpdate: (u: LiveUpdate) => void,
-): () => void {
+): LiveHandle {
   let ws: WebSocket | undefined;
   let stopped = false;
   let retry: number | undefined;
@@ -826,9 +968,20 @@ export function live(
     };
   };
   open();
-  return () => {
-    stopped = true;
-    window.clearTimeout(retry);
-    ws?.close();
+  return {
+    close: () => {
+      stopped = true;
+      window.clearTimeout(retry);
+      ws?.close();
+    },
+    sendTyping: (typing: boolean) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: "typing", typing }));
+        } catch {
+          /* ignore send failure on closing socket */
+        }
+      }
+    },
   };
 }

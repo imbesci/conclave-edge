@@ -23,6 +23,9 @@ import {
   type ScheduleStatus,
   type Space,
 } from "./api";
+import { CitationDrawerComponent, type CitationTarget } from "./citation-drawer";
+import { DiffDrawerComponent, type DiffRequest } from "./diff-drawer";
+import { LineageModalComponent } from "./lineage-modal";
 import { IconComponent, dateTime } from "./ui";
 
 const STAGE_PRESETS: Record<
@@ -47,7 +50,7 @@ const STAGE_PRESETS: Record<
 @Component({
   selector: "conclave-admin",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [CitationDrawerComponent, DiffDrawerComponent, IconComponent, LineageModalComponent],
   host: { class: "main", style: "padding: 24px 28px; overflow-y: auto" },
   template: `
     <div style="max-width: 1020px; width: 100%; display: flex; flex-direction: column; gap: 18px">
@@ -109,10 +112,10 @@ const STAGE_PRESETS: Record<
               <label class="field">
                 Approval chain
                 <select class="field-select" [value]="polPreset()" (change)="polPreset.set($any($event.target).value)">
-                  <option value="requester">Requester only</option>
-                  <option value="requester_div">Requester → Division Admin</option>
-                  <option value="requester_comp">Requester → Compliance</option>
-                  <option value="compliance">Compliance only</option>
+                  <option value="requester" [selected]="polPreset() === 'requester'">Requester only</option>
+                  <option value="requester_div" [selected]="polPreset() === 'requester_div'">Requester → Division Admin</option>
+                  <option value="requester_comp" [selected]="polPreset() === 'requester_comp'">Requester → Compliance</option>
+                  <option value="compliance" [selected]="polPreset() === 'compliance'">Compliance only</option>
                 </select>
               </label>
             </div>
@@ -120,9 +123,9 @@ const STAGE_PRESETS: Record<
               <label class="field">
                 Owner tier
                 <select class="field-select" [value]="polTier()" (change)="onPolTierChange($any($event.target).value)">
-                  @if (myDivisions().length) { <option value="division">Division</option> }
-                  @if (isPlatform()) { <option value="platform">Platform</option> }
-                  @if (isCompliance()) { <option value="compliance">Compliance</option> }
+                  @if (myDivisions().length) { <option value="division" [selected]="polTier() === 'division'">Division</option> }
+                  @if (isPlatform()) { <option value="platform" [selected]="polTier() === 'platform'">Platform</option> }
+                  @if (isCompliance()) { <option value="compliance" [selected]="polTier() === 'compliance'">Compliance</option> }
                 </select>
               </label>
               @if (polTier() === "division") {
@@ -130,7 +133,7 @@ const STAGE_PRESETS: Record<
                   Division
                   <select class="field-select" [value]="polDivision()" (change)="polDivision.set($any($event.target).value)">
                     @for (d of myDivisions(); track d.division_id) {
-                      <option [value]="d.division_id">{{ d.display_name }}</option>
+                      <option [value]="d.division_id" [selected]="polDivision() === d.division_id">{{ d.display_name }}</option>
                     }
                   </select>
                 </label>
@@ -138,10 +141,10 @@ const STAGE_PRESETS: Record<
                 <label class="field">
                   Space kind (optional)
                   <select class="field-select" [value]="polSpaceKind()" (change)="polSpaceKind.set($any($event.target).value)">
-                    <option value="">All spaces</option>
-                    <option value="division">Division spaces</option>
-                    <option value="private">Private rooms</option>
-                    <option value="personal">Personal workspaces</option>
+                    <option value="" [selected]="polSpaceKind() === ''">All spaces</option>
+                    <option value="division" [selected]="polSpaceKind() === 'division'">Division spaces</option>
+                    <option value="private" [selected]="polSpaceKind() === 'private'">Private rooms</option>
+                    <option value="personal" [selected]="polSpaceKind() === 'personal'">Personal workspaces</option>
                   </select>
                 </label>
               }
@@ -166,7 +169,7 @@ const STAGE_PRESETS: Record<
               Space
               <select class="field-select" [value]="simSpace()" (change)="simSpace.set($any($event.target).value)">
                 @for (s of simSpaces(); track s.space_id) {
-                  <option [value]="s.space_id">{{ s.name }} ({{ s.kind }})</option>
+                  <option [value]="s.space_id" [selected]="simSpace() === s.space_id">{{ s.name }} ({{ s.kind }})</option>
                 }
               </select>
             </label>
@@ -242,18 +245,18 @@ const STAGE_PRESETS: Record<
             <label class="field">
               Division scope
               <select class="field-select" [value]="pbDiv()" (change)="onPbDivChange($any($event.target).value)">
-                @if (isPlatform()) { <option value="">Firmwide</option> }
+                @if (isPlatform()) { <option value="" [selected]="pbDiv() === ''">Firmwide</option> }
                 @for (d of playbookDivisions(); track d.division_id) {
-                  <option [value]="d.division_id">{{ d.display_name }}</option>
+                  <option [value]="d.division_id" [selected]="pbDiv() === d.division_id">{{ d.display_name }}</option>
                 }
               </select>
             </label>
             <label class="field">
               Target space
               <select class="field-select" [value]="pbSpace()" (change)="pbSpace.set($any($event.target).value)">
-                <option value="">Any space (manual only)</option>
+                <option value="" [selected]="pbSpace() === ''">Any space (manual only)</option>
                 @for (s of pbSpaces(); track s.space_id) {
-                  <option [value]="s.space_id">{{ s.name }}</option>
+                  <option [value]="s.space_id" [selected]="pbSpace() === s.space_id">{{ s.name }}</option>
                 }
               </select>
             </label>
@@ -271,10 +274,10 @@ const STAGE_PRESETS: Record<
             <label class="field" style="min-width: 150px">
               Timezone
               <select class="field-select" [value]="pbTimezone()" (change)="pbTimezone.set($any($event.target).value)">
-                <option value="America/New_York">America/New_York</option>
-                <option value="Europe/London">Europe/London</option>
-                <option value="UTC">UTC</option>
-                <option value="Asia/Tokyo">Asia/Tokyo</option>
+                <option value="America/New_York" [selected]="pbTimezone() === 'America/New_York'">America/New_York</option>
+                <option value="Europe/London" [selected]="pbTimezone() === 'Europe/London'">Europe/London</option>
+                <option value="UTC" [selected]="pbTimezone() === 'UTC'">UTC</option>
+                <option value="Asia/Tokyo" [selected]="pbTimezone() === 'Asia/Tokyo'">Asia/Tokyo</option>
               </select>
             </label>
             <label class="field" style="width: 130px">
@@ -342,6 +345,12 @@ const STAGE_PRESETS: Record<
                       <span class="pill">{{ r.trigger_kind }}</span>
                       <span class="lbl">{{ r.status }} · {{ whenDate(r.completed_at || r.started_at) }}</span>
                       <span class="mono" style="font-size: 12px">{{ r.triggered_by }}</span>
+                      @if (r.previous_run_id) {
+                        <button class="btn small" type="button" style="margin-left: auto"
+                          (click)="comparingRun.set({ kind: 'playbook_runs', playbookId: pb.playbook_id, leftRunId: r.previous_run_id!, rightRunId: r.run_id })">
+                          <conclave-icon name="compare" [size]="12" />Compare with prior
+                        </button>
+                      }
                     </div>
                     @if (r.diff_summary?.reasons?.length) {
                       <div class="lbl">{{ r.diff_summary.reasons!.join(" · ") }}</div>
@@ -382,15 +391,15 @@ const STAGE_PRESETS: Record<
               Conclave space (division or private)
               <select class="field-select" [value]="brSpace()" (change)="brSpace.set($any($event.target).value)">
                 @for (s of bridgeableSpaces(); track s.space_id) {
-                  <option [value]="s.space_id">{{ s.kind === "division" ? "# " + s.name : s.name }} ({{ s.kind }})</option>
+                  <option [value]="s.space_id" [selected]="brSpace() === s.space_id">{{ s.kind === "division" ? "# " + s.name : s.name }} ({{ s.kind }})</option>
                 }
               </select>
             </label>
             <label class="field">
               Provider
               <select class="field-select" [value]="brProvider()" (change)="brProvider.set($any($event.target).value)">
-                <option value="teams">Microsoft Teams (Adaptive Card v1.5)</option>
-                <option value="slack">Slack (Block Kit)</option>
+                <option value="teams" [selected]="brProvider() === 'teams'">Microsoft Teams (Adaptive Card v1.5)</option>
+                <option value="slack" [selected]="brProvider() === 'slack'">Slack (Block Kit)</option>
               </select>
             </label>
             <label class="field">
@@ -522,7 +531,7 @@ const STAGE_PRESETS: Record<
               Division
               <select class="field-select" [value]="newSpDiv()" (change)="newSpDiv.set($any($event.target).value)">
                 @for (d of spaceCreatableDivisions(); track d.division_id) {
-                  <option [value]="d.division_id">{{ d.display_name }}</option>
+                  <option [value]="d.division_id" [selected]="newSpDiv() === d.division_id">{{ d.display_name }}</option>
                 }
               </select>
             </label>
@@ -553,7 +562,7 @@ const STAGE_PRESETS: Record<
                 Division space
                 <select class="field-select" [value]="editSpId()" (change)="editSpId.set($any($event.target).value); admPreview.set(undefined)">
                   @for (s of divisionSpaces(); track s.space_id) {
-                    <option [value]="s.space_id">{{ s.name }} ({{ s.space_id }})</option>
+                    <option [value]="s.space_id" [selected]="editSpId() === s.space_id">{{ s.name }} ({{ s.space_id }})</option>
                   }
                 </select>
               </label>
@@ -564,9 +573,9 @@ const STAGE_PRESETS: Record<
               <label class="field">
                 Label mode override
                 <select class="field-select" [value]="editSpMode()" (change)="editSpMode.set($any($event.target).value)">
-                  <option value="">Inherit division</option>
-                  <option value="strict">strict</option>
-                  @if (isCompliance()) { <option value="per_person">per_person</option> }
+                  <option value="" [selected]="editSpMode() === ''">Inherit division</option>
+                  <option value="strict" [selected]="editSpMode() === 'strict'">strict</option>
+                  @if (isCompliance()) { <option value="per_person" [selected]="editSpMode() === 'per_person'">per_person</option> }
                 </select>
               </label>
             </div>
@@ -644,6 +653,21 @@ const STAGE_PRESETS: Record<
         }
       }
     </div>
+    @if (comparingRun(); as req) {
+      <conclave-diff-drawer [request]="req" (closed)="comparingRun.set(undefined)"
+        (inspectCitation)="comparingRun.set(undefined); inspectingCitation.set($event)" />
+    }
+    @if (inspectingCitation(); as cite) {
+      <div class="overlay" (click)="inspectingCitation.set(undefined)">
+        <div (click)="$event.stopPropagation()" style="height: 90vh; display: flex">
+          <conclave-citation-drawer [target]="cite" (closed)="inspectingCitation.set(undefined)"
+            (openLineage)="inspectingCitation.set(undefined); lineageMsgId.set($event)" />
+        </div>
+      </div>
+    }
+    @if (lineageMsgId(); as mid) {
+      <conclave-lineage-modal [messageId]="mid" (closed)="lineageMsgId.set(undefined)" />
+    }
   `,
 })
 export class AdminViewComponent {
@@ -723,6 +747,9 @@ export class AdminViewComponent {
   protected readonly schedules = signal<ScheduleStatus[]>([]);
   protected readonly openRunsFor = signal<string | undefined>(undefined);
   protected readonly runsForSelected = signal<PlaybookRun[]>([]);
+  protected readonly comparingRun = signal<DiffRequest | undefined>(undefined);
+  protected readonly inspectingCitation = signal<CitationTarget | undefined>(undefined);
+  protected readonly lineageMsgId = signal<string | undefined>(undefined);
   protected readonly bindings = signal<ChannelBinding[]>([]);
   protected readonly adminDivSpaces = signal<Space[]>([]);
   protected readonly openDeliveriesFor = signal<string | undefined>(undefined);

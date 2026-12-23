@@ -19,8 +19,12 @@ import {
   type ChannelBinding,
   type FilePreview,
   live,
+  type LiveHandle,
   type Message,
   type Person,
+  type PresenceViewer,
+  type RoomMemory,
+  type Skill,
   type Space,
   type SpaceDetail,
   type StreamDraft,
@@ -31,10 +35,22 @@ import {
   CitationDrawerComponent,
   type CitationTarget,
 } from "./citation-drawer";
+import { DiffDrawerComponent, type DiffFileJump, type DiffRequest } from "./diff-drawer";
 import { LiveStreamCardComponent, MessageComponent, phaseOf, runState } from "./feed";
 import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
 import { LineageModalComponent } from "./lineage-modal";
 import { AvatarComponent, formatBytes, IconComponent, nameOf } from "./ui";
+
+type AutocompleteItem = {
+  id: string;
+  kind: "agent" | "member" | "skill" | "file";
+  label: string;
+  subtitle: string;
+  badge: string;
+  insertText?: string;
+  skill?: Skill;
+  file?: Artifact;
+};
 
 const SCOPE: Record<string, [string, string]> = {
   personal: [
@@ -71,13 +87,62 @@ export class TaskRowComponent {
 @Component({
   selector: "conclave-aside",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarComponent, TaskRowComponent],
+  imports: [AvatarComponent, HlmBadgeDirective, IconComponent, TaskRowComponent],
   host: {
     class: "aside",
+    "[class.mobile-drawer-open]": "mobileOpen()",
     role: "complementary",
     "aria-label": "Space activity",
   },
   template: `
+    @if (mobileOpen()) {
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line)">
+        <b style="font-size: 14px">Room details</b>
+        <button class="btn small" type="button" aria-label="Close room details" (click)="closeMobile.emit()">×</button>
+      </div>
+    }
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px">
+      <h2 style="margin: 0; display: flex; align-items: center; gap: 6px">
+        <conclave-icon name="pin" [size]="12" />Pinned context
+      </h2>
+      <button class="link-btn" type="button" style="font-size: 11.5px" (click)="addingPin.set(!addingPin())">
+        {{ addingPin() ? "Cancel" : "+ Pin note" }}
+      </button>
+    </div>
+    @if (addingPin()) {
+      <form class="mem-card" style="gap: 6px" (submit)="submitPin($event)">
+        <input style="height: 30px; border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 8px; font: inherit; font-size: 12px; background: var(--card); color: var(--text)"
+          [value]="pinTitle()" (input)="pinTitle.set($any($event.target).value)" placeholder="Short title (e.g. Base case)" />
+        <textarea rows="2" style="border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12px; background: var(--card); color: var(--text); resize: vertical"
+          [value]="pinBody()" (input)="pinBody.set($any($event.target).value)" placeholder="Deal convention or assumption inherited by agents…" required></textarea>
+        <div style="display: flex; justify-content: flex-end; gap: 6px">
+          <button class="btn primary small" type="submit" [disabled]="!pinBody().trim()">Pin</button>
+        </div>
+      </form>
+    }
+    @for (mem of memories(); track mem.memory_id) {
+      <div class="mem-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px">
+          <b style="font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+            {{ mem.title || "Pinned note" }}
+          </b>
+          <button class="link-btn" type="button" style="font-size: 11px; color: var(--muted-text)"
+            title="Unpin from room context" (click)="unpinMemory.emit(mem.memory_id)">×</button>
+        </div>
+        <div class="mem-body">{{ mem.body }}</div>
+        <div class="lbl" style="font-size: 11px; display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap">
+          <span>{{ mem.created_by_name || mem.created_by }} · e{{ mem.epoch }}</span>
+          @if (mem.agent_visible === false) {
+            <span style="color: var(--warn-ink)" title="Pinned before a newer room member joined; hidden from newer members and agents">Pre-join</span>
+          } @else if (mem.label_ids.length) {
+            <span>{{ mem.label_ids.length }} label{{ mem.label_ids.length === 1 ? "" : "s" }}</span>
+          }
+        </div>
+      </div>
+    } @empty {
+      <div class="empty">Pin key answers or assumptions so agents inherit them automatically.</div>
+    }
+
     <h2>Room tasks</h2>
     @for (m of tasks(); track m.message_id) {
       <conclave-task-row [m]="m" (open)="openTask.emit($event)" />
@@ -92,7 +157,32 @@ export class TaskRowComponent {
         </div>
       }
     }
-    <h2>Files</h2>
+    <div style="display: flex; align-items: center; justify-content: space-between; margin: 20px 0 8px">
+      <h2 style="margin: 0">Files</h2>
+      @if (uploadedFiles().length >= 2) {
+        <button class="link-btn" type="button" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px"
+          (click)="comparingFiles.set(!comparingFiles())">
+          <conclave-icon name="compare" [size]="12" />{{ comparingFiles() ? "Close" : "Compare…" }}
+        </button>
+      }
+    </div>
+    @if (comparingFiles() && uploadedFiles().length >= 2) {
+      <form class="mem-card" style="gap: 6px" (submit)="submitCompare($event)">
+        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Left file" (change)="cmpLeft.set($any($event.target).value)">
+          @for (f of uploadedFiles(); track f.artifact_id) {
+            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpLeft()">{{ f.name }}</option>
+          }
+        </select>
+        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Right file" (change)="cmpRight.set($any($event.target).value)">
+          @for (f of uploadedFiles(); track f.artifact_id) {
+            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpRight()">{{ f.name }}</option>
+          }
+        </select>
+        <button class="btn primary small" type="submit" [disabled]="!cmpLeft() || !cmpRight() || cmpLeft() === cmpRight()">
+          Compare versions
+        </button>
+      </form>
+    }
     @for (f of files(); track f.artifact_id) {
       <div class="row">
         <button class="link-btn" type="button" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text)"
@@ -118,8 +208,18 @@ export class TaskRowComponent {
     <h2>People</h2>
     @for (p of space().people; track p.principal_id) {
       <div class="row">
-        <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
-        {{ p.display_name }}{{ p.principal_id === me() ? " (you)" : "" }}
+        <span class="av-wrap" [class.online]="onlineSet().has(p.principal_id)">
+          <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
+          @if (onlineSet().has(p.principal_id)) {
+            <span class="presence-dot" title="Viewing now"></span>
+          }
+        </span>
+        <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+          {{ p.display_name }}{{ p.principal_id === me() ? " (you)" : "" }}
+        </span>
+        @if (onlineSet().has(p.principal_id)) {
+          <span hlmBadge variant="success">Live</span>
+        }
       </div>
     }
   `,
@@ -128,10 +228,27 @@ export class AsideComponent {
   readonly space = input.required<SpaceDetail>();
   readonly messages = input.required<Message[]>();
   readonly files = input.required<Artifact[]>();
+  readonly memories = input<RoomMemory[]>([]);
+  readonly presence = input<PresenceViewer[]>([]);
   readonly approvals = input<Approval[]>([]);
   readonly me = input.required<string>();
+  readonly mobileOpen = input<boolean>(false);
+  readonly closeMobile = output<void>();
   readonly openTask = output<string>();
   readonly preview = output<string>();
+  readonly addMemory = output<{ title: string; body: string }>();
+  readonly unpinMemory = output<string>();
+  readonly compareFiles = output<{ leftId: string; rightId: string }>();
+
+  protected readonly addingPin = signal(false);
+  protected readonly pinTitle = signal("");
+  protected readonly pinBody = signal("");
+  protected readonly comparingFiles = signal(false);
+  protected readonly cmpLeft = signal("");
+  protected readonly cmpRight = signal("");
+
+  protected readonly onlineSet = computed(() => new Set(this.presence().map((v) => v.principal_id)));
+  protected readonly uploadedFiles = computed(() => this.files().filter((f) => Boolean(f.uploaded_by)));
   protected readonly tasks = computed(() =>
     this.messages()
       .filter((m) => m.kind === "task")
@@ -152,12 +269,43 @@ export class AsideComponent {
       .reverse();
   });
 
+  constructor() {
+    effect(() => {
+      const ups = this.uploadedFiles();
+      if (ups.length >= 2) {
+        if (!ups.some((u) => u.artifact_id === this.cmpLeft())) {
+          this.cmpLeft.set(ups[1]!.artifact_id);
+        }
+        if (!ups.some((u) => u.artifact_id === this.cmpRight())) {
+          this.cmpRight.set(ups[0]!.artifact_id);
+        }
+      }
+    });
+  }
+
   protected approverName(id: string) {
     return nameOf(this.space().people, id);
   }
 
   protected download(f: Artifact) {
     void api.download(f).catch(() => undefined);
+  }
+
+  protected submitPin(e: Event) {
+    e.preventDefault();
+    const b = this.pinBody().trim();
+    if (!b) return;
+    this.addMemory.emit({ title: this.pinTitle().trim(), body: b });
+    this.pinTitle.set("");
+    this.pinBody.set("");
+    this.addingPin.set(false);
+  }
+
+  protected submitCompare(e: Event) {
+    e.preventDefault();
+    if (!this.cmpLeft() || !this.cmpRight() || this.cmpLeft() === this.cmpRight()) return;
+    this.compareFiles.emit({ leftId: this.cmpLeft(), rightId: this.cmpRight() });
+    this.comparingFiles.set(false);
   }
 }
 
@@ -167,6 +315,7 @@ export class AsideComponent {
   imports: [
     AvatarComponent,
     CitationDrawerComponent,
+    DiffDrawerComponent,
     HlmBadgeDirective,
     HlmButtonDirective,
     IconComponent,
@@ -175,7 +324,10 @@ export class AsideComponent {
     MessageComponent,
     AsideComponent,
   ],
-  host: { style: "display: contents" },
+  host: {
+    style: "display: contents",
+    "(window:keydown.escape)": "onEscape($event)",
+  },
   template: `
     @if (space(); as s) {
       <main class="main drop-host"
@@ -206,8 +358,19 @@ export class AsideComponent {
             </div>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
+            @if (presence().length > 0 && s.kind !== "personal") {
+              <span hlmBadge variant="success" title="Active viewers in this room right now">
+                <span class="dot done"></span>{{ presence().length }} viewing
+              </span>
+            }
             @for (p of s.people.slice(0, 6); track p.principal_id) {
-              <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
+              <span class="av-wrap" [class.online]="onlineSet().has(p.principal_id)"
+                [title]="p.display_name + (onlineSet().has(p.principal_id) ? ' · viewing now' : '')">
+                <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
+                @if (onlineSet().has(p.principal_id)) {
+                  <span class="presence-dot"></span>
+                }
+              </span>
             }
             @if (s.kind === "private") {
               <button hlmBtn variant="outline" size="sm" type="button" (click)="inviting.set(true)">Invite</button>
@@ -215,6 +378,10 @@ export class AsideComponent {
             @if (s.kind !== "personal") {
               <button hlmBtn variant="ghost" size="sm" type="button" (click)="leave()">Leave</button>
             }
+            <button hlmBtn variant="outline" size="sm" type="button" class="aside-toggle-btn"
+              aria-label="Toggle room details, pins, files, and people" (click)="mobileAsideOpen.set(!mobileAsideOpen())">
+              Details
+            </button>
           </div>
         </header>
         <div class="scope" [class.personal]="s.kind === 'personal'" role="note">
@@ -240,6 +407,7 @@ export class AsideComponent {
           @for (m of messages(); track m.message_id) {
             <conclave-message [m]="m" [people]="s.people" [me]="me()" [approvals]="approvals()" [files]="files()"
               [spaceKind]="s.kind" (openTask)="openTask.emit($event)" (share)="openShare($event)"
+              (pin)="pinMessage($event)" (compareRuns)="openPlaybookDiff($event)"
               (openThread)="openThread($event)" (openLineage)="lineageMsgId.set($event)"
               (inspectCitation)="openCitation($event)" (previewFile)="openFilePreview($event)"
               (rerun)="rerunQuestion($event)" />
@@ -255,6 +423,58 @@ export class AsideComponent {
           }
         </section>
         <div class="composer">
+          @if (otherTypers().length) {
+            <div class="typing-bar" aria-live="polite">
+              <span class="typing-dots"><span></span><span></span><span></span></span>
+              <span>{{ typingSummary() }}</span>
+            </div>
+          }
+          @if (selectedSkill(); as sk) {
+            <form class="skill-bar" (submit)="runSelectedSkill($event, sk)">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                  <conclave-icon name="wand" color="var(--brand-accent)" [size]="14" />
+                  <code class="md-inline-code">/{{ sk.slug }}</code>
+                  <b style="font-size: 13px">{{ sk.name }}</b>
+                  <span hlmBadge variant="outline">&#64;{{ sk.preferred_role }}</span>
+                </div>
+                <button class="link-btn" type="button" (click)="selectedSkill.set(undefined)">Cancel</button>
+              </div>
+              @if (sk.parameters.length) {
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px">
+                  @for (p of sk.parameters; track p.name) {
+                    <label class="field" style="font-size: 11.5px">
+                      {{ p.label || p.name }}{{ p.required ? " *" : "" }}
+                      @if (p.type === "select" && (p.options?.length ?? 0) > 0) {
+                        <select class="field-select" style="height: 32px; font-size: 12.5px" [required]="!!p.required"
+                          (change)="setSkillValue(p.name, $any($event.target).value)">
+                          @if (!p.required) {
+                            <option value="" [selected]="!(skillValues()[p.name])">—</option>
+                          }
+                          @for (opt of p.options!; track opt) {
+                            <option [value]="opt" [selected]="opt === (skillValues()[p.name] ?? '')">{{ opt }}</option>
+                          }
+                        </select>
+                      } @else {
+                        <input [type]="p.type === 'number' ? 'number' : 'text'" [attr.step]="p.type === 'number' ? 'any' : null"
+                          style="height: 32px; font-size: 12.5px" [value]="skillValues()[p.name] ?? ''"
+                          (input)="setSkillValue(p.name, $any($event.target).value)"
+                          [placeholder]="p.placeholder || p.default || ''" [required]="!!p.required" />
+                      }
+                    </label>
+                  }
+                </div>
+              }
+              <div style="display: flex; gap: 8px; align-items: center">
+                <input style="flex: 1; height: 32px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 10px; font: inherit; font-size: 12.5px; background: var(--card); color: var(--text)"
+                  [value]="skillExtraNote()" (input)="skillExtraNote.set($any($event.target).value)"
+                  placeholder="Optional extra instructions or focus…" />
+                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">
+                  {{ sending() ? "Running…" : ("Run /" + sk.slug) }}
+                </button>
+              </div>
+            </form>
+          }
           @if (pendingFiles().length || uploading()) {
             <div class="chips" style="margin-bottom: 8px">
               @for (pf of pendingFiles(); track pf.artifact_id) {
@@ -271,29 +491,77 @@ export class AsideComponent {
               }
             </div>
           }
-          <form (submit)="send($event, s.kind === 'personal')">
-            <input #fileInput type="file" multiple accept=".pdf,.xlsx,.csv,.md,.txt,.json" style="display: none"
-              (change)="onFilePicked($event)" />
-            <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Excel, CSV, or Markdown"
-              aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
-              <conclave-icon name="paperclip" [size]="16" />
-            </button>
-            <label class="sr-only" for="msg">Message</label>
-            <textarea id="msg" rows="1" class="composer-area"
-              [value]="draft()"
-              (input)="onDraftInput($event)"
-              (keydown)="onComposerKeydown($event, s.kind === 'personal')"
-              (paste)="onComposerPaste($event)"
-              [placeholder]="s.kind === 'personal' ? 'Ask your personal agent · drop or paste PDF/Excel files' : 'Message ' + s.name + ' · type @lead or drop PDF/Excel files'"></textarea>
-            @if (s.kind !== "personal") {
-              <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
+          <div class="composer-anchor">
+            @if (acTrigger(); as trig) {
+              @if (acItems().length || trig.mode === "/") {
+                <div id="composer-ac-list" class="ac-popover" role="listbox" aria-label="Suggestions">
+                  <div class="ac-head">
+                    <span>
+                      @if (trig.mode === "@") { Agents &amp; teammates }
+                      @else if (trig.mode === "/") { Skills &amp; slash templates }
+                      @else { Attach uploaded room file }
+                    </span>
+                    @if (trig.mode === "/") {
+                      <button class="link-btn" type="button" style="font-size: 11px; text-transform: none"
+                        (mousedown)="$event.preventDefault()" (click)="acDismissed.set(true); openSkills.emit()">
+                        Manage library →
+                      </button>
+                    }
+                  </div>
+                  @for (item of acItems(); track item.id; let idx = $index) {
+                    <button [id]="'ac-opt-' + idx" class="ac-item" type="button" role="option"
+                      [class.active]="idx === acIndex()"
+                      [attr.aria-selected]="idx === acIndex()"
+                      (mousedown)="$event.preventDefault()"
+                      (click)="pickAutocomplete(item)">
+                      <conclave-icon [name]="item.kind === 'skill' ? 'wand' : (item.kind === 'file' ? 'file' : (item.kind === 'agent' ? 'spark' : 'user'))"
+                        [color]="item.kind === 'skill' || item.kind === 'agent' ? 'var(--brand-accent)' : 'var(--muted-text)'" [size]="14" />
+                      <div style="flex: 1; min-width: 0">
+                        <div style="font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ item.label }}</div>
+                        @if (item.subtitle) {
+                          <div class="lbl" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ item.subtitle }}</div>
+                        }
+                      </div>
+                      <span hlmBadge variant="outline">{{ item.badge }}</span>
+                    </button>
+                  } @empty {
+                    <div class="empty" style="padding: 8px">No matching skills. Click "Manage library →" to create one.</div>
+                  }
+                </div>
+              }
             }
-            <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
-          </form>
+            <form (submit)="send($event, s.kind === 'personal')">
+              <input #fileInput type="file" multiple accept=".pdf,.xlsx,.csv,.md,.txt,.json" style="display: none"
+                (change)="onFilePicked($event)" />
+              <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Excel, CSV, or Markdown"
+                aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
+                <conclave-icon name="paperclip" [size]="16" />
+              </button>
+              <label class="sr-only" for="msg">Message</label>
+              <textarea #composerEl id="msg" rows="1" class="composer-area"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="composer-ac-list"
+                [attr.aria-expanded]="acOpen()"
+                [attr.aria-activedescendant]="acActiveId()"
+                [value]="draft()"
+                (input)="onDraftInput($event)"
+                (click)="syncCaret($event)"
+                (keyup)="syncCaret($event)"
+                (keydown)="onComposerKeydown($event, s.kind === 'personal')"
+                (blur)="onComposerBlur()"
+                (paste)="onComposerPaste($event)"
+                [placeholder]="s.kind === 'personal' ? 'Ask your agent · type / for skills, # for files, or drop PDFs' : 'Message ' + s.name + ' · @ for agents/people, / for skills, # for files'"></textarea>
+              @if (s.kind !== "personal") {
+                <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
+              }
+              <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
+            </form>
+          </div>
           @if (error()) {
             <p class="error">{{ error() }}</p>
           }
-          <p class="lbl" style="margin-top: 6px">Signed in as {{ myName() }} · Enter to send · Shift+Enter for new line</p>
+          <p class="lbl" style="margin-top: 6px">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to send</p>
         </div>
       </main>
 
@@ -319,15 +587,29 @@ export class AsideComponent {
                 @if (fp.size_bytes) { · {{ fmtBytes(fp.size_bytes) }} }
                 · epoch {{ fp.epoch }}
               </div>
-              <div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
                 <button class="btn small" type="button" (click)="downloadPreview(fp)">↓ Download original</button>
+                @if (otherUploadedFiles(fp.artifact_id).length) {
+                  <select class="field-select" style="height: 32px; font-size: 12px"
+                    (change)="compareFromPreview(fp.artifact_id, $any($event.target).value); $any($event.target).value = ''">
+                    <option value="">Compare with…</option>
+                    @for (other of otherUploadedFiles(fp.artifact_id); track other.artifact_id) {
+                      <option [value]="other.artifact_id">{{ other.name }}</option>
+                    }
+                  </select>
+                }
               </div>
             </div>
             <div style="display: flex; flex-direction: column; gap: 10px">
               @for (ch of fp.chunks; track ch.chunk_id) {
-                <div class="card" style="padding: 12px">
-                  <div class="lbl" style="font-weight: 600; margin-bottom: 6px">
-                    {{ ch.heading || (ch.page ? 'Page ' + ch.page : 'Section ' + (ch.ord + 1)) }}
+                <div class="card" style="padding: 12px"
+                  [attr.data-preview-page]="ch.page"
+                  [style.border-color]="previewTargetPage() && ch.page === previewTargetPage() ? 'var(--brand-accent)' : null">
+                  <div class="lbl" style="font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center">
+                    <span>{{ ch.heading || (ch.page ? 'Page ' + ch.page : 'Section ' + (ch.ord + 1)) }}</span>
+                    @if (previewTargetPage() && ch.page === previewTargetPage()) {
+                      <span hlmBadge variant="accent">Page {{ ch.page }}</span>
+                    }
                   </div>
                   <div style="font-size: 13px; line-height: 1.55; white-space: pre-wrap; max-height: 240px; overflow-y: auto">{{ ch.text }}</div>
                 </div>
@@ -429,6 +711,7 @@ export class AsideComponent {
             @for (r of threadReplies(); track r.message_id) {
               <conclave-message [m]="r" [people]="s.people" [me]="me()" [approvals]="approvals()" [files]="files()"
                 [spaceKind]="s.kind" [inThread]="true" (openTask)="openTask.emit($event)"
+                (pin)="pinMessage($event)" (compareRuns)="openPlaybookDiff($event)"
                 (inspectCitation)="openCitation($event)" (openLineage)="lineageMsgId.set($event)" />
             } @empty {
               <div class="empty">No replies yet.</div>
@@ -449,7 +732,13 @@ export class AsideComponent {
           </form>
         </aside>
       } @else {
-        <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [approvals]="approvals()" [me]="me()" (openTask)="openTask.emit($event)" (preview)="openFilePreview($event)" />
+        <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
+          [presence]="presence()" [approvals]="approvals()" [me]="me()"
+          [mobileOpen]="mobileAsideOpen()" (closeMobile)="mobileAsideOpen.set(false)"
+          (openTask)="mobileAsideOpen.set(false); openTask.emit($event)"
+          (preview)="mobileAsideOpen.set(false); openFilePreview($event)"
+          (addMemory)="createManualMemory($event)" (unpinMemory)="removeMemory($event)"
+          (compareFiles)="mobileAsideOpen.set(false); openFilesDiff($event)" />
       }
 
       @if (inviting()) {
@@ -510,6 +799,11 @@ export class AsideComponent {
       @if (lineageMsgId(); as mid) {
         <conclave-lineage-modal [messageId]="mid" (closed)="lineageMsgId.set(undefined)" />
       }
+      @if (diffRequest(); as dreq) {
+        <conclave-diff-drawer [request]="dreq" (closed)="diffRequest.set(undefined)"
+          (openFile)="diffRequest.set(undefined); openFilePreview($event)"
+          (inspectCitation)="diffRequest.set(undefined); openCitation($event)" />
+      }
     } @else {
       <main class="main"><div class="welcome">Loading…</div></main>
     }
@@ -523,12 +817,118 @@ export class SpaceViewComponent {
   readonly openTask = output<string>();
   readonly openSpace = output<string>();
   readonly startRoom = output<void>();
+  readonly openSkills = output<void>();
 
   protected readonly space = signal<SpaceDetail | undefined>(undefined);
   protected readonly messages = signal<Message[]>([]);
   protected readonly approvals = signal<Approval[]>([]);
   protected readonly files = signal<Artifact[]>([]);
+  protected readonly memories = signal<RoomMemory[]>([]);
+  protected readonly skills = signal<Skill[]>([]);
+  protected readonly presence = signal<PresenceViewer[]>([]);
+  protected readonly typers = signal<PresenceViewer[]>([]);
   protected readonly bindings = signal<ChannelBinding[]>([]);
+  protected readonly onlineSet = computed(() => new Set(this.presence().map((v) => v.principal_id)));
+  protected readonly otherTypers = computed(() =>
+    this.typers().filter((t) => t.principal_id !== this.me()),
+  );
+  protected readonly typingSummary = computed(() => {
+    const list = this.otherTypers().map((t) => t.display_name);
+    if (!list.length) return "";
+    if (list.length === 1) return `${list[0]} is typing…`;
+    if (list.length === 2) return `${list[0]} and ${list[1]} are typing…`;
+    return `${list[0]} and ${list.length - 1} others are typing…`;
+  });
+
+  // Diff viewer & inline skill runner state
+  protected readonly diffRequest = signal<DiffRequest | undefined>(undefined);
+  protected readonly selectedSkill = signal<Skill | undefined>(undefined);
+  protected readonly skillValues = signal<Record<string, string>>({});
+  protected readonly skillExtraNote = signal("");
+  protected readonly mobileAsideOpen = signal(false);
+  protected readonly previewTargetPage = signal<number | undefined>(undefined);
+
+  // Composer @ / / / # autocomplete state
+  protected readonly cursorPos = signal(0);
+  protected readonly acDismissed = signal(false);
+  protected readonly acIndex = signal(0);
+  private liveHandle?: LiveHandle;
+  private typingIdleTimer?: number;
+  private lastTypingPush = 0;
+
+  protected readonly acOpen = computed(() => {
+    const trig = this.acTrigger();
+    return Boolean(trig && (this.acItems().length > 0 || trig.mode === "/"));
+  });
+  protected readonly acActiveId = computed(() => {
+    if (!this.acOpen() || !this.acItems().length) return null;
+    return `ac-opt-${Math.min(this.acIndex(), this.acItems().length - 1)}`;
+  });
+
+  protected readonly acTrigger = computed(() => {
+    if (this.acDismissed() || this.selectedSkill()) return null;
+    const text = this.draft();
+    const pos = Math.min(this.cursorPos(), text.length);
+    const before = text.slice(0, pos);
+    const m = /(?:^|\s)([@/#])([^\s@/#]*)$/.exec(before);
+    if (!m) return null;
+    const mode = m[1] as "@" | "/" | "#";
+    const query = (m[2] ?? "").toLowerCase();
+    const start = pos - query.length - 1;
+    return { mode, query, start, end: pos };
+  });
+
+  protected readonly acItems = computed<AutocompleteItem[]>(() => {
+    const trig = this.acTrigger();
+    if (!trig) return [];
+    const q = trig.query;
+    if (trig.mode === "@") {
+      const agents: AutocompleteItem[] = [
+        { id: "ag:lead", kind: "agent", label: "@lead", subtitle: "Lead agent (research, synthesis, delegation)", badge: "Agent", insertText: "@lead " },
+        { id: "ag:analyst", kind: "agent", label: "@analyst", subtitle: "Analyst sandbox (Python, Excel, charts)", badge: "Agent", insertText: "@analyst " },
+        { id: "ag:researcher", kind: "agent", label: "@researcher", subtitle: "Fast multi-source research & citations", badge: "Agent", insertText: "@researcher " },
+        { id: "ag:reviewer", kind: "agent", label: "@reviewer", subtitle: "Compliance & citation audit reviewer", badge: "Agent", insertText: "@reviewer " },
+      ];
+      const members: AutocompleteItem[] = (this.space()?.people ?? [])
+        .filter((p) => p.principal_id !== this.me())
+        .map((p) => ({
+          id: `mem:${p.principal_id}`,
+          kind: "member" as const,
+          label: `@${p.principal_id}`,
+          subtitle: p.display_name,
+          badge: this.onlineSet().has(p.principal_id) ? "Live" : "Member",
+          insertText: `@${p.principal_id} `,
+        }));
+      return [...agents, ...members]
+        .filter((it) => !q || it.label.toLowerCase().includes(q) || it.subtitle.toLowerCase().includes(q))
+        .slice(0, 8);
+    }
+    if (trig.mode === "/") {
+      return this.skills()
+        .filter((sk) => !q || sk.slug.toLowerCase().includes(q) || sk.name.toLowerCase().includes(q) || sk.tags.some((t) => t.includes(q)))
+        .slice(0, 8)
+        .map((sk) => ({
+          id: `sk:${sk.skill_id}`,
+          kind: "skill" as const,
+          label: `/${sk.slug} — ${sk.name}`,
+          subtitle: sk.description,
+          badge: sk.kind === "skill" ? "Skill" : "Template",
+          skill: sk,
+        }));
+    }
+    return this.files()
+      .filter((f) => Boolean(f.uploaded_by))
+      .filter((f) => !q || f.name.toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((f) => ({
+        id: `fl:${f.artifact_id}`,
+        kind: "file" as const,
+        label: f.name,
+        subtitle: `${f.kind.toUpperCase()}${f.page_count ? ` · ${f.page_count}p` : ""}`,
+        badge: "Attach",
+        file: f,
+      }));
+  });
   protected readonly activeBindings = computed(() =>
     this.bindings().filter((b) => b.enabled),
   );
@@ -602,6 +1002,7 @@ export class SpaceViewComponent {
   protected readonly lineageMsgId = signal<string | undefined>(undefined);
 
   private readonly feed = viewChild<ElementRef<HTMLElement>>("feed");
+  private readonly composerEl = viewChild<ElementRef<HTMLTextAreaElement>>("composerEl");
 
   protected readonly scope = computed(
     () => SCOPE[this.space()?.kind ?? "personal"]!,
@@ -640,24 +1041,59 @@ export class SpaceViewComponent {
       untracked(() => {
         this.messages.set([]);
         this.space.set(undefined);
+        this.memories.set([]);
+        this.presence.set([]);
+        this.typers.set([]);
         this.bindings.set([]);
         this.streamMap.set({});
         this.pendingFiles.set([]);
+        this.draft.set("");
+        this.cursorPos.set(0);
+        this.acDismissed.set(false);
+        this.acIndex.set(0);
+        this.selectedSkill.set(undefined);
+        this.skillValues.set({});
+        this.skillExtraNote.set("");
+        this.error.set(undefined);
+        this.diffRequest.set(undefined);
         this.inspecting.set(undefined);
         this.previewingFileId.set(undefined);
         this.filePreview.set(undefined);
         this.sharing.set(undefined);
+        this.shareBlocked.set(undefined);
+        this.shareDone.set(false);
+        this.releaseOpen.set(false);
+        this.releaseDraft.set("");
+        this.releaseJust.set("");
+        this.releaseStatus.set(undefined);
+        this.releaseError.set(undefined);
+        this.inviting.set(false);
+        this.inviteQ.set("");
+        this.inviteMatches.set([]);
+        this.inviteChecks.set({});
+        this.inviteError.set(undefined);
+        this.wcCandidate.set(undefined);
+        this.wcPurpose.set("");
+        this.wcNotice.set(undefined);
         this.threadRoot.set(undefined);
+        this.replyDraft.set("");
+        this.mobileAsideOpen.set(false);
+        this.previewTargetPage.set(undefined);
         this.load().catch(() => this.left.emit());
+        void this.loadSkills();
       });
-      const stopLive = live(id, (u) => {
+      const handle = live(id, (u) => {
         if (u.reconnected) {
-          // Reset client drafts on WS reconnect so stale cards vanish; active tasks re-populate via SSE snapshots (M9).
+          // Reset client drafts & stale typers on WS reconnect (M9/M10).
           this.streamMap.set({});
+          this.typers.set([]);
         }
         if (u.stream) this.applyStreamEvent(u.stream);
         if (u.approvals) this.approvals.set(u.approvals);
         if (u.files) this.files.set(u.files);
+        if (u.memories) this.memories.set(u.memories);
+        if (u.presence) this.presence.set(u.presence);
+        if (u.typing) this.typers.set(u.typing);
         if (!u.messages?.length) return;
         this.messages.update((old) => {
           const byId = new Map(old.map((m) => [m.message_id, m]));
@@ -680,6 +1116,7 @@ export class SpaceViewComponent {
         if (u.messages.some((m) => m.kind === "agent" || m.kind === "event"))
           void this.load();
       });
+      this.liveHandle = handle;
       // Expire idle client drafts after 90s so cancelled/disconnected runs never stick on screen (M9).
       const staleSweep = window.setInterval(() => {
         const cutoff = Date.now() - 90_000;
@@ -695,7 +1132,10 @@ export class SpaceViewComponent {
       }, 15_000);
       onCleanup(() => {
         window.clearInterval(staleSweep);
-        stopLive();
+        window.clearTimeout(this.typingIdleTimer);
+        handle.sendTyping(false);
+        handle.close();
+        if (this.liveHandle === handle) this.liveHandle = undefined;
       });
     });
     effect(() => {
@@ -733,15 +1173,50 @@ export class SpaceViewComponent {
 
   async load() {
     const sid = this.spaceId();
-    const [s, f, b] = await Promise.all([
+    const [s, f, m, b] = await Promise.all([
       api.space(sid),
       api.artifacts(sid),
+      api.memories(sid).catch(() => [] as RoomMemory[]),
       api.channelBindings(sid).catch(() => [] as ChannelBinding[]),
     ]);
     if (this.spaceId() !== sid) return;
     this.space.set(s);
     this.files.set(f);
+    this.memories.set(m);
     this.bindings.set(s.kind === "personal" ? [] : b);
+  }
+
+  private async loadSkills() {
+    const sid = this.spaceId();
+    try {
+      const sk = await api.skills(sid);
+      if (this.spaceId() === sid) this.skills.set(sk);
+    } catch {
+      /* keep previous skills */
+    }
+  }
+
+  protected onEscape(e: Event) {
+    // Pass2-LOW (M22): Let topmost child overlays/popovers handle Escape without closing panels behind them!
+    if (this.diffRequest() || this.lineageMsgId() || this.inspecting() || this.acOpen()) {
+      return;
+    }
+    if (this.inviting()) {
+      e.preventDefault();
+      this.inviting.set(false);
+    } else if (this.previewingFileId()) {
+      e.preventDefault();
+      this.closeFilePreview();
+    } else if (this.sharing()) {
+      e.preventDefault();
+      this.closeShare();
+    } else if (this.threadRoot()) {
+      e.preventDefault();
+      this.threadRoot.set(undefined);
+    } else if (this.mobileAsideOpen()) {
+      e.preventDefault();
+      this.mobileAsideOpen.set(false);
+    }
   }
 
   protected leave() {
@@ -813,15 +1288,231 @@ export class SpaceViewComponent {
   protected onDraftInput(e: Event) {
     const el = e.target as HTMLTextAreaElement;
     this.draft.set(el.value);
+    this.cursorPos.set(el.selectionStart ?? el.value.length);
+    this.acDismissed.set(false);
+    this.acIndex.set(0);
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    this.notifyTyping(el.value.trim().length > 0);
+  }
+
+  protected syncCaret(e: Event) {
+    const el = e.target as HTMLTextAreaElement;
+    if (e instanceof KeyboardEvent && ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key)) {
+      return;
+    }
+    this.cursorPos.set(el.selectionStart ?? el.value.length);
+    this.acIndex.set(0);
+  }
+
+  protected onComposerBlur() {
+    this.notifyTyping(false);
+    this.acDismissed.set(true);
+  }
+
+  private notifyTyping(active: boolean) {
+    if (!this.liveHandle) return;
+    window.clearTimeout(this.typingIdleTimer);
+    if (!active) {
+      this.liveHandle.sendTyping(false);
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastTypingPush >= 1500) {
+      this.lastTypingPush = now;
+      this.liveHandle.sendTyping(true);
+    }
+    this.typingIdleTimer = window.setTimeout(() => {
+      this.liveHandle?.sendTyping(false);
+    }, 3500);
   }
 
   protected onComposerKeydown(e: KeyboardEvent, personal: boolean) {
+    const trig = this.acTrigger();
+    const items = this.acItems();
+    if (trig) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.acDismissed.set(true);
+        return;
+      }
+      if (items.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          this.acIndex.update((i) => (i + 1) % items.length);
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          this.acIndex.update((i) => (i - 1 + items.length) % items.length);
+          return;
+        }
+        if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          const picked = items[Math.min(this.acIndex(), items.length - 1)];
+          if (picked) this.pickAutocomplete(picked);
+          return;
+        }
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       void this.send(e, personal);
     }
+  }
+
+  protected pickAutocomplete(item: AutocompleteItem) {
+    const trig = this.acTrigger();
+    const cur = this.draft();
+    const before = trig ? cur.slice(0, trig.start) : cur;
+    const after = trig ? cur.slice(trig.end) : "";
+    if (item.kind === "skill" && item.skill) {
+      const sk = item.skill;
+      this.draft.set((before + after).trim());
+      this.selectedSkill.set(sk);
+      const defaults: Record<string, string> = {};
+      for (const p of sk.parameters ?? []) {
+        defaults[p.name] =
+          p.default ||
+          (p.type === "select" && p.required && p.options?.length ? p.options[0]! : "");
+      }
+      this.skillValues.set(defaults);
+      this.skillExtraNote.set("");
+      this.acDismissed.set(true);
+      return;
+    }
+    if (item.kind === "file" && item.file) {
+      const f = item.file;
+      this.draft.set((before + after).trimStart());
+      this.pendingFiles.update((list) =>
+        list.some((x) => x.artifact_id === f.artifact_id)
+          ? list
+          : [
+              ...list,
+              {
+                artifact_id: f.artifact_id,
+                space_id: this.spaceId(),
+                epoch: this.space()?.current_epoch ?? 1,
+                name: f.name,
+                kind: f.kind,
+                size_bytes: f.size_bytes ?? 0,
+                page_count: f.page_count ?? null,
+                chunk_count: 0,
+                meta: f.meta ?? {},
+                uploaded_by: f.uploaded_by ?? this.me(),
+                message_id: null,
+              },
+            ],
+      );
+      this.acDismissed.set(true);
+      return;
+    }
+    const ins = item.insertText ?? "";
+    const next = `${before}${ins}${after}`;
+    this.draft.set(next);
+    const nextPos = before.length + ins.length;
+    this.cursorPos.set(nextPos);
+    this.acDismissed.set(true);
+    const el = this.composerEl()?.nativeElement;
+    if (el) {
+      setTimeout(() => {
+        el.focus();
+        el.setSelectionRange(nextPos, nextPos);
+      });
+    }
+  }
+
+  protected setSkillValue(name: string, val: string) {
+    this.skillValues.update((m) => ({ ...m, [name]: val }));
+  }
+
+  protected async runSelectedSkill(e: Event, sk: Skill) {
+    e.preventDefault();
+    if (this.sending()) return;
+    const sid = this.spaceId();
+    this.sending.set(true);
+    this.error.set(undefined);
+    const attIds = this.pendingFiles().map((f) => f.artifact_id);
+    const sentSet = new Set(attIds);
+    try {
+      await api.runSkill(sk.skill_id, {
+        space_id: sid,
+        values: this.skillValues(),
+        extra_note: this.skillExtraNote(),
+        artifact_ids: attIds,
+      });
+      if (this.spaceId() === sid) {
+        this.selectedSkill.set(undefined);
+        this.skillValues.set({});
+        this.skillExtraNote.set("");
+        if (sentSet.size > 0) {
+          this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+        }
+        this.notifyTyping(false);
+      }
+    } catch (err) {
+      if (this.spaceId() === sid) this.error.set((err as Error).message);
+    } finally {
+      this.sending.set(false);
+    }
+  }
+
+  protected async pinMessage(m: Message) {
+    this.error.set(undefined);
+    try {
+      await api.createMemory(this.spaceId(), { source_message_id: m.message_id });
+      this.memories.set(await api.memories(this.spaceId()));
+    } catch (err) {
+      this.error.set((err as Error).message);
+    }
+  }
+
+  protected async createManualMemory(ev: { title: string; body: string }) {
+    this.error.set(undefined);
+    try {
+      await api.createMemory(this.spaceId(), ev);
+      this.memories.set(await api.memories(this.spaceId()));
+    } catch (err) {
+      this.error.set((err as Error).message);
+    }
+  }
+
+  protected async removeMemory(memoryId: string) {
+    this.error.set(undefined);
+    try {
+      await api.deleteMemory(this.spaceId(), memoryId);
+      this.memories.update((list) => list.filter((m) => m.memory_id !== memoryId));
+    } catch (err) {
+      this.error.set((err as Error).message);
+    }
+  }
+
+  protected openFilesDiff(ev: { leftId: string; rightId: string }) {
+    this.diffRequest.set({
+      kind: "files",
+      spaceId: this.spaceId(),
+      leftId: ev.leftId,
+      rightId: ev.rightId,
+    });
+  }
+
+  protected openPlaybookDiff(ev: { playbookId: string; leftRunId: string; rightRunId: string }) {
+    this.diffRequest.set({
+      kind: "playbook_runs",
+      playbookId: ev.playbookId,
+      leftRunId: ev.leftRunId,
+      rightRunId: ev.rightRunId,
+    });
+  }
+
+  protected otherUploadedFiles(artifactId: string): Artifact[] {
+    return this.files().filter((f) => Boolean(f.uploaded_by) && f.artifact_id !== artifactId);
+  }
+
+  protected compareFromPreview(leftId: string, rightId: string) {
+    if (!rightId || leftId === rightId) return;
+    this.closeFilePreview();
+    this.openFilesDiff({ leftId, rightId });
   }
 
   protected onComposerPaste(e: ClipboardEvent) {
@@ -875,37 +1566,51 @@ export class SpaceViewComponent {
   }
 
   private async uploadFiles(files: File[], postDirectly: boolean) {
+    const sid = this.spaceId();
     this.error.set(undefined);
     const skipped = Math.max(0, files.length - 5);
     this.uploading.set(true);
     try {
       for (const f of files.slice(0, 5)) {
-        const uploaded = await api.uploadFile(this.spaceId(), f, { postMessage: postDirectly });
-        if (!postDirectly) {
+        const uploaded = await api.uploadFile(sid, f, { postMessage: postDirectly });
+        if (!postDirectly && this.spaceId() === sid) {
           this.pendingFiles.update((list) => [...list, uploaded]);
         }
       }
-      await this.load();
-      if (skipped > 0) {
-        this.error.set(`Uploaded the first 5 files (${skipped} extra ${skipped === 1 ? "file was" : "files were"} skipped).`);
+      if (this.spaceId() === sid) {
+        await this.load();
+        if (skipped > 0) {
+          this.error.set(`Uploaded the first 5 files (${skipped} extra ${skipped === 1 ? "file was" : "files were"} skipped).`);
+        }
       }
     } catch (err) {
-      this.error.set((err as Error).message);
+      if (this.spaceId() === sid) this.error.set((err as Error).message);
     } finally {
       this.uploading.set(false);
     }
   }
 
-  protected async openFilePreview(artifactId: string) {
+  protected async openFilePreview(target: string | DiffFileJump) {
+    const artifactId = typeof target === "string" ? target : target.artifactId;
+    const page = typeof target === "string" ? undefined : (target.page ?? undefined);
     this.inspecting.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(undefined);
     this.previewingFileId.set(artifactId);
+    this.previewTargetPage.set(page);
     this.filePreview.set(undefined);
     this.filePreviewError.set(undefined);
     try {
-      const fp = await api.previewFile(this.spaceId(), artifactId);
-      if (this.previewingFileId() === artifactId) this.filePreview.set(fp);
+      const fp = await api.previewFile(this.spaceId(), artifactId, page);
+      if (this.previewingFileId() === artifactId) {
+        this.filePreview.set(fp);
+        if (page) {
+          setTimeout(() => {
+            const el = document.querySelector(`[data-preview-page="${page}"]`);
+            el?.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        }
+      }
     } catch (err) {
       if (this.previewingFileId() === artifactId) {
         this.filePreviewError.set((err as Error).message || "Could not load file preview.");
@@ -915,6 +1620,7 @@ export class SpaceViewComponent {
 
   protected closeFilePreview() {
     this.previewingFileId.set(undefined);
+    this.previewTargetPage.set(undefined);
     this.filePreview.set(undefined);
     this.filePreviewError.set(undefined);
   }
@@ -926,28 +1632,90 @@ export class SpaceViewComponent {
   protected async send(e: Event, ask: boolean) {
     e.preventDefault();
     if (this.sending()) return;
+    const sid = this.spaceId();
     const text = this.draft().trim();
     const staged = this.pendingFiles();
     if (!text && !staged.length) return;
+    // Pass2-M17: Guard sending BEFORE awaiting resolveSkill and lock target room id `sid`
+    // so double-Enter never runs a skill twice and switching rooms mid-resolve never posts to the new room!
     this.sending.set(true);
     this.error.set(undefined);
     const attIds = staged.map((f) => f.artifact_id);
     const sentSet = new Set(attIds);
     try {
-      const mention = /^@(conclave|lead)\b\s*/i;
-      const effectiveText = text || `Analyze ${staged.map((f) => f.name).join(", ")}`;
-      if (ask || mention.test(effectiveText) || attIds.length > 0) {
-        await api.startRun(this.spaceId(), effectiveText.replace(mention, ""), undefined, attIds);
-      } else {
-        await api.post(this.spaceId(), effectiveText);
+      const slashMatch = /^\/([a-z0-9][a-z0-9-]{1,47})(?:\s+([\s\S]*))?$/i.exec(text);
+      if (slashMatch) {
+        const slug = slashMatch[1]!.toLowerCase();
+        const rest = (slashMatch[2] ?? "").trim();
+        let sk: Skill | undefined;
+        try {
+          sk = await api.resolveSkill(sid, slug);
+        } catch {
+          sk = undefined;
+        }
+        if (this.spaceId() !== sid) return;
+        if (sk) {
+          const vals: Record<string, string> = {};
+          const reqParams = (sk.parameters ?? []).filter((p) => p.required);
+          for (const p of sk.parameters ?? []) {
+            vals[p.name] =
+              p.default ||
+              (p.type === "select" && p.required && p.options?.length ? p.options[0]! : "");
+          }
+          if (rest && reqParams.length === 1) {
+            vals[reqParams[0]!.name] = rest;
+          }
+          const missingReq = reqParams.some((p) => !(vals[p.name] || "").trim());
+          if (missingReq) {
+            this.draft.set("");
+            this.selectedSkill.set(sk);
+            this.skillValues.set(vals);
+            this.skillExtraNote.set(rest && reqParams.length !== 1 ? rest : "");
+            return;
+          }
+          await api.runSkill(sk.skill_id, {
+            space_id: sid,
+            values: vals,
+            extra_note: reqParams.length === 1 ? "" : rest,
+            artifact_ids: attIds,
+          });
+          if (this.spaceId() === sid) {
+            this.draft.set("");
+            this.notifyTyping(false);
+            if (sentSet.size > 0) {
+              this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+            }
+          }
+          return;
+        }
       }
-      this.draft.set("");
-      // Only remove the files that were actually sent, preserving any uploaded mid-request (L3).
-      if (sentSet.size > 0) {
-        this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+      const roleMention = /^@(conclave|lead|analyst|researcher|reviewer)\b\s*/i.exec(text);
+      const targetRole =
+        roleMention && roleMention[1]!.toLowerCase() !== "conclave"
+          ? roleMention[1]!.toLowerCase()
+          : "lead";
+      const effectiveText = text || `Analyze ${staged.map((f) => f.name).join(", ")}`;
+      if (ask || roleMention || attIds.length > 0) {
+        await api.startRun(
+          sid,
+          roleMention ? effectiveText.slice(roleMention[0].length) || effectiveText : effectiveText,
+          undefined,
+          attIds,
+          targetRole,
+        );
+      } else {
+        await api.post(sid, effectiveText);
+      }
+      if (this.spaceId() === sid) {
+        this.draft.set("");
+        this.notifyTyping(false);
+        // Only remove the files that were actually sent, preserving any uploaded mid-request (L3).
+        if (sentSet.size > 0) {
+          this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+        }
       }
     } catch (err) {
-      this.error.set((err as Error).message);
+      if (this.spaceId() === sid) this.error.set((err as Error).message);
     } finally {
       this.sending.set(false);
     }
@@ -1067,9 +1835,16 @@ export class SpaceViewComponent {
   protected async askInTargetRoom(prompt: string) {
     const target = this.shareTargetId();
     if (!target) return;
-    await api.startRun(target, prompt);
-    this.closeShare();
-    this.openSpace.emit(target);
+    try {
+      await api.startRun(target, prompt);
+      this.closeShare();
+      this.openSpace.emit(target);
+    } catch (err) {
+      this.shareBlocked.set({
+        reason: (err as Error).message || "Could not start task in target room.",
+        prompt,
+      });
+    }
   }
 
   protected async openThread(m: Message) {

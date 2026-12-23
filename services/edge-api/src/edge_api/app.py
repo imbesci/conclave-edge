@@ -8,12 +8,16 @@ A space you aren't in answers 404, the same as one that doesn't exist.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import mimetypes
 import os
 import re
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -113,7 +117,7 @@ def _safe_filename(name: str) -> str:
 
 @app.exception_handler(Upstream)
 async def upstream_error(_request, exc: Upstream):
-    status = exc.status if exc.status in (400, 401, 403, 404, 409, 429) else 502
+    status = exc.status if exc.status in (400, 401, 403, 404, 409, 413, 422, 429) else 502
     return JSONResponse({"detail": exc.detail}, status_code=status)
 
 
@@ -126,7 +130,9 @@ async def _space_for(space_id: str, me: str) -> dict:
     try:
         space = await svc.core("GET", f"/v1/spaces/{space_id}")
     except Upstream as exc:
-        raise HTTPException(404, "no such space") from exc
+        if exc.status in (403, 404):
+            raise HTTPException(404, "no such space") from exc
+        raise
     if me not in space["members"]:
         raise HTTPException(404, "no such space")
     return space
@@ -306,10 +312,27 @@ async def live(ws: WebSocket, space_id: str) -> None:
     seen: dict[str, int] = {}
     approvals: set[str] = set()
     files_sig: tuple[str, ...] = ()
+    memories_sig: tuple[str, ...] = ()
+    last_presence: list[dict] = []
+    last_typing: list[dict] = []
     interval = float(os.environ.get("CONCLAVE_LIVE_INTERVAL", "1.0"))
     send_lock = asyncio.Lock()
     wake = asyncio.Event()
+    initial_sent = asyncio.Event()
     stop_flag = asyncio.Event()
+    client_id = uuid.uuid4().hex[:16]
+
+    # Register viewer presence before initial snapshot so the room immediately reflects online viewers.
+    try:
+        pr_res = await svc.core(
+            "POST",
+            f"/v1/spaces/{space_id}/presence",
+            json={"principal_id": user, "online": True, "client_id": client_id},
+        )
+        if isinstance(pr_res, dict) and isinstance(pr_res.get("viewers"), list):
+            last_presence = pr_res["viewers"]
+    except (Upstream, httpx.HTTPError, OSError):
+        pass
 
     async def send_safe(payload: dict) -> bool:
         async with send_lock:
@@ -320,37 +343,62 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 stop_flag.set()
                 return False
 
-    async def sync_snapshot(*, force_files: bool = False) -> bool:
-        nonlocal approvals, files_sig
+    async def sync_snapshot(*, force_files: bool = False, initial: bool = False) -> bool:
+        nonlocal approvals, files_sig, memories_sig
         try:
             msgs = await svc.core(
                 "GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}
             )
             mine = await svc.core("GET", "/v1/approvals", params={"principal_id": user})
             arts = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user})
-        except Upstream:
-            stop_flag.set()
-            try:
-                await ws.close(code=4403)
-            except RuntimeError:
-                pass
-            return False
+            mems = await svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user})
+        except Upstream as exc:
+            if exc.status in (403, 404):
+                stop_flag.set()
+                try:
+                    await ws.close(code=4403)
+                except RuntimeError:
+                    pass
+                return False
+            # M8: Transient 5xx from core must NOT permanently kill the socket or close with 4403!
+            if initial:
+                initial_sent.set()
+            return True
+        except (httpx.HTTPError, OSError):
+            # M8: Transient network/timeout error must NOT kill the sync loop!
+            if initial:
+                initial_sent.set()
+            return True
         fresh = [m for m in msgs if seen.get(m["message_id"]) != m.get("reply_count", 0)]
         for m in fresh:
             seen[m["message_id"]] = m.get("reply_count", 0)
         pending = {a["approval_id"] for a in mine}
         cur_files = tuple(a["artifact_id"] for a in arts)
-        if fresh or pending != approvals or cur_files != files_sig or force_files:
+        cur_mems = tuple(m["memory_id"] for m in mems)
+        if initial or fresh or pending != approvals or cur_files != files_sig or cur_mems != memories_sig or force_files:
             approvals = pending
             files_sig = cur_files
-            return await send_safe({"messages": fresh, "approvals": mine, "files": arts})
+            memories_sig = cur_mems
+            payload: dict = {"messages": fresh, "approvals": mine, "files": arts, "memories": mems}
+            if initial and last_presence:
+                payload["presence"] = last_presence
+            ok = await send_safe(payload)
+            if initial:
+                initial_sent.set()
+            return ok
+        if initial:
+            initial_sent.set()
         return True
 
     async def sse_relay() -> None:
+        nonlocal last_presence, last_typing
         try:
             while not stop_flag.is_set():
                 try:
                     async for ev in svc.core_sse(f"/v1/spaces/{space_id}/live-stream", params={"viewer": user}):
+                        if stop_flag.is_set():
+                            return
+                        await initial_sent.wait()
                         if stop_flag.is_set():
                             return
                         etype = ev.get("type")
@@ -364,6 +412,18 @@ async def live(ws: WebSocket, space_id: str) -> None:
                         if etype == "stream":
                             if not await send_safe({"stream": ev}):
                                 return
+                        elif etype == "presence":
+                            viewers = ev.get("viewers") or []
+                            if viewers != last_presence:
+                                last_presence = viewers
+                                if not await send_safe({"presence": viewers}):
+                                    return
+                        elif etype == "typing":
+                            typers = ev.get("typers") or []
+                            if typers != last_typing:
+                                last_typing = typers
+                                if not await send_safe({"typing": typers}):
+                                    return
                         elif etype == "space_event":
                             wake.set()
                 except Upstream as exc:
@@ -384,7 +444,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
 
     async def sync_loop() -> None:
         try:
-            if not await sync_snapshot():
+            if not await sync_snapshot(initial=True):
                 return
             while not stop_flag.is_set():
                 try:
@@ -399,10 +459,31 @@ async def live(ws: WebSocket, space_id: str) -> None:
         except asyncio.CancelledError:
             return
 
+    async def presence_heartbeat() -> None:
+        try:
+            while not stop_flag.is_set():
+                await asyncio.sleep(15.0)
+                if stop_flag.is_set():
+                    return
+                try:
+                    await svc.core(
+                        "POST",
+                        f"/v1/spaces/{space_id}/presence",
+                        json={"principal_id": user, "online": True, "client_id": client_id},
+                    )
+                except (Upstream, httpx.HTTPError, OSError):
+                    pass
+        except asyncio.CancelledError:
+            return
+
     relay_task = asyncio.create_task(sse_relay())
     sync_task = asyncio.create_task(sync_loop())
+    hb_task = asyncio.create_task(presence_heartbeat())
     stop_waiter = asyncio.create_task(stop_flag.wait())
     recv_task: asyncio.Task | None = None
+    typing_active = False
+    last_typing_true = 0.0
+    last_typing_false = 0.0
     try:
         while not stop_flag.is_set():
             recv_task = asyncio.create_task(ws.receive())
@@ -419,6 +500,36 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 recv_task = None
                 if msg.get("type") == "websocket.disconnect":
                     break
+                raw_txt = msg.get("text")
+                if raw_txt and len(raw_txt) <= 256:
+                    try:
+                        frame = json.loads(raw_txt)
+                    except json.JSONDecodeError:
+                        frame = None
+                    if isinstance(frame, dict) and frame.get("type") == "typing":
+                        is_typing = bool(frame.get("typing"))
+                        now = time.monotonic()
+                        # Pass2-LOW (M11): Rate-limit BOTH state transitions (min 0.5s between True starts or False stops)
+                        # and True heartbeats (1.5s) so alternating True/False frames cannot flood core!
+                        should_send = (
+                            ((not typing_active and now - last_typing_true >= 0.5) or now - last_typing_true >= 1.5)
+                            if is_typing
+                            else (typing_active and now - last_typing_false >= 0.5)
+                        )
+                        if should_send:
+                            typing_active = is_typing
+                            if is_typing:
+                                last_typing_true = now
+                            else:
+                                last_typing_false = now
+                            try:
+                                await svc.core(
+                                    "POST",
+                                    f"/v1/spaces/{space_id}/typing",
+                                    json={"principal_id": user, "typing": is_typing},
+                                )
+                            except (Upstream, httpx.HTTPError, OSError):
+                                pass
             else:
                 recv_task.cancel()
                 await asyncio.gather(recv_task, return_exceptions=True)
@@ -429,7 +540,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
     finally:
         stop_flag.set()
         wake.set()
-        tasks: list[asyncio.Task] = [relay_task, sync_task, stop_waiter]
+        initial_sent.set()
+        tasks: list[asyncio.Task] = [relay_task, sync_task, hb_task, stop_waiter]
         if recv_task is not None and not recv_task.done():
             tasks.append(recv_task)
         for t in tasks:
@@ -438,6 +550,17 @@ async def live(ws: WebSocket, space_id: str) -> None:
             await asyncio.gather(*tasks, return_exceptions=True)
         except asyncio.CancelledError:
             pass
+        try:
+            await asyncio.wait_for(
+                svc.core(
+                    "POST",
+                    f"/v1/spaces/{space_id}/presence",
+                    json={"principal_id": user, "online": False, "client_id": client_id},
+                ),
+                timeout=1.5,
+            )
+        except Exception as exc:  # noqa: BLE001 - best-effort leave on disconnect
+            logging.getLogger("conclave.edge.ws").debug("presence leave skipped: %s", exc)
 
 
 # ---------------------------------------------------------------- runs
@@ -447,22 +570,31 @@ ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
 
 
 class RunIn(BaseModel):
-    prompt: str = Field(min_length=1, max_length=8000)
+    prompt: str = Field(min_length=1, max_length=16_500)
     role: str = "lead"
     thread_root_id: str | None = None
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
 
 
-@app.post("/api/spaces/{space_id}/runs", status_code=201)
-async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user)) -> dict:
+async def _launch_room_run(
+    space_id: str,
+    user: str,
+    *,
+    prompt: str,
+    display_prompt: str,
+    role: str = "lead",
+    thread_root_id: str | None = None,
+    artifact_ids: list[str] | None = None,
+    extra_msg_body: dict | None = None,
+) -> dict:
+    """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
     await _space_for(space_id, user)
-    if body.thread_root_id:
-        # Validate thread_root_id belongs to this space BEFORE starting a workflow (N6).
+    if thread_root_id:
         msgs = await svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 200})
-        if not any(m["message_id"] == body.thread_root_id for m in msgs):
+        if not any(m["message_id"] == thread_root_id for m in msgs):
             raise HTTPException(404, "unknown thread")
     attached: list[dict] = []
-    for aid in body.artifact_ids:
+    for aid in artifact_ids or []:
         try:
             art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
         except Upstream as exc:
@@ -478,7 +610,7 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
                 "page_count": art.get("page_count"),
             }
         )
-    effective_prompt = body.prompt
+    effective_prompt = prompt
     if attached:
         desc = ", ".join(
             f"{a['name']} (artifact_id={a['artifact_id']}, kind={a['kind']}"
@@ -486,12 +618,14 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
             + ")"
             for a in attached
         )
-        effective_prompt = f"{body.prompt}\n\n[Attached room files: {desc}]"
-    run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": body.role}
-    if body.thread_root_id:
-        run_payload["thread_root_id"] = body.thread_root_id
+        effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
+    run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": role}
+    if thread_root_id:
+        run_payload["thread_root_id"] = thread_root_id
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
-    msg_body: dict = {"prompt": body.prompt, "role": body.role}
+    msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
+    if extra_msg_body:
+        msg_body.update(extra_msg_body)
     if attached:
         msg_body["attachments"] = attached
     msg_payload: dict = {
@@ -500,10 +634,23 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
         "body": msg_body,
         "task_id": run["task_id"],
     }
-    if body.thread_root_id:
-        msg_payload["thread_root_id"] = body.thread_root_id
+    if thread_root_id:
+        msg_payload["thread_root_id"] = thread_root_id
     await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
     return run
+
+
+@app.post("/api/spaces/{space_id}/runs", status_code=201)
+async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user)) -> dict:
+    return await _launch_room_run(
+        space_id,
+        user,
+        prompt=body.prompt,
+        display_prompt=body.prompt,
+        role=body.role,
+        thread_root_id=body.thread_root_id,
+        artifact_ids=body.artifact_ids,
+    )
 
 
 @app.get("/api/spaces/{space_id}/tasks")
@@ -517,7 +664,9 @@ async def _task_for(task_id: str, user: str) -> dict:
     try:
         task = await svc.core("GET", f"/v1/tasks/{task_id}", params={"viewer": user})
     except Upstream as exc:
-        raise HTTPException(404, "no such task") from exc
+        if exc.status in (403, 404):
+            raise HTTPException(404, "no such task") from exc
+        raise
     await _space_for(task["space_id"], user)
     return task
 
@@ -679,10 +828,16 @@ async def upload_file(
 
 @app.get("/api/spaces/{space_id}/files/{artifact_id}/preview")
 async def preview_uploaded_file(
-    space_id: str, artifact_id: str, user: str = Depends(current_user)
+    space_id: str,
+    artifact_id: str,
+    page: int | None = None,
+    user: str = Depends(current_user),
 ) -> dict:
     await _space_for(space_id, user)
-    return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}", params={"viewer": user})
+    params: dict[str, str | int] = {"viewer": user}
+    if page is not None and page >= 1:
+        params["page"] = page
+    return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}", params=params)
 
 
 @app.get("/api/artifacts/{artifact_id}")
@@ -834,7 +989,7 @@ async def lineage(
     return await svc.core("GET", "/v1/lineage", params=params)
 
 
-_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "crm", "sandbox"})
+_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox"})
 
 
 @app.get("/api/citations")
@@ -866,6 +1021,251 @@ async def get_citation(
     if task_id:
         params["task_id"] = task_id
     return await svc.core("GET", "/v1/citations", params=params)
+
+
+# ---------------------------------------------------------------- pinned room context (labeled memory)
+
+
+_MEM_ID_RE = re.compile(r"^mem_[a-z0-9]+$")
+_SKILL_ID_RE = re.compile(r"^skl_[a-z0-9_]+$")
+_ART_ID_RE = re.compile(r"^art_[a-z0-9]+$")
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
+
+
+class MemoryCreateIn(BaseModel):
+    title: str = Field(default="", max_length=160)
+    body: str = Field(default="", max_length=4000)
+    source_message_id: str | None = Field(default=None, pattern=r"^msg_[a-z0-9]+$")
+    task_id: str | None = Field(default=None, pattern=r"^t_[a-z0-9]+$")
+
+
+@app.get("/api/spaces/{space_id}/memories")
+async def space_memories(space_id: str, user: str = Depends(current_user)) -> list[dict]:
+    await _space_for(space_id, user)
+    return await svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user})
+
+
+@app.post("/api/spaces/{space_id}/memories", status_code=201)
+async def create_space_memory(
+    space_id: str, body: MemoryCreateIn, user: str = Depends(current_user)
+) -> dict:
+    await _space_for(space_id, user)
+    return await svc.core(
+        "POST",
+        f"/v1/spaces/{space_id}/memories",
+        json={
+            "created_by": user,
+            "title": body.title,
+            "body": body.body,
+            "source_message_id": body.source_message_id,
+            "task_id": body.task_id,
+            "pinned": True,
+        },
+    )
+
+
+@app.delete("/api/spaces/{space_id}/memories/{memory_id}")
+async def delete_space_memory(
+    space_id: str, memory_id: str, user: str = Depends(current_user)
+) -> dict:
+    if not _MEM_ID_RE.match(memory_id):
+        raise HTTPException(400, "invalid memory id")
+    await _space_for(space_id, user)
+    return await svc.core(
+        "DELETE", f"/v1/spaces/{space_id}/memories/{memory_id}", params={"actor": user}
+    )
+
+
+# ---------------------------------------------------------------- skills & prompt templates
+
+
+class SkillParamBody(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    label: str = Field(min_length=1, max_length=80)
+    type: Literal["text", "number", "select"] = "text"
+    required: bool = False
+    placeholder: str = Field(default="", max_length=120)
+    default: str = Field(default="", max_length=240)
+    options: list[str] = Field(default_factory=list, max_length=20)
+
+
+class SkillCreateBody(BaseModel):
+    slug: str = Field(min_length=2, max_length=48)
+    scope: Literal["global", "division", "personal"] = "personal"
+    division_id: str | None = Field(default=None, max_length=80)
+    kind: Literal["skill", "template"] = "skill"
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=400)
+    instructions: str = Field(min_length=1, max_length=16_000)
+    parameters: list[SkillParamBody] = Field(default_factory=list, max_length=12)
+    preferred_role: Literal["lead", "analyst", "researcher", "reviewer"] = "lead"
+    tags: list[str] = Field(default_factory=list, max_length=12)
+    enabled: bool = True
+
+
+class SkillPatchBody(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=400)
+    instructions: str | None = Field(default=None, min_length=1, max_length=16_000)
+    parameters: list[SkillParamBody] | None = Field(default=None, max_length=12)
+    preferred_role: Literal["lead", "analyst", "researcher", "reviewer"] | None = None
+    kind: Literal["skill", "template"] | None = None
+    tags: list[str] | None = Field(default=None, max_length=12)
+    enabled: bool | None = None
+
+
+class SkillRunBody(BaseModel):
+    space_id: str = Field(min_length=1, max_length=120)
+    values: dict[str, str] = Field(default_factory=dict)
+    extra_note: str = Field(default="", max_length=4000)
+    thread_root_id: str | None = None
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+
+
+@app.get("/api/skills")
+async def list_skills(
+    space_id: str | None = None,
+    include_disabled: bool = False,
+    user: str = Depends(current_user),
+) -> list[dict]:
+    params: dict[str, str] = {"viewer": user}
+    if space_id:
+        await _space_for(space_id, user)
+        params["space_id"] = space_id
+    if include_disabled:
+        params["include_disabled"] = "true"
+    return await svc.core("GET", "/v1/skills", params=params)
+
+
+@app.post("/api/skills", status_code=201)
+async def create_skill(body: SkillCreateBody, user: str = Depends(current_user)) -> dict:
+    return await svc.core("POST", "/v1/skills", json={"actor": user, **body.model_dump()})
+
+
+@app.patch("/api/skills/{skill_id}")
+async def update_skill(
+    skill_id: str, body: SkillPatchBody, user: str = Depends(current_user)
+) -> dict:
+    if not _SKILL_ID_RE.match(skill_id):
+        raise HTTPException(400, "invalid skill id")
+    payload = {k: v for k, v in body.model_dump().items() if v is not None}
+    return await svc.core("PATCH", f"/v1/skills/{skill_id}", json={"actor": user, **payload})
+
+
+@app.delete("/api/skills/{skill_id}")
+async def delete_skill(skill_id: str, user: str = Depends(current_user)) -> dict:
+    if not _SKILL_ID_RE.match(skill_id):
+        raise HTTPException(400, "invalid skill id")
+    return await svc.core("DELETE", f"/v1/skills/{skill_id}", params={"actor": user})
+
+
+class SkillResolveBody(BaseModel):
+    slug: str = Field(min_length=1, max_length=64)
+
+
+@app.post("/api/spaces/{space_id}/skills/resolve")
+async def resolve_space_skill(
+    space_id: str, body: SkillResolveBody, user: str = Depends(current_user)
+) -> dict:
+    """Resolve a /slug in core using canonical space priority so composer and agent always agree (M17)."""
+    await _space_for(space_id, user)
+    return await svc.core(
+        "POST", f"/v1/spaces/{space_id}/skills/resolve", json={"viewer": user, "slug": body.slug}
+    )
+
+
+@app.post("/api/skills/{skill_id}/run", status_code=201)
+async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(current_user)) -> dict:
+    """Render a reusable skill/template with typed parameters and run it directly in the target room."""
+    import hashlib
+
+    if not _SKILL_ID_RE.match(skill_id):
+        raise HTTPException(400, "invalid skill id")
+    if len(body.values) > 20:
+        raise HTTPException(400, "at most 20 parameter values are allowed")
+    for k, v in body.values.items():
+        if len(str(v)) > 500:
+            raise HTTPException(400, f"parameter '{k}' exceeds 500 characters")
+    await _space_for(body.space_id, user)
+    rendered = await svc.core(
+        "POST",
+        f"/v1/skills/{skill_id}/render",
+        json={
+            "viewer": user,
+            "space_id": body.space_id,
+            "values": body.values,
+            "extra_note": body.extra_note,
+        },
+    )
+    role = rendered.get("preferred_role") or "lead"
+    param_summary = ", ".join(
+        f"{k}={str(v)[:120]}" for k, v in list(body.values.items())[:12] if str(v).strip()
+    )
+    display_prompt = f"/{rendered['slug']}" + (f" ({param_summary})" if param_summary else "")
+    if body.extra_note.strip():
+        display_prompt = f"{display_prompt} — {body.extra_note.strip()[:240]}"
+    rendered_text = rendered["rendered_prompt"]
+    rendered_sha = "sha256:" + hashlib.sha256(rendered_text.encode("utf-8")).hexdigest()
+    # H6 & M18: Store full rendered_prompt + skill snapshot in the WORM-audited task message so
+    # compliance can always prove what the agent was told and "Ask in room instead" uses the real prompt!
+    run = await _launch_room_run(
+        body.space_id,
+        user,
+        prompt=rendered_text,
+        display_prompt=display_prompt[:1200],
+        role=role,
+        thread_root_id=body.thread_root_id,
+        artifact_ids=body.artifact_ids,
+        extra_msg_body={
+            "rendered_prompt": rendered_text,
+            "rendered_sha256": rendered_sha,
+            "skill_id": rendered["skill_id"],
+            "skill_slug": rendered["slug"],
+            "skill_name": rendered["name"],
+            "skill_scope": rendered.get("scope"),
+        },
+    )
+    return {**run, "skill_slug": rendered["slug"], "skill_name": rendered["name"]}
+
+
+# ---------------------------------------------------------------- side-by-side document & playbook run diff
+
+
+@app.get("/api/spaces/{space_id}/diff/files")
+async def diff_space_files(
+    space_id: str,
+    left_id: str,
+    right_id: str,
+    user: str = Depends(current_user),
+) -> dict:
+    if not _ART_ID_RE.match(left_id) or not _ART_ID_RE.match(right_id):
+        raise HTTPException(400, "invalid artifact id")
+    await _space_for(space_id, user)
+    return await svc.core(
+        "GET",
+        f"/v1/spaces/{space_id}/diff/files",
+        params={"left_id": left_id, "right_id": right_id, "viewer": user},
+    )
+
+
+@app.get("/api/playbooks/{playbook_id}/diff")
+async def diff_playbook_runs(
+    playbook_id: str,
+    left_run_id: str,
+    right_run_id: str,
+    user: str = Depends(current_user),
+) -> dict:
+    if not (
+        _SAFE_ID_RE.match(playbook_id)
+        and _SAFE_ID_RE.match(left_run_id)
+        and _SAFE_ID_RE.match(right_run_id)
+    ):
+        raise HTTPException(400, "invalid playbook or run id")
+    return await svc.core(
+        "GET",
+        f"/v1/playbooks/{playbook_id}/diff",
+        params={"left_run_id": left_run_id, "right_run_id": right_run_id, "viewer": user},
+    )
 
 
 @app.get("/api/audit/exports")
@@ -1183,10 +1583,25 @@ async def bridge_webhook(
         raise HTTPException(404, "unknown bridge provider")
     if not x_conclave_bridge_signature or not x_conclave_bridge_timestamp:
         raise HTTPException(401, "missing bridge webhook signature or timestamp")
-    raw_bytes = await request.body()
+    max_bridge_bytes = 262_144
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > max_bridge_bytes:
+                raise HTTPException(413, "webhook payload exceeds 256 KB limit")
+        except ValueError:
+            pass
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bridge_bytes:
+            raise HTTPException(413, "webhook payload exceeds 256 KB limit")
+        chunks.append(chunk)
+    raw_bytes = b"".join(chunks)
     try:
         raw_text = raw_bytes.decode("utf-8")
-        payload = await request.json()
+        payload = json.loads(raw_text)
     except Exception as exc:
         raise HTTPException(400, "invalid JSON payload") from exc
     if not isinstance(payload, dict) or not payload.get("binding_id") or not payload.get("external_user_id"):

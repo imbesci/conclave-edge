@@ -73,13 +73,16 @@ export function runState(taskId: () => string | null, live = true) {
 @Component({
   selector: "conclave-task-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [HlmBadgeDirective, IconComponent],
   template: `
     <article class="card" aria-label="Task">
       <div class="who" style="justify-content: space-between; flex-wrap: wrap">
-        <span style="display: flex; align-items: center; gap: 8px">
+        <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
           <conclave-icon name="term" />
           <b>{{ author() }}</b> asked the {{ m().body["role"] ?? "lead" }} agent · {{ when() }}
+          @if (m().body["skill_slug"]) {
+            <span hlmBadge variant="accent">/{{ m().body["skill_slug"] }}</span>
+          }
         </span>
         <span style="display: flex; align-items: center; gap: 12px">
           <span class="status">
@@ -200,12 +203,24 @@ export class TaskCardComponent {
         <p class="lbl" style="margin-top: 8px">{{ m().body["note"] }}</p>
       }
       @if (m().body["playbook_diff"]; as diff) {
-        <div [class]="m().body['material_change'] ? 'safe-note' : 'lbl'" style="margin: 8px 0">
-          @if (m().body["material_change"]) {
-            <b>{{ m().body["playbook_name"] || m().body["playbook_slug"] }} · Changes since last brief:</b>
-            {{ (diff["reasons"] || []).join(" · ") }}
-          } @else {
-            {{ m().body["playbook_name"] || m().body["playbook_slug"] }} · No material change since previous brief
+        <div [class]="m().body['material_change'] ? 'safe-note' : 'lbl'"
+          style="margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+          <span>
+            @if (m().body["material_change"]) {
+              <b>{{ m().body["playbook_name"] || m().body["playbook_slug"] }} · Changes since last brief:</b>
+              {{ (diff["reasons"] || []).join(" · ") }}
+            } @else {
+              {{ m().body["playbook_name"] || m().body["playbook_slug"] }} · No material change since previous brief
+            }
+          </span>
+          @if (m().body["playbook_id"] && m().body["playbook_run_id"] && m().body["previous_run_id"]) {
+            <button class="btn small" type="button" (click)="compareRuns.emit({
+              playbookId: m().body['playbook_id'],
+              leftRunId: m().body['previous_run_id'],
+              rightRunId: m().body['playbook_run_id']
+            })">
+              <conclave-icon name="compare" [size]="13" />Compare runs
+            </button>
           }
         </div>
       }
@@ -237,6 +252,10 @@ export class TaskCardComponent {
             </button>
           }
           <button class="link-btn" type="button" (click)="openLineage.emit(m().message_id)">Lineage</button>
+          <button class="link-btn" type="button" style="display: inline-flex; align-items: center; gap: 4px"
+            title="Pin this answer to room context for future agent runs" (click)="pin.emit(m())">
+            <conclave-icon name="pin" [size]="12" />Pin
+          </button>
           <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? 'var(--accent-line)' : null"
             [style.color]="spaceKind() === 'personal' ? 'var(--accent-ink)' : null"
             (click)="share.emit(m())">
@@ -253,6 +272,8 @@ export class AgentCardComponent {
   readonly files = input.required<Artifact[]>();
   readonly spaceKind = input<"personal" | "private" | "division">("private");
   readonly share = output<Message>();
+  readonly pin = output<Message>();
+  readonly compareRuns = output<{ playbookId: string; leftRunId: string; rightRunId: string }>();
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
   readonly inspectCitation = output<{
@@ -568,8 +589,9 @@ export class LiveStreamCardComponent {
       }
       @case ("agent") {
         <conclave-agent-card [m]="m()" [people]="people()" [files]="files()" [spaceKind]="spaceKind()"
-          (share)="share.emit($event)" (openThread)="openThread.emit($event)"
-          (openLineage)="openLineage.emit($event)" (inspectCitation)="inspectCitation.emit($event)" />
+          (share)="share.emit($event)" (pin)="pin.emit($event)" (compareRuns)="compareRuns.emit($event)"
+          (openThread)="openThread.emit($event)" (openLineage)="openLineage.emit($event)"
+          (inspectCitation)="inspectCitation.emit($event)" />
       }
       @case ("approval") { <conclave-approval-card [m]="m()" [people]="people()" [me]="me()" [mine]="approvals()" /> }
       @default {
@@ -611,6 +633,8 @@ export class MessageComponent {
   readonly inThread = input(false);
   readonly openTask = output<string>();
   readonly share = output<Message>();
+  readonly pin = output<Message>();
+  readonly compareRuns = output<{ playbookId: string; leftRunId: string; rightRunId: string }>();
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
   readonly previewFile = output<string>();

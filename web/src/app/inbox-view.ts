@@ -1,13 +1,20 @@
 import { ChangeDetectionStrategy, Component, effect, input, output, signal } from "@angular/core";
 
 import { api, type Approval, type InboxData } from "./api";
+import { CitationDrawerComponent, type CitationTarget } from "./citation-drawer";
+import { DiffDrawerComponent, type DiffRequest } from "./diff-drawer";
+import { LineageModalComponent } from "./lineage-modal";
 import { IconComponent, dateTime, time } from "./ui";
 
 @Component({
   selector: "conclave-inbox",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
-  host: { class: "main", style: "padding: 24px 28px; overflow-y: auto" },
+  imports: [CitationDrawerComponent, DiffDrawerComponent, IconComponent, LineageModalComponent],
+  host: {
+    class: "main",
+    style: "padding: 24px 28px; overflow-y: auto",
+    "(window:keydown.escape)": "onEscape($event)",
+  },
   template: `
     <div style="max-width: 680px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px">
       <div style="display: flex; justify-content: space-between; align-items: center">
@@ -58,17 +65,29 @@ import { IconComponent, dateTime, time } from "./ui";
 
       <h2 class="inbox-sh">Material brief changes</h2>
       @for (al of data()?.alerts ?? []; track al.run_id) {
-        <button class="card inbox-card" type="button" (click)="openSpace.emit(al.space_id)">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-            <span class="pill done">{{ al.trigger_kind === "scheduled" ? "Scheduled brief" : "Playbook diff" }}</span>
-            <span class="lbl">{{ al.space_name }} · {{ whenDate(al.completed_at) }}</span>
+        <article class="card" style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+              <span class="pill done">{{ al.trigger_kind === "scheduled" ? "Scheduled brief" : "Playbook diff" }}</span>
+              <span class="lbl">{{ al.space_name }} · {{ whenDate(al.completed_at) }}</span>
+            </div>
+            <div style="display: flex; gap: 6px; align-items: center">
+              @if (al.previous_run_id) {
+                <button class="btn small" type="button" (click)="comparing.set({ kind: 'playbook_runs', playbookId: al.playbook_id, leftRunId: al.previous_run_id!, rightRunId: al.run_id })">
+                  <conclave-icon name="compare" [size]="13" />Compare runs
+                </button>
+              }
+              <button class="btn small" type="button" (click)="openSpace.emit(al.space_id)">Open room</button>
+            </div>
           </div>
-          <div style="font-size: 15px; font-weight: 600; margin-top: 6px">{{ al.playbook_name }}</div>
-          @if (al.diff?.reasons?.length) {
-            <div style="font-size: 13px; color: var(--accent-ink); margin-top: 4px">{{ al.diff.reasons!.join(" · ") }}</div>
-          }
-          <p style="margin: 4px 0 0; font-size: 14px; color: var(--soft); white-space: pre-wrap">{{ al.text }}</p>
-        </button>
+          <button type="button" class="inbox-alert-body" (click)="openSpace.emit(al.space_id)">
+            <div style="font-size: 15px; font-weight: 600">{{ al.playbook_name }}</div>
+            @if (al.diff?.reasons?.length) {
+              <div style="font-size: 13px; color: var(--accent-ink); margin-top: 4px">{{ al.diff.reasons!.join(" · ") }}</div>
+            }
+            <p style="margin: 4px 0 0; font-size: 14px; color: var(--soft); white-space: pre-wrap">{{ al.text }}</p>
+          </button>
+        </article>
       } @empty {
         <div class="card empty">No material changes from scheduled briefs in the last 72 hours.</div>
       }
@@ -127,6 +146,21 @@ import { IconComponent, dateTime, time } from "./ui";
         </div>
       </div>
     }
+    @if (comparing(); as req) {
+      <conclave-diff-drawer [request]="req" (closed)="comparing.set(undefined)"
+        (inspectCitation)="comparing.set(undefined); inspecting.set($event)" />
+    }
+    @if (inspecting(); as cite) {
+      <div class="overlay" (click)="inspecting.set(undefined)">
+        <div (click)="$event.stopPropagation()" style="height: 90vh; display: flex">
+          <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
+            (openLineage)="inspecting.set(undefined); lineageMsgId.set($event)" />
+        </div>
+      </div>
+    }
+    @if (lineageMsgId(); as mid) {
+      <conclave-lineage-modal [messageId]="mid" (closed)="lineageMsgId.set(undefined)" />
+    }
   `,
 })
 export class InboxViewComponent {
@@ -137,6 +171,9 @@ export class InboxViewComponent {
   protected readonly busy = signal<string | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly previewing = signal<Approval | undefined>(undefined);
+  protected readonly comparing = signal<DiffRequest | undefined>(undefined);
+  protected readonly inspecting = signal<CitationTarget | undefined>(undefined);
+  protected readonly lineageMsgId = signal<string | undefined>(undefined);
   protected readonly when = time;
   protected readonly whenDate = dateTime;
   protected formatArgs(val: unknown) {
@@ -144,6 +181,19 @@ export class InboxViewComponent {
       return JSON.stringify(val, null, 2);
     } catch {
       return String(val ?? "");
+    }
+  }
+
+  protected onEscape(e: Event) {
+    if (this.previewing()) {
+      e.preventDefault();
+      this.previewing.set(undefined);
+    } else if (this.inspecting()) {
+      e.preventDefault();
+      this.inspecting.set(undefined);
+    } else if (this.lineageMsgId()) {
+      e.preventDefault();
+      this.lineageMsgId.set(undefined);
     }
   }
 

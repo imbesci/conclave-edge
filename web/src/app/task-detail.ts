@@ -8,7 +8,7 @@ import {
   signal,
 } from "@angular/core";
 
-import { api, type Artifact, type TaskDetails } from "./api";
+import { ApiError, api, type Artifact, type TaskDetails } from "./api";
 import {
   CitationDrawerComponent,
   type CitationTarget,
@@ -213,13 +213,18 @@ export class TaskDetailComponent {
           const d = await api.taskDetails(id);
           if (stop) return;
           this.details.set(d);
+          this.loadError.set(undefined);
           const p = d.workflow?.phase ?? d.task.status;
           if (!FINISHED.includes(p)) timer = setTimeout(tick, 2000);
         } catch (err) {
-          if (!stop)
-            this.loadError.set(
-              (err as Error).message || "Could not load task.",
-            );
+          if (stop) return;
+          const fatal = err instanceof ApiError && (err.status === 403 || err.status === 404);
+          if (!fatal && this.details()) {
+            // Keep polling across transient network / 5xx blips once initial details loaded.
+            timer = setTimeout(tick, 4000);
+            return;
+          }
+          this.loadError.set((err as Error).message || "Could not load task.");
         }
       };
       void tick();

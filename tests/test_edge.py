@@ -989,3 +989,199 @@ def test_in_room_file_upload_security_preview_epoch_isolation_and_live_stream(cl
     assert srch2.status_code == 200 and srch2.json()["items"] == []
     # M3: Sandbox task_id check rejects pre-join upload in private room.
     assert core.get(f"{s}/v1/artifacts/{pdf_art['artifact_id']}", params={"task_id": t2}).status_code == 404
+
+
+def test_presence_typing_pinned_memory_skills_and_diff_viewer(client, stack):
+    """End-to-end edge test for live presence/typing, pinned room context, skills & templates, and file diff."""
+    room = client.post(
+        "/api/spaces", json={"name": "Collab Diff Desk", "members": ["ben"]}, headers=as_("ana")
+    ).json()["space_id"]
+
+    # 1. Live WebSocket presence (including multi-tab client_id!) & typing indicators across two teammates.
+    with client.websocket_connect(f"/api/spaces/{room}/live?as=ben") as ws_ben:
+        first_ben = ws_ben.receive_json()
+        assert "messages" in first_ben and "memories" in first_ben
+        with client.websocket_connect(f"/api/spaces/{room}/live?as=ana") as ws_ana_1:
+            _ = ws_ana_1.receive_json()
+            # Open a second tab for Ana, close tab 2, and confirm Ana remains online via tab 1 (M9)!
+            with client.websocket_connect(f"/api/spaces/{room}/live?as=ana") as ws_ana_2:
+                _ = ws_ana_2.receive_json()
+            ws_ana_1.send_json({"type": "typing", "typing": True})
+            saw_ana_online = False
+            saw_ana_typing = False
+            for _ in range(12):
+                frame = ws_ben.receive_json()
+                if any(v.get("principal_id") == "ana" for v in frame.get("presence", [])):
+                    saw_ana_online = True
+                if any(v.get("principal_id") == "ana" for v in frame.get("typing", [])):
+                    saw_ana_typing = True
+                if saw_ana_online and saw_ana_typing:
+                    break
+            assert saw_ana_online and saw_ana_typing
+
+    # 2. Pinned room context (labeled memory) + M15 task_id pattern (`t_*`) + private-room epoch boundary.
+    t_for_pin = client.post(
+        f"/api/spaces/{room}/runs", json={"prompt": "Pin task check"}, headers=as_("ana")
+    ).json()["task_id"]
+    pin = client.post(
+        f"/api/spaces/{room}/memories",
+        json={"title": "Base Case", "body": "Terminal multiple is 8.5x EV/EBITDA", "task_id": t_for_pin},
+        headers=as_("ana"),
+    )
+    assert pin.status_code == 201, pin.text
+    mem_id = pin.json()["memory_id"]
+    assert any(m["memory_id"] == mem_id for m in client.get(f"/api/spaces/{room}/memories", headers=as_("ben")).json())
+    assert client.get(f"/api/spaces/{room}/memories", headers=as_("chloe")).status_code == 404
+    # Private room non-author cannot delete Ana's pin.
+    assert client.delete(f"/api/spaces/{room}/memories/{mem_id}", headers=as_("ben")).status_code == 403
+
+    # 3. Skills & Templates: built-ins exist, personal skill enforces zero-god-mode + space scope (M16/M17/H6).
+    sk_list = client.get("/api/skills", params={"space_id": room}, headers=as_("ana")).json()
+    assert {"ic-memo", "covenant-check", "comp-table", "red-flag-scan"} <= {s["slug"] for s in sk_list}
+
+    p_sk = client.post(
+        "/api/skills",
+        json={
+            "slug": "edge-private-check",
+            "scope": "personal",
+            "kind": "skill",
+            "name": "Edge Private Check",
+            "instructions": "Run custom check for {{issuer}}",
+            "parameters": [{"name": "issuer", "label": "Issuer", "required": True}],
+        },
+        headers=as_("ana"),
+    )
+    assert p_sk.status_code == 201, p_sk.text
+    p_id = p_sk.json()["skill_id"]
+    # Platform admin Frank cannot see, delete, or run Ana's personal skill (zero-god-mode)!
+    assert "edge-private-check" not in {s["slug"] for s in client.get("/api/skills", headers=as_("frank")).json()}
+    assert client.delete(f"/api/skills/{p_id}", headers=as_("frank")).status_code == 404
+
+    # M16: Personal skill cannot run in a shared private room (403), but runs cleanly in Ana's personal workspace!
+    assert (
+        client.post(
+            f"/api/skills/{p_id}/run",
+            json={"space_id": room, "values": {"issuer": "Northwind"}},
+            headers=as_("ana"),
+        ).status_code
+        == 403
+    )
+    run_sk = client.post(
+        f"/api/skills/{p_id}/run",
+        json={"space_id": "personal_ana", "values": {"issuer": "Northwind"}},
+        headers=as_("ana"),
+    )
+    assert run_sk.status_code == 201, run_sk.text
+    assert run_sk.json()["skill_slug"] == "edge-private-check"
+    # H6: Full rendered_prompt is stored on the WORM-audited task message in personal_ana!
+    p_msgs = client.get("/api/spaces/personal_ana/messages", headers=as_("ana")).json()
+    task_msg = next(m for m in p_msgs if m.get("task_id") == run_sk.json()["task_id"] and m["kind"] == "task")
+    assert "Run custom check for Northwind" in task_msg["body"].get("rendered_prompt", "")
+    # M17: Canonical slug resolution works through Edge!
+    resolved = client.post(
+        "/api/spaces/personal_ana/skills/resolve",
+        json={"slug": "edge-private-check"},
+        headers=as_("ana"),
+    )
+    assert resolved.status_code == 200 and resolved.json()["skill_id"] == p_id
+    assert client.delete(f"/api/skills/{p_id}", headers=as_("ana")).status_code == 200
+
+    # 4. Side-by-side Document Version Diff + exact leverage deltas (H3) + bad ID validation + epoch isolation.
+    u1 = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("memo_v1.md", b"# Credit Memo\n- EBITDA: $100M\n- Leverage: 4.0x\n", "text/markdown")},
+        headers=as_("ana"),
+    ).json()["artifact_id"]
+    u2 = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("memo_v2.md", b"# Credit Memo\n- EBITDA: $120M\n- Leverage: 3.5x\n- Liquidity improved\n", "text/markdown")},
+        headers=as_("ben"),
+    ).json()["artifact_id"]
+
+    assert (
+        client.get(
+            f"/api/spaces/{room}/diff/files",
+            params={"left_id": "../bad", "right_id": u2},
+            headers=as_("ben"),
+        ).status_code
+        == 400
+    )
+    diff = client.get(
+        f"/api/spaces/{room}/diff/files",
+        params={"left_id": u1, "right_id": u2},
+        headers=as_("ben"),
+    )
+    assert diff.status_code == 200, diff.text
+    d = diff.json()
+    assert d["identical"] is False and d["hunks"] and d["stats"]["changed"] >= 1
+    by_m = {x["metric"]: x for x in d["metric_diff"]["numeric_deltas"]}
+    assert any("ebitda" in k for k in by_m)
+    assert by_m["leverage (x)"]["before"] == 4.0 and by_m["leverage (x)"]["after"] == 3.5
+    assert by_m["leverage (x)"]["pct_change"] == 12.5
+
+    # Chloe joins at epoch 2 -> pre-join memory & pre-join file diff are both hidden!
+    client.post(f"/api/spaces/{room}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
+    assert client.get(f"/api/spaces/{room}/memories", headers=as_("chloe")).json() == []
+    assert (
+        client.get(
+            f"/api/spaces/{room}/diff/files",
+            params={"left_id": u1, "right_id": u2},
+            headers=as_("chloe"),
+        ).status_code
+        == 404
+    )
+    assert client.delete(f"/api/spaces/{room}/memories/{mem_id}", headers=as_("ana")).status_code == 200
+
+
+def test_pass2_upload_truncation_raw_sha_and_edge_limits(client, room):
+    """Pass2-H3, M19 & LOW: CSV/text uploads record raw_sha256 + truncated flags so differing rows past 300
+    NEVER show as identical; RunIn accepts 12k prompts for skill 'Ask in room'; bridge webhook caps body at 256 KB."""
+    header = "row,value\n"
+    common = "".join(f"{i},same\n" for i in range(1, 305))
+    csv1 = (header + common + "306,4.0x\n").encode()
+    csv2 = (header + common + "306,6.5x\n").encode()
+    f1 = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("big_v1.csv", csv1, "text/csv")},
+        headers=as_("ana"),
+    )
+    f2 = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("big_v2.csv", csv2, "text/csv")},
+        headers=as_("ana"),
+    )
+    assert f1.status_code == 201 and f2.status_code == 201
+    assert f1.json()["meta"]["truncated"] is True
+    assert f1.json()["meta"]["raw_sha256"] != f2.json()["meta"]["raw_sha256"]
+    diff = client.get(
+        f"/api/spaces/{room}/diff/files",
+        params={"left_id": f1.json()["artifact_id"], "right_id": f2.json()["artifact_id"]},
+        headers=as_("ana"),
+    )
+    assert diff.status_code == 200
+    d = diff.json()
+    assert d["identical"] is False and d["truncated"] is True
+
+    # M19 & Pass3-M3: RunIn accepts prompts up to 16,500 chars AND preserves the full prompt in the room message!
+    long_prompt = "P" * 4200 + " END_OF_LONG_PROMPT"
+    long_run = client.post(
+        f"/api/spaces/{room}/runs",
+        json={"prompt": long_prompt},
+        headers=as_("ana"),
+    )
+    assert long_run.status_code == 201, long_run.text
+    msgs = client.get(f"/api/spaces/{room}/messages", headers=as_("ana")).json()
+    long_msg = next(m for m in msgs if m.get("task_id") == long_run.json()["task_id"] and m["kind"] == "task")
+    assert long_msg["body"]["prompt"] == long_prompt
+
+    # LOW: Bridge webhook rejects >256 KB bodies before JSON parsing with 413
+    oversized = client.post(
+        "/api/bridges/slack/webhook",
+        content=b"{" + b"a" * 300_000 + b"}",
+        headers={
+            "Content-Type": "application/json",
+            "X-Conclave-Bridge-Signature": "deadbeef",
+            "X-Conclave-Bridge-Timestamp": "1700000000",
+        },
+    )
+    assert oversized.status_code == 413

@@ -21,6 +21,7 @@ import {
 import { ComplianceViewComponent } from "./compliance-view";
 import { HlmBadgeDirective, HlmButtonDirective, HlmInputDirective } from "./hlm";
 import { InboxViewComponent } from "./inbox-view";
+import { SkillsViewComponent } from "./skills-view";
 import { SpaceViewComponent } from "./space-view";
 import { TaskDetailComponent } from "./task-detail";
 import { ThemeService } from "./theme";
@@ -236,6 +237,7 @@ export class NewRoomComponent {
     InboxViewComponent,
     NewRoomComponent,
     SignInComponent,
+    SkillsViewComponent,
     SpaceViewComponent,
     TaskDetailComponent,
   ],
@@ -266,6 +268,10 @@ export class NewRoomComponent {
             @if (pendingCount() > 0) {
               <span hlmBadge variant="warning" class="ml-auto">{{ pendingCount() }}</span>
             }
+          </button>
+          <button class="ri" type="button" [attr.aria-current]="view() === 'skills' ? 'page' : null"
+            (click)="openSkills()">
+            <conclave-icon name="wand" />Skills &amp; prompts
           </button>
           <button class="ri" type="button" [attr.aria-current]="view() === 'compliance' ? 'page' : null"
             (click)="openCompliance()">
@@ -324,6 +330,8 @@ export class NewRoomComponent {
 
         @if (view() === "inbox") {
           <conclave-inbox [displayName]="me.display_name" (openSpace)="selectSpace($event)" />
+        } @else if (view() === "skills") {
+          <conclave-skills-view [me]="me" [spaces]="spaces()" (openSpace)="selectSpace($event)" />
         } @else if (view() === "compliance") {
           <conclave-compliance [isCompliance]="!!me.is_compliance" />
         } @else if (view() === "admin") {
@@ -335,7 +343,8 @@ export class NewRoomComponent {
           <conclave-task-detail [taskId]="tid" [me]="me.principal_id" (back)="closeTask()" />
         } @else if (current(); as id) {
           <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()"
-            (left)="backToPersonal()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)" (startRoom)="openNewRoom()" />
+            (left)="backToPersonal()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)"
+            (startRoom)="openNewRoom()" (openSkills)="openSkills()" />
         } @else {
           <main class="main"><div class="welcome">Pick a space.</div></main>
         }
@@ -365,7 +374,7 @@ export class AppComponent {
   protected readonly spaces = signal<Space[]>([]);
   protected readonly current = signal<string | undefined>(undefined);
   protected readonly view = signal<
-    "space" | "inbox" | "compliance" | "admin" | "new-room" | "task"
+    "space" | "inbox" | "skills" | "compliance" | "admin" | "new-room" | "task"
   >("space");
   protected readonly hasAdminRole = computed(() => Boolean((this.me()?.roles ?? []).length || this.me()?.is_compliance));
   protected readonly activeTaskId = signal<string | undefined>(undefined);
@@ -453,6 +462,11 @@ export class AppComponent {
   protected openInbox() {
     this.view.set("inbox");
     this.mobileTab.set("inbox");
+  }
+
+  protected openSkills() {
+    this.view.set("skills");
+    this.mobileTab.set("room");
   }
 
   protected openCompliance() {
