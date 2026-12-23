@@ -130,64 +130,145 @@ export function runState(taskId: () => string | null, live = true) {
 @Component({
   selector: "conclave-task-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmBadgeDirective, IconComponent],
+  imports: [AvatarComponent, HlmBadgeDirective, IconComponent],
   template: `
-    <article class="card" aria-label="Task">
-      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
-        <span style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
-          <conclave-icon name="term" />
-          <b>{{ author() }}</b> asked the {{ m().body["role"] ?? "lead" }} agent · {{ when() }}
+    @if (isMine()) {
+      <div class="user-turn" aria-label="Your message">
+        <div class="user-bubble">
           @if (m().body["skill_slug"]) {
-            <span hlmBadge variant="accent">/{{ m().body["skill_slug"] }}</span>
+            <div style="margin-bottom: 4px">
+              <span hlmBadge variant="accent">/{{ m().body["skill_slug"] }}</span>
+            </div>
           }
-        </span>
-        <span style="display: flex; align-items: center; gap: 12px">
-          <span class="status">
-            <span class="dot" [class]="phase()"></span>
-            {{ waiting() ? "Waiting for an approval" : (phaseText[phase()] ?? phase()) }}
-          </span>
+          <div class="user-bubble-text">{{ m().body["prompt"] }}</div>
+        </div>
+        @if (!finished()) {
+          <div class="turn-status-row">
+            <span class="status">
+              <span class="dot" [class]="phase()"></span>
+              {{ waiting() ? "Waiting for approval" : (activeStepLabel() || (phaseText[phase()] ?? phase())) }}
+            </span>
+            @if (m().task_id) {
+              <button class="link-btn" type="button" (click)="openTask.emit(m().task_id!)">Details</button>
+              <button class="link-btn" type="button" style="color: var(--muted-text)" (click)="stop()">Stop</button>
+            }
+          </div>
           @if (m().task_id) {
-            <button class="link-btn" type="button" (click)="openTask.emit(m().task_id!)">Open task</button>
-          }
-        </span>
-      </div>
-      <div class="answer">{{ m().body["prompt"] }}</div>
-      @if (steps().length) {
-        <ol class="step-mini">
-          @for (st of steps().slice(-5); track st.stepId) {
-            <li>
-              @if (st.status === "done") {
-                <conclave-icon name="check" color="var(--ok)" [size]="14" />
-              } @else if (st.status === "running" || st.status === "waiting") {
-                <conclave-icon name="spin" color="var(--brand-accent)" [size]="14" />
-              } @else {
-                <conclave-icon name="circle" color="var(--muted-text)" [size]="14" />
+            <form class="steer-form" style="max-width: 520px; width: 100%" (submit)="sendSteer($event)">
+              <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
+              <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
+                placeholder="Steer while running…" />
+              @if (steerText().trim()) {
+                <button class="btn small" type="submit">Steer</button>
               }
-              <span>{{ st.label }}</span>
-            </li>
+            </form>
           }
-        </ol>
-      }
-      @if (!finished() && m().task_id) {
-        <form class="steer-form" (submit)="sendSteer($event)">
-          <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
-          <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
-            placeholder="Reply to steer this task, e.g. also include Q3" />
-          @if (steerText().trim()) {
-            <button class="btn small" type="submit">Steer</button>
+          @if (steered()) {
+            <div class="lbl">Steer queued · applies after current step</div>
           }
-          @if (m().author === me() || m().author.startsWith("svc:")) {
-            <button class="btn small" type="button" (click)="stop()">Cancel task</button>
+        } @else if (phase() === "failed" || phase() === "cancelled") {
+          <div class="turn-status-row">
+            <span class="status">
+              <span class="dot" [class]="phase()"></span>
+              {{ phaseText[phase()] ?? phase() }}
+            </span>
+            @if (m().task_id) {
+              <button class="link-btn" type="button" (click)="openTask.emit(m().task_id!)">Inspect</button>
+            }
+          </div>
+        } @else if (steps().length) {
+          <details class="tool-trace">
+            <summary>
+              <conclave-icon name="check" color="var(--ok)" [size]="12" />
+              <span>Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}</span>
+              <conclave-icon name="chevron-down" [size]="12" />
+            </summary>
+            <ol class="step-mini">
+              @for (st of steps(); track st.stepId) {
+                <li>
+                  @if (st.status === "done") {
+                    <conclave-icon name="check" color="var(--ok)" [size]="13" />
+                  } @else if (st.status === "running" || st.status === "waiting") {
+                    <conclave-icon name="spin" color="var(--brand-accent)" [size]="13" />
+                  } @else {
+                    <conclave-icon name="circle" color="var(--muted-text)" [size]="13" />
+                  }
+                  <span>{{ st.label }}</span>
+                </li>
+              }
+            </ol>
+            @if (m().task_id) {
+              <button class="link-btn" type="button" style="font-size: 11.5px; margin-top: 2px" (click)="openTask.emit(m().task_id!)">
+                Open task details →
+              </button>
+            }
+          </details>
+        }
+        @if (error()) {
+          <div class="alert-box" role="alert" style="margin-top: 6px">{{ error() }}</div>
+        }
+      </div>
+    } @else {
+      <div class="msg" aria-label="Room prompt">
+        <conclave-avatar [pid]="m().author" [name]="author()" />
+        <div style="flex: 1; min-width: 0">
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px">
+            <b>{{ author() }}</b>
+            <span class="lbl">{{ when() }}</span>
+            @if (m().body["skill_slug"]) {
+              <span hlmBadge variant="accent">/{{ m().body["skill_slug"] }}</span>
+            }
+            @if (!finished() || phase() === "failed" || phase() === "cancelled") {
+              <span class="status">
+                <span class="dot" [class]="phase()"></span>
+                {{ waiting() ? "Waiting for approval" : (phaseText[phase()] ?? phase()) }}
+              </span>
+            }
+          </div>
+          <div class="text">{{ m().body["prompt"] }}</div>
+          @if (!finished() && m().task_id) {
+            <form class="steer-form" (submit)="sendSteer($event)">
+              <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
+              <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
+                placeholder="Steer this task…" />
+              @if (steerText().trim()) {
+                <button class="btn small" type="submit">Steer</button>
+              }
+              @if (m().author.startsWith("svc:")) {
+                <button class="btn small" type="button" (click)="stop()">Stop</button>
+              }
+            </form>
+          } @else if (steps().length) {
+            <details class="tool-trace" style="margin-top: 4px">
+              <summary>
+                <conclave-icon name="check" color="var(--ok)" [size]="12" />
+                <span>Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}</span>
+                <conclave-icon name="chevron-down" [size]="12" />
+              </summary>
+              <ol class="step-mini">
+                @for (st of steps(); track st.stepId) {
+                  <li>
+                    <conclave-icon [name]="st.status === 'done' ? 'check' : 'circle'" [color]="st.status === 'done' ? 'var(--ok)' : 'var(--muted-text)'" [size]="13" />
+                    <span>{{ st.label }}</span>
+                  </li>
+                }
+              </ol>
+              @if (m().task_id) {
+                <button class="link-btn" type="button" style="font-size: 11.5px; margin-top: 2px" (click)="openTask.emit(m().task_id!)">
+                  Open task details →
+                </button>
+              }
+            </details>
           }
-        </form>
-      }
-      @if (steered()) {
-        <div class="lbl" style="margin-top: 6px">Steer queued · joins after the current tool round</div>
-      }
-      @if (error()) {
-        <div class="alert-box" role="alert" style="margin-top: 8px">{{ error() }}</div>
-      }
-    </article>
+          @if (steered()) {
+            <div class="lbl" style="margin-top: 4px">Steer queued · applies after current step</div>
+          }
+          @if (error()) {
+            <div class="alert-box" role="alert" style="margin-top: 6px">{{ error() }}</div>
+          }
+        </div>
+      </div>
+    }
   `,
 })
 export class TaskCardComponent {
@@ -200,6 +281,11 @@ export class TaskCardComponent {
   private readonly run = runState(() => this.m().task_id);
   protected readonly phase = computed(() => phaseOf(this.run()));
   protected readonly steps = computed(() => this.run()?.workflow?.steps ?? []);
+  protected readonly activeStepLabel = computed(() => {
+    const running = this.steps().find((s) => s.status === "running" || s.status === "waiting");
+    return running?.label;
+  });
+  protected readonly isMine = computed(() => this.m().author === this.me());
   protected readonly waiting = computed(
     () =>
       this.run()?.workflow?.phase === "asleep" &&
@@ -243,25 +329,24 @@ export class TaskCardComponent {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, InlineChartComponent, InlineImageCardComponent, MarkdownComponent],
   template: `
-    <article class="card" [class.note]="m().body['note']" aria-label="Agent answer">
-      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
-        <span style="display: flex; align-items: center; gap: 8px">
-          <conclave-icon name="spark" color="var(--brand-accent)" />
-          <b>{{ author() }}</b> · {{ when() }}
-          @if (m().body["released"]) {
-            <span class="pill done">Compliance-approved release</span>
-          }
-        </span>
+    <article class="ai-turn" [class.note]="m().body['note']" aria-label="Assistant response">
+      <div class="ai-head">
+        <span class="ai-badge-icon"><conclave-icon name="spark" color="var(--brand-accent)" [size]="13" /></span>
+        <b>{{ author() }}</b>
+        <span class="lbl">{{ when() }}</span>
+        @if (m().body["released"]) {
+          <span class="pill done">Released</span>
+        }
         @if (m().body["shared_by_name"]) {
-          <span class="lbl">{{ m().body["shared_by_name"] }} shared this from {{ m().body["shared_from"] }}</span>
+          <span class="lbl" style="margin-left: auto">Shared by {{ m().body["shared_by_name"] }}</span>
         }
       </div>
       @if (m().body["note"]) {
-        <p class="lbl" style="margin-top: 8px">{{ m().body["note"] }}</p>
+        <p class="lbl" style="margin: 4px 0 2px">{{ m().body["note"] }}</p>
       }
       @if (m().body["playbook_diff"]; as diff) {
         <div [class]="m().body['material_change'] ? 'safe-note' : 'lbl'"
-          style="margin: 8px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+          style="margin: 6px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
           <span>
             @if (m().body["material_change"]) {
               <b>{{ m().body["playbook_name"] || m().body["playbook_slug"] }} · Changes since last brief:</b>
@@ -281,11 +366,11 @@ export class TaskCardComponent {
           }
         </div>
       }
-      <div class="answer">
+      <div class="ai-body">
         <conclave-markdown [content]="m().body['text'] || ''" />
       </div>
       @for (ch of inlineCharts(); track ch.artifact.artifact_id) {
-        <div style="margin: 10px 0">
+        <div style="margin: 8px 0">
           @defer (on immediate) {
             <conclave-chart [spec]="ch.spec" [compact]="true" [showExpand]="true"
               (expand)="openArtifact.emit(ch.artifact.artifact_id)" />
@@ -297,15 +382,15 @@ export class TaskCardComponent {
         </div>
       }
       @for (img of inlineImages(); track img.artifact_id) {
-        <div style="margin: 10px 0">
+        <div style="margin: 8px 0">
           <conclave-inline-image [artifactId]="img.artifact_id" [name]="img.title || img.name"
             (open)="openArtifact.emit(img.artifact_id)" />
         </div>
       }
-      @if (sources().length || artifacts().length) {
-        <div class="chips answer-chips">
+      @if (hasProvenance()) {
+        <div class="chips answer-chips" style="margin-top: 8px">
           @for (src of sources(); track src.server + ':' + src.object_ref) {
-            <button class="chip" type="button" title="Click to verify source citation"
+            <button class="chip" type="button" title="Click to inspect source"
               (click)="inspectCitation.emit({ source: src, messageId: m().message_id, taskId: m().task_id })">
               {{ formatSource(src) }}
             </button>
@@ -324,30 +409,26 @@ export class TaskCardComponent {
           }
         </div>
       }
-      <div class="foot">
-        <span class="lbl foot-verify" style="display: inline-flex; align-items: center; gap: 5px">
-          <conclave-icon name="check" color="var(--ok)" [size]="13" />
-          <span class="foot-verify-full">Everyone who can see this answer can open every source it used</span>
-          <span class="foot-verify-short">Verified</span>
-        </span>
-        <div class="foot-actions" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-          @if (spaceKind() === "division") {
-            <button class="link-btn" type="button" (click)="openThread.emit(m())">
-              {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies" : "Reply" }}
-            </button>
-          }
-          <button class="link-btn" type="button" (click)="openLineage.emit(m().message_id)">Lineage</button>
-          <button class="link-btn" type="button" style="display: inline-flex; align-items: center; gap: 3px"
-            title="Pin this answer to room context for future agent runs" (click)="pin.emit(m())">
-            <conclave-icon name="pin" [size]="11" />Pin
+      <div class="ai-actions">
+        <button class="ai-act-btn" type="button" (click)="copyAnswer()">
+          {{ copied() ? "Copied" : "Copy" }}
+        </button>
+        @if (spaceKind() === "division") {
+          <button class="ai-act-btn" type="button" (click)="openThread.emit(m())">
+            {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies" : "Reply" }}
           </button>
-          <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? 'var(--accent-line)' : null"
-            [style.color]="spaceKind() === 'personal' ? 'var(--accent-ink)' : null"
-            (click)="share.emit(m())">
-            <span class="share-label-full">{{ spaceKind() === "personal" ? "Share to a room…" : "Share outside the room" }}</span>
-            <span class="share-label-short">Share</span>
+        }
+        <button class="ai-act-btn" type="button" title="Pin to room context" (click)="pin.emit(m())">
+          <conclave-icon name="pin" [size]="11" />Pin
+        </button>
+        <button class="ai-act-btn" type="button" (click)="share.emit(m())">
+          {{ spaceKind() === "personal" ? "Share to room" : "Share" }}
+        </button>
+        @if (hasProvenance()) {
+          <button class="ai-act-btn" type="button" (click)="openLineage.emit(m().message_id)">
+            Lineage
           </button>
-        </div>
+        }
       </div>
     </article>
   `,
@@ -369,6 +450,7 @@ export class AgentCardComponent {
     taskId?: string | null;
   }>();
 
+  protected readonly copied = signal(false);
   protected readonly formatSource = sourceLabel;
   protected readonly artifacts = computed<string[]>(
     () => this.m().body["artifacts"] ?? [],
@@ -391,13 +473,26 @@ export class AgentCardComponent {
   protected readonly sources = computed<SourceCitation[]>(
     () => this.m().body["sources"] ?? [],
   );
+  protected readonly hasProvenance = computed(
+    () => this.sources().length > 0 || this.artifacts().length > 0,
+  );
   protected readonly when = computed(() => time(this.m().created_at));
   protected readonly author = computed(() => {
     const a = this.m().author;
+    if (a === "agent:lead") return "Conclave";
     return a.startsWith("agent:")
-      ? `${a[6]!.toUpperCase()}${a.slice(7)} agent`
+      ? `${a[6]!.toUpperCase()}${a.slice(7)}`
       : nameOf(this.people(), a);
   });
+
+  protected copyAnswer() {
+    const txt = String(this.m().body["text"] ?? "");
+    if (!txt || typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(txt).then(() => {
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1600);
+    }).catch(() => undefined);
+  }
 
   protected named(id: string) {
     const f = this.files().find((x) => x.artifact_id === id);
@@ -594,21 +689,19 @@ export class ApprovalCardComponent {
 @Component({
   selector: "conclave-stream-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmBadgeDirective, HlmButtonDirective, IconComponent, MarkdownComponent],
+  imports: [HlmButtonDirective, IconComponent, MarkdownComponent],
   template: `
-    <article class="card stream-card" aria-live="polite" aria-label="Live agent response">
-      <div class="who" style="justify-content: space-between; flex-wrap: wrap">
-        <span style="display: flex; align-items: center; gap: 8px">
-          <conclave-icon name="spark" color="var(--brand-accent)" />
-          <b>{{ roleLabel() }}</b>
-          <span hlmBadge variant="accent">
-            <span class="dot running"></span>
-            <span class="stream-shimmer">{{ draft().text ? "Streaming" : "Working" }}</span>
-          </span>
-        </span>
-        <div style="display: flex; align-items: center; gap: 8px">
-          <button class="link-btn" type="button" (click)="openTask.emit(draft().task_id)">Inspect</button>
-          <button hlmBtn variant="outline" size="sm" type="button" (click)="stop()">Stop</button>
+    <article class="ai-turn streaming" aria-live="polite" aria-label="Live assistant response">
+      <div class="ai-head">
+        <span class="ai-badge-icon"><conclave-icon name="spark" color="var(--brand-accent)" [size]="13" /></span>
+        <b>{{ roleLabel() }}</b>
+        <span class="dot running"></span>
+        <span class="lbl stream-shimmer">{{ draft().text ? "Responding" : "Thinking" }}</span>
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 6px">
+          @if (draft().activities.length) {
+            <button class="ai-act-btn" type="button" (click)="openTask.emit(draft().task_id)">Details</button>
+          }
+          <button hlmBtn variant="ghost" size="sm" type="button" (click)="stop()">Stop</button>
         </div>
       </div>
 
@@ -639,11 +732,9 @@ export class ApprovalCardComponent {
       }
 
       @if (draft().text) {
-        <div class="answer" style="margin-bottom: 4px">
+        <div class="ai-body">
           <conclave-markdown [content]="draft().text" [streaming]="true" />
         </div>
-      } @else if (!draft().activities.length) {
-        <div class="lbl" style="margin-top: 10px">Preparing response…</div>
       }
     </article>
   `,
@@ -654,7 +745,7 @@ export class LiveStreamCardComponent {
 
   protected readonly roleLabel = computed(() => {
     const r = this.draft().role || "lead";
-    return r === "lead" ? "Lead agent" : `${r[0]!.toUpperCase()}${r.slice(1)} agent`;
+    return r === "lead" ? "Conclave" : `${r[0]!.toUpperCase()}${r.slice(1)}`;
   });
 
   protected stop() {

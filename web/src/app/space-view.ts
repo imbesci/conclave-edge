@@ -410,12 +410,12 @@ export class AsideComponent {
                   </button>
                 }
                 @if (s.kind !== "personal") {
-                  <button class="mobile-scope-btn" type="button"
+                  <button class="scope-toggle-btn" type="button"
                     [attr.aria-expanded]="scopeExpanded()"
-                    aria-label="Toggle data scope notice"
+                    aria-label="Room data scope info"
                     [title]="scope()[0]"
                     (click)="scopeExpanded.set(!scopeExpanded())">
-                    <conclave-icon name="shield" [size]="13" color="var(--accent-ink)" />
+                    <conclave-icon name="shield" [size]="13" color="var(--muted-text)" />
                   </button>
                 }
               </div>
