@@ -303,7 +303,7 @@ export class TaskCardComponent {
         </div>
       }
       @if (sources().length || artifacts().length) {
-        <div class="chips">
+        <div class="chips answer-chips">
           @for (src of sources(); track src.server + ':' + src.object_ref) {
             <button class="chip" type="button" title="Click to verify source citation"
               (click)="inspectCitation.emit({ source: src, messageId: m().message_id, taskId: m().task_id })">
@@ -325,25 +325,27 @@ export class TaskCardComponent {
         </div>
       }
       <div class="foot">
-        <span class="lbl" style="display: inline-flex; align-items: center; gap: 6px">
-          <conclave-icon name="check" color="var(--ok)" [size]="14" />
-          Everyone who can see this answer can open every source it used
+        <span class="lbl foot-verify" style="display: inline-flex; align-items: center; gap: 5px">
+          <conclave-icon name="check" color="var(--ok)" [size]="13" />
+          <span class="foot-verify-full">Everyone who can see this answer can open every source it used</span>
+          <span class="foot-verify-short">Verified</span>
         </span>
-        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+        <div class="foot-actions" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
           @if (spaceKind() === "division") {
             <button class="link-btn" type="button" (click)="openThread.emit(m())">
-              {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies in thread" : "Reply in thread" }}
+              {{ (m().reply_count ?? 0) > 0 ? m().reply_count + " replies" : "Reply" }}
             </button>
           }
           <button class="link-btn" type="button" (click)="openLineage.emit(m().message_id)">Lineage</button>
-          <button class="link-btn" type="button" style="display: inline-flex; align-items: center; gap: 4px"
+          <button class="link-btn" type="button" style="display: inline-flex; align-items: center; gap: 3px"
             title="Pin this answer to room context for future agent runs" (click)="pin.emit(m())">
-            <conclave-icon name="pin" [size]="12" />Pin
+            <conclave-icon name="pin" [size]="11" />Pin
           </button>
           <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? 'var(--accent-line)' : null"
             [style.color]="spaceKind() === 'personal' ? 'var(--accent-ink)' : null"
             (click)="share.emit(m())">
-            {{ spaceKind() === "personal" ? "Share to a room…" : "Share outside the room" }}
+            <span class="share-label-full">{{ spaceKind() === "personal" ? "Share to a room…" : "Share outside the room" }}</span>
+            <span class="share-label-short">Share</span>
           </button>
         </div>
       </div>

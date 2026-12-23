@@ -516,13 +516,19 @@ export class NewRoomComponent {
         @if (view() !== "space") {
           <div class="mobile-view-bar">
             <button class="mobile-menu-btn" type="button" aria-label="Open spaces menu" (click)="mobileNavOpen.set(true)">
-              <conclave-icon name="menu" [size]="17" />
+              <conclave-icon name="menu" [size]="16" />
+              @if (pendingCount() > 0) {
+                <span class="menu-unread-dot"></span>
+              }
             </button>
             <span class="mobile-view-title">{{ mobileViewTitle() }}</span>
+            @if (current()) {
+              <button hlmBtn variant="outline" size="sm" type="button" (click)="openCurrentSpace()">Chat</button>
+            }
             <button hlmBtn variant="ghost" size="icon" type="button"
               [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
               (click)="theme.toggle()">
-              <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="16" />
+              <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="15" />
             </button>
           </div>
         }
@@ -628,7 +634,7 @@ export class NewRoomComponent {
             </main>
           }
         } @else if (current(); as id) {
-          <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()"
+          <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()" [pendingCount]="pendingCount()"
             (openNav)="mobileNavOpen.set(true)"
             (left)="backToPersonal()" (authExpired)="handleAuthExpired()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)"
             (startRoom)="openNewRoom()" (openSkills)="openSkills()" (activityChanged)="refreshSpaces()" />
@@ -636,38 +642,6 @@ export class NewRoomComponent {
           <main class="main"><div class="welcome">Pick a space.</div></main>
         }
 
-        <nav class="mobile-nav" aria-label="Main">
-          <button type="button" [class.active]="mobileNavOpen()" (click)="mobileNavOpen.set(!mobileNavOpen())">
-            <conclave-icon name="menu" [size]="18" />
-            <span>Spaces</span>
-            @if (workingPersonal().length > 0) {
-              <span class="mobile-nav-dot" title="Working session active"></span>
-            }
-          </button>
-          <button type="button" [class.active]="!mobileNavOpen() && (view() === 'space' || view() === 'task' || view() === 'new-room')"
-            (click)="openCurrentSpace()">
-            <conclave-icon name="spark" [size]="18" />
-            <span>Chat</span>
-          </button>
-          <button type="button" [class.active]="!mobileNavOpen() && view() === 'inbox'" (click)="openInbox()">
-            <conclave-icon name="inbox" [size]="18" />
-            <span>Inbox</span>
-            @if (pendingCount() > 0) {
-              <span class="mobile-nav-badge">{{ pendingCount() > 9 ? "9+" : pendingCount() }}</span>
-            }
-          </button>
-          @if (hasAdminRole()) {
-            <button type="button" [class.active]="!mobileNavOpen() && view() === 'admin'" (click)="openAdmin()">
-              <conclave-icon name="shield" [size]="18" />
-              <span>Admin</span>
-            </button>
-          } @else {
-            <button type="button" [class.active]="!mobileNavOpen() && view() === 'skills'" (click)="openSkills()">
-              <conclave-icon name="wand" [size]="18" />
-              <span>Skills</span>
-            </button>
-          }
-        </nav>
         @if (reauthOverlay()) {
           <div class="overlay" role="dialog" aria-modal="true" aria-label="Session expired — sign in again">
             <conclave-sign-in [mode]="authMode()" [error]="signInError()" (done)="completeReauth()" />

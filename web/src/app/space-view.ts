@@ -384,7 +384,10 @@ export class AsideComponent {
         }
         <header class="head">
           <button class="mobile-menu-btn" type="button" aria-label="Open spaces menu" (click)="mobileAsideOpen.set(false); openNav.emit()">
-            <conclave-icon name="menu" [size]="17" />
+            <conclave-icon name="menu" [size]="16" />
+            @if (pendingCount() > 0) {
+              <span class="menu-unread-dot"></span>
+            }
           </button>
           <div style="min-width: 0; flex: 1">
             @if (renamingPersonal() && s.kind === "personal") {
@@ -396,7 +399,7 @@ export class AsideComponent {
                 <button hlmBtn variant="ghost" size="sm" type="button" (mousedown)="$event.preventDefault()" (click)="cancelPersonalRename()">Cancel</button>
               </form>
             } @else {
-              <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+              <div style="display: flex; align-items: center; gap: 5px; min-width: 0">
                 <h1 style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
                   {{ s.kind === "division" ? "# " + s.name : s.name }}
                 </h1>
@@ -406,14 +409,23 @@ export class AsideComponent {
                     <conclave-icon name="edit" [size]="12" />
                   </button>
                 }
+                @if (s.kind !== "personal") {
+                  <button class="mobile-scope-btn" type="button"
+                    [attr.aria-expanded]="scopeExpanded()"
+                    aria-label="Toggle data scope notice"
+                    [title]="scope()[0]"
+                    (click)="scopeExpanded.set(!scopeExpanded())">
+                    <conclave-icon name="shield" [size]="13" color="var(--accent-ink)" />
+                  </button>
+                }
               </div>
             }
-            <div class="lbl" style="margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+            <div class="lbl head-sub" [class.head-sub-personal]="s.kind === 'personal'" style="margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
               {{ kindLabel() }}
               @if (s.people.length) {
                 · {{ s.people.length }} {{ s.people.length === 1 ? "person" : "people" }}
               }
-              @if (s.kind !== "personal") { · epoch {{ s.current_epoch }} }
+              @if (s.kind !== "personal") { · e{{ s.current_epoch }} }
               @for (b of activeBindings(); track b.binding_id) {
                 <span hlmBadge variant="success" class="ml-1.5">
                   {{ b.provider === "teams" ? "Teams" : "Slack" }} · {{ b.external_channel_name || b.external_channel_id }}
@@ -421,7 +433,7 @@ export class AsideComponent {
               }
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 6px; flex: none">
+          <div style="display: flex; align-items: center; gap: 5px; flex: none">
             @if (presence().length > 0 && s.kind !== "personal") {
               <span hlmBadge variant="success" title="Active viewers in this room right now">
                 <span class="dot done"></span>{{ presence().length }}
@@ -444,21 +456,23 @@ export class AsideComponent {
             @if (s.kind !== "personal") {
               <button hlmBtn variant="ghost" size="sm" type="button" class="head-leave-btn" (click)="leave()">Leave</button>
             }
-            <button hlmBtn variant="outline" size="sm" type="button" class="aside-toggle-btn"
+            <button hlmBtn variant="ghost" size="sm" type="button" class="aside-toggle-btn"
               aria-label="Toggle room details, pins, files, and people" (click)="mobileAsideOpen.set(!mobileAsideOpen())">
-              <conclave-icon name="info" [size]="14" />Details
+              <conclave-icon name="info" [size]="16" /><span class="aside-toggle-label">Details</span>
             </button>
           </div>
         </header>
-        <div class="scope" [class.personal]="s.kind === 'personal'" [class.scope-expanded]="scopeExpanded()"
-          role="note" (click)="scopeExpanded.set(!scopeExpanded())">
-          <b>
-            <conclave-icon name="shield" />
-            <span style="min-width: 0; flex: 1">{{ scope()[0] }}</span>
-            <conclave-icon class="scope-chevron" name="chevron-down" [size]="14" />
-          </b>
-          <p>{{ scope()[1] }}</p>
-        </div>
+        @if (s.kind !== "personal") {
+          <div class="scope" [class.scope-expanded]="scopeExpanded()"
+            role="note" (click)="scopeExpanded.set(!scopeExpanded())">
+            <b>
+              <conclave-icon name="shield" />
+              <span style="min-width: 0; flex: 1">{{ scope()[0] }}</span>
+              <conclave-icon class="scope-chevron" name="chevron-down" [size]="14" />
+            </b>
+            <p>{{ scope()[1] }}</p>
+          </div>
+        }
         @if (loadError(); as lerr) {
           <div class="alert-box" role="alert" style="margin: 8px 22px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px">
             <span>{{ lerr }}</span>
@@ -638,8 +652,10 @@ export class AsideComponent {
               <button hlmBtn variant="ghost" size="icon" type="button" class="composer-attach-btn"
                 title="Attach PDF, Word, Excel, PowerPoint, CSV, or Markdown"
                 aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
-                <conclave-icon name="paperclip" [size]="16" />
+                <conclave-icon name="paperclip" [size]="15" />
               </button>
+              <button class="composer-quick-chip" type="button" aria-label="Insert skill command"
+                (mousedown)="$event.preventDefault()" (click)="insertTrigger('/')">/</button>
               <label class="sr-only" for="msg">Message</label>
               <textarea #composerEl id="msg" rows="1" class="composer-area"
                 role="combobox"
@@ -654,24 +670,14 @@ export class AsideComponent {
                 (keydown)="onComposerKeydown($event, s.kind === 'personal')"
                 (blur)="onComposerBlur()"
                 (paste)="onComposerPaste($event)"
-                [placeholder]="s.kind === 'personal' ? 'Ask your agent… (/ skills, # files)' : 'Message ' + s.name + '… (@ agents, / skills)'"></textarea>
-              <div class="composer-quick-group" aria-label="Quick triggers">
-                @if (s.kind !== "personal") {
-                  <button class="composer-quick-chip" type="button" aria-label="Mention agent or teammate"
-                    (mousedown)="$event.preventDefault()" (click)="insertTrigger('@')">&#64;</button>
-                }
-                <button class="composer-quick-chip" type="button" aria-label="Insert skill command"
-                  (mousedown)="$event.preventDefault()" (click)="insertTrigger('/')">/</button>
-                @if (files().length) {
-                  <button class="composer-quick-chip" type="button" aria-label="Reference room file"
-                    (mousedown)="$event.preventDefault()" (click)="insertTrigger('#')">#</button>
-                }
-              </div>
+                [placeholder]="s.kind === 'personal' ? 'Ask your agent…' : 'Message room…'"></textarea>
               <div class="composer-submit-group">
                 @if (s.kind !== "personal") {
-                  <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
+                  <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="send($event, true)">
+                    <span class="lead-full">Ask &#64;lead</span><span class="lead-short">&#64;lead</span>
+                  </button>
                 }
-                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
+                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Send" }}</button>
               </div>
             </form>
           </div>
@@ -953,6 +959,7 @@ export class SpaceViewComponent {
   readonly spaceId = input.required<string>();
   readonly me = input.required<string>();
   readonly allSpaces = input<Space[]>([]);
+  readonly pendingCount = input<number>(0);
   readonly openNav = output<void>();
   readonly left = output<void>();
   readonly authExpired = output<void>();
