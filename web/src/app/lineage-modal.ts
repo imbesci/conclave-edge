@@ -18,6 +18,10 @@ const LABELS: Record<string, string> = {
   selector: "conclave-lineage-modal",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent],
+  host: {
+    style: "display: contents",
+    "(window:keydown.escape)": "onEscape($event)",
+  },
   template: `
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Provenance and lineage" (click)="closed.emit()">
       <div class="dialog" style="max-width: 720px; max-height: 85vh; overflow-y: auto" (click)="$event.stopPropagation()">
@@ -113,5 +117,11 @@ export class LineageModalComponent {
         .then((res) => this.graph.set(res))
         .catch((err) => this.error.set((err as Error).message));
     });
+  }
+
+  protected onEscape(e: Event) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.closed.emit();
   }
 }

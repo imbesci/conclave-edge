@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  viewChild,
 } from "@angular/core";
 
 import { AdminViewComponent } from "./admin-view";
@@ -329,18 +330,38 @@ export class NewRoomComponent {
         </nav>
 
         @if (view() === "inbox") {
-          <conclave-inbox [displayName]="me.display_name" (openSpace)="selectSpace($event)" />
+          @defer {
+            <conclave-inbox [displayName]="me.display_name" (openSpace)="selectSpace($event)" />
+          } @loading {
+            <main class="main"><div class="welcome">Loading inbox…</div></main>
+          }
         } @else if (view() === "skills") {
-          <conclave-skills-view [me]="me" [spaces]="spaces()" (openSpace)="selectSpace($event)" />
+          @defer {
+            <conclave-skills-view [me]="me" [spaces]="spaces()" (openSpace)="selectSpace($event)" />
+          } @loading {
+            <main class="main"><div class="welcome">Loading skills library…</div></main>
+          }
         } @else if (view() === "compliance") {
-          <conclave-compliance [isCompliance]="!!me.is_compliance" />
+          @defer {
+            <conclave-compliance [isCompliance]="!!me.is_compliance" />
+          } @loading {
+            <main class="main"><div class="welcome">Loading compliance view…</div></main>
+          }
         } @else if (view() === "admin") {
-          <conclave-admin [roles]="me.roles ?? []" [spaces]="spaces()" (openSpace)="selectSpace($event)" (spacesChanged)="refreshSpaces()" />
+          @defer {
+            <conclave-admin [roles]="me.roles ?? []" [spaces]="spaces()" (openSpace)="selectSpace($event)" (spacesChanged)="refreshSpaces()" />
+          } @loading {
+            <main class="main"><div class="welcome">Loading admin configuration…</div></main>
+          }
         } @else if (view() === "new-room") {
           <conclave-new-room [me]="me.principal_id" [divisions]="allDivisions()" (closed)="closeNewRoom()"
             (made)="opened($event)" (openDivision)="selectSpace($event)" (joinDivision)="join($event)" />
         } @else if (view() === "task" && activeTaskId(); as tid) {
-          <conclave-task-detail [taskId]="tid" [me]="me.principal_id" (back)="closeTask()" />
+          @defer {
+            <conclave-task-detail [taskId]="tid" [me]="me.principal_id" (back)="closeTask()" />
+          } @loading {
+            <main class="main"><div class="welcome">Loading task details…</div></main>
+          }
         } @else if (current(); as id) {
           <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()"
             (left)="backToPersonal()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)"
@@ -369,6 +390,7 @@ export class NewRoomComponent {
 })
 export class AppComponent {
   protected readonly theme = inject(ThemeService);
+  private readonly spaceView = viewChild(SpaceViewComponent);
   /** undefined while loading, null when nobody is signed in. */
   protected readonly me = signal<Person | null | undefined>(undefined);
   protected readonly spaces = signal<Space[]>([]);
@@ -452,7 +474,16 @@ export class AppComponent {
     return s;
   }
 
+  private canLeaveActiveView(): boolean {
+    return this.spaceView()?.confirmDiscardIfDirty() ?? true;
+  }
+
   protected selectSpace(id: string) {
+    if (this.view() === "space" && this.current() === id) {
+      this.mobileTab.set("room");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.navError.set(undefined);
     this.current.set(id);
     this.view.set("space");
@@ -460,21 +491,41 @@ export class AppComponent {
   }
 
   protected openInbox() {
+    if (this.view() === "inbox") {
+      this.mobileTab.set("inbox");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.view.set("inbox");
     this.mobileTab.set("inbox");
   }
 
   protected openSkills() {
+    if (this.view() === "skills") {
+      this.mobileTab.set("room");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.view.set("skills");
     this.mobileTab.set("room");
   }
 
   protected openCompliance() {
+    if (this.view() === "compliance") {
+      this.mobileTab.set("room");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.view.set("compliance");
     this.mobileTab.set("room");
   }
 
   protected openAdmin() {
+    if (this.view() === "admin") {
+      this.mobileTab.set("room");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.view.set("admin");
     this.mobileTab.set("room");
   }
@@ -484,6 +535,11 @@ export class AppComponent {
   }
 
   protected openNewRoom() {
+    if (this.view() === "new-room") {
+      this.mobileTab.set("room");
+      return;
+    }
+    if (!this.canLeaveActiveView()) return;
     this.view.set("new-room");
     this.mobileTab.set("room");
   }
@@ -493,6 +549,7 @@ export class AppComponent {
   }
 
   protected openTask(taskId: string) {
+    if (!this.canLeaveActiveView()) return;
     this.activeTaskId.set(taskId);
     this.view.set("task");
     this.mobileTab.set("room");
@@ -504,11 +561,14 @@ export class AppComponent {
   }
 
   protected async join(id: string) {
+    if (!this.canLeaveActiveView()) return;
     this.navError.set(undefined);
     try {
       await api.join(id);
       await this.refresh();
-      this.selectSpace(id);
+      this.current.set(id);
+      this.view.set("space");
+      this.mobileTab.set("room");
     } catch (err) {
       this.navError.set((err as Error).message);
     }
@@ -521,10 +581,15 @@ export class AppComponent {
 
   protected async backToPersonal() {
     const s = await this.refresh();
-    this.selectSpace(s.find((x) => x.kind === "personal")?.space_id ?? "");
+    const pid = s.find((x) => x.kind === "personal")?.space_id ?? "";
+    this.navError.set(undefined);
+    this.current.set(pid);
+    this.view.set("space");
+    this.mobileTab.set("room");
   }
 
   protected switchUser() {
+    if (!this.canLeaveActiveView()) return;
     signInAs(null);
     this.current.set(undefined);
     this.me.set(null);

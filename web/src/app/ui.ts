@@ -17,6 +17,7 @@ const SERVER_LABELS: Record<string, string> = {
   memory: "Pinned memory",
   crm: "Store 3",
   sandbox: "Sandbox",
+  artifacts: "Artifact",
   actions: "Actions",
 };
 
@@ -108,7 +109,16 @@ export type IconName =
   | "plus"
   | "pin"
   | "compare"
-  | "wand";
+  | "wand"
+  | "chart"
+  | "code"
+  | "expand"
+  | "shrink"
+  | "comment"
+  | "edit"
+  | "save"
+  | "table"
+  | "refresh";
 
 @Component({
   selector: "conclave-icon",
@@ -139,6 +149,15 @@ export type IconName =
         @case ("pin") { <svg:path d="M12 17v5" /><svg:path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /> }
         @case ("compare") { <svg:circle cx="18" cy="18" r="3" /><svg:circle cx="6" cy="6" r="3" /><svg:path d="M13 6h3a2 2 0 0 1 2 2v7" /><svg:path d="M11 18H8a2 2 0 0 1-2-2V9" /> }
         @case ("wand") { <svg:path d="m15 4-1 1 4 4 1-1a2.83 2.83 0 1 0-4-4Z" /><svg:path d="m13 6-8.5 8.5a2.12 2.12 0 1 0 3 3L16 9" /><svg:path d="M5 4v4M3 6h4" /> }
+        @case ("chart") { <svg:path d="M3 3v18h18" /><svg:rect x="7" y="10" width="3" height="7" rx="0.5" /><svg:rect x="12" y="6" width="3" height="11" rx="0.5" /><svg:rect x="17" y="13" width="3" height="4" rx="0.5" /> }
+        @case ("code") { <svg:polyline points="16 18 22 12 16 6" /><svg:polyline points="8 6 2 12 8 18" /> }
+        @case ("expand") { <svg:polyline points="15 3 21 3 21 9" /><svg:polyline points="9 21 3 21 3 15" /><svg:line x1="21" y1="3" x2="14" y2="10" /><svg:line x1="3" y1="21" x2="10" y2="14" /> }
+        @case ("shrink") { <svg:polyline points="4 14 10 14 10 20" /><svg:polyline points="20 10 14 10 14 4" /><svg:line x1="14" y1="10" x2="21" y2="3" /><svg:line x1="3" y1="21" x2="10" y2="14" /> }
+        @case ("comment") { <svg:path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /> }
+        @case ("edit") { <svg:path d="M12 20h9" /><svg:path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /> }
+        @case ("save") { <svg:path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><svg:polyline points="17 21 17 13 7 13 7 21" /><svg:polyline points="7 3 7 8 15 8" /> }
+        @case ("table") { <svg:rect x="3" y="3" width="18" height="18" rx="2" /><svg:path d="M3 9h18M3 15h18M9 3v18" /> }
+        @case ("refresh") { <svg:path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><svg:polyline points="21 3 21 8 16 8" /> }
       }
     </svg>
   `,

@@ -59,6 +59,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
                 "space_id": body["space_id"],
                 "requested_by": body["requested_by"],
                 "agent_role": body["role"],
+                **({"source_artifact_ids": body["source_artifact_ids"]} if body.get("source_artifact_ids") else {}),
             },
         )
         r.raise_for_status()
@@ -226,7 +227,15 @@ def stack():
         ).raise_for_status()
     core.post(
         f"{session.url}/v1/agent-definitions",
-        json={"role": "lead", "version": 1, "tools": ["store1.*", "room_files.*", "skills.load", "actions.email_send"]},
+        json={
+            "role": "lead",
+            "version": 1,
+            "tools": ["store1.*", "room_files.*", "skills.load", "artifacts.*", "sandbox.*", "actions.email_send"],
+        },
+    ).raise_for_status()
+    core.post(
+        f"{session.url}/v1/agent-definitions",
+        json={"role": "analyst", "version": 1, "tools": ["sandbox.*", "artifacts.*", "store1.export", "docs.export"]},
     ).raise_for_status()
     return {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
 

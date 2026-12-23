@@ -1,5 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 
+import type { ChartSpec } from "./api";
+import { InlineChartComponent, parseChartSpec } from "./inline-chart";
+import { MermaidDiagramComponent } from "./mermaid-diagram";
+
 type InlineToken =
   | { kind: "text"; text: string }
   | { kind: "bold"; text: string }
@@ -11,6 +15,8 @@ type MdBlock =
   | { kind: "heading"; level: number; tokens: InlineToken[] }
   | { kind: "paragraph"; tokens: InlineToken[] }
   | { kind: "code"; lang: string; code: string }
+  | { kind: "chart"; spec: ChartSpec }
+  | { kind: "mermaid"; code: string }
   | { kind: "table"; headers: InlineToken[][]; aligns: ("left" | "right")[]; rows: InlineToken[][][] }
   | { kind: "ul"; items: InlineToken[][] }
   | { kind: "ol"; items: InlineToken[][] }
@@ -80,8 +86,22 @@ export function parseMarkdown(raw: string): MdBlock[] {
         codeLines.push(lines[i]!);
         i++;
       }
-      if (i < lines.length) i++;
-      blocks.push({ kind: "code", lang, code: codeLines.join("\n") });
+      const closed = i < lines.length;
+      if (closed) i++;
+      const code = codeLines.join("\n");
+      const lowLang = lang.toLowerCase();
+      if (closed && (lowLang === "chart" || lowLang === "conclave-chart")) {
+        const parsed = parseChartSpec(code);
+        if (parsed) {
+          blocks.push({ kind: "chart", spec: parsed });
+          continue;
+        }
+      }
+      if (closed && lowLang === "mermaid" && code.trim()) {
+        blocks.push({ kind: "mermaid", code });
+        continue;
+      }
+      blocks.push({ kind: "code", lang, code });
       continue;
     }
 
@@ -209,7 +229,7 @@ export class InlineMarkdownComponent {
 @Component({
   selector: "conclave-markdown",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [InlineMarkdownComponent],
+  imports: [InlineChartComponent, InlineMarkdownComponent, MermaidDiagramComponent],
   template: `
     <div class="md-root" [class.md-streaming]="streaming()">
       @for (b of blocks(); track $index) {
@@ -262,6 +282,16 @@ export class InlineMarkdownComponent {
                   }
                 </tbody>
               </table>
+            </div>
+          }
+          @case ("chart") {
+            <div style="margin: 10px 0">
+              <conclave-chart [spec]="b.spec" [compact]="true" />
+            </div>
+          }
+          @case ("mermaid") {
+            <div style="margin: 10px 0">
+              <conclave-mermaid [code]="b.code" />
             </div>
           }
           @case ("code") {

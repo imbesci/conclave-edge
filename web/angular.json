@@ -17,6 +17,49 @@
             "index": "src/index.html",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.json",
+            "assets": [
+              {
+                "glob": "docx_wasm_bg.wasm",
+                "input": "node_modules/@extend-ai/react-docx/dist",
+                "output": "assets/office-wasm"
+              },
+              {
+                "glob": "docx-import-worker.js",
+                "input": "node_modules/@extend-ai/react-docx/dist",
+                "output": "."
+              },
+              {
+                "glob": "*.wasm",
+                "input": "node_modules/@extend-ai/react-xlsx/dist",
+                "output": "assets/office-wasm"
+              },
+              {
+                "glob": "*.wasm",
+                "input": "node_modules/@extend-ai/react-xlsx/dist",
+                "output": "."
+              },
+              {
+                "glob": "*.js",
+                "ignore": ["index.js", "internal.js", "vanilla.js"],
+                "input": "node_modules/@extend-ai/react-xlsx/dist",
+                "output": "."
+              },
+              {
+                "glob": "pptx_wasm_bg.wasm",
+                "input": "node_modules/@extend-ai/react-pptx/dist",
+                "output": "assets/office-wasm"
+              },
+              {
+                "glob": "native-parser-worker.js",
+                "input": "node_modules/@extend-ai/react-pptx/dist",
+                "output": "."
+              },
+              {
+                "glob": "index.css",
+                "input": "node_modules/@extend-ai/react-pptx/dist",
+                "output": "assets/office-wasm/pptx"
+              }
+            ],
             "styles": ["src/styles.css"]
           },
           "configurations": {

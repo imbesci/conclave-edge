@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   input,
+  OnDestroy,
   output,
   signal,
 } from "@angular/core";
@@ -19,6 +20,7 @@ import {
   type StreamDraft,
 } from "./api";
 import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
+import { InlineChartComponent, parseChartSpec } from "./inline-chart";
 import { MarkdownComponent } from "./markdown";
 import {
   AvatarComponent,
@@ -28,6 +30,60 @@ import {
   sourceLabel,
   time,
 } from "./ui";
+
+@Component({
+  selector: "conclave-inline-image",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (url(); as src) {
+      <button type="button" class="inline-img-card" (click)="open.emit()">
+        <img [src]="src" [alt]="name()" />
+        <span class="inline-img-cap">{{ name() }} · Click to inspect</span>
+      </button>
+    }
+  `,
+})
+export class InlineImageCardComponent implements OnDestroy {
+  readonly artifactId = input.required<string>();
+  readonly name = input.required<string>();
+  readonly open = output<void>();
+
+  protected readonly url = signal<string | undefined>(undefined);
+  private activeUrl?: string;
+
+  constructor() {
+    effect((onCleanup) => {
+      const id = this.artifactId();
+      let cancelled = false;
+      this.revoke();
+      void api
+        .artifactBytes(id)
+        .then(({ bytes, contentType }) => {
+          if (cancelled) return;
+          const u = URL.createObjectURL(new Blob([bytes], { type: contentType }));
+          this.activeUrl = u;
+          this.url.set(u);
+        })
+        .catch(() => undefined);
+      onCleanup(() => {
+        cancelled = true;
+        this.revoke();
+      });
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.revoke();
+  }
+
+  private revoke() {
+    if (this.activeUrl) {
+      URL.revokeObjectURL(this.activeUrl);
+      this.activeUrl = undefined;
+    }
+    this.url.set(undefined);
+  }
+}
 
 const PHASE_TEXT: Record<string, string> = {
   running: "Working",
@@ -184,7 +240,7 @@ export class TaskCardComponent {
 @Component({
   selector: "conclave-agent-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownComponent],
+  imports: [IconComponent, InlineChartComponent, InlineImageCardComponent, MarkdownComponent],
   template: `
     <article class="card" [class.note]="m().body['note']" aria-label="Agent answer">
       <div class="who" style="justify-content: space-between; flex-wrap: wrap">
@@ -227,6 +283,18 @@ export class TaskCardComponent {
       <div class="answer">
         <conclave-markdown [content]="m().body['text'] || ''" />
       </div>
+      @for (ch of inlineCharts(); track ch.artifact.artifact_id) {
+        <div style="margin: 10px 0">
+          <conclave-chart [spec]="ch.spec" [compact]="true" [showExpand]="true"
+            (expand)="openArtifact.emit(ch.artifact.artifact_id)" />
+        </div>
+      }
+      @for (img of inlineImages(); track img.artifact_id) {
+        <div style="margin: 10px 0">
+          <conclave-inline-image [artifactId]="img.artifact_id" [name]="img.title || img.name"
+            (open)="openArtifact.emit(img.artifact_id)" />
+        </div>
+      }
       @if (sources().length || artifacts().length) {
         <div class="chips">
           @for (src of sources(); track src.server + ':' + src.object_ref) {
@@ -236,7 +304,16 @@ export class TaskCardComponent {
             </button>
           }
           @for (id of artifacts(); track id) {
-            <button class="chip" type="button" (click)="download(id)">↓ {{ named(id) }}</button>
+            <span class="chip-group">
+              <button class="chip" type="button" title="Open in Artifact Drawer" (click)="openArtifact.emit(id)">
+                <conclave-icon [name]="artifactIcon(id)" [size]="13" color="var(--brand-accent)" />
+                <span>{{ named(id) }}</span>
+                @if (versionOf(id); as ver) {
+                  <span class="lbl">v{{ ver }}</span>
+                }
+              </button>
+              <button class="chip chip-dl" type="button" title="Download" aria-label="Download artifact" (click)="download(id)">↓</button>
+            </span>
           }
         </div>
       }
@@ -276,6 +353,7 @@ export class AgentCardComponent {
   readonly compareRuns = output<{ playbookId: string; leftRunId: string; rightRunId: string }>();
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
+  readonly openArtifact = output<string>();
   readonly inspectCitation = output<{
     source: SourceCitation;
     messageId?: string | null;
@@ -285,6 +363,21 @@ export class AgentCardComponent {
   protected readonly formatSource = sourceLabel;
   protected readonly artifacts = computed<string[]>(
     () => this.m().body["artifacts"] ?? [],
+  );
+  protected readonly attachedRecords = computed<Artifact[]>(() => {
+    const byId = new Map(this.files().map((f) => [f.artifact_id, f]));
+    return this.artifacts()
+      .map((id) => byId.get(id))
+      .filter((x): x is Artifact => Boolean(x));
+  });
+  protected readonly inlineCharts = computed(() =>
+    this.attachedRecords()
+      .filter((a) => (a.render_mode || a.kind) === "chart" && Boolean(a.inline_content))
+      .map((artifact) => ({ artifact, spec: parseChartSpec(artifact.inline_content) }))
+      .filter((x): x is { artifact: Artifact; spec: NonNullable<ReturnType<typeof parseChartSpec>> } => Boolean(x.spec)),
+  );
+  protected readonly inlineImages = computed(() =>
+    this.attachedRecords().filter((a) => (a.render_mode || a.kind) === "image"),
   );
   protected readonly sources = computed<SourceCitation[]>(
     () => this.m().body["sources"] ?? [],
@@ -298,7 +391,22 @@ export class AgentCardComponent {
   });
 
   protected named(id: string) {
-    return this.files().find((f) => f.artifact_id === id)?.name ?? id;
+    const f = this.files().find((x) => x.artifact_id === id);
+    return f?.title || f?.name || id;
+  }
+
+  protected versionOf(id: string): number | null {
+    const v = this.files().find((x) => x.artifact_id === id)?.version;
+    return v && v > 1 ? v : null;
+  }
+
+  protected artifactIcon(id: string) {
+    const m = (this.files().find((x) => x.artifact_id === id)?.render_mode || "").toLowerCase();
+    if (m === "chart") return "chart" as const;
+    if (m === "html" || m === "svg") return "code" as const;
+    if (m === "mermaid") return "compare" as const;
+    if (m === "xlsx" || m === "csv") return "table" as const;
+    return "file" as const;
   }
 
   protected download(id: string) {
@@ -591,6 +699,7 @@ export class LiveStreamCardComponent {
         <conclave-agent-card [m]="m()" [people]="people()" [files]="files()" [spaceKind]="spaceKind()"
           (share)="share.emit($event)" (pin)="pin.emit($event)" (compareRuns)="compareRuns.emit($event)"
           (openThread)="openThread.emit($event)" (openLineage)="openLineage.emit($event)"
+          (openArtifact)="previewFile.emit($event)"
           (inspectCitation)="inspectCitation.emit($event)" />
       }
       @case ("approval") { <conclave-approval-card [m]="m()" [people]="people()" [me]="me()" [mine]="approvals()" /> }

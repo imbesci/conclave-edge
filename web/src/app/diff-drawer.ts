@@ -17,6 +17,7 @@ import { dateTime, IconComponent, sourceLabel } from "./ui";
 
 export type DiffRequest =
   | { kind: "files"; spaceId: string; leftId: string; rightId: string }
+  | { kind: "artifacts"; spaceId: string; leftId: string; rightId: string }
   | { kind: "playbook_runs"; playbookId: string; leftRunId: string; rightRunId: string };
 
 export type DiffFileJump = {
@@ -300,7 +301,9 @@ export class DiffDrawerComponent implements AfterViewInit, OnDestroy {
       const p =
         req.kind === "files"
           ? api.diffFiles(req.spaceId, req.leftId, req.rightId)
-          : api.diffPlaybookRuns(req.playbookId, req.leftRunId, req.rightRunId);
+          : req.kind === "artifacts"
+            ? api.diffArtifacts(req.spaceId, req.leftId, req.rightId)
+            : api.diffPlaybookRuns(req.playbookId, req.leftRunId, req.rightRunId);
       void p
         .then((res) => {
           if (!cancelled) this.diff.set(res);

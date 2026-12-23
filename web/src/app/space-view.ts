@@ -17,7 +17,6 @@ import {
   type Approval,
   type Artifact,
   type ChannelBinding,
-  type FilePreview,
   live,
   type LiveHandle,
   type Message,
@@ -31,6 +30,7 @@ import {
   type StreamEvent,
   type UploadedFile,
 } from "./api";
+import { ArtifactDrawerComponent } from "./artifact-drawer";
 import {
   CitationDrawerComponent,
   type CitationTarget,
@@ -158,24 +158,24 @@ export class TaskRowComponent {
       }
     }
     <div style="display: flex; align-items: center; justify-content: space-between; margin: 20px 0 8px">
-      <h2 style="margin: 0">Files</h2>
-      @if (uploadedFiles().length >= 2) {
+      <h2 style="margin: 0">Files &amp; Artifacts</h2>
+      @if (files().length >= 2) {
         <button class="link-btn" type="button" style="font-size: 11.5px; display: inline-flex; align-items: center; gap: 4px"
           (click)="comparingFiles.set(!comparingFiles())">
           <conclave-icon name="compare" [size]="12" />{{ comparingFiles() ? "Close" : "Compare…" }}
         </button>
       }
     </div>
-    @if (comparingFiles() && uploadedFiles().length >= 2) {
+    @if (comparingFiles() && files().length >= 2) {
       <form class="mem-card" style="gap: 6px" (submit)="submitCompare($event)">
-        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Left file" (change)="cmpLeft.set($any($event.target).value)">
-          @for (f of uploadedFiles(); track f.artifact_id) {
-            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpLeft()">{{ f.name }}</option>
+        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Left artifact" (change)="cmpLeft.set($any($event.target).value)">
+          @for (f of files(); track f.artifact_id) {
+            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpLeft()">{{ f.title || f.name }} (v{{ f.version ?? 1 }})</option>
           }
         </select>
-        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Right file" (change)="cmpRight.set($any($event.target).value)">
-          @for (f of uploadedFiles(); track f.artifact_id) {
-            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpRight()">{{ f.name }}</option>
+        <select class="field-select" style="height: 30px; font-size: 12px" aria-label="Right artifact" (change)="cmpRight.set($any($event.target).value)">
+          @for (f of files(); track f.artifact_id) {
+            <option [value]="f.artifact_id" [selected]="f.artifact_id === cmpRight()">{{ f.title || f.name }} (v{{ f.version ?? 1 }})</option>
           }
         </select>
         <button class="btn primary small" type="submit" [disabled]="!cmpLeft() || !cmpRight() || cmpLeft() === cmpRight()">
@@ -185,14 +185,18 @@ export class TaskRowComponent {
     }
     @for (f of files(); track f.artifact_id) {
       <div class="row">
-        <button class="link-btn" type="button" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text)"
-          (click)="f.uploaded_by ? preview.emit(f.artifact_id) : download(f)" [title]="f.name">
-          {{ f.name }}
+        <button class="link-btn" type="button" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); display: inline-flex; align-items: center; gap: 6px"
+          (click)="preview.emit(f.artifact_id)" [title]="(f.title || f.name) + ' · ' + (f.render_mode || f.kind)">
+          <span class="art-mini-tag">{{ (f.render_mode || f.kind).slice(0, 4).toUpperCase() }}</span>
+          <span style="overflow: hidden; text-overflow: ellipsis">{{ f.title || f.name }}</span>
+          @if ((f.version ?? 1) > 1) {
+            <span class="lbl">v{{ f.version }}</span>
+          }
         </button>
-        <button class="btn small" type="button" (click)="download(f)">↓</button>
+        <button class="btn small" type="button" title="Download" (click)="download(f)">↓</button>
       </div>
     } @empty {
-      <div class="empty">Drop PDF, Excel, or CSV files here, or export from agents.</div>
+      <div class="empty">Drop PDF, Word, Excel, PowerPoint, or CSV files here, or generate interactive charts.</div>
     }
     <h2>Sandbox</h2>
     <div style="font-size: 13px; color: var(--soft); padding: 0 10px; line-height: 1.6">
@@ -248,7 +252,6 @@ export class AsideComponent {
   protected readonly cmpRight = signal("");
 
   protected readonly onlineSet = computed(() => new Set(this.presence().map((v) => v.principal_id)));
-  protected readonly uploadedFiles = computed(() => this.files().filter((f) => Boolean(f.uploaded_by)));
   protected readonly tasks = computed(() =>
     this.messages()
       .filter((m) => m.kind === "task")
@@ -271,13 +274,13 @@ export class AsideComponent {
 
   constructor() {
     effect(() => {
-      const ups = this.uploadedFiles();
-      if (ups.length >= 2) {
-        if (!ups.some((u) => u.artifact_id === this.cmpLeft())) {
-          this.cmpLeft.set(ups[1]!.artifact_id);
+      const all = this.files();
+      if (all.length >= 2) {
+        if (!all.some((u) => u.artifact_id === this.cmpLeft())) {
+          this.cmpLeft.set(all[1]!.artifact_id);
         }
-        if (!ups.some((u) => u.artifact_id === this.cmpRight())) {
-          this.cmpRight.set(ups[0]!.artifact_id);
+        if (!all.some((u) => u.artifact_id === this.cmpRight())) {
+          this.cmpRight.set(all[0]!.artifact_id);
         }
       }
     });
@@ -313,6 +316,7 @@ export class AsideComponent {
   selector: "conclave-space",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ArtifactDrawerComponent,
     AvatarComponent,
     CitationDrawerComponent,
     DiffDrawerComponent,
@@ -340,7 +344,7 @@ export class AsideComponent {
             <div class="drop-box">
               <conclave-icon name="upload" color="var(--brand-accent)" [size]="28" />
               <b>Drop files to share with {{ s.kind === "personal" ? "your workspace" : s.name }}</b>
-              <span class="lbl">PDF, Excel (.xlsx), CSV, Markdown, TXT, or JSON · up to 15 MB</span>
+              <span class="lbl">PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, Markdown, TXT, or JSON · up to 15 MB</span>
             </div>
           </div>
         }
@@ -531,9 +535,9 @@ export class AsideComponent {
               }
             }
             <form (submit)="send($event, s.kind === 'personal')">
-              <input #fileInput type="file" multiple accept=".pdf,.xlsx,.csv,.md,.txt,.json" style="display: none"
+              <input #fileInput type="file" multiple accept=".pdf,.xlsx,.docx,.pptx,.csv,.md,.txt,.json" style="display: none"
                 (change)="onFilePicked($event)" />
-              <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Excel, CSV, or Markdown"
+              <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Word, Excel, PowerPoint, CSV, or Markdown"
                 aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
                 <conclave-icon name="paperclip" [size]="16" />
               </button>
@@ -566,61 +570,33 @@ export class AsideComponent {
       </main>
 
       @if (inspecting(); as cite) {
-        <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
-          (openLineage)="inspecting.set(undefined); lineageMsgId.set($event)" />
-      } @else if (previewingFileId()) {
-        <aside class="drawer wide" role="dialog" aria-label="Uploaded file preview">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
-            <h2 style="margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px">
-              <conclave-icon name="file" color="var(--brand-accent)" />Room file
-            </h2>
-            <button class="btn small" type="button" aria-label="Close" (click)="closeFilePreview()">×</button>
-          </div>
-          @if (filePreviewError()) {
-            <div class="alert-box">{{ filePreviewError() }}</div>
-          } @else if (filePreview(); as fp) {
-            <div class="card" style="padding: 14px; display: flex; flex-direction: column; gap: 8px">
-              <div style="font-size: 15px; font-weight: 600">{{ fp.name }}</div>
-              <div class="lbl">
-                {{ fp.kind.toUpperCase() }}
-                @if (fp.page_count) { · {{ fp.page_count }} {{ fp.kind === 'xlsx' ? 'sheets' : 'pages' }} }
-                @if (fp.size_bytes) { · {{ fmtBytes(fp.size_bytes) }} }
-                · epoch {{ fp.epoch }}
-              </div>
-              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
-                <button class="btn small" type="button" (click)="downloadPreview(fp)">↓ Download original</button>
-                @if (otherUploadedFiles(fp.artifact_id).length) {
-                  <select class="field-select" style="height: 32px; font-size: 12px"
-                    (change)="compareFromPreview(fp.artifact_id, $any($event.target).value); $any($event.target).value = ''">
-                    <option value="">Compare with…</option>
-                    @for (other of otherUploadedFiles(fp.artifact_id); track other.artifact_id) {
-                      <option [value]="other.artifact_id">{{ other.name }}</option>
-                    }
-                  </select>
-                }
-              </div>
+        @defer {
+          <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
+            (openLineage)="inspecting.set(undefined); lineageArtifactId.set(undefined); lineageMsgId.set($event)" />
+        } @loading {
+          <aside class="drawer"><div class="lbl" style="padding: 20px">Loading citation…</div></aside>
+        }
+      } @else if (previewingFileId(); as artId) {
+        @defer (when previewingFileId()) {
+          <conclave-artifact-drawer
+            [spaceId]="spaceId()"
+            [artifactId]="artId"
+            [targetPage]="previewTargetPage()"
+            [allFiles]="files()"
+            [escapeDisabled]="!!(diffRequest() || lineageMsgId() || lineageArtifactId())"
+            (closed)="closeFilePreview()"
+            (selectArtifact)="openFilePreview($event)"
+            (compareVersions)="openFilesDiff($event)"
+            (openLineage)="lineageMsgId.set(undefined); lineageArtifactId.set($event)"
+            (openInSandbox)="stageArtifactForSandbox($event)"
+            (revised)="load()" />
+        } @loading {
+          <aside class="drawer artifact-drawer">
+            <div class="lbl" style="padding: 20px; display: flex; align-items: center; gap: 8px">
+              <span class="dot running"></span> Loading Artifact Drawer…
             </div>
-            <div style="display: flex; flex-direction: column; gap: 10px">
-              @for (ch of fp.chunks; track ch.chunk_id) {
-                <div class="card" style="padding: 12px"
-                  [attr.data-preview-page]="ch.page"
-                  [style.border-color]="previewTargetPage() && ch.page === previewTargetPage() ? 'var(--brand-accent)' : null">
-                  <div class="lbl" style="font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center">
-                    <span>{{ ch.heading || (ch.page ? 'Page ' + ch.page : 'Section ' + (ch.ord + 1)) }}</span>
-                    @if (previewTargetPage() && ch.page === previewTargetPage()) {
-                      <span hlmBadge variant="accent">Page {{ ch.page }}</span>
-                    }
-                  </div>
-                  <div style="font-size: 13px; line-height: 1.55; white-space: pre-wrap; max-height: 240px; overflow-y: auto">{{ ch.text }}</div>
-                </div>
-              } @empty {
-                <div class="empty">No text passages extracted (download original or analyze via sandbox).</div>
-              }
-            </div>
-          } @else {
-            <div class="lbl">Loading file preview…</div>
-          }
-        </aside>
+          </aside>
+        }
       } @else if (sharing(); as msg) {
         <aside class="drawer" role="dialog" aria-label="Share to a room">
           <div style="display: flex; justify-content: space-between; align-items: center">
@@ -796,13 +772,18 @@ export class AsideComponent {
           </div>
         </div>
       }
-      @if (lineageMsgId(); as mid) {
-        <conclave-lineage-modal [messageId]="mid" (closed)="lineageMsgId.set(undefined)" />
+      @if (lineageMsgId() || lineageArtifactId()) {
+        @defer {
+          <conclave-lineage-modal [messageId]="lineageMsgId()" [artifactId]="lineageArtifactId()"
+            (closed)="lineageMsgId.set(undefined); lineageArtifactId.set(undefined)" />
+        }
       }
       @if (diffRequest(); as dreq) {
-        <conclave-diff-drawer [request]="dreq" (closed)="diffRequest.set(undefined)"
-          (openFile)="diffRequest.set(undefined); openFilePreview($event)"
-          (inspectCitation)="diffRequest.set(undefined); openCitation($event)" />
+        @defer {
+          <conclave-diff-drawer [request]="dreq" (closed)="diffRequest.set(undefined)"
+            (openFile)="openFilePreview($event)"
+            (inspectCitation)="openCitation($event)" />
+        }
       }
     } @else {
       <main class="main"><div class="welcome">Loading…</div></main>
@@ -958,15 +939,14 @@ export class SpaceViewComponent {
     return Object.values(this.streamMap()).filter((d) => !deliveredTasks.has(d.task_id));
   });
 
-  // Upload & preview state
+  // Upload & artifact drawer state
   protected readonly pendingFiles = signal<UploadedFile[]>([]);
   protected readonly uploading = signal(false);
   protected readonly sending = signal(false);
   protected readonly dragActive = signal(false);
   private dragDepth = 0;
   protected readonly previewingFileId = signal<string | undefined>(undefined);
-  protected readonly filePreview = signal<FilePreview | undefined>(undefined);
-  protected readonly filePreviewError = signal<string | undefined>(undefined);
+  protected readonly lineageArtifactId = signal<string | undefined>(undefined);
 
   // Share drawer state
   protected readonly sharing = signal<Message | undefined>(undefined);
@@ -1003,6 +983,7 @@ export class SpaceViewComponent {
 
   private readonly feed = viewChild<ElementRef<HTMLElement>>("feed");
   private readonly composerEl = viewChild<ElementRef<HTMLTextAreaElement>>("composerEl");
+  private readonly artifactDrawer = viewChild(ArtifactDrawerComponent);
 
   protected readonly scope = computed(
     () => SCOPE[this.space()?.kind ?? "personal"]!,
@@ -1058,7 +1039,8 @@ export class SpaceViewComponent {
         this.diffRequest.set(undefined);
         this.inspecting.set(undefined);
         this.previewingFileId.set(undefined);
-        this.filePreview.set(undefined);
+        this.lineageMsgId.set(undefined);
+        this.lineageArtifactId.set(undefined);
         this.sharing.set(undefined);
         this.shareBlocked.set(undefined);
         this.shareDone.set(false);
@@ -1198,15 +1180,19 @@ export class SpaceViewComponent {
 
   protected onEscape(e: Event) {
     // Pass2-LOW (M22): Let topmost child overlays/popovers handle Escape without closing panels behind them!
-    if (this.diffRequest() || this.lineageMsgId() || this.inspecting() || this.acOpen()) {
+    if (
+      this.diffRequest() ||
+      this.lineageMsgId() ||
+      this.lineageArtifactId() ||
+      this.inspecting() ||
+      this.previewingFileId() ||
+      this.acOpen()
+    ) {
       return;
     }
     if (this.inviting()) {
       e.preventDefault();
       this.inviting.set(false);
-    } else if (this.previewingFileId()) {
-      e.preventDefault();
-      this.closeFilePreview();
     } else if (this.sharing()) {
       e.preventDefault();
       this.closeShare();
@@ -1489,7 +1475,7 @@ export class SpaceViewComponent {
 
   protected openFilesDiff(ev: { leftId: string; rightId: string }) {
     this.diffRequest.set({
-      kind: "files",
+      kind: "artifacts",
       spaceId: this.spaceId(),
       leftId: ev.leftId,
       rightId: ev.rightId,
@@ -1505,14 +1491,35 @@ export class SpaceViewComponent {
     });
   }
 
-  protected otherUploadedFiles(artifactId: string): Artifact[] {
-    return this.files().filter((f) => Boolean(f.uploaded_by) && f.artifact_id !== artifactId);
-  }
-
-  protected compareFromPreview(leftId: string, rightId: string) {
-    if (!rightId || leftId === rightId) return;
+  protected stageArtifactForSandbox(a: Artifact) {
+    // M7/M8: Never silently discard unsaved Office edits when jumping to Analyst sandbox!
+    if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
+    this.pendingFiles.update((list) =>
+      list.some((x) => x.artifact_id === a.artifact_id)
+        ? list
+        : [
+            ...list,
+            {
+              artifact_id: a.artifact_id,
+              space_id: this.spaceId(),
+              epoch: a.epoch ?? this.space()?.current_epoch ?? 1,
+              name: a.name,
+              kind: a.kind,
+              size_bytes: a.size_bytes ?? 0,
+              page_count: a.page_count ?? null,
+              chunk_count: 0,
+              meta: a.meta ?? {},
+              uploaded_by: a.uploaded_by ?? this.me(),
+              message_id: null,
+            },
+          ],
+    );
+    const cur = this.draft().trim();
+    if (!cur.startsWith("@analyst")) {
+      this.draft.set(`@analyst Analyze ${a.title || a.name}: ${cur}`.trimEnd() + (cur ? "" : " "));
+    }
     this.closeFilePreview();
-    this.openFilesDiff({ leftId, rightId });
+    setTimeout(() => this.composerEl()?.nativeElement.focus());
   }
 
   protected onComposerPaste(e: ClipboardEvent) {
@@ -1590,43 +1597,38 @@ export class SpaceViewComponent {
     }
   }
 
-  protected async openFilePreview(target: string | DiffFileJump) {
+  confirmDiscardIfDirty(): boolean {
+    return this.artifactDrawer()?.confirmDiscardIfDirty() ?? true;
+  }
+
+  protected openFilePreview(target: string | DiffFileJump) {
     const artifactId = typeof target === "string" ? target : target.artifactId;
     const page = typeof target === "string" ? undefined : (target.page ?? undefined);
+    // B4 / MEDIUM-1 / M7: Confirm before replacing OR resetting the active Office editor
+    // (including `page` changing from 1 -> undefined when clicking the feed chip after a diff jump!).
+    const curId = this.previewingFileId();
+    if (curId === artifactId && page === undefined && this.previewTargetPage() === undefined) {
+      this.diffRequest.set(undefined);
+      return;
+    }
+    if (
+      curId &&
+      (curId !== artifactId || page !== this.previewTargetPage() || page !== undefined) &&
+      this.artifactDrawer()?.confirmDiscardIfDirty() === false
+    ) {
+      return;
+    }
+    this.diffRequest.set(undefined);
     this.inspecting.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(undefined);
     this.previewingFileId.set(artifactId);
     this.previewTargetPage.set(page);
-    this.filePreview.set(undefined);
-    this.filePreviewError.set(undefined);
-    try {
-      const fp = await api.previewFile(this.spaceId(), artifactId, page);
-      if (this.previewingFileId() === artifactId) {
-        this.filePreview.set(fp);
-        if (page) {
-          setTimeout(() => {
-            const el = document.querySelector(`[data-preview-page="${page}"]`);
-            el?.scrollIntoView({ behavior: "smooth", block: "center" });
-          });
-        }
-      }
-    } catch (err) {
-      if (this.previewingFileId() === artifactId) {
-        this.filePreviewError.set((err as Error).message || "Could not load file preview.");
-      }
-    }
   }
 
   protected closeFilePreview() {
     this.previewingFileId.set(undefined);
     this.previewTargetPage.set(undefined);
-    this.filePreview.set(undefined);
-    this.filePreviewError.set(undefined);
-  }
-
-  protected downloadPreview(fp: FilePreview) {
-    void api.download({ artifact_id: fp.artifact_id, name: fp.name }).catch(() => undefined);
   }
 
   protected async send(e: Event, ask: boolean) {
@@ -1726,6 +1728,8 @@ export class SpaceViewComponent {
   }
 
   protected openCitation(target: CitationTarget) {
+    if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
+    this.diffRequest.set(undefined);
     this.previewingFileId.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(undefined);
@@ -1743,6 +1747,8 @@ export class SpaceViewComponent {
   }
 
   protected openShare(m: Message) {
+    if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
+    this.previewingFileId.set(undefined);
     this.inspecting.set(undefined);
     this.threadRoot.set(undefined);
     this.sharing.set(m);
@@ -1848,6 +1854,8 @@ export class SpaceViewComponent {
   }
 
   protected async openThread(m: Message) {
+    if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
+    this.previewingFileId.set(undefined);
     this.inspecting.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(m);

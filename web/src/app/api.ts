@@ -228,16 +228,105 @@ export type Approval = {
   space_id?: string;
   space_name?: string;
 };
+export type ArtifactRenderMode =
+  | "chart"
+  | "html"
+  | "svg"
+  | "mermaid"
+  | "markdown"
+  | "docx"
+  | "xlsx"
+  | "pptx"
+  | "pdf"
+  | "image"
+  | "csv"
+  | "json"
+  | "text"
+  | "file";
+
 export type Artifact = {
   artifact_id: string;
+  series_id?: string;
+  version?: number;
+  parent_artifact_id?: string | null;
   name: string;
+  title?: string;
   kind: string;
+  render_mode?: ArtifactRenderMode | string;
+  mime_type?: string;
+  content_sha256?: string;
+  inline_content?: string | null;
   size_bytes: number | null;
   created_at: string;
   task_id: string | null;
   uploaded_by?: string | null;
   page_count?: number | null;
+  epoch?: number;
   meta?: Record<string, any>;
+};
+export type ArtifactVersion = {
+  artifact_id: string;
+  version: number;
+  title: string;
+  name: string;
+  kind: string;
+  render_mode: string;
+  size_bytes: number | null;
+  epoch: number;
+  task_id: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  meta?: Record<string, any>;
+};
+export type ArtifactComment = {
+  comment_id: string;
+  artifact_id: string;
+  space_id: string;
+  epoch: number;
+  author: string;
+  author_name?: string;
+  anchor: Record<string, any>;
+  body: string;
+  status: "open" | "resolved";
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+};
+export type ArtifactDetail = {
+  artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
+  versions: ArtifactVersion[];
+  chunks: {
+    chunk_id: string;
+    page: number | null;
+    ord: number;
+    heading: string;
+    text: string;
+  }[];
+  comments: ArtifactComment[];
+};
+export type ChartSeriesSpec = {
+  key: string;
+  label: string;
+  color?: string;
+};
+export type ChartSpec = {
+  type:
+    | "bar"
+    | "grouped_bar"
+    | "stacked_bar"
+    | "line"
+    | "area"
+    | "waterfall"
+    | "scatter"
+    | "donut";
+  title?: string;
+  subtitle?: string;
+  xKey?: string;
+  yLabel?: string;
+  valuePrefix?: string;
+  valueSuffix?: string;
+  series: ChartSeriesSpec[];
+  data: Record<string, any>[];
 };
 export type UploadedFile = {
   artifact_id: string;
@@ -899,10 +988,105 @@ export const api = {
       "GET",
       `/api/spaces/${spaceId}/diff/files?left_id=${encodeURIComponent(leftId)}&right_id=${encodeURIComponent(rightId)}`,
     ),
+  diffArtifacts: (spaceId: string, leftId: string, rightId: string) =>
+    req<DiffResult>(
+      "GET",
+      `/api/spaces/${spaceId}/diff/artifacts?left_id=${encodeURIComponent(leftId)}&right_id=${encodeURIComponent(rightId)}`,
+    ),
   diffPlaybookRuns: (playbookId: string, leftRunId: string, rightRunId: string) =>
     req<DiffResult>(
       "GET",
       `/api/playbooks/${encodeURIComponent(playbookId)}/diff?left_run_id=${encodeURIComponent(leftRunId)}&right_run_id=${encodeURIComponent(rightRunId)}`,
+    ),
+  artifactDetail: (spaceId: string, artifactId: string) =>
+    req<ArtifactDetail>(
+      "GET",
+      `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}`,
+    ),
+  async artifactBytes(
+    artifactId: string,
+  ): Promise<{ bytes: ArrayBuffer; contentType: string }> {
+    const headers: Record<string, string> = {};
+    const who = signedInAs();
+    if (who) headers["X-Conclave-User"] = who;
+    const r = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/content`, {
+      headers,
+    });
+    if (!r.ok) {
+      throw new ApiError(r.status, "You can't open this artifact.");
+    }
+    return {
+      bytes: await r.arrayBuffer(),
+      contentType: r.headers.get("content-type") ?? "application/octet-stream",
+    };
+  },
+  async saveArtifactVersion(
+    spaceId: string,
+    artifactId: string,
+    file: Blob,
+    filename: string,
+    note = "",
+    postMessage = true,
+  ): Promise<Artifact> {
+    const fd = new FormData();
+    fd.append("file", file, filename);
+    fd.append("note", note);
+    fd.append("post_message", String(postMessage));
+    const headers: Record<string, string> = {};
+    const who = signedInAs();
+    if (who) headers["X-Conclave-User"] = who;
+    const r = await fetch(
+      `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/versions`,
+      { method: "POST", headers, body: fd },
+    );
+    if (!r.ok) {
+      let message = r.statusText;
+      try {
+        const d = await r.json();
+        message = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
+      } catch {
+        /* keep statusText */
+      }
+      throw new ApiError(r.status, message);
+    }
+    return (await r.json()) as Artifact;
+  },
+  addArtifactComment: (
+    spaceId: string,
+    artifactId: string,
+    body: string,
+    anchor: Record<string, any> = {},
+  ) =>
+    req<ArtifactComment>(
+      "POST",
+      `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/comments`,
+      { body, anchor },
+    ),
+  updateArtifactComment: (
+    spaceId: string,
+    artifactId: string,
+    commentId: string,
+    status: "open" | "resolved",
+  ) =>
+    req<ArtifactComment>(
+      "PATCH",
+      `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/comments/${encodeURIComponent(commentId)}`,
+      { status },
+    ),
+  reviseArtifactWithAgent: (
+    spaceId: string,
+    artifactId: string,
+    body: {
+      instruction: string;
+      role?: "lead" | "analyst" | "researcher" | "reviewer";
+      include_open_comments?: boolean;
+      runtime_error?: string;
+    },
+  ) =>
+    req<{ task_id: string }>(
+      "POST",
+      `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/revise`,
+      body,
     ),
   async download(a: { artifact_id: string; name: string }) {
     const headers: Record<string, string> = {};
