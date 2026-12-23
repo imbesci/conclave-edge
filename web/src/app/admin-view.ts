@@ -613,13 +613,24 @@ const STAGE_PRESETS: Record<
             <div>
               <h2 style="margin: 0; font-size: 15px; font-weight: 600">Emergency kill-switches &amp; model routing</h2>
               <div class="lbl">
-                Config v{{ pc.version }} · outbound actions are currently <b>{{ pc.actions_frozen ? "FROZEN" : "active" }}</b>
+                Config v{{ pc.version }} · Active runtime: <b>{{ activeProviderLabel() }}</b> · outbound actions are <b>{{ pc.actions_frozen ? "FROZEN" : "active" }}</b>
               </div>
             </div>
             <button class="btn small" [class.primary]="!pc.actions_frozen" type="button" (click)="toggleActionsFreeze(pc)">
               {{ pc.actions_frozen ? "Unfreeze outbound actions" : "Freeze all outbound actions" }}
             </button>
           </div>
+          @if (isPlatform() && openrouterSecret()?.configured && pc.model_provider !== "openrouter") {
+            <div class="safe-note" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink)">
+              <span>
+                <b>OpenRouter key saved ({{ openrouterSecret()?.hint }})</b>, but agent calls are still using <b>{{ activeProviderLabel() }}</b>.
+                Activate OpenRouter so new runs use it.
+              </span>
+              <button class="btn primary small" type="button" [disabled]="platBusy()" (click)="activateOpenRouter()">
+                {{ platBusy() ? "Activating…" : "Activate OpenRouter" }}
+              </button>
+            </div>
+          }
           @if (isPlatform()) {
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px">
               <label class="field">
@@ -646,12 +657,20 @@ const STAGE_PRESETS: Record<
               </label>
             </div>
             <label class="field">
-              Audit reason for change
-              <input [value]="platReason()" (input)="platReason.set($any($event.target).value)" placeholder="e.g. Enable OpenRouter testing with Claude Sonnet" />
+              Audit reason (optional)
+              <input [value]="platReason()" (input)="platReason.set($any($event.target).value)" placeholder="Optional — defaults to 'Updated model routing via Admin Console'" />
             </label>
-            <button class="btn primary small" style="align-self: flex-start" type="button" [disabled]="!platReason().trim()" (click)="savePlatformConfig()">
-              Apply platform config
-            </button>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+              <button class="btn primary small" type="button" [disabled]="platBusy()" (click)="savePlatformConfig()">
+                {{ platBusy() ? "Applying…" : "Apply platform config" }}
+              </button>
+              @if (hasUnsavedPlatformChanges()) {
+                <span class="pill" style="border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-ink)">Unsaved changes</span>
+              }
+              @if (modelProvider() === "openrouter" && !openrouterSecret()?.configured) {
+                <span class="lbl">Save an OpenRouter API key below before running prompts.</span>
+              }
+            </div>
 
             <div style="border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px">
               <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
@@ -886,8 +905,33 @@ export class AdminViewComponent {
   protected readonly specModel = signal(this.initialAdmin?.platform?.specialist_model ?? "");
   protected readonly maxConc = signal(this.initialAdmin?.platform?.max_concurrent_tasks_per_room ?? 20);
   protected readonly platReason = signal("");
+  protected readonly platBusy = signal(false);
   protected readonly openrouterKeyInput = signal("");
   protected readonly secretBusy = signal(false);
+  protected readonly activeProviderLabel = computed(() => {
+    const pc = this.platform();
+    if (!pc) return "Loading…";
+    if (pc.model_provider === "openrouter") {
+      return `OpenRouter · ${pc.lead_model?.trim() || "anthropic/claude-sonnet-4.5"}`;
+    }
+    if (pc.model_provider === "bedrock") {
+      return `Amazon Bedrock · ${pc.lead_model?.trim() || "default"}`;
+    }
+    if (pc.model_provider === "scripted") {
+      return "Scripted (local demo)";
+    }
+    return "Environment default (Scripted locally)";
+  });
+  protected readonly hasUnsavedPlatformChanges = computed(() => {
+    const pc = this.platform();
+    if (!pc) return false;
+    return (
+      this.modelProvider() !== (pc.model_provider ?? "") ||
+      this.leadModel().trim() !== (pc.lead_model ?? "").trim() ||
+      this.specModel().trim() !== (pc.specialist_model ?? "").trim() ||
+      this.maxConc() !== pc.max_concurrent_tasks_per_room
+    );
+  });
 
   // Channel bridge builder state
   protected readonly brSpace = signal("");
@@ -1344,22 +1388,45 @@ export class AdminViewComponent {
     }
   }
 
+  private resolvedPlatReason(fallback: string): string {
+    const raw = this.platReason().trim();
+    if (raw.length >= 3) return raw;
+    return raw ? `Admin update: ${raw}` : fallback;
+  }
+
   protected async savePlatformConfig() {
+    this.platBusy.set(true);
     this.error.set(undefined);
+    this.notice.set(undefined);
     try {
-      await api.updatePlatformConfig({
+      const updated = await api.updatePlatformConfig({
         model_provider: this.modelProvider(),
         lead_model: this.leadModel().trim(),
         specialist_model: this.specModel().trim(),
         max_concurrent_tasks_per_room: this.maxConc(),
-        reason: this.platReason().trim(),
+        reason: this.resolvedPlatReason("Updated model routing via Admin Console"),
       });
       this.platReason.set("");
-      this.notice.set("Platform configuration updated (WORM-audited, takes effect on next agent run).");
+      const provLabel =
+        updated.model_provider === "openrouter"
+          ? `OpenRouter (${updated.lead_model || "anthropic/claude-sonnet-4.5"})`
+          : updated.model_provider === "bedrock"
+            ? `Amazon Bedrock (${updated.lead_model || "default"})`
+            : updated.model_provider === "scripted"
+              ? "Scripted (local demo)"
+              : "Environment default";
+      this.notice.set(`Platform configuration applied: active runtime is now ${provLabel} (takes effect on next agent run).`);
       await this.loadAll();
     } catch (err) {
       this.error.set((err as Error).message);
+    } finally {
+      this.platBusy.set(false);
     }
+  }
+
+  protected async activateOpenRouter() {
+    this.onProviderChange("openrouter");
+    await this.savePlatformConfig();
   }
 
   protected async saveOpenRouterKey(e: Event) {
@@ -1373,7 +1440,28 @@ export class AdminViewComponent {
       const updated = await api.setProviderSecret("openrouter", key);
       this.openrouterKeyInput.set("");
       this.providerSecrets.update((m) => ({ ...m, openrouter: updated }));
-      this.notice.set(`OpenRouter API key saved (${updated.hint}). Select OpenRouter above and specify a model ID to use it.`);
+      if (this.modelProvider() === "openrouter" && this.platform()?.model_provider !== "openrouter") {
+        try {
+          const pc = await api.updatePlatformConfig({
+            model_provider: "openrouter",
+            lead_model: this.leadModel().trim(),
+            specialist_model: this.specModel().trim(),
+            max_concurrent_tasks_per_room: this.maxConc(),
+            reason: this.resolvedPlatReason("Enabled OpenRouter with stored API key"),
+          });
+          this.platReason.set("");
+          this.notice.set(
+            `OpenRouter API key saved (${updated.hint}) and OpenRouter activated (${pc.lead_model || "anthropic/claude-sonnet-4.5"}).`,
+          );
+          await this.loadAll();
+        } catch (err) {
+          this.error.set(`Key saved (${updated.hint}), but could not activate OpenRouter: ${(err as Error).message}`);
+        }
+      } else if (this.platform()?.model_provider === "openrouter") {
+        this.notice.set(`OpenRouter API key saved (${updated.hint}). New agent runs will use this key.`);
+      } else {
+        this.notice.set(`OpenRouter API key saved (${updated.hint}). Click "Activate OpenRouter" above to route agent runs through OpenRouter.`);
+      }
     } catch (err) {
       this.error.set((err as Error).message);
     } finally {
