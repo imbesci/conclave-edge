@@ -65,7 +65,7 @@ import { IconComponent, dateTime, time } from "./ui";
           </div>
           <div style="font-size: 15px; font-weight: 600; margin-top: 6px">{{ al.playbook_name }}</div>
           @if (al.diff?.reasons?.length) {
-            <div style="font-size: 13px; color: #1E3F9E; margin-top: 4px">{{ al.diff.reasons!.join(" · ") }}</div>
+            <div style="font-size: 13px; color: var(--accent-ink); margin-top: 4px">{{ al.diff.reasons!.join(" · ") }}</div>
           }
           <p style="margin: 4px 0 0; font-size: 14px; color: var(--soft); white-space: pre-wrap">{{ al.text }}</p>
         </button>

@@ -5,8 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
     <title>Conclave</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("conclave-theme") === "dark") {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body>
+  <body class="bg-background text-foreground antialiased selection:bg-blue-500/15 selection:text-foreground">
     <conclave-root></conclave-root>
   </body>
 </html>

@@ -18,6 +18,7 @@ import {
   type SourceCitation,
   type StreamDraft,
 } from "./api";
+import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
 import { MarkdownComponent } from "./markdown";
 import {
   AvatarComponent,
@@ -185,7 +186,7 @@ export class TaskCardComponent {
     <article class="card" [class.note]="m().body['note']" aria-label="Agent answer">
       <div class="who" style="justify-content: space-between; flex-wrap: wrap">
         <span style="display: flex; align-items: center; gap: 8px">
-          <conclave-icon name="spark" color="#2F5BD3" />
+          <conclave-icon name="spark" color="var(--brand-accent)" />
           <b>{{ author() }}</b> · {{ when() }}
           @if (m().body["released"]) {
             <span class="pill done">Compliance-approved release</span>
@@ -226,7 +227,7 @@ export class TaskCardComponent {
       }
       <div class="foot">
         <span class="lbl" style="display: inline-flex; align-items: center; gap: 6px">
-          <conclave-icon name="check" color="#1F7A4D" [size]="14" />
+          <conclave-icon name="check" color="var(--ok)" [size]="14" />
           Everyone who can see this answer can open every source it used
         </span>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
@@ -236,8 +237,8 @@ export class TaskCardComponent {
             </button>
           }
           <button class="link-btn" type="button" (click)="openLineage.emit(m().message_id)">Lineage</button>
-          <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? '#2F5BD3' : null"
-            [style.color]="spaceKind() === 'personal' ? '#1E3F9E' : null"
+          <button class="btn small" type="button" [style.borderColor]="spaceKind() === 'personal' ? 'var(--accent-line)' : null"
+            [style.color]="spaceKind() === 'personal' ? 'var(--accent-ink)' : null"
             (click)="share.emit(m())">
             {{ spaceKind() === "personal" ? "Share to a room…" : "Share outside the room" }}
           </button>
@@ -293,7 +294,7 @@ export class AgentCardComponent {
   template: `
     <article class="card warn" aria-label="Approval request">
       <div class="who">
-        <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="#8A5300" />
+        <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="var(--warn-ink)" />
         <b>{{ m().body["action"] ?? "Action" }}{{ recipients() }}?</b>
       </div>
       @if (m().body["subject"]) {
@@ -303,7 +304,7 @@ export class AgentCardComponent {
         <p class="mono" style="margin: 6px 0 0; font-size: 13px">{{ m().body["path"] }}</p>
       }
       @if (m().body["preview"]) {
-        <p style="margin: 4px 0 0; font-size: 14px; color: #3d3c38; white-space: pre-wrap">{{ m().body["preview"] }}</p>
+        <p style="margin: 4px 0 0; font-size: 14px; color: var(--soft); white-space: pre-wrap">{{ m().body["preview"] }}</p>
       }
       @if (error()) {
         <div class="alert-box" role="alert" style="margin-top: 8px">{{ error() }}</div>
@@ -312,7 +313,7 @@ export class AgentCardComponent {
         @if (done()) {
           <p class="lbl" style="margin-top: 10px">{{ doneMessage() }}</p>
         } @else if (pending()) {
-          <p style="margin: 10px 0 4px; font-size: 13px; color: #3d3c38">
+          <p style="margin: 10px 0 4px; font-size: 13px; color: var(--soft)">
             @if (stageSummary()) {
               {{ stageSummary() }}
             } @else if (isEmail()) {
@@ -330,7 +331,7 @@ export class AgentCardComponent {
           <p class="lbl" style="margin-top: 10px">Decided.</p>
         }
       } @else {
-        <p style="margin: 6px 0 0; font-size: 14px; color: #3d3c38">
+        <p style="margin: 6px 0 0; font-size: 14px; color: var(--soft)">
           @if (stageSummary() || !isEmail()) {
             Awaiting required policy approval before this action can proceed.
           } @else {
@@ -455,19 +456,21 @@ export class ApprovalCardComponent {
 @Component({
   selector: "conclave-stream-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, MarkdownComponent],
+  imports: [HlmBadgeDirective, HlmButtonDirective, IconComponent, MarkdownComponent],
   template: `
     <article class="card stream-card" aria-live="polite" aria-label="Live agent response">
       <div class="who" style="justify-content: space-between; flex-wrap: wrap">
         <span style="display: flex; align-items: center; gap: 8px">
-          <span class="dot running"></span>
-          <conclave-icon name="spark" color="#2F5BD3" />
+          <conclave-icon name="spark" color="var(--brand-accent)" />
           <b>{{ roleLabel() }}</b>
-          <span class="pill">{{ draft().text ? "Streaming" : "Working" }}</span>
+          <span hlmBadge variant="accent">
+            <span class="dot running"></span>
+            <span class="shimmer">{{ draft().text ? "Streaming" : "Working" }}</span>
+          </span>
         </span>
         <div style="display: flex; align-items: center; gap: 8px">
           <button class="link-btn" type="button" (click)="openTask.emit(draft().task_id)">Inspect</button>
-          <button class="btn small" type="button" (click)="stop()">Stop</button>
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="stop()">Stop</button>
         </div>
       </div>
 
@@ -476,7 +479,7 @@ export class ApprovalCardComponent {
           @for (act of draft().activities; track act.step_id) {
             <span class="activity-pill" [class.done]="act.status === 'done'" [class.failed]="act.status === 'failed'">
               @if (act.status === "done") {
-                <conclave-icon name="check" color="#1F7A4D" [size]="12" />
+                <conclave-icon name="check" color="var(--ok)" [size]="12" />
               } @else if (act.status === "running") {
                 <span class="dot running"></span>
               } @else if (act.status === "waiting") {

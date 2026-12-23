@@ -89,13 +89,13 @@ import { IconComponent, time } from "./ui";
             }
             <div class="detail-grid" style="margin-top: 8px">
               @if (rel.original_text) {
-                <div style="border: 1px solid var(--alert-line); background: #fff; border-radius: 8px; padding: 10px 12px">
+                <div style="border: 1px solid var(--alert-line); background: var(--card); border-radius: 8px; padding: 10px 12px">
                   <div class="lbl" style="font-weight: 600; color: var(--alert-ink); margin-bottom: 4px">Original (restricted)</div>
                   <div style="font-size: 13px; white-space: pre-wrap">{{ rel.original_text }}</div>
                 </div>
               }
-              <div style="border: 1px solid #b6dfc8; background: #fff; border-radius: 8px; padding: 10px 12px">
-                <div class="lbl" style="font-weight: 600; color: #175c3a; margin-bottom: 4px">Redacted draft for release</div>
+              <div style="border: 1px solid var(--ok-line); background: var(--card); border-radius: 8px; padding: 10px 12px">
+                <div class="lbl" style="font-weight: 600; color: var(--ok-ink); margin-bottom: 4px">Redacted draft for release</div>
                 <div style="font-size: 13px; white-space: pre-wrap">{{ rel.redacted_text }}</div>
               </div>
             </div>

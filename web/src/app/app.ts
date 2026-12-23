@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   effect,
+  inject,
   input,
   output,
   signal,
@@ -18,17 +19,28 @@ import {
   type Space,
 } from "./api";
 import { ComplianceViewComponent } from "./compliance-view";
+import { HlmBadgeDirective, HlmButtonDirective, HlmInputDirective } from "./hlm";
 import { InboxViewComponent } from "./inbox-view";
 import { SpaceViewComponent } from "./space-view";
 import { TaskDetailComponent } from "./task-detail";
+import { ThemeService } from "./theme";
 import { AvatarComponent, IconComponent } from "./ui";
 
 @Component({
   selector: "conclave-sign-in",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [HlmButtonDirective, HlmInputDirective, IconComponent],
   template: `
     <div class="dialog signin card">
-      <div class="brand" style="padding: 0"><span class="logo">Co</span>Conclave</div>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+        <div class="brand"><span class="logo">Co</span>Conclave</div>
+        <button hlmBtn variant="ghost" size="icon" type="button"
+          [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+          [title]="theme.isDark() ? 'Light mode' : 'Dark mode'"
+          (click)="theme.toggle()">
+          <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="16" />
+        </button>
+      </div>
       <h2>Sign in (local development)</h2>
       <p class="lbl">On AWS your company sign-in does this. Locally, pick who you are.</p>
       <div class="chips">
@@ -37,14 +49,15 @@ import { AvatarComponent, IconComponent } from "./ui";
         }
       </div>
       <form class="actions" style="justify-content: stretch" (submit)="$event.preventDefault(); who() && pick(who())">
-        <input style="flex: 1; height: 40px; border: 1px solid #dddad2; border-radius: 8px; padding: 0 12px"
+        <input hlmInput class="flex-1"
           [value]="who()" (input)="who.set($any($event.target).value)" placeholder="Or type a person's id" aria-label="Person id" />
-        <button class="btn primary" type="submit">Sign in</button>
+        <button hlmBtn variant="default" type="submit">Sign in</button>
       </form>
     </div>
   `,
 })
 export class SignInComponent {
+  protected readonly theme = inject(ThemeService);
   readonly done = output<void>();
   protected readonly quick = ["ana", "ben", "chloe", "dana", "elena", "frank"];
   protected readonly who = signal("");
@@ -88,7 +101,7 @@ export class SignInComponent {
                 <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
                 <span style="flex: 1">{{ p.display_name }}</span>
                 @if (chk) {
-                  <span style="font-size: 13px" [style.color]="chk.allowed ? '#175C3A' : '#8A2F12'">
+                  <span style="font-size: 13px; font-weight: 500" [style.color]="chk.allowed ? 'var(--ok-ink)' : 'var(--alert-ink)'">
                     {{ chk.allowed ? "Can join" : "Can't join" }}
                   </span>
                 }
@@ -217,6 +230,8 @@ export class NewRoomComponent {
     AdminViewComponent,
     AvatarComponent,
     ComplianceViewComponent,
+    HlmBadgeDirective,
+    HlmButtonDirective,
     IconComponent,
     InboxViewComponent,
     NewRoomComponent,
@@ -230,15 +245,26 @@ export class NewRoomComponent {
     } @else if (me(); as me) {
       <div class="app">
         <nav class="nav" [class.mobile-open]="mobileTab() === 'spaces'" aria-label="Spaces">
-          <div class="brand"><span class="logo">Co</span>Conclave</div>
+          <div class="brand-row">
+            <div class="brand"><span class="logo">Co</span>Conclave</div>
+            <button hlmBtn variant="ghost" size="icon" type="button"
+              [attr.aria-label]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+              [title]="theme.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+              (click)="theme.toggle()">
+              <conclave-icon [name]="theme.isDark() ? 'sun' : 'moon'" [size]="15" />
+            </button>
+          </div>
           <label class="sr-only" for="space-search">Search spaces</label>
-          <input id="space-search" class="nav-search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Search spaces" />
+          <div class="nav-search-wrap">
+            <conclave-icon class="nav-search-icon" name="search" [size]="14" />
+            <input id="space-search" class="nav-search" [value]="search()" (input)="search.set($any($event.target).value)" placeholder="Search spaces" />
+          </div>
 
-          <button class="ri" type="button" style="margin-top: 8px" [attr.aria-current]="view() === 'inbox' ? 'page' : null"
+          <button class="ri" type="button" style="margin-top: 4px" [attr.aria-current]="view() === 'inbox' ? 'page' : null"
             (click)="openInbox()">
             <conclave-icon name="inbox" />Inbox
             @if (pendingCount() > 0) {
-              <span class="badge">{{ pendingCount() }}</span>
+              <span hlmBadge variant="warning" class="ml-auto">{{ pendingCount() }}</span>
             }
           </button>
           <button class="ri" type="button" [attr.aria-current]="view() === 'compliance' ? 'page' : null"
@@ -268,20 +294,20 @@ export class NewRoomComponent {
             </button>
           }
           <button class="ri add" type="button" [attr.aria-current]="view() === 'new-room' ? 'page' : null" (click)="openNewRoom()">
-            + Start a room
+            <conclave-icon name="plus" [size]="14" />Start a room
           </button>
 
           <div class="sec">Division spaces</div>
           @for (s of filteredDivisions(); track s.space_id) {
             <button class="ri" type="button" [attr.aria-current]="view() === 'space' && current() === s.space_id ? 'page' : null"
               (click)="selectSpace(s.space_id)">
-              <span aria-hidden="true" style="width: 16px; text-align: center">#</span>{{ s.name }}
+              <span aria-hidden="true" style="width: 15px; text-align: center; color: var(--muted-text)">#</span>{{ s.name }}
             </button>
           }
           @for (s of filteredJoinable(); track s.space_id) {
             <button class="ri" type="button" (click)="join(s.space_id)">
-              <span aria-hidden="true" style="width: 16px; text-align: center; color: #6b6a65">#</span>
-              <span style="color: #6b6a65">{{ s.name }}</span><span class="join">Join</span>
+              <span aria-hidden="true" style="width: 15px; text-align: center; color: var(--muted-text)">#</span>
+              <span style="color: var(--muted-text)">{{ s.name }}</span><span class="join">Join</span>
             </button>
           }
           @if (navError()) {
@@ -289,9 +315,9 @@ export class NewRoomComponent {
           }
           <div class="me">
             <conclave-avatar [pid]="me.principal_id" [name]="me.display_name" />
-            {{ me.display_name }}
+            <span class="truncate">{{ me.display_name }}</span>
             @if (devSignIn()) {
-              <button class="btn small" type="button" (click)="switchUser()">Switch</button>
+              <button hlmBtn variant="outline" size="sm" type="button" (click)="switchUser()">Switch</button>
             }
           </div>
         </nav>
@@ -328,6 +354,7 @@ export class NewRoomComponent {
   `,
 })
 export class AppComponent {
+  protected readonly theme = inject(ThemeService);
   /** undefined while loading, null when nobody is signed in. */
   protected readonly me = signal<Person | null | undefined>(undefined);
   protected readonly spaces = signal<Space[]>([]);

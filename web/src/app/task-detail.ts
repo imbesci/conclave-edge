@@ -72,7 +72,7 @@ const FINISHED = ["done", "failed", "cancelled"];
               </div>
             }
 
-            <div style="border-top: 1px solid #efede7; padding-top: 12px; margin-top: 8px">
+            <div style="border-top: 1px solid var(--line); padding-top: 12px; margin-top: 8px">
               @for (s of steers(); track s.steerId) {
                 <div class="steer-note">
                   <b>{{ s.author }}:</b> {{ s.text }}

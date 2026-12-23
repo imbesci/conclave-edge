@@ -115,7 +115,7 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
             <div style="padding: 12px; border-radius: 8px; background: var(--bg); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; max-height: 360px; overflow-y: auto">
               @for (seg of passageParts(); track $index) {
                 @if (seg.hit) {
-                  <mark style="background: #FFF0B3; padding: 0 2px; border-radius: 3px">{{ seg.text }}</mark>
+                  <mark style="background: var(--highlight-bg); color: var(--text); padding: 0 2px; border-radius: 3px">{{ seg.text }}</mark>
                 } @else {
                   <span>{{ seg.text }}</span>
                 }

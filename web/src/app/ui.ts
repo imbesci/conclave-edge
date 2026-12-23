@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, input } from "@angular/co
 
 import type { Person, SourceCitation } from "./api";
 
-const PALETTE = [
-  ["#E8E2F8", "#4B3A8F"],
-  ["#DDF1EC", "#1C5F52"],
-  ["#FBE6DC", "#8A3B17"],
-  ["#E3EEF9", "#1D4F86"],
-  ["#F6E1E8", "#8A2C4E"],
+const AVATAR_CLASSES = [
+  "av-violet",
+  "av-emerald",
+  "av-amber",
+  "av-blue",
+  "av-rose",
 ];
 
 const SERVER_LABELS: Record<string, string> = {
@@ -35,7 +35,8 @@ export function initials(name: string): string {
     .toUpperCase();
 }
 
-export const nameOf = (people: Person[], id: string) => people.find((p) => p.principal_id === id)?.display_name ?? id;
+export const nameOf = (people: Person[], id: string) =>
+  people.find((p) => p.principal_id === id)?.display_name ?? id;
 
 export function sourceLabel(src: SourceCitation): string {
   const srv = SERVER_LABELS[src.server] ?? src.server;
@@ -71,16 +72,18 @@ export function dateTime(iso: string, timeZone?: string): string {
 @Component({
   selector: "conclave-avatar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: "av", "aria-hidden": "true", "[style.background]": "colors()[0]", "[style.color]": "colors()[1]" },
+  host: { "[class]": "hostClass()", "aria-hidden": "true" },
   template: `{{ letters() }}`,
 })
 export class AvatarComponent {
   readonly pid = input.required<string>();
   readonly name = input<string>();
   protected readonly letters = computed(() => initials(this.name() ?? this.pid()));
-  protected readonly colors = computed(() => {
-    const n = [...this.pid()].reduce((a, c, i) => (a * 31 + c.charCodeAt(0) * (i + 1)) % 9973, 7) % PALETTE.length;
-    return PALETTE[n]!;
+  protected readonly hostClass = computed(() => {
+    const n =
+      [...this.pid()].reduce((a, c, i) => (a * 31 + c.charCodeAt(0) * (i + 1)) % 9973, 7) %
+      AVATAR_CLASSES.length;
+    return `av ${AVATAR_CLASSES[n]!}`;
   });
 }
 
@@ -97,15 +100,20 @@ export type IconName =
   | "circle"
   | "paperclip"
   | "file"
-  | "upload";
+  | "upload"
+  | "sun"
+  | "moon"
+  | "search"
+  | "plus";
 
 @Component({
   selector: "conclave-icon",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: "display: inline-flex; flex: none" },
+  host: { style: "display: inline-flex; flex: none; align-items: center; justify-content: center" },
   template: `
     <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" [attr.stroke]="color()"
-      [attr.stroke-width]="name() === 'check' || name() === 'spin' ? 2.5 : 2" aria-hidden="true">
+      stroke-linecap="round" stroke-linejoin="round"
+      [attr.stroke-width]="name() === 'check' || name() === 'spin' ? 2.25 : 1.85" aria-hidden="true">
       @switch (name()) {
         @case ("lock") { <svg:rect x="5" y="11" width="14" height="10" rx="2" /><svg:path d="M8 11V7a4 4 0 0 1 8 0v4" /> }
         @case ("user") { <svg:circle cx="12" cy="8" r="4" /><svg:path d="M4 21c1-4 4-6 8-6s7 2 8 6" /> }
@@ -120,6 +128,10 @@ export type IconName =
         @case ("paperclip") { <svg:path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" /> }
         @case ("file") { <svg:path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><svg:polyline points="14 2 14 8 20 8" /> }
         @case ("upload") { <svg:path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><svg:polyline points="17 8 12 3 7 8" /><svg:line x1="12" y1="3" x2="12" y2="15" /> }
+        @case ("sun") { <svg:circle cx="12" cy="12" r="4" /><svg:path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /> }
+        @case ("moon") { <svg:path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /> }
+        @case ("search") { <svg:circle cx="11" cy="11" r="7" /><svg:path d="m21 21-4.3-4.3" /> }
+        @case ("plus") { <svg:path d="M12 5v14M5 12h14" /> }
       }
     </svg>
   `,
@@ -127,5 +139,5 @@ export type IconName =
 export class IconComponent {
   readonly name = input.required<IconName>();
   readonly color = input("currentColor");
-  readonly size = input(16);
+  readonly size = input(15);
 }

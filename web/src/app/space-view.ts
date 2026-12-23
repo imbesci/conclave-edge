@@ -32,6 +32,7 @@ import {
   type CitationTarget,
 } from "./citation-drawer";
 import { LiveStreamCardComponent, MessageComponent, phaseOf, runState } from "./feed";
+import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
 import { LineageModalComponent } from "./lineage-modal";
 import { AvatarComponent, formatBytes, IconComponent, nameOf } from "./ui";
 
@@ -166,6 +167,8 @@ export class AsideComponent {
   imports: [
     AvatarComponent,
     CitationDrawerComponent,
+    HlmBadgeDirective,
+    HlmButtonDirective,
     IconComponent,
     LineageModalComponent,
     LiveStreamCardComponent,
@@ -183,7 +186,7 @@ export class AsideComponent {
         @if (dragActive()) {
           <div class="drop-overlay" aria-live="polite">
             <div class="drop-box">
-              <conclave-icon name="upload" color="#2F5BD3" [size]="28" />
+              <conclave-icon name="upload" color="var(--brand-accent)" [size]="28" />
               <b>Drop files to share with {{ s.kind === "personal" ? "your workspace" : s.name }}</b>
               <span class="lbl">PDF, Excel (.xlsx), CSV, Markdown, TXT, or JSON · up to 15 MB</span>
             </div>
@@ -196,7 +199,7 @@ export class AsideComponent {
               {{ kindLabel() }} · {{ s.people.length }} {{ s.people.length === 1 ? "person" : "people" }}
               @if (s.kind !== "personal") { · epoch {{ s.current_epoch }} }
               @for (b of activeBindings(); track b.binding_id) {
-                <span class="pill done" style="margin-left: 6px">
+                <span hlmBadge variant="success" class="ml-1.5">
                   {{ b.provider === "teams" ? "Teams" : "Slack" }} · {{ b.external_channel_name || b.external_channel_id }}
                 </span>
               }
@@ -207,10 +210,10 @@ export class AsideComponent {
               <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
             }
             @if (s.kind === "private") {
-              <button class="btn small" type="button" (click)="inviting.set(true)">Invite</button>
+              <button hlmBtn variant="outline" size="sm" type="button" (click)="inviting.set(true)">Invite</button>
             }
             @if (s.kind !== "personal") {
-              <button class="btn small" type="button" (click)="leave()">Leave</button>
+              <button hlmBtn variant="ghost" size="sm" type="button" (click)="leave()">Leave</button>
             }
           </div>
         </header>
@@ -255,8 +258,8 @@ export class AsideComponent {
           @if (pendingFiles().length || uploading()) {
             <div class="chips" style="margin-bottom: 8px">
               @for (pf of pendingFiles(); track pf.artifact_id) {
-                <span class="chip" style="background: var(--accent-bg); border-color: var(--accent-line)">
-                  <conclave-icon name="file" [size]="13" color="#1E3F9E" />
+                <span class="chip" style="background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent-ink)">
+                  <conclave-icon name="file" [size]="13" color="var(--accent-ink)" />
                   <span>{{ pf.name }}</span>
                   @if (pf.page_count) { <span class="lbl">· {{ pf.page_count }}{{ pf.kind === 'xlsx' ? 'sh' : 'p' }}</span> }
                   <button type="button" class="link-btn" style="margin-left: 2px; color: var(--soft)"
@@ -271,7 +274,7 @@ export class AsideComponent {
           <form (submit)="send($event, s.kind === 'personal')">
             <input #fileInput type="file" multiple accept=".pdf,.xlsx,.csv,.md,.txt,.json" style="display: none"
               (change)="onFilePicked($event)" />
-            <button class="btn small icon-btn" type="button" title="Attach PDF, Excel, CSV, or Markdown"
+            <button hlmBtn variant="ghost" size="icon" type="button" title="Attach PDF, Excel, CSV, or Markdown"
               aria-label="Attach file" [disabled]="uploading()" (click)="fileInput.click()">
               <conclave-icon name="paperclip" [size]="16" />
             </button>
@@ -283,9 +286,9 @@ export class AsideComponent {
               (paste)="onComposerPaste($event)"
               [placeholder]="s.kind === 'personal' ? 'Ask your personal agent · drop or paste PDF/Excel files' : 'Message ' + s.name + ' · type @lead or drop PDF/Excel files'"></textarea>
             @if (s.kind !== "personal") {
-              <button class="btn" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
+              <button hlmBtn variant="outline" size="sm" type="button" [disabled]="sending()" (click)="send($event, true)">Ask &#64;lead</button>
             }
-            <button class="btn primary" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
+            <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "Sending…" : "Send" }}</button>
           </form>
           @if (error()) {
             <p class="error">{{ error() }}</p>
@@ -300,8 +303,8 @@ export class AsideComponent {
       } @else if (previewingFileId()) {
         <aside class="drawer" role="dialog" aria-label="Uploaded file preview" style="width: 460px; max-width: 92vw">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
-            <h2 style="margin: 0; font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px">
-              <conclave-icon name="file" color="#2F5BD3" />Room file
+            <h2 style="margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px">
+              <conclave-icon name="file" color="var(--brand-accent)" />Room file
             </h2>
             <button class="btn small" type="button" aria-label="Close" (click)="closeFilePreview()">×</button>
           </div>
@@ -379,7 +382,7 @@ export class AsideComponent {
                 (submit)="submitRelease($event, msg)">
                 <label class="field">
                   Redacted draft (remove restricted specifics)
-                  <textarea rows="4" style="border: 1px solid #dddad2; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px"
+                  <textarea rows="4" class="field-area"
                     [value]="releaseDraft()" (input)="releaseDraft.set($any($event.target).value)"></textarea>
                 </label>
                 <label class="field">
