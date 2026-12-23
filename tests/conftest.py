@@ -12,7 +12,7 @@ import httpx
 import psycopg
 import pytest
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 BASE = os.environ.get("CONCLAVE_TEST_PG", "postgresql://postgres@localhost:5432")
 DB = "conclave_edge_test_core"
@@ -62,7 +62,12 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
                 **({"source_artifact_ids": body["source_artifact_ids"]} if body.get("source_artifact_ids") else {}),
             },
         )
-        r.raise_for_status()
+        if r.status_code >= 400:
+            try:
+                detail = r.json().get("detail", r.text)
+            except ValueError:
+                detail = r.text
+            raise HTTPException(r.status_code, detail)
         seen["runs"].append(body)
         return {
             "task_id": r.json()["task_id"],

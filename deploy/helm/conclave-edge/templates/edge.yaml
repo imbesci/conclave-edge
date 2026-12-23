@@ -27,7 +27,48 @@ spec:
           ports: [{ name: http, containerPort: 8080 }]
           env:
             - { name: AWS_REGION, value: {{ .Values.aws.region | quote }} }
-            - { name: CONCLAVE_EDGE_AUTH, value: alb }
+            - { name: CONCLAVE_EDGE_AUTH, value: {{ .Values.authMode | default "alb" | quote }} }
+            {{- if eq (.Values.authMode | default "alb") "entra" }}
+            - { name: CONCLAVE_ENTRA_TENANT_ID, value: {{ .Values.entra.tenantId | quote }} }
+            - { name: CONCLAVE_ENTRA_AUDIENCE, value: {{ .Values.entra.audience | quote }} }
+            - { name: CONCLAVE_PRINCIPAL_CLAIM, value: {{ .Values.entra.principalClaim | default "preferred_username" | quote }} }
+            {{- if .Values.entra.emailDomain }}
+            - { name: CONCLAVE_EMAIL_DOMAIN, value: {{ .Values.entra.emailDomain | quote }} }
+            {{- end }}
+            {{- if .Values.entra.jwksUrl }}
+            - { name: CONCLAVE_ENTRA_JWKS_URL, value: {{ .Values.entra.jwksUrl | quote }} }
+            {{- end }}
+            {{- if .Values.entra.issuers }}
+            - { name: CONCLAVE_ENTRA_ISSUERS, value: {{ .Values.entra.issuers | quote }} }
+            {{- end }}
+            {{- if .Values.entra.tokenHeaders }}
+            - { name: CONCLAVE_ENTRA_TOKEN_HEADERS, value: {{ .Values.entra.tokenHeaders | quote }} }
+            {{- end }}
+            {{- if .Values.entra.graphTokenHeader }}
+            - { name: CONCLAVE_ENTRA_GRAPH_TOKEN_HEADER, value: {{ .Values.entra.graphTokenHeader | quote }} }
+            {{- end }}
+            {{- if .Values.entra.graphUrl }}
+            - { name: CONCLAVE_ENTRA_GRAPH_URL, value: {{ .Values.entra.graphUrl | quote }} }
+            {{- end }}
+            {{- if .Values.entra.groupMapJson }}
+            - { name: CONCLAVE_ENTRA_GROUP_MAP, value: {{ .Values.entra.groupMapJson | quote }} }
+            {{- end }}
+            {{- if .Values.entra.acgPrefix }}
+            - { name: CONCLAVE_ENTRA_ACG_PREFIX, value: {{ .Values.entra.acgPrefix | quote }} }
+            {{- end }}
+            {{- if .Values.entra.barrierGroupsJson }}
+            - { name: CONCLAVE_ENTRA_BARRIER_GROUPS, value: {{ .Values.entra.barrierGroupsJson | quote }} }
+            {{- end }}
+            {{- if .Values.entra.roleMapJson }}
+            - { name: CONCLAVE_ENTRA_ROLE_MAP, value: {{ .Values.entra.roleMapJson | quote }} }
+            {{- end }}
+            - { name: CONCLAVE_ENTRA_SYNC_ROLES, value: {{ ternary "1" "0" (default false .Values.entra.syncRoles) | quote }} }
+            {{- if .Values.entra.allowUnknownGroups }}
+            - { name: CONCLAVE_ENTRA_ALLOW_UNKNOWN_GROUPS, value: "1" }
+            {{- end }}
+            {{- $ttl := .Values.entra.syncCacheTtlSeconds }}
+            - { name: CONCLAVE_ENTRA_SYNC_CACHE_TTL, value: {{ if eq ($ttl | toString) "<nil>" }}"60"{{ else }}{{ $ttl | quote }}{{ end }} }
+            {{- else }}
             - { name: CONCLAVE_ALB_ARN, value: {{ .Values.oidc.albArn | quote }} }
             {{- if .Values.oidc.allowAnyAlbBootstrap }}
             - { name: CONCLAVE_ALB_ARN_ALLOW_ANY, value: "1" }
@@ -35,6 +76,7 @@ spec:
             - { name: CONCLAVE_PRINCIPAL_CLAIM, value: {{ .Values.oidc.principalClaim | quote }} }
             {{- if .Values.oidc.emailDomain }}
             - { name: CONCLAVE_EMAIL_DOMAIN, value: {{ .Values.oidc.emailDomain | quote }} }
+            {{- end }}
             {{- end }}
             - { name: CONCLAVE_SESSION_URL, value: {{ .Values.core.sessionUrl | quote }} }
             - { name: CONCLAVE_POLICY_URL, value: {{ .Values.core.policyUrl | quote }} }
@@ -65,7 +107,7 @@ spec:
   selector: { app.kubernetes.io/name: conclave-edge-api }
   ports: [{ name: http, port: 80, targetPort: http }]
 ---
-# AWS Load Balancer Controller: HTTPS only, OIDC sign-in at the load balancer, then the edge.
+# AWS Load Balancer Controller: HTTPS only; ALB OIDC auth annotations are added only when authMode=alb.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -77,6 +119,7 @@ metadata:
     alb.ingress.kubernetes.io/certificate-arn: {{ .Values.certificateArn | quote }}
     alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
     alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    {{- if eq (.Values.authMode | default "alb") "alb" }}
     alb.ingress.kubernetes.io/auth-type: oidc
     alb.ingress.kubernetes.io/auth-on-unauthenticated-request: authenticate
     alb.ingress.kubernetes.io/auth-scope: openid profile email
@@ -84,6 +127,7 @@ metadata:
       {"issuer":"{{ .Values.oidc.issuer }}","authorizationEndpoint":"{{ .Values.oidc.authorizationEndpoint }}",
        "tokenEndpoint":"{{ .Values.oidc.tokenEndpoint }}","userInfoEndpoint":"{{ .Values.oidc.userInfoEndpoint }}",
        "secretName":"{{ .Values.oidc.clientSecretName }}"}
+    {{- end }}
 spec:
   ingressClassName: alb
   rules:

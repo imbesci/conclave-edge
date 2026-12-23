@@ -1,6 +1,14 @@
 import { ChangeDetectionStrategy, Component, effect, input, signal } from "@angular/core";
 
-import { api, type AuditExport, type ReleaseRequest, type WallCrossing } from "./api";
+import {
+  api,
+  getCachedCompliance,
+  getCacheEpoch,
+  setCachedCompliance,
+  type AuditExport,
+  type ReleaseRequest,
+  type WallCrossing,
+} from "./api";
 import { LineageModalComponent } from "./lineage-modal";
 import { IconComponent, time } from "./ui";
 
@@ -40,6 +48,14 @@ import { IconComponent, time } from "./ui";
       }
 
       @if (tab() === "wall") {
+        @if (loading() && !crossings().length) {
+          @for (_ of [1, 2]; track _) {
+            <div class="skel-card" aria-hidden="true">
+              <span class="skel" style="height: 15px; width: 58%"></span>
+              <span class="skel" style="height: 12px; width: 82%"></span>
+            </div>
+          }
+        } @else {
         @for (wc of crossings(); track wc.crossing_id) {
           <article class="card" [class.warn]="wc.status === 'pending'">
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
@@ -67,7 +83,16 @@ import { IconComponent, time } from "./ui";
         } @empty {
           <div class="card empty">No wall-crossing requests.</div>
         }
+        }
       } @else if (tab() === "releases") {
+        @if (loading() && !releases().length) {
+          @for (_ of [1, 2]; track _) {
+            <div class="skel-card" aria-hidden="true">
+              <span class="skel" style="height: 15px; width: 54%"></span>
+              <span class="skel" style="height: 12px; width: 88%"></span>
+            </div>
+          }
+        } @else {
         @for (rel of releases(); track rel.release_id) {
           <article class="card" [class.warn]="rel.status === 'pending'">
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
@@ -111,6 +136,7 @@ import { IconComponent, time } from "./ui";
           </article>
         } @empty {
           <div class="card empty">No controlled release requests.</div>
+        }
         }
       } @else if (tab() === "audit" && isCompliance()) {
         <div class="card" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
@@ -159,8 +185,9 @@ export class ComplianceViewComponent {
   readonly isCompliance = input(false);
 
   protected readonly tab = signal<"wall" | "releases" | "audit">("wall");
-  protected readonly crossings = signal<WallCrossing[]>([]);
-  protected readonly releases = signal<ReleaseRequest[]>([]);
+  protected readonly crossings = signal<WallCrossing[]>(getCachedCompliance()?.crossings ?? []);
+  protected readonly releases = signal<ReleaseRequest[]>(getCachedCompliance()?.releases ?? []);
+  protected readonly loading = signal(!getCachedCompliance());
   protected readonly exports = signal<AuditExport[]>([]);
   protected readonly verifyResult = signal<{ valid: boolean; checked: number; head_hash?: string; error?: string } | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
@@ -174,13 +201,18 @@ export class ComplianceViewComponent {
   }
 
   protected async loadAll() {
+    const ep = getCacheEpoch();
     this.error.set(undefined);
     try {
       const [wc, rel] = await Promise.all([api.wallCrossings(), api.releases()]);
+      if (ep !== getCacheEpoch()) return;
       this.crossings.set(wc);
       this.releases.set(rel);
+      setCachedCompliance(wc, rel, ep);
     } catch (err) {
-      this.error.set((err as Error).message);
+      if (ep === getCacheEpoch()) this.error.set((err as Error).message);
+    } finally {
+      if (ep === getCacheEpoch()) this.loading.set(false);
     }
   }
 

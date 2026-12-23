@@ -10,7 +10,7 @@ import {
   viewChild,
 } from "@angular/core";
 
-import { api, type Person, type Skill, type SkillParam, type Space } from "./api";
+import { api, getCachedSkills, getCacheEpoch, setCachedSkills, type Person, type Skill, type SkillParam, type Space } from "./api";
 import { HlmBadgeDirective, HlmButtonDirective, HlmInputDirective } from "./hlm";
 import { IconComponent } from "./ui";
 
@@ -63,7 +63,20 @@ import { IconComponent } from "./ui";
         <div class="alert-box" role="alert">{{ error() }}</div>
       }
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px">
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px">
+        @if (loading() && !skills().length) {
+          @for (_ of [1, 2, 3, 4]; track _) {
+            <div class="skel-card" aria-hidden="true">
+              <div style="display: flex; gap: 6px">
+                <span class="skel" style="height: 18px; width: 92px"></span>
+                <span class="skel" style="height: 18px; width: 52px"></span>
+              </div>
+              <span class="skel" style="height: 15px; width: 65%"></span>
+              <span class="skel" style="height: 12px; width: 92%"></span>
+              <span class="skel" style="height: 12px; width: 76%"></span>
+            </div>
+          }
+        } @else {
         @for (sk of filtered(); track sk.skill_id) {
           <article class="card" style="display: flex; flex-direction: column; gap: 10px" [style.opacity]="sk.enabled ? 1 : 0.72">
             <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">
@@ -125,6 +138,7 @@ import { IconComponent } from "./ui";
           </article>
         } @empty {
           <div class="card empty">No matching skills or templates.</div>
+        }
         }
       </div>
     </div>
@@ -317,7 +331,8 @@ export class SkillsViewComponent {
   protected readonly paramHint = "{{name}}";
   protected readonly instructionsPlaceholder =
     "# Skill procedure\n1. Pull exposure for {{issuer}}\n2. Present a Markdown table with citations.";
-  protected readonly skills = signal<Skill[]>([]);
+  protected readonly skills = signal<Skill[]>(getCachedSkills() ?? []);
+  protected readonly loading = signal(!getCachedSkills());
   protected readonly search = signal("");
   protected readonly scopeFilter = signal<"all" | "global" | "division" | "personal">("all");
   protected readonly kindFilter = signal<"all" | "skill" | "template">("all");
@@ -433,11 +448,17 @@ export class SkillsViewComponent {
   }
 
   protected async load() {
+    const ep = getCacheEpoch();
     this.error.set(undefined);
     try {
-      this.skills.set(await api.skills(undefined, true));
+      const list = await api.skills(undefined, true);
+      if (ep !== getCacheEpoch()) return;
+      this.skills.set(list);
+      setCachedSkills(list, ep);
     } catch (err) {
-      this.error.set((err as Error).message);
+      if (ep === getCacheEpoch()) this.error.set((err as Error).message);
+    } finally {
+      if (ep === getCacheEpoch()) this.loading.set(false);
     }
   }
 

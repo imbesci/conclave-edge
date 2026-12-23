@@ -118,7 +118,9 @@ export type IconName =
   | "edit"
   | "save"
   | "table"
-  | "refresh";
+  | "refresh"
+  | "archive"
+  | "x";
 
 @Component({
   selector: "conclave-icon",
@@ -158,6 +160,8 @@ export type IconName =
         @case ("save") { <svg:path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><svg:polyline points="17 21 17 13 7 13 7 21" /><svg:polyline points="7 3 7 8 15 8" /> }
         @case ("table") { <svg:rect x="3" y="3" width="18" height="18" rx="2" /><svg:path d="M3 9h18M3 15h18M9 3v18" /> }
         @case ("refresh") { <svg:path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><svg:polyline points="21 3 21 8 16 8" /> }
+        @case ("archive") { <svg:rect x="2" y="4" width="20" height="5" rx="1" /><svg:path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9" /><svg:path d="M10 13h4" /> }
+        @case ("x") { <svg:path d="M18 6 6 18M6 6l12 12" /> }
       }
     </svg>
   `,
@@ -165,5 +169,5 @@ export type IconName =
 export class IconComponent {
   readonly name = input.required<IconName>();
   readonly color = input("currentColor");
-  readonly size = input(15);
+  readonly size = input(14);
 }

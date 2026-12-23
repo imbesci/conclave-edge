@@ -14,6 +14,10 @@ import {
 import {
   api,
   ApiError,
+  getCachedSpace,
+  getCacheEpoch,
+  invalidateSpaceCache,
+  setCachedSpace,
   type Approval,
   type Artifact,
   type ChannelBinding,
@@ -120,6 +124,10 @@ export class TaskRowComponent {
         </div>
       </form>
     }
+    @if (!memoriesLoaded() && !memories().length) {
+      <div class="skel skel-row" aria-hidden="true"></div>
+      <div class="skel skel-row" style="width: 82%" aria-hidden="true"></div>
+    } @else {
     @for (mem of memories(); track mem.memory_id) {
       <div class="mem-card">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px">
@@ -141,6 +149,7 @@ export class TaskRowComponent {
       </div>
     } @empty {
       <div class="empty">Pin key answers or assumptions so agents inherit them automatically.</div>
+    }
     }
 
     <h2>Room tasks</h2>
@@ -183,6 +192,10 @@ export class TaskRowComponent {
         </button>
       </form>
     }
+    @if (!filesLoaded() && !files().length) {
+      <div class="skel skel-row" aria-hidden="true"></div>
+      <div class="skel skel-row" style="width: 78%" aria-hidden="true"></div>
+    } @else {
     @for (f of files(); track f.artifact_id) {
       <div class="row">
         <button class="link-btn" type="button" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); display: inline-flex; align-items: center; gap: 6px"
@@ -198,6 +211,7 @@ export class TaskRowComponent {
     } @empty {
       <div class="empty">Drop PDF, Word, Excel, PowerPoint, or CSV files here, or generate interactive charts.</div>
     }
+    }
     <h2>Sandbox</h2>
     <div style="font-size: 13px; color: var(--soft); padding: 0 10px; line-height: 1.6">
       Ready · {{ files().length }} {{ files().length === 1 ? "file" : "files" }}<br />
@@ -210,6 +224,10 @@ export class TaskRowComponent {
       </p>
     }
     <h2>People</h2>
+    @if (!space().people.length && !peopleLoaded()) {
+      <div class="skel skel-row" aria-hidden="true"></div>
+      <div class="skel skel-row" style="width: 70%" aria-hidden="true"></div>
+    } @else {
     @for (p of space().people; track p.principal_id) {
       <div class="row">
         <span class="av-wrap" [class.online]="onlineSet().has(p.principal_id)">
@@ -226,6 +244,7 @@ export class TaskRowComponent {
         }
       </div>
     }
+    }
   `,
 })
 export class AsideComponent {
@@ -233,6 +252,9 @@ export class AsideComponent {
   readonly messages = input.required<Message[]>();
   readonly files = input.required<Artifact[]>();
   readonly memories = input<RoomMemory[]>([]);
+  readonly filesLoaded = input<boolean>(true);
+  readonly memoriesLoaded = input<boolean>(true);
+  readonly peopleLoaded = input<boolean>(true);
   readonly presence = input<PresenceViewer[]>([]);
   readonly approvals = input<Approval[]>([]);
   readonly me = input.required<string>();
@@ -333,12 +355,15 @@ export class AsideComponent {
     "(window:keydown.escape)": "onEscape($event)",
   },
   template: `
-    @if (space(); as s) {
+    @if (viewSpace(); as s) {
       <main class="main drop-host"
         (dragenter)="onDragEnter($event)"
         (dragover)="onDragOver($event)"
         (dragleave)="onDragLeave($event)"
         (drop)="onDrop($event)">
+        @if (revalidating()) {
+          <div class="top-progress" aria-hidden="true"></div>
+        }
         @if (dragActive()) {
           <div class="drop-overlay" aria-live="polite">
             <div class="drop-box">
@@ -349,10 +374,33 @@ export class AsideComponent {
           </div>
         }
         <header class="head">
-          <div>
-            <h1>{{ s.kind === "personal" ? "My workspace" : (s.kind === "division" ? "# " + s.name : s.name) }}</h1>
+          <div style="min-width: 0; flex: 1">
+            @if (renamingPersonal() && s.kind === "personal") {
+              <form style="display: flex; align-items: center; gap: 6px" (submit)="savePersonalRename($event)">
+                <input #personalRenameInput class="session-rename-input" style="max-width: 300px; height: 28px; font-size: 14px"
+                  [value]="renameDraft()" (input)="renameDraft.set($any($event.target).value)"
+                  (keydown.escape)="cancelPersonalRename()" (blur)="commitPersonalRenameOnBlur()" aria-label="Session title" />
+                <button hlmBtn variant="default" size="sm" type="submit" (mousedown)="$event.preventDefault()">Save</button>
+                <button hlmBtn variant="ghost" size="sm" type="button" (mousedown)="$event.preventDefault()" (click)="cancelPersonalRename()">Cancel</button>
+              </form>
+            } @else {
+              <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+                <h1 style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+                  {{ s.kind === "division" ? "# " + s.name : s.name }}
+                </h1>
+                @if (s.kind === "personal") {
+                  <button class="session-act-btn" type="button" title="Rename session" aria-label="Rename session"
+                    (click)="startPersonalRename(s.name)">
+                    <conclave-icon name="edit" [size]="12" />
+                  </button>
+                }
+              </div>
+            }
             <div class="lbl" style="margin-top: 2px">
-              {{ kindLabel() }} · {{ s.people.length }} {{ s.people.length === 1 ? "person" : "people" }}
+              {{ kindLabel() }}
+              @if (s.people.length) {
+                · {{ s.people.length }} {{ s.people.length === 1 ? "person" : "people" }}
+              }
               @if (s.kind !== "personal") { · epoch {{ s.current_epoch }} }
               @for (b of activeBindings(); track b.binding_id) {
                 <span hlmBadge variant="success" class="ml-1.5">
@@ -392,6 +440,12 @@ export class AsideComponent {
           <b><conclave-icon name="shield" />{{ scope()[0] }}</b>
           <p>{{ scope()[1] }}</p>
         </div>
+        @if (loadError(); as lerr) {
+          <div class="alert-box" role="alert" style="margin: 8px 22px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px">
+            <span>{{ lerr }}</span>
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="retryLoad()">Retry</button>
+          </div>
+        }
         @if (pendingBridgeLinks().length) {
           <div class="safe-note" style="margin: 0 24px 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
             @for (lnk of pendingBridgeLinks(); track lnk.bindingId + ':' + lnk.extId) {
@@ -408,6 +462,30 @@ export class AsideComponent {
           </div>
         }
         <section class="feed" aria-label="Conversation" #feed>
+          @if (!messagesLoaded() && !messages().length && !activeStreams().length) {
+            <div style="display: flex; flex-direction: column; gap: 12px" aria-busy="true" aria-label="Loading conversation">
+              <div class="skel-msg">
+                <span class="skel skel-circle" style="width: 24px; height: 24px"></span>
+                <div style="flex: 1; display: flex; flex-direction: column; gap: 6px">
+                  <span class="skel" style="height: 11px; width: 120px"></span>
+                  <span class="skel" style="height: 13px; width: 64%"></span>
+                </div>
+              </div>
+              <div class="skel-card">
+                <span class="skel" style="height: 11px; width: 140px"></span>
+                <span class="skel" style="height: 13px; width: 92%"></span>
+                <span class="skel" style="height: 13px; width: 84%"></span>
+                <span class="skel" style="height: 13px; width: 52%"></span>
+              </div>
+              <div class="skel-msg">
+                <span class="skel skel-circle" style="width: 24px; height: 24px"></span>
+                <div style="flex: 1; display: flex; flex-direction: column; gap: 6px">
+                  <span class="skel" style="height: 11px; width: 100px"></span>
+                  <span class="skel" style="height: 13px; width: 48%"></span>
+                </div>
+              </div>
+            </div>
+          } @else {
           @for (m of messages(); track m.message_id) {
             <conclave-message [m]="m" [people]="s.people" [me]="me()" [approvals]="approvals()" [files]="files()"
               [spaceKind]="s.kind" (openTask)="openTask.emit($event)" (share)="openShare($event)"
@@ -421,6 +499,7 @@ export class AsideComponent {
                 {{ s.kind === "personal" ? "Ask your personal agent anything, or drop a PDF/Excel file here." : "Nothing here yet. Ask @lead something, drop a file, or say hello." }}
               </div>
             }
+          }
           }
           @for (st of activeStreams(); track st.task_id) {
             <conclave-stream-card [draft]="st" (openTask)="openTask.emit($event)" />
@@ -575,10 +654,16 @@ export class AsideComponent {
             (openLineage)="inspecting.set(undefined); lineageArtifactId.set(undefined); lineageMsgId.set($event)" />
         } @loading {
           <aside class="drawer"><div class="lbl" style="padding: 20px">Loading citation…</div></aside>
+        } @error {
+          <aside class="drawer"><div style="padding: 20px; display: flex; flex-direction: column; gap: 8px">
+            <span class="error">Couldn't load citation drawer.</span>
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="reloadPage()">Reload page</button>
+          </div></aside>
         }
       } @else if (previewingFileId(); as artId) {
-        @defer (when previewingFileId()) {
+        @defer (when previewingFileId(); prefetch on idle) {
           <conclave-artifact-drawer
+            #artDrawer
             [spaceId]="spaceId()"
             [artifactId]="artId"
             [targetPage]="previewTargetPage()"
@@ -596,6 +681,14 @@ export class AsideComponent {
               <span class="dot running"></span> Loading Artifact Drawer…
             </div>
           </aside>
+        } @error {
+          <aside class="drawer artifact-drawer"><div style="padding: 20px; display: flex; flex-direction: column; gap: 8px">
+            <span class="error">Couldn't load Artifact Drawer.</span>
+            <div style="display: flex; gap: 8px">
+              <button hlmBtn variant="outline" size="sm" type="button" (click)="reloadPage()">Reload page</button>
+              <button hlmBtn variant="ghost" size="sm" type="button" (click)="previewingFileId.set(undefined)">Close</button>
+            </div>
+          </div></aside>
         }
       } @else if (sharing(); as msg) {
         <aside class="drawer" role="dialog" aria-label="Share to a room">
@@ -709,6 +802,7 @@ export class AsideComponent {
         </aside>
       } @else {
         <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
+          [filesLoaded]="filesLoaded()" [memoriesLoaded]="memoriesLoaded()" [peopleLoaded]="peopleLoaded()"
           [presence]="presence()" [approvals]="approvals()" [me]="me()"
           [mobileOpen]="mobileAsideOpen()" (closeMobile)="mobileAsideOpen.set(false)"
           (openTask)="mobileAsideOpen.set(false); openTask.emit($event)"
@@ -776,6 +870,13 @@ export class AsideComponent {
         @defer {
           <conclave-lineage-modal [messageId]="lineageMsgId()" [artifactId]="lineageArtifactId()"
             (closed)="lineageMsgId.set(undefined); lineageArtifactId.set(undefined)" />
+        } @error {
+          <div class="overlay" (click)="lineageMsgId.set(undefined); lineageArtifactId.set(undefined)">
+            <div class="dialog" (click)="$event.stopPropagation()">
+              <p class="error">Couldn't load lineage view.</p>
+              <div class="actions"><button hlmBtn variant="outline" size="sm" type="button" (click)="reloadPage()">Reload page</button></div>
+            </div>
+          </div>
         }
       }
       @if (diffRequest(); as dreq) {
@@ -783,10 +884,30 @@ export class AsideComponent {
           <conclave-diff-drawer [request]="dreq" (closed)="diffRequest.set(undefined)"
             (openFile)="openFilePreview($event)"
             (inspectCitation)="openCitation($event)" />
+        } @error {
+          <aside class="drawer"><div style="padding: 20px; display: flex; flex-direction: column; gap: 8px">
+            <span class="error">Couldn't load diff viewer.</span>
+            <button hlmBtn variant="outline" size="sm" type="button" (click)="reloadPage()">Reload page</button>
+          </div></aside>
         }
       }
     } @else {
-      <main class="main"><div class="welcome">Loading…</div></main>
+      <main class="main">
+        <div class="top-progress" aria-hidden="true"></div>
+        <header class="head">
+          <div style="display: flex; flex-direction: column; gap: 6px; width: 240px">
+            <span class="skel" style="height: 16px; width: 70%"></span>
+            <span class="skel" style="height: 11px; width: 45%"></span>
+          </div>
+        </header>
+        <section class="feed">
+          <div class="skel-card">
+            <span class="skel" style="height: 12px; width: 35%"></span>
+            <span class="skel" style="height: 13px; width: 88%"></span>
+            <span class="skel" style="height: 13px; width: 62%"></span>
+          </div>
+        </section>
+      </main>
     }
   `,
 })
@@ -795,12 +916,39 @@ export class SpaceViewComponent {
   readonly me = input.required<string>();
   readonly allSpaces = input<Space[]>([]);
   readonly left = output<void>();
+  readonly authExpired = output<void>();
   readonly openTask = output<string>();
   readonly openSpace = output<string>();
   readonly startRoom = output<void>();
   readonly openSkills = output<void>();
+  readonly activityChanged = output<void>();
 
   protected readonly space = signal<SpaceDetail | undefined>(undefined);
+  /** Frame-0 room chrome: immediately resolves from SWR cache or sidebar Space summary so room switches never flash blank,
+   * and reacts immediately when a session is renamed from the sidebar (LOW-3). */
+  protected readonly viewSpace = computed<SpaceDetail | undefined>(() => {
+    const loaded = this.space();
+    const summary = this.allSpaces().find((s) => s.space_id === this.spaceId());
+    if (loaded && loaded.space_id === this.spaceId()) {
+      return summary && summary.name !== loaded.name
+        ? { ...loaded, name: summary.name }
+        : loaded;
+    }
+    if (!summary) return undefined;
+    return { ...summary, members: [], people: [] };
+  });
+  protected readonly messagesLoaded = signal(false);
+  protected readonly filesLoaded = signal(false);
+  protected readonly memoriesLoaded = signal(false);
+  protected readonly peopleLoaded = signal(false);
+  protected readonly revalidating = computed(
+    () => !this.messagesLoaded() || !this.peopleLoaded(),
+  );
+  protected readonly renamingPersonal = signal(false);
+  protected readonly renameDraft = signal("");
+  private personalRenameOriginal = "";
+  private personalRenameCancelled = false;
+  protected readonly loadError = signal<string | undefined>(undefined);
   protected readonly messages = signal<Message[]>([]);
   protected readonly approvals = signal<Approval[]>([]);
   protected readonly files = signal<Artifact[]>([]);
@@ -834,6 +982,11 @@ export class SpaceViewComponent {
   protected readonly acDismissed = signal(false);
   protected readonly acIndex = signal(0);
   private liveHandle?: LiveHandle;
+  private wsEpoch = 0;
+  private wsMessages = new Map<string, Message>();
+  private rapid4401Count = 0;
+  private last4401At = 0;
+  private reconnect4401Timer?: number;
   private typingIdleTimer?: number;
   private lastTypingPush = 0;
 
@@ -983,21 +1136,22 @@ export class SpaceViewComponent {
 
   private readonly feed = viewChild<ElementRef<HTMLElement>>("feed");
   private readonly composerEl = viewChild<ElementRef<HTMLTextAreaElement>>("composerEl");
-  private readonly artifactDrawer = viewChild(ArtifactDrawerComponent);
+  private readonly personalRenameInput = viewChild<ElementRef<HTMLInputElement>>("personalRenameInput");
+  private readonly artifactDrawer = viewChild<{ confirmDiscardIfDirty: () => boolean }>("artDrawer");
 
   protected readonly scope = computed(
-    () => SCOPE[this.space()?.kind ?? "personal"]!,
+    () => SCOPE[this.viewSpace()?.kind ?? "personal"]!,
   );
   protected readonly kindLabel = computed(
     () =>
       ({
-        personal: "Personal",
+        personal: "Personal session",
         private: "Private room",
         division: "Division space",
-      })[this.space()!.kind],
+      })[this.viewSpace()?.kind ?? "personal"],
   );
   protected readonly myName = computed(() =>
-    nameOf(this.space()?.people ?? [], this.me()),
+    nameOf(this.viewSpace()?.people ?? [], this.me()),
   );
   protected readonly shareTargets = computed(() =>
     this.allSpaces().filter(
@@ -1020,12 +1174,28 @@ export class SpaceViewComponent {
     effect((onCleanup) => {
       const id = this.spaceId();
       untracked(() => {
-        this.messages.set([]);
-        this.space.set(undefined);
-        this.memories.set([]);
+        // Frame-0 SWR hydrate: immediately render cached space/messages/files/memories if available (zero flash!).
+        const cached = getCachedSpace(id);
+        this.space.set(cached?.space);
+        this.messages.set(cached?.messages ?? []);
+        this.files.set(cached?.files ?? []);
+        this.memories.set(cached?.memories ?? []);
+        this.bindings.set(cached?.bindings ?? []);
+        if (cached?.skills) this.skills.set(cached.skills);
+        this.messagesLoaded.set(Boolean(cached?.messages));
+        this.filesLoaded.set(Boolean(cached?.files));
+        this.memoriesLoaded.set(Boolean(cached?.memories));
+        this.peopleLoaded.set(Boolean(cached?.space));
+        this.renamingPersonal.set(false);
+        this.renameDraft.set("");
+        this.loadError.set(undefined);
+        this.wsMessages.clear();
+        this.rapid4401Count = 0;
+        this.last4401At = 0;
+        window.clearTimeout(this.reconnect4401Timer);
+        this.reconnect4401Timer = undefined;
         this.presence.set([]);
         this.typers.set([]);
-        this.bindings.set([]);
         this.streamMap.set({});
         this.pendingFiles.set([]);
         this.draft.set("");
@@ -1061,28 +1231,99 @@ export class SpaceViewComponent {
         this.replyDraft.set("");
         this.mobileAsideOpen.set(false);
         this.previewTargetPage.set(undefined);
-        this.load().catch(() => this.left.emit());
+        void this.loadProgressive(id);
         void this.loadSkills();
       });
+      this.wsEpoch = getCacheEpoch();
       const handle = live(id, (u) => {
+        if (this.wsEpoch !== getCacheEpoch() || this.spaceId() !== id) return;
+        if (u.closedCode === 4401) {
+          // HIGH-1 + B2: Probe /api/me so an SSO proxy with a refreshed token reconnects silently
+          // without kicking the user or discarding unsaved Office edits, with exponential backoff and a
+          // hard cap so a skew/proxy mismatch can NEVER trigger a tight reconnect storm!
+          const now = Date.now();
+          if (now - this.last4401At < 10_000) {
+            this.rapid4401Count++;
+          } else {
+            this.rapid4401Count = 1;
+          }
+          this.last4401At = now;
+          if (this.rapid4401Count > 2) {
+            this.authExpired.emit();
+            return;
+          }
+          const probeEpoch = this.wsEpoch;
+          const delayMs = this.rapid4401Count === 1 ? 0 : Math.min(1000 * 2 ** (this.rapid4401Count - 1), 4000);
+          void api
+            .me()
+            .then((p) => {
+              if (this.spaceId() !== id || this.wsEpoch !== probeEpoch) return;
+              if (p.principal_id === this.me()) {
+                window.clearTimeout(this.reconnect4401Timer);
+                if (delayMs === 0) {
+                  this.liveHandle?.reconnect();
+                } else {
+                  this.reconnect4401Timer = window.setTimeout(() => {
+                    if (this.spaceId() === id && this.wsEpoch === probeEpoch) {
+                      this.liveHandle?.reconnect();
+                    }
+                  }, delayMs);
+                }
+              } else {
+                this.authExpired.emit();
+              }
+            })
+            .catch(() => {
+              if (this.spaceId() === id && this.wsEpoch === probeEpoch) {
+                this.authExpired.emit();
+              }
+            });
+          return;
+        }
+        if (u.closedCode === 4403 || u.closedCode === 4404) {
+          invalidateSpaceCache(id);
+          this.left.emit();
+          return;
+        }
         if (u.reconnected) {
           // Reset client drafts & stale typers on WS reconnect (M9/M10).
           this.streamMap.set({});
           this.typers.set([]);
         }
         if (u.stream) this.applyStreamEvent(u.stream);
-        if (u.approvals) this.approvals.set(u.approvals);
-        if (u.files) this.files.set(u.files);
-        if (u.memories) this.memories.set(u.memories);
+        if (u.approvals) {
+          this.approvals.set(u.approvals);
+          this.activityChanged.emit();
+        }
+        if (u.files) {
+          this.files.set(u.files);
+          this.filesLoaded.set(true);
+          setCachedSpace(id, { files: u.files }, this.wsEpoch);
+        }
+        if (u.memories) {
+          this.memories.set(u.memories);
+          this.memoriesLoaded.set(true);
+          setCachedSpace(id, { memories: u.memories }, this.wsEpoch);
+        }
         if (u.presence) this.presence.set(u.presence);
         if (u.typing) this.typers.set(u.typing);
-        if (!u.messages?.length) return;
+        if (!u.messages) return;
+        this.messagesLoaded.set(true);
+        for (const m of u.messages) {
+          this.wsMessages.set(m.message_id, m);
+        }
+        if (!u.messages.length) {
+          setCachedSpace(id, { messages: this.messages() }, this.wsEpoch);
+          return;
+        }
         this.messages.update((old) => {
           const byId = new Map(old.map((m) => [m.message_id, m]));
           for (const m of u.messages!) byId.set(m.message_id, m);
-          return [...byId.values()].sort((a, b) =>
+          const merged = [...byId.values()].sort((a, b) =>
             a.created_at.localeCompare(b.created_at),
           );
+          setCachedSpace(id, { messages: merged }, this.wsEpoch);
+          return merged;
         });
         // Clear any streaming draft whose finalized agent message just arrived.
         const finishedIds = u.messages
@@ -1094,6 +1335,9 @@ export class SpaceViewComponent {
             for (const tid of finishedIds) delete next[tid];
             return next;
           });
+        }
+        if (u.messages.some((m) => m.kind === "agent" || m.kind === "event" || m.kind === "task")) {
+          this.activityChanged.emit();
         }
         if (u.messages.some((m) => m.kind === "agent" || m.kind === "event"))
           void this.load();
@@ -1115,6 +1359,8 @@ export class SpaceViewComponent {
       onCleanup(() => {
         window.clearInterval(staleSweep);
         window.clearTimeout(this.typingIdleTimer);
+        window.clearTimeout(this.reconnect4401Timer);
+        this.reconnect4401Timer = undefined;
         handle.sendTyping(false);
         handle.close();
         if (this.liveHandle === handle) this.liveHandle = undefined;
@@ -1153,28 +1399,254 @@ export class SpaceViewComponent {
     });
   }
 
+  /** Independent progressive load: each panel paints the millisecond its own request finishes! */
+  private loadProgressive(sid: string) {
+    const ep = getCacheEpoch();
+    void api
+      .space(sid)
+      .then((s) => {
+        if (ep !== getCacheEpoch()) return;
+        setCachedSpace(sid, { space: s }, ep);
+        if (this.spaceId() !== sid) return;
+        this.loadError.set(undefined);
+        this.space.set(s);
+        this.peopleLoaded.set(true);
+        if (s.kind !== "personal") {
+          void api
+            .channelBindings(sid)
+            .then((b) => {
+              if (ep !== getCacheEpoch()) return;
+              setCachedSpace(sid, { bindings: b }, ep);
+              if (this.spaceId() === sid) this.bindings.set(b);
+            })
+            .catch(() => undefined);
+        } else {
+          this.bindings.set([]);
+        }
+      })
+      .catch((err) => {
+        if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
+        if (err instanceof ApiError && err.status === 401) {
+          this.authExpired.emit();
+          return;
+        }
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          invalidateSpaceCache(sid);
+          this.left.emit();
+          return;
+        }
+        this.peopleLoaded.set(true);
+        this.loadError.set(
+          err instanceof Error && err.message
+            ? `Couldn't load room details: ${err.message}`
+            : "Couldn't load room details. Check your connection and retry.",
+        );
+      });
+
+    void api
+      .messages(sid)
+      .then((msgs) => {
+        if (ep !== getCacheEpoch()) return;
+        // H9 + MEDIUM-2: Replace stale pre-open cached messages with the authoritative server snapshot
+        // (dropping revoked messages) while preserving any fresh messages delivered on THIS room's live WS
+        // while the HTTP request was in flight.
+        if (this.spaceId() !== sid) {
+          setCachedSpace(sid, { messages: msgs }, ep);
+          return;
+        }
+        const byId = new Map(msgs.map((m) => [m.message_id, m]));
+        for (const [mid, m] of this.wsMessages) {
+          if (!byId.has(mid)) byId.set(mid, m);
+        }
+        const merged = [...byId.values()].sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        );
+        setCachedSpace(sid, { messages: merged }, ep);
+        this.messages.set(merged);
+        this.messagesLoaded.set(true);
+      })
+      .catch((err) => {
+        if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
+        this.messagesLoaded.set(true);
+        if (err instanceof ApiError && err.status === 401) {
+          this.authExpired.emit();
+        } else if (!this.messages().length && !this.loadError()) {
+          this.loadError.set(
+            err instanceof Error && err.message
+              ? `Couldn't load messages: ${err.message}`
+              : "Couldn't load messages. Please retry.",
+          );
+        }
+      });
+
+    void api
+      .artifacts(sid)
+      .then((f) => {
+        if (ep !== getCacheEpoch()) return;
+        setCachedSpace(sid, { files: f }, ep);
+        if (this.spaceId() !== sid) return;
+        this.files.set(f);
+        this.filesLoaded.set(true);
+      })
+      .catch(() => {
+        if (ep === getCacheEpoch() && this.spaceId() === sid) this.filesLoaded.set(true);
+      });
+
+    void api
+      .memories(sid)
+      .then((m) => {
+        if (ep !== getCacheEpoch()) return;
+        setCachedSpace(sid, { memories: m }, ep);
+        if (this.spaceId() !== sid) return;
+        this.memories.set(m);
+        this.memoriesLoaded.set(true);
+      })
+      .catch(() => {
+        if (ep === getCacheEpoch() && this.spaceId() === sid) this.memoriesLoaded.set(true);
+      });
+  }
+
+  protected retryLoad() {
+    this.loadError.set(undefined);
+    this.peopleLoaded.set(false);
+    this.messagesLoaded.set(false);
+    this.loadProgressive(this.spaceId());
+  }
+
+  /** Reconnect live WebSocket after in-place re-authentication without unmounting the room or Office editor (HIGH-1 + M4). */
+  reconnectLive() {
+    const sid = this.spaceId();
+    const ep = getCacheEpoch();
+    this.wsEpoch = ep;
+    this.rapid4401Count = 0;
+    this.last4401At = 0;
+    window.clearTimeout(this.reconnect4401Timer);
+    this.reconnect4401Timer = undefined;
+    // M4: Clear pre-expiry WS message cache and authoritatively reload messages so any revoked messages
+    // disappear immediately on same-user re-auth while keeping the mounted Office editor intact!
+    this.wsMessages.clear();
+    this.liveHandle?.reconnect();
+    void api
+      .messages(sid)
+      .then((msgs) => {
+        if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
+        const byId = new Map(msgs.map((m) => [m.message_id, m]));
+        for (const [mid, m] of this.wsMessages) {
+          if (!byId.has(mid)) byId.set(mid, m);
+        }
+        const merged = [...byId.values()].sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        );
+        setCachedSpace(sid, { messages: merged }, ep);
+        this.messages.set(merged);
+        this.messagesLoaded.set(true);
+      })
+      .catch((err) => {
+        if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
+        if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          invalidateSpaceCache(sid);
+          this.left.emit();
+        } else if (err instanceof ApiError && err.status === 401) {
+          this.authExpired.emit();
+        }
+      });
+    void this.load().catch((err) => {
+      if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+        invalidateSpaceCache(sid);
+        this.left.emit();
+      } else if (err instanceof ApiError && err.status === 401) {
+        this.authExpired.emit();
+      }
+    });
+  }
+
+  protected reloadPage() {
+    location.reload();
+  }
+
   async load() {
     const sid = this.spaceId();
+    const ep = getCacheEpoch();
     const [s, f, m, b] = await Promise.all([
       api.space(sid),
       api.artifacts(sid),
       api.memories(sid).catch(() => [] as RoomMemory[]),
       api.channelBindings(sid).catch(() => [] as ChannelBinding[]),
     ]);
+    if (ep !== getCacheEpoch()) return;
+    const effB = s.kind === "personal" ? [] : b;
+    setCachedSpace(sid, { space: s, files: f, memories: m, bindings: effB }, ep);
     if (this.spaceId() !== sid) return;
+    this.loadError.set(undefined);
     this.space.set(s);
     this.files.set(f);
     this.memories.set(m);
-    this.bindings.set(s.kind === "personal" ? [] : b);
+    this.bindings.set(effB);
+    this.peopleLoaded.set(true);
+    this.filesLoaded.set(true);
+    this.memoriesLoaded.set(true);
   }
 
   private async loadSkills() {
     const sid = this.spaceId();
+    const ep = getCacheEpoch();
     try {
       const sk = await api.skills(sid);
+      if (ep !== getCacheEpoch()) return;
+      setCachedSpace(sid, { skills: sk }, ep);
       if (this.spaceId() === sid) this.skills.set(sk);
     } catch {
       /* keep previous skills */
+    }
+  }
+
+  protected startPersonalRename(currentName: string) {
+    this.personalRenameCancelled = false;
+    this.personalRenameOriginal = currentName;
+    this.renameDraft.set(currentName);
+    this.renamingPersonal.set(true);
+    setTimeout(() => {
+      const el = this.personalRenameInput()?.nativeElement;
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  protected cancelPersonalRename() {
+    this.personalRenameCancelled = true;
+    this.renamingPersonal.set(false);
+  }
+
+  protected commitPersonalRenameOnBlur() {
+    if (this.personalRenameCancelled || !this.renamingPersonal()) {
+      this.personalRenameCancelled = false;
+      return;
+    }
+    const next = this.renameDraft().trim();
+    this.renamingPersonal.set(false);
+    if (!next || next === this.personalRenameOriginal) return;
+    void this.persistPersonalRename(next);
+  }
+
+  protected async savePersonalRename(e: Event) {
+    e.preventDefault();
+    this.personalRenameCancelled = true;
+    const next = this.renameDraft().trim();
+    this.renamingPersonal.set(false);
+    if (!next || next === this.personalRenameOriginal) return;
+    await this.persistPersonalRename(next);
+  }
+
+  private async persistPersonalRename(next: string) {
+    const sid = this.spaceId();
+    try {
+      await api.updateSpace(sid, { name: next });
+      invalidateSpaceCache(sid);
+      this.space.update((cur) => (cur ? { ...cur, name: next } : cur));
+      this.activityChanged.emit();
+    } catch (err) {
+      this.error.set((err as Error).message);
     }
   }
 
@@ -1206,7 +1678,9 @@ export class SpaceViewComponent {
   }
 
   protected leave() {
-    void api.leave(this.spaceId()).then(() => this.left.emit());
+    const sid = this.spaceId();
+    invalidateSpaceCache(sid);
+    void api.leave(sid).then(() => this.left.emit());
   }
 
   private applyStreamEvent(ev: StreamEvent) {
@@ -1681,6 +2155,7 @@ export class SpaceViewComponent {
             extra_note: reqParams.length === 1 ? "" : rest,
             artifact_ids: attIds,
           });
+          this.activityChanged.emit();
           if (this.spaceId() === sid) {
             this.draft.set("");
             this.notifyTyping(false);
@@ -1705,8 +2180,10 @@ export class SpaceViewComponent {
           attIds,
           targetRole,
         );
+        this.activityChanged.emit();
       } else {
         await api.post(sid, effectiveText);
+        this.activityChanged.emit();
       }
       if (this.spaceId() === sid) {
         this.draft.set("");

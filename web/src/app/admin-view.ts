@@ -11,6 +11,9 @@ import {
 
 import {
   api,
+  getCachedAdmin,
+  getCacheEpoch,
+  setCachedAdmin,
   type ApprovalPolicy,
   type ChannelBinding,
   type ChannelDelivery,
@@ -19,6 +22,7 @@ import {
   type PlatformConfig,
   type Playbook,
   type PlaybookRun,
+  type ProviderSecretStatus,
   type RoleGrant,
   type ScheduleStatus,
   type Space,
@@ -596,11 +600,18 @@ const STAGE_PRESETS: Record<
             }
           </section>
         }
-      } @else if (tab() === "platform" && platform(); as pc) {
+      } @else if (tab() === "platform") {
+        @if (!platform()) {
+          <div class="skel-card" aria-hidden="true">
+            <span class="skel" style="height: 16px; width: 42%"></span>
+            <span class="skel" style="height: 32px; width: 100%"></span>
+            <span class="skel" style="height: 32px; width: 100%"></span>
+          </div>
+        } @else if (platform(); as pc) {
         <section class="card" [class.warn]="pc.actions_frozen" style="display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
             <div>
-              <h2 style="margin: 0; font-size: 16px; font-weight: 600">Emergency kill-switches</h2>
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">Emergency kill-switches &amp; model routing</h2>
               <div class="lbl">
                 Config v{{ pc.version }} · outbound actions are currently <b>{{ pc.actions_frozen ? "FROZEN" : "active" }}</b>
               </div>
@@ -612,25 +623,67 @@ const STAGE_PRESETS: Record<
           @if (isPlatform()) {
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px">
               <label class="field">
-                Lead model (Bedrock ID)
-                <input [value]="leadModel()" (input)="leadModel.set($any($event.target).value)" />
+                Model provider (live switch, no pod restart)
+                <select class="field-select" [value]="modelProvider()" (change)="onProviderChange($any($event.target).value)">
+                  <option value="" [selected]="modelProvider() === ''">Environment default</option>
+                  <option value="openrouter" [selected]="modelProvider() === 'openrouter'">OpenRouter (any model ID)</option>
+                  <option value="bedrock" [selected]="modelProvider() === 'bedrock'">Amazon Bedrock</option>
+                  <option value="scripted" [selected]="modelProvider() === 'scripted'">Scripted (local demo)</option>
+                </select>
               </label>
               <label class="field">
-                Specialist model (optional)
+                Lead model ID
+                <input [value]="leadModel()" (input)="leadModel.set($any($event.target).value)"
+                  [placeholder]="modelProvider() === 'openrouter' ? 'e.g. anthropic/claude-sonnet-4.5 or openai/gpt-4o' : 'e.g. us.anthropic.claude-sonnet-4-5-20250929-v1:0'" />
+              </label>
+              <label class="field">
+                Specialist model ID (optional)
                 <input [value]="specModel()" (input)="specModel.set($any($event.target).value)" placeholder="inherit lead model" />
               </label>
               <label class="field">
                 Max concurrent tasks per room
                 <input type="number" min="1" max="50" [value]="maxConc()" (input)="setMaxConc($any($event.target).value)" />
               </label>
-              <label class="field">
-                Audit reason for change
-                <input [value]="platReason()" (input)="platReason.set($any($event.target).value)" placeholder="e.g. Fail over Bedrock profile" />
-              </label>
             </div>
+            <label class="field">
+              Audit reason for change
+              <input [value]="platReason()" (input)="platReason.set($any($event.target).value)" placeholder="e.g. Enable OpenRouter testing with Claude Sonnet" />
+            </label>
             <button class="btn primary small" style="align-self: flex-start" type="button" [disabled]="!platReason().trim()" (click)="savePlatformConfig()">
               Apply platform config
             </button>
+
+            <div style="border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+                <div>
+                  <b style="font-size: 13.5px">OpenRouter API key</b>
+                  <div class="lbl">Encrypted at rest with AES-256-GCM · write-only (never returned in plaintext or WORM logs)</div>
+                </div>
+                @if (openrouterSecret(); as sec) {
+                  @if (sec.configured) {
+                    <span class="pill done">
+                      {{ sec.source === "stored" ? "Stored secret" : "Env var" }} · {{ sec.hint }}
+                    </span>
+                  } @else {
+                    <span class="pill">Not configured</span>
+                  }
+                }
+              </div>
+              <form style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center" (submit)="saveOpenRouterKey($event)">
+                <input type="password" autocomplete="new-password"
+                  style="flex: 1; min-width: 240px; height: 32px; border: 1px solid var(--line-strong); border-radius: 7px; padding: 0 10px; font: inherit; font-size: 12.5px; background: var(--card); color: var(--text)"
+                  [value]="openrouterKeyInput()" (input)="openrouterKeyInput.set($any($event.target).value)"
+                  placeholder="sk-or-v1-…" aria-label="OpenRouter API key" />
+                <button class="btn primary small" type="submit" [disabled]="secretBusy() || openrouterKeyInput().trim().length < 8">
+                  {{ secretBusy() ? "Saving…" : "Save key" }}
+                </button>
+                @if (openrouterSecret()?.source === "stored") {
+                  <button class="btn small" type="button" [disabled]="secretBusy()" (click)="clearOpenRouterKey()">
+                    Clear stored key
+                  </button>
+                }
+              </form>
+            </div>
           }
         </section>
 
@@ -650,6 +703,7 @@ const STAGE_PRESETS: Record<
               </button>
             }
           </article>
+        }
         }
       }
     </div>
@@ -739,27 +793,32 @@ export class AdminViewComponent {
       .join(", "),
   );
 
+  private readonly initialAdmin = getCachedAdmin();
   protected readonly tab = signal<
     "approvals" | "playbooks" | "bridges" | "divisions" | "platform"
   >("approvals");
-  protected readonly policies = signal<ApprovalPolicy[]>([]);
-  protected readonly playbooks = signal<Playbook[]>([]);
-  protected readonly schedules = signal<ScheduleStatus[]>([]);
+  protected readonly policies = signal<ApprovalPolicy[]>(this.initialAdmin?.policies ?? []);
+  protected readonly playbooks = signal<Playbook[]>(this.initialAdmin?.playbooks ?? []);
+  protected readonly schedules = signal<ScheduleStatus[]>(this.initialAdmin?.schedules ?? []);
   protected readonly openRunsFor = signal<string | undefined>(undefined);
   protected readonly runsForSelected = signal<PlaybookRun[]>([]);
   protected readonly comparingRun = signal<DiffRequest | undefined>(undefined);
   protected readonly inspectingCitation = signal<CitationTarget | undefined>(undefined);
   protected readonly lineageMsgId = signal<string | undefined>(undefined);
-  protected readonly bindings = signal<ChannelBinding[]>([]);
-  protected readonly adminDivSpaces = signal<Space[]>([]);
+  protected readonly bindings = signal<ChannelBinding[]>(this.initialAdmin?.bindings ?? []);
+  protected readonly adminDivSpaces = signal<Space[]>(this.initialAdmin?.adminDivSpaces ?? []);
   protected readonly openDeliveriesFor = signal<string | undefined>(undefined);
   protected readonly deliveriesForSelected = signal<ChannelDelivery[]>([]);
   protected readonly newBridgeSecret = signal<
     { provider: string; secret: string } | undefined
   >(undefined);
-  protected readonly divisions = signal<Division[]>([]);
-  protected readonly platform = signal<PlatformConfig | undefined>(undefined);
-  protected readonly connectors = signal<ConnectorConfig[]>([]);
+  protected readonly divisions = signal<Division[]>(this.initialAdmin?.divisions ?? []);
+  protected readonly platform = signal<PlatformConfig | undefined>(this.initialAdmin?.platform);
+  protected readonly connectors = signal<ConnectorConfig[]>(this.initialAdmin?.connectors ?? []);
+  protected readonly providerSecrets = signal<Record<string, ProviderSecretStatus>>(
+    this.initialAdmin?.secrets ?? {},
+  );
+  protected readonly openrouterSecret = computed(() => this.providerSecrets()["openrouter"]);
   protected readonly notice = signal<string | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly whenDate = dateTime;
@@ -821,11 +880,14 @@ export class AdminViewComponent {
     | undefined
   >(undefined);
 
-  // Platform config form state
-  protected readonly leadModel = signal("");
-  protected readonly specModel = signal("");
-  protected readonly maxConc = signal(20);
+  // Platform config & OpenRouter secret form state
+  protected readonly modelProvider = signal<string>(this.initialAdmin?.platform?.model_provider ?? "");
+  protected readonly leadModel = signal(this.initialAdmin?.platform?.lead_model ?? "");
+  protected readonly specModel = signal(this.initialAdmin?.platform?.specialist_model ?? "");
+  protected readonly maxConc = signal(this.initialAdmin?.platform?.max_concurrent_tasks_per_room ?? 20);
   protected readonly platReason = signal("");
+  protected readonly openrouterKeyInput = signal("");
+  protected readonly secretBusy = signal(false);
 
   // Channel bridge builder state
   protected readonly brSpace = signal("");
@@ -922,10 +984,11 @@ export class AdminViewComponent {
   }
 
   protected async loadAll() {
+    const ep = getCacheEpoch();
     this.error.set(undefined);
     try {
       const canPlat = this.isPlatform() || this.isCompliance();
-      const [pols, pbs, scheds, divs, pc, conns, brs, admDivs] = await Promise.all([
+      const [pols, pbs, scheds, divs, pc, conns, brs, admDivs, secs] = await Promise.all([
         api.approvalPolicies().catch(() => []),
         api.playbooks().catch(() => []),
         api.schedules().catch(() => []),
@@ -934,7 +997,9 @@ export class AdminViewComponent {
         canPlat ? api.connectors().catch(() => []) : Promise.resolve([]),
         api.channelBindings().catch(() => []),
         api.adminDivisionSpaces().catch(() => []),
+        this.isPlatform() ? api.providerSecrets().catch(() => undefined) : Promise.resolve(undefined),
       ]);
+      if (ep !== getCacheEpoch()) return;
       this.policies.set(pols);
       this.playbooks.set(pbs);
       this.schedules.set(scheds);
@@ -943,6 +1008,21 @@ export class AdminViewComponent {
       this.connectors.set(conns);
       this.bindings.set(brs);
       this.adminDivSpaces.set(admDivs);
+      if (secs) this.providerSecrets.set(secs);
+      setCachedAdmin(
+        {
+          policies: pols,
+          playbooks: pbs,
+          schedules: scheds,
+          divisions: divs,
+          platform: pc,
+          connectors: conns,
+          bindings: brs,
+          adminDivSpaces: admDivs,
+          secrets: secs,
+        },
+        ep,
+      );
 
       const mine = this.myDivisions();
       if (mine.length) {
@@ -958,6 +1038,7 @@ export class AdminViewComponent {
         this.polTier.set(this.isCompliance() ? "compliance" : "platform");
       }
       if (pc) {
+        this.modelProvider.set(pc.model_provider ?? "");
         this.leadModel.set(pc.lead_model);
         this.specModel.set(pc.specialist_model);
         this.maxConc.set(pc.max_concurrent_tasks_per_room);
@@ -1249,20 +1330,69 @@ export class AdminViewComponent {
     }
   }
 
+  protected onProviderChange(next: string) {
+    this.modelProvider.set(next);
+    // LOW-5 / Pass3-LOW: Clear stale cross-provider model IDs in the form without clearing valid Bedrock ARNs (`arn:.../...`).
+    if (next === "openrouter") {
+      if (this.leadModel().trim() && !this.leadModel().includes("/")) this.leadModel.set("");
+      if (this.specModel().trim() && !this.specModel().includes("/")) this.specModel.set("");
+    } else if (next === "bedrock") {
+      const lead = this.leadModel().trim();
+      const spec = this.specModel().trim();
+      if (lead.includes("/") && !lead.startsWith("arn:")) this.leadModel.set("");
+      if (spec.includes("/") && !spec.startsWith("arn:")) this.specModel.set("");
+    }
+  }
+
   protected async savePlatformConfig() {
     this.error.set(undefined);
     try {
       await api.updatePlatformConfig({
+        model_provider: this.modelProvider(),
         lead_model: this.leadModel().trim(),
         specialist_model: this.specModel().trim(),
         max_concurrent_tasks_per_room: this.maxConc(),
         reason: this.platReason().trim(),
       });
       this.platReason.set("");
-      this.notice.set("Platform configuration updated (WORM-audited).");
+      this.notice.set("Platform configuration updated (WORM-audited, takes effect on next agent run).");
       await this.loadAll();
     } catch (err) {
       this.error.set((err as Error).message);
+    }
+  }
+
+  protected async saveOpenRouterKey(e: Event) {
+    e.preventDefault();
+    const key = this.openrouterKeyInput().trim();
+    if (key.length < 8) return;
+    this.secretBusy.set(true);
+    this.error.set(undefined);
+    this.notice.set(undefined);
+    try {
+      const updated = await api.setProviderSecret("openrouter", key);
+      this.openrouterKeyInput.set("");
+      this.providerSecrets.update((m) => ({ ...m, openrouter: updated }));
+      this.notice.set(`OpenRouter API key saved (${updated.hint}). Select OpenRouter above and specify a model ID to use it.`);
+    } catch (err) {
+      this.error.set((err as Error).message);
+    } finally {
+      this.secretBusy.set(false);
+    }
+  }
+
+  protected async clearOpenRouterKey() {
+    this.secretBusy.set(true);
+    this.error.set(undefined);
+    this.notice.set(undefined);
+    try {
+      await api.deleteProviderSecret("openrouter");
+      this.notice.set("Stored OpenRouter API key cleared.");
+      await this.loadAll();
+    } catch (err) {
+      this.error.set((err as Error).message);
+    } finally {
+      this.secretBusy.set(false);
     }
   }
 

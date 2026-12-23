@@ -39,7 +39,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from .auth import auth, current_user, ws_user
+from .auth import auth, bind_core_call, current_user, ws_user
 from .clients import Services, Upstream, delete_artifact, read_artifact, write_artifact
 from .uploads import MAX_UPLOAD_BYTES, parse_upload
 
@@ -224,6 +224,7 @@ app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_li
 app.add_middleware(_UploadSizeLimitMiddleware)
 app.add_middleware(_JsonSafetyMiddleware)
 svc = Services()
+bind_core_call(svc.core)
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
 
@@ -245,9 +246,43 @@ def _scrub_surrogates(val: Any) -> Any:
     return val
 
 
+_SENSITIVE_FIELDS = frozenset({"api_key", "secret", "password", "token", "signing_secret"})
+_SENSITIVE_PATH_PARTS = ("provider-secrets", "/auth/", "/scim/", "channel-bindings")
+
+
+def _redact_validation_errors(errs: Any, path: str = "") -> Any:
+    if not isinstance(errs, list):
+        return errs
+    sensitive_route = any(part in path for part in _SENSITIVE_PATH_PARTS)
+    out = []
+    for err in errs:
+        if isinstance(err, dict):
+            loc = err.get("loc") or ()
+            is_body_root = tuple(str(p).lower() for p in loc) == ("body",)
+            if (
+                sensitive_route
+                or is_body_root
+                or any(str(part).lower() in _SENSITIVE_FIELDS for part in loc)
+            ):
+                err = {k: ("[REDACTED]" if k == "input" else v) for k, v in err.items()}
+            elif isinstance(err.get("input"), dict):
+                err = {
+                    **err,
+                    "input": {
+                        k: ("[REDACTED]" if str(k).lower() in _SENSITIVE_FIELDS else v)
+                        for k, v in err["input"].items()
+                    },
+                }
+        out.append(err)
+    return out
+
+
 @app.exception_handler(RequestValidationError)
-async def validation_error(_request, exc: RequestValidationError):
-    errs = _scrub_surrogates(jsonable_encoder(_scrub_surrogates(exc.errors())))
+async def validation_error(request, exc: RequestValidationError):
+    errs = _redact_validation_errors(
+        _scrub_surrogates(jsonable_encoder(_scrub_surrogates(exc.errors()))),
+        path=str(request.url.path),
+    )
     if any(isinstance(e, dict) and e.get("type") == "string_unicode" for e in errs):
         return JSONResponse({"detail": "invalid unicode surrogate in request body"}, status_code=400)
     return JSONResponse({"detail": errs}, status_code=422)
@@ -262,6 +297,12 @@ async def upstream_error(_request, exc: Upstream):
 @app.get("/healthz")
 def healthz() -> dict:
     return {"ok": True}
+
+
+@app.get("/api/auth/config")
+def auth_config() -> dict:
+    """Public auth mode hint for the SPA sign-in screen (contains zero secrets)."""
+    return {"mode": auth().mode}
 
 
 async def _space_for(space_id: str, me: str) -> dict:
@@ -287,6 +328,7 @@ async def me(user: str = Depends(current_user)) -> dict:
         "display_name": p["display_name"],
         "is_compliance": bool(p.get("is_compliance", False)),
         "roles": p.get("roles", []),
+        "auth_mode": auth().mode,
     }
 
 
@@ -301,8 +343,48 @@ async def inbox(user: str = Depends(current_user)) -> dict:
 
 
 @app.get("/api/spaces")
-async def spaces(user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/spaces", params={"principal_id": user})
+async def spaces(include_archived: bool = False, user: str = Depends(current_user)) -> list[dict]:
+    params: dict[str, Any] = {"principal_id": user}
+    if include_archived:
+        params["include_archived"] = "true"
+    return await svc.core("GET", "/v1/spaces", params=params)
+
+
+class PersonalSessionIn(BaseModel):
+    name: str = Field(default="New session", min_length=1, max_length=120)
+
+
+@app.post("/api/personal/sessions", status_code=201)
+async def new_personal_session(body: PersonalSessionIn, user: str = Depends(current_user)) -> dict:
+    """Create a new owner-only personal workspace session (appears under Working/Idle in sidebar)."""
+    title = body.name.strip() or "New session"
+    return await svc.core(
+        "POST",
+        "/v1/spaces",
+        json={
+            "kind": "personal",
+            "name": title,
+            "created_by": user,
+            "members": [],
+        },
+    )
+
+
+class SpacePatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    archived: bool | None = None
+
+
+@app.patch("/api/spaces/{space_id}")
+async def patch_space(space_id: str, body: SpacePatchIn, user: str = Depends(current_user)) -> dict:
+    """Rename or archive a personal workspace session (owner-only in core)."""
+    await _space_for(space_id, user)
+    payload: dict[str, Any] = {"actor": user}
+    if body.name is not None:
+        payload["name"] = body.name
+    if body.archived is not None:
+        payload["archived"] = body.archived
+    return await svc.core("PATCH", f"/v1/spaces/{space_id}", json=payload)
 
 
 class CheckInvite(BaseModel):
@@ -441,12 +523,19 @@ async def live(ws: WebSocket, space_id: str) -> None:
         await ws.close(code=4403)
         return
     try:
-        user = ws_user(ws)
+        user, ws_subproto, ws_token_exp = await ws_user(ws)
         await _space_for(space_id, user)
-    except HTTPException:
-        await ws.close(code=4404)
+    except HTTPException as exc:
+        # M4: Accept with non-sensitive subprotocol (`conclave-v1` only, NEVER echoing `conclave-bearer.<jwt>`)
+        # before closing so browsers receive exact 4401/4403/4404 close codes instead of opaque 1006!
+        raw_proto = ws.headers.get("sec-websocket-protocol") or ""
+        parts = [p.strip() for p in raw_proto.split(",") if p.strip()]
+        chosen = "conclave-v1" if "conclave-v1" in parts else None
+        await ws.accept(subprotocol=chosen)
+        code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
+        await ws.close(code=code)
         return
-    await ws.accept()
+    await ws.accept(subprotocol=ws_subproto)
     seen: dict[str, int] = {}
     approvals: set[str] = set()
     files_sig: tuple[str, ...] = ()
@@ -483,6 +572,14 @@ async def live(ws: WebSocket, space_id: str) -> None:
 
     async def sync_snapshot(*, force_files: bool = False, initial: bool = False) -> bool:
         nonlocal approvals, files_sig, memories_sig
+        # B2: Match HTTP JWT expiry leeway (`entra_clock_skew`) so WS never closes 4401 while /api/me still returns 200!
+        if ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew:
+            stop_flag.set()
+            try:
+                await ws.close(code=4401)
+            except RuntimeError:
+                pass
+            return False
         try:
             msgs = await svc.core(
                 "GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}
@@ -535,6 +632,13 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 try:
                     async for ev in svc.core_sse(f"/v1/spaces/{space_id}/live-stream", params={"viewer": user}):
                         if stop_flag.is_set():
+                            return
+                        if ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew:
+                            stop_flag.set()
+                            try:
+                                await ws.close(code=4401)
+                            except RuntimeError:
+                                pass
                             return
                         await initial_sent.wait()
                         if stop_flag.is_set():
@@ -1737,6 +1841,37 @@ async def get_platform_config_history(user: str = Depends(current_user)) -> list
 @app.post("/api/config/platform")
 async def update_platform_config(body: dict, user: str = Depends(current_user)) -> dict:
     return await svc.core("POST", "/v1/config/platform", json={**body, "actor": user})
+
+
+class ProviderSecretBody(BaseModel):
+    api_key: str = Field(min_length=8, max_length=512)
+    reason: str = Field(default="Updated provider API key", min_length=3, max_length=500)
+
+
+@app.get("/api/admin/provider-secrets")
+async def get_provider_secrets(user: str = Depends(current_user)) -> dict:
+    """Return masked status of configured LLM provider API keys (platform_admin only; NEVER plaintext)."""
+    return await svc.core("GET", "/v1/config/provider-secrets", params={"actor": user})
+
+
+@app.put("/api/admin/provider-secrets/{provider}")
+async def set_provider_secret(
+    provider: str, body: ProviderSecretBody, user: str = Depends(current_user)
+) -> dict:
+    if provider != "openrouter":
+        raise HTTPException(400, f"unsupported provider {provider!r}")
+    return await svc.core(
+        "PUT",
+        f"/v1/config/provider-secrets/{provider}",
+        json={"actor": user, "api_key": body.api_key, "reason": body.reason},
+    )
+
+
+@app.delete("/api/admin/provider-secrets/{provider}")
+async def clear_provider_secret(provider: str, user: str = Depends(current_user)) -> dict:
+    if provider != "openrouter":
+        raise HTTPException(400, f"unsupported provider {provider!r}")
+    return await svc.core("DELETE", f"/v1/config/provider-secrets/{provider}", params={"actor": user})
 
 
 @app.get("/api/connectors")

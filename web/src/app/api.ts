@@ -8,6 +8,12 @@ export type Space = {
   current_epoch: number;
   division_id?: string | null;
   member: boolean;
+  active_tasks?: number;
+  pending_approvals?: number;
+  last_activity_at?: string | null;
+  last_agent_at?: string | null;
+  activity_state?: "working" | "needs_input" | "idle";
+  archived_at?: string | null;
 };
 export type RoleGrant = {
   role: "platform_admin" | "division_admin" | "compliance_admin";
@@ -18,6 +24,14 @@ export type Person = {
   display_name: string;
   is_compliance?: boolean;
   roles?: RoleGrant[];
+  auth_mode?: "dev" | "alb" | "entra";
+};
+export type ProviderSecretStatus = {
+  configured: boolean;
+  source: "stored" | "env" | "none";
+  hint: string;
+  updated_by?: string | null;
+  updated_at?: string | null;
 };
 export type Division = {
   division_id: string;
@@ -31,6 +45,7 @@ export type Division = {
 };
 export type PlatformConfig = {
   version: number;
+  model_provider?: "" | "scripted" | "bedrock" | "openrouter";
   lead_model: string;
   specialist_model: string;
   default_label_mode: "per_person" | "strict";
@@ -624,9 +639,261 @@ export type DiffResult = {
 };
 
 const KEY = "conclave.user";
+const BEARER_KEY = "conclave.bearer";
 export const signedInAs = () => localStorage.getItem(KEY);
-export const signInAs = (who: string | null) =>
-  who ? localStorage.setItem(KEY, who) : localStorage.removeItem(KEY);
+export const signInAs = (who: string | null) => {
+  clearClientCaches();
+  if (who) localStorage.setItem(KEY, who);
+  else localStorage.removeItem(KEY);
+};
+export const bearerToken = () => {
+  try {
+    return sessionStorage.getItem(BEARER_KEY);
+  } catch {
+    return null;
+  }
+};
+export const setBearerToken = (tok: string | null) => {
+  clearClientCaches();
+  try {
+    const clean = tok?.trim() || null;
+    if (clean) sessionStorage.setItem(BEARER_KEY, clean);
+    else sessionStorage.removeItem(BEARER_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+};
+export function getCacheEpoch(): number {
+  return cacheEpoch;
+}
+
+// ---- In-memory SWR cache & dwell-prefetch store (strictly scoped to signed-in principal & cacheEpoch) ----
+export type SpaceCacheEntry = {
+  space?: SpaceDetail;
+  messages?: Message[];
+  files?: Artifact[];
+  memories?: RoomMemory[];
+  bindings?: ChannelBinding[];
+  skills?: Skill[];
+  fetchedAt: number;
+};
+
+export type AdminCacheEntry = {
+  policies: ApprovalPolicy[];
+  playbooks: Playbook[];
+  schedules: ScheduleStatus[];
+  divisions: Division[];
+  platform?: PlatformConfig;
+  connectors: ConnectorConfig[];
+  bindings: ChannelBinding[];
+  adminDivSpaces: Space[];
+  secrets?: Record<string, ProviderSecretStatus>;
+  fetchedAt: number;
+};
+
+const MAX_SPACE_CACHE = 32;
+const PREFETCH_FRESH_MS = 12_000;
+let cacheEpoch = 0;
+let cacheOwner: string | null = null;
+const spaceCache = new Map<string, SpaceCacheEntry>();
+const inflightPrefetch = new Map<string, Promise<void>>();
+let inboxCache: { data: InboxData; fetchedAt: number } | undefined;
+let skillsCache: { data: Skill[]; fetchedAt: number } | undefined;
+let complianceCache:
+  | { crossings: WallCrossing[]; releases: ReleaseRequest[]; fetchedAt: number }
+  | undefined;
+let adminCache: AdminCacheEntry | undefined;
+
+export function clearClientCaches(): void {
+  cacheEpoch++;
+  cacheOwner = null;
+  spaceCache.clear();
+  inflightPrefetch.clear();
+  inboxCache = undefined;
+  skillsCache = undefined;
+  complianceCache = undefined;
+  adminCache = undefined;
+}
+
+export function setCacheOwner(principalId: string | null): void {
+  if (cacheOwner !== principalId) {
+    clearClientCaches();
+    cacheOwner = principalId;
+  }
+}
+
+export function getCachedSpace(spaceId: string): SpaceCacheEntry | undefined {
+  return spaceCache.get(spaceId);
+}
+
+export function setCachedSpace(
+  spaceId: string,
+  patch: Partial<SpaceCacheEntry>,
+  expectedEpoch?: number,
+): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return;
+  const prev = spaceCache.get(spaceId);
+  if (prev) spaceCache.delete(spaceId); // refresh LRU order
+  else if (spaceCache.size >= MAX_SPACE_CACHE) {
+    const oldest = spaceCache.keys().next().value;
+    if (oldest) spaceCache.delete(oldest);
+  }
+  spaceCache.set(spaceId, {
+    ...(prev ?? { fetchedAt: 0 }),
+    ...patch,
+    fetchedAt: Date.now(),
+  });
+}
+
+export function invalidateSpaceCache(spaceId: string): void {
+  spaceCache.delete(spaceId);
+}
+
+export function getCachedInbox(): InboxData | undefined {
+  return inboxCache?.data;
+}
+
+export function setCachedInbox(data: InboxData, expectedEpoch?: number): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return;
+  inboxCache = { data, fetchedAt: Date.now() };
+}
+
+export function getCachedSkills(): Skill[] | undefined {
+  return skillsCache?.data;
+}
+
+export function setCachedSkills(data: Skill[], expectedEpoch?: number): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return;
+  skillsCache = { data, fetchedAt: Date.now() };
+}
+
+export function getCachedCompliance():
+  | { crossings: WallCrossing[]; releases: ReleaseRequest[] }
+  | undefined {
+  return complianceCache
+    ? { crossings: complianceCache.crossings, releases: complianceCache.releases }
+    : undefined;
+}
+
+export function setCachedCompliance(
+  crossings: WallCrossing[],
+  releases: ReleaseRequest[],
+  expectedEpoch?: number,
+): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return;
+  complianceCache = { crossings, releases, fetchedAt: Date.now() };
+}
+
+export function getCachedAdmin(): AdminCacheEntry | undefined {
+  return adminCache;
+}
+
+export function setCachedAdmin(
+  entry: Omit<AdminCacheEntry, "fetchedAt">,
+  expectedEpoch?: number,
+): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return;
+  adminCache = { ...entry, fetchedAt: Date.now() };
+}
+
+export function prefetchSpace(spaceId: string): void {
+  if (!spaceId) return;
+  const existing = spaceCache.get(spaceId);
+  if (
+    existing?.space &&
+    existing?.messages &&
+    Date.now() - existing.fetchedAt < PREFETCH_FRESH_MS
+  ) {
+    return;
+  }
+  const key = `space:${spaceId}`;
+  if (inflightPrefetch.has(key)) return;
+  const ep = cacheEpoch;
+  const job = Promise.allSettled([
+    api.space(spaceId).then((s) => setCachedSpace(spaceId, { space: s }, ep)),
+    api.messages(spaceId).then((m) => setCachedSpace(spaceId, { messages: m }, ep)),
+    api.artifacts(spaceId).then((f) => setCachedSpace(spaceId, { files: f }, ep)),
+    api.memories(spaceId).then((mem) => setCachedSpace(spaceId, { memories: mem }, ep)),
+  ]).then(() => undefined);
+  inflightPrefetch.set(key, job);
+  void job.finally(() => {
+    if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key);
+  });
+}
+
+export function prefetchInbox(): void {
+  if (inboxCache && Date.now() - inboxCache.fetchedAt < PREFETCH_FRESH_MS) return;
+  const key = "view:inbox";
+  if (inflightPrefetch.has(key)) return;
+  const ep = cacheEpoch;
+  const job = api
+    .inbox()
+    .then((d) => setCachedInbox(d, ep))
+    .catch(() => undefined);
+  inflightPrefetch.set(key, job);
+  void job.finally(() => {
+    if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key);
+  });
+}
+
+export function prefetchSkills(): void {
+  if (skillsCache && Date.now() - skillsCache.fetchedAt < PREFETCH_FRESH_MS) return;
+  const key = "view:skills";
+  if (inflightPrefetch.has(key)) return;
+  const ep = cacheEpoch;
+  const job = api
+    .skills(undefined, true)
+    .then((d) => setCachedSkills(d, ep))
+    .catch(() => undefined);
+  inflightPrefetch.set(key, job);
+  void job.finally(() => {
+    if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key);
+  });
+}
+
+export function prefetchCompliance(): void {
+  if (complianceCache && Date.now() - complianceCache.fetchedAt < PREFETCH_FRESH_MS)
+    return;
+  const key = "view:compliance";
+  if (inflightPrefetch.has(key)) return;
+  const ep = cacheEpoch;
+  const job = Promise.all([api.wallCrossings(), api.releases()])
+    .then(([wc, rel]) => setCachedCompliance(wc, rel, ep))
+    .catch(() => undefined);
+  inflightPrefetch.set(key, job);
+  void job.finally(() => {
+    if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key);
+  });
+}
+
+export function prefetchAdmin(canPlat: boolean, isPlatform: boolean): void {
+  if (adminCache && Date.now() - adminCache.fetchedAt < PREFETCH_FRESH_MS) return;
+  const key = "view:admin";
+  if (inflightPrefetch.has(key)) return;
+  const ep = cacheEpoch;
+  const job = Promise.all([
+    api.approvalPolicies().catch(() => []),
+    api.playbooks().catch(() => []),
+    api.schedules().catch(() => []),
+    api.divisions().catch(() => []),
+    canPlat ? api.platformConfig().catch(() => undefined) : Promise.resolve(undefined),
+    canPlat ? api.connectors().catch(() => []) : Promise.resolve([]),
+    api.channelBindings().catch(() => []),
+    api.adminDivisionSpaces().catch(() => []),
+    isPlatform ? api.providerSecrets().catch(() => undefined) : Promise.resolve(undefined),
+  ])
+    .then(([policies, playbooks, schedules, divisions, platform, connectors, bindings, adminDivSpaces, secrets]) =>
+      setCachedAdmin(
+        { policies, playbooks, schedules, divisions, platform, connectors, bindings, adminDivSpaces, secrets },
+        ep,
+      ),
+    )
+    .catch(() => undefined);
+  inflightPrefetch.set(key, job);
+  void job.finally(() => {
+    if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key);
+  });
+}
 
 export class ApiError extends Error {
   status: number;
@@ -638,14 +905,24 @@ export class ApiError extends Error {
   }
 }
 
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const tok = bearerToken();
+  if (tok) {
+    headers["Authorization"] = `Bearer ${tok}`;
+    return headers;
+  }
+  const who = signedInAs();
+  if (who) headers["X-Conclave-User"] = who;
+  return headers;
+}
+
 async function req<T>(
   method: string,
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const headers: Record<string, string> = {};
-  const who = signedInAs();
-  if (who) headers["X-Conclave-User"] = who;
+  const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const r = await fetch(path, {
     method,
@@ -671,11 +948,20 @@ async function req<T>(
 }
 
 export const api = {
+  authConfig: () => req<{ mode: "dev" | "alb" | "entra" }>("GET", "/api/auth/config"),
   me: () => req<Person>("GET", "/api/me"),
   people: (q = "") =>
     req<Person[]>("GET", `/api/people?q=${encodeURIComponent(q)}`),
   inbox: () => req<InboxData>("GET", "/api/inbox"),
-  spaces: () => req<Space[]>("GET", "/api/spaces"),
+  spaces: (includeArchived = false) =>
+    req<Space[]>(
+      "GET",
+      `/api/spaces${includeArchived ? "?include_archived=true" : ""}`,
+    ),
+  newPersonalSession: (name = "New session") =>
+    req<Space>("POST", "/api/personal/sessions", { name }),
+  updateSpace: (id: string, patch: { name?: string; archived?: boolean }) =>
+    req<Space>("PATCH", `/api/spaces/${encodeURIComponent(id)}`, patch),
   space: (id: string) => req<SpaceDetail>("GET", `/api/spaces/${id}`),
   checkInvite: (
     candidate: string,
@@ -732,9 +1018,7 @@ export const api = {
     fd.append("file", file, file.name);
     fd.append("post_message", String(opts?.postMessage ?? true));
     if (opts?.caption) fd.append("caption", opts.caption);
-    const headers: Record<string, string> = {};
-    const who = signedInAs();
-    if (who) headers["X-Conclave-User"] = who;
+    const headers = authHeaders();
     const r = await fetch(`/api/spaces/${spaceId}/files`, {
       method: "POST",
       headers,
@@ -840,6 +1124,19 @@ export const api = {
   platformConfig: () => req<PlatformConfig>("GET", "/api/config/platform"),
   updatePlatformConfig: (body: Record<string, any>) =>
     req<PlatformConfig>("POST", "/api/config/platform", body),
+  providerSecrets: () =>
+    req<Record<string, ProviderSecretStatus>>("GET", "/api/admin/provider-secrets"),
+  setProviderSecret: (
+    provider: "openrouter",
+    api_key: string,
+    reason = "Updated OpenRouter API key",
+  ) =>
+    req<ProviderSecretStatus>("PUT", `/api/admin/provider-secrets/${provider}`, {
+      api_key,
+      reason,
+    }),
+  deleteProviderSecret: (provider: "openrouter") =>
+    req<ProviderSecretStatus>("DELETE", `/api/admin/provider-secrets/${provider}`),
   connectors: () => req<ConnectorConfig[]>("GET", "/api/connectors"),
   saveConnector: (body: Record<string, any>) =>
     req<ConnectorConfig>("POST", "/api/connectors", body),
@@ -1006,9 +1303,7 @@ export const api = {
   async artifactBytes(
     artifactId: string,
   ): Promise<{ bytes: ArrayBuffer; contentType: string }> {
-    const headers: Record<string, string> = {};
-    const who = signedInAs();
-    if (who) headers["X-Conclave-User"] = who;
+    const headers = authHeaders();
     const r = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/content`, {
       headers,
     });
@@ -1032,9 +1327,7 @@ export const api = {
     fd.append("file", file, filename);
     fd.append("note", note);
     fd.append("post_message", String(postMessage));
-    const headers: Record<string, string> = {};
-    const who = signedInAs();
-    if (who) headers["X-Conclave-User"] = who;
+    const headers = authHeaders();
     const r = await fetch(
       `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/versions`,
       { method: "POST", headers, body: fd },
@@ -1089,9 +1382,7 @@ export const api = {
       body,
     ),
   async download(a: { artifact_id: string; name: string }) {
-    const headers: Record<string, string> = {};
-    const who = signedInAs();
-    if (who) headers["X-Conclave-User"] = who;
+    const headers = authHeaders();
     const r = await fetch(`/api/artifacts/${a.artifact_id}`, { headers });
     if (!r.ok) throw new ApiError(r.status, "You can't open this file.");
     const url = URL.createObjectURL(await r.blob());
@@ -1113,10 +1404,12 @@ export type LiveUpdate = {
   typing?: PresenceViewer[];
   stream?: StreamEvent;
   reconnected?: boolean;
+  closedCode?: number;
 };
 
 export type LiveHandle = {
   close: () => void;
+  reconnect: () => void;
   sendTyping: (typing: boolean) => void;
 };
 
@@ -1130,25 +1423,43 @@ export function live(
   let retry: number | undefined;
   let openedOnce = false;
   const open = () => {
+    window.clearTimeout(retry);
+    retry = undefined;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const who = signedInAs();
-    ws = new WebSocket(
-      `${proto}://${location.host}/api/spaces/${spaceId}/live${who ? `?as=${encodeURIComponent(who)}` : ""}`,
-    );
-    ws.onopen = () => {
+    const tok = bearerToken();
+    const sock = tok
+      ? new WebSocket(
+          `${proto}://${location.host}/api/spaces/${spaceId}/live`,
+          ["conclave-v1", `conclave-bearer.${tok}`],
+        )
+      : (() => {
+          const who = signedInAs();
+          return new WebSocket(
+            `${proto}://${location.host}/api/spaces/${spaceId}/live${who ? `?as=${encodeURIComponent(who)}` : ""}`,
+          );
+        })();
+    ws = sock;
+    sock.onopen = () => {
+      if (ws !== sock) return;
       if (openedOnce) onUpdate({ reconnected: true });
       openedOnce = true;
     };
-    ws.onmessage = (e) => {
+    sock.onmessage = (e) => {
+      if (ws !== sock) return;
       try {
         onUpdate(JSON.parse(e.data));
       } catch {
         /* ignore malformed ws frame */
       }
     };
-    ws.onclose = (e) => {
-      if (!stopped && e.code !== 4404 && e.code !== 4403)
-        retry = window.setTimeout(open, 2000);
+    sock.onclose = (e) => {
+      if (ws !== sock) return;
+      if (e.code === 4401 || e.code === 4403 || e.code === 4404) {
+        if (e.code !== 4401) invalidateSpaceCache(spaceId);
+        if (!stopped) onUpdate({ closedCode: e.code });
+        return;
+      }
+      if (!stopped) retry = window.setTimeout(open, 2000);
     };
   };
   open();
@@ -1157,6 +1468,18 @@ export function live(
       stopped = true;
       window.clearTimeout(retry);
       ws?.close();
+    },
+    reconnect: () => {
+      if (stopped) return;
+      window.clearTimeout(retry);
+      const prev = ws;
+      ws = undefined;
+      try {
+        prev?.close();
+      } catch {
+        /* ignore */
+      }
+      open();
     },
     sendTyping: (typing: boolean) => {
       if (ws && ws.readyState === WebSocket.OPEN) {

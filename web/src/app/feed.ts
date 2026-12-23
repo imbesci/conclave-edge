@@ -19,8 +19,9 @@ import {
   type SourceCitation,
   type StreamDraft,
 } from "./api";
+import { parseChartSpec } from "./chart-spec";
 import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
-import { InlineChartComponent, parseChartSpec } from "./inline-chart";
+import { InlineChartComponent } from "./inline-chart";
 import { MarkdownComponent } from "./markdown";
 import {
   AvatarComponent,
@@ -285,8 +286,14 @@ export class TaskCardComponent {
       </div>
       @for (ch of inlineCharts(); track ch.artifact.artifact_id) {
         <div style="margin: 10px 0">
-          <conclave-chart [spec]="ch.spec" [compact]="true" [showExpand]="true"
-            (expand)="openArtifact.emit(ch.artifact.artifact_id)" />
+          @defer (on immediate) {
+            <conclave-chart [spec]="ch.spec" [compact]="true" [showExpand]="true"
+              (expand)="openArtifact.emit(ch.artifact.artifact_id)" />
+          } @loading (after 60ms; minimum 120ms) {
+            <div class="skel-card" aria-hidden="true"><span class="skel" style="height: 140px; width: 100%"></span></div>
+          } @error {
+            <div class="alert-box">Couldn't load interactive chart module. Reload the page to retry.</div>
+          }
         </div>
       }
       @for (img of inlineImages(); track img.artifact_id) {

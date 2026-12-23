@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, input, output, signal } from "@angular/core";
 
-import { api, type Approval, type InboxData } from "./api";
+import { api, getCachedInbox, getCacheEpoch, setCachedInbox, type Approval, type InboxData } from "./api";
 import { CitationDrawerComponent, type CitationTarget } from "./citation-drawer";
 import { DiffDrawerComponent, type DiffRequest } from "./diff-drawer";
 import { LineageModalComponent } from "./lineage-modal";
@@ -27,6 +27,13 @@ import { IconComponent, dateTime, time } from "./ui";
       }
 
       <h2 class="inbox-sh">Needs you</h2>
+      @if (!data()) {
+        <div class="skel-card" aria-hidden="true">
+          <span class="skel" style="height: 11px; width: 32%"></span>
+          <span class="skel" style="height: 15px; width: 68%"></span>
+          <span class="skel" style="height: 12px; width: 85%"></span>
+        </div>
+      } @else {
       @for (a of data()?.approvals ?? []; track a.approval_id) {
         <article class="card warn">
           <div class="lbl">
@@ -62,8 +69,15 @@ import { IconComponent, dateTime, time } from "./ui";
       } @empty {
         <div class="card empty">Nothing waiting on your approval.</div>
       }
+      }
 
       <h2 class="inbox-sh">Material brief changes</h2>
+      @if (!data()) {
+        <div class="skel-card" aria-hidden="true">
+          <span class="skel" style="height: 12px; width: 42%"></span>
+          <span class="skel" style="height: 13px; width: 78%"></span>
+        </div>
+      } @else {
       @for (al of data()?.alerts ?? []; track al.run_id) {
         <article class="card" style="display: flex; flex-direction: column; gap: 8px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
@@ -91,8 +105,18 @@ import { IconComponent, dateTime, time } from "./ui";
       } @empty {
         <div class="card empty">No material changes from scheduled briefs in the last 72 hours.</div>
       }
+      }
 
       <h2 class="inbox-sh">Finished</h2>
+      @if (!data()) {
+        @for (_ of [1, 2]; track _) {
+          <div class="skel-card" aria-hidden="true">
+            <span class="skel" style="height: 11px; width: 28%"></span>
+            <span class="skel" style="height: 14px; width: 55%"></span>
+            <span class="skel" style="height: 12px; width: 90%"></span>
+          </div>
+        }
+      } @else {
       @for (f of data()?.finished ?? []; track f.message_id) {
         <button class="card inbox-card" type="button" (click)="openSpace.emit(f.space_id)">
           <div class="lbl">{{ f.space_name }} · {{ when(f.created_at) }}</div>
@@ -102,8 +126,15 @@ import { IconComponent, dateTime, time } from "./ui";
       } @empty {
         <div class="card empty">Finished agent tasks appear here.</div>
       }
+      }
 
       <h2 class="inbox-sh">Mentions</h2>
+      @if (!data()) {
+        <div class="skel-card" aria-hidden="true">
+          <span class="skel" style="height: 11px; width: 34%"></span>
+          <span class="skel" style="height: 13px; width: 72%"></span>
+        </div>
+      } @else {
       @for (m of data()?.mentions ?? []; track m.message_id) {
         <button class="card inbox-card" type="button" (click)="openSpace.emit(m.space_id)">
           <div class="lbl">{{ m.space_name }} · {{ when(m.created_at) }}</div>
@@ -113,6 +144,7 @@ import { IconComponent, dateTime, time } from "./ui";
         </button>
       } @empty {
         <div class="card empty">No recent mentions.</div>
+      }
       }
     </div>
 
@@ -167,7 +199,7 @@ export class InboxViewComponent {
   readonly displayName = input.required<string>();
   readonly openSpace = output<string>();
 
-  protected readonly data = signal<InboxData | undefined>(undefined);
+  protected readonly data = signal<InboxData | undefined>(getCachedInbox());
   protected readonly busy = signal<string | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly previewing = signal<Approval | undefined>(undefined);
@@ -202,9 +234,13 @@ export class InboxViewComponent {
       let stop = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const tick = async () => {
+        const ep = getCacheEpoch();
         try {
           const d = await api.inbox();
-          if (!stop) this.data.set(d);
+          if (!stop && ep === getCacheEpoch()) {
+            this.data.set(d);
+            setCachedInbox(d, ep);
+          }
         } catch {
           /* retry next tick */
         }
@@ -221,9 +257,14 @@ export class InboxViewComponent {
   protected async decide(a: Approval, allow: boolean, closeModal = false) {
     this.busy.set(a.approval_id);
     this.error.set(undefined);
+    const ep = getCacheEpoch();
     try {
       await api.decide(a.approval_id, allow);
-      this.data.set(await api.inbox());
+      const fresh = await api.inbox();
+      if (ep === getCacheEpoch()) {
+        this.data.set(fresh);
+        setCachedInbox(fresh, ep);
+      }
       if (closeModal) this.previewing.set(undefined);
     } catch (err) {
       this.error.set((err as Error).message);

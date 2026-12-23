@@ -9,8 +9,33 @@ aws:
 host: conclave.example.com
 certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
 
-# The ALB signs people in with the firm's OIDC identity provider and forwards a signed x-amzn-oidc-data header.
+# Edge authentication mode: "alb" (default, AWS ALB OIDC) or "entra" (Microsoft Entra ID JWT + ACG groups).
+authMode: alb
+
+# Microsoft Entra ID authentication (CONCLAVE_EDGE_AUTH=entra).
+# Validates RS256/384/512 JWTs from Authorization: Bearer or reverse-proxy OIDC headers, maps ACG groups
+# (direct names and/or Entra GUID map + Microsoft Graph overage fallback), and syncs atomically into core.
+entra:
+  tenantId: ""
+  audience: ""                           # Application (client) ID or api://<client-id> (comma-separated allowed)
+  jwksUrl: ""                            # Optional override (defaults to login.microsoftonline.com/<tenantId>/discovery/v2.0/keys)
+  issuers: ""                            # Optional comma-separated issuer override
+  tokenHeaders: "authorization,x-ms-token-aad-id-token,x-forwarded-access-token"
+  graphTokenHeader: "x-ms-token-aad-access-token"
+  graphUrl: "https://graph.microsoft.com/v1.0/me/transitiveMemberOf?$select=id&$top=999"
+  principalClaim: preferred_username
+  emailDomain: ""
+  groupMapJson: ""                       # Optional JSON map: {"<entra-group-guid>": "<conclave-acg-group>"}
+  acgPrefix: ""                          # Optional ACG group prefix filter (e.g. "ACG-")
+  barrierGroupsJson: ""                  # Optional JSON map: {"<group>": "public"|"private"}
+  roleMapJson: ""                        # Optional JSON map: {"Entra.Role": "platform_admin"|"compliance_admin"|"division_admin:<id>"}
+  syncRoles: false
+  allowUnknownGroups: false
+  syncCacheTtlSeconds: 60
+
+# Optional AWS ALB OIDC mode (used when authMode=alb).
 oidc:
+  ingressEnabled: false
   issuer: https://login.example.com
   authorizationEndpoint: https://login.example.com/oauth2/authorize
   tokenEndpoint: https://login.example.com/oauth2/token

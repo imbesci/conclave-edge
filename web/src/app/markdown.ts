@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 
 import type { ChartSpec } from "./api";
-import { InlineChartComponent, parseChartSpec } from "./inline-chart";
+import { parseChartSpec } from "./chart-spec";
+import { InlineChartComponent } from "./inline-chart";
 import { MermaidDiagramComponent } from "./mermaid-diagram";
 
 type InlineToken =
@@ -286,12 +287,24 @@ export class InlineMarkdownComponent {
           }
           @case ("chart") {
             <div style="margin: 10px 0">
-              <conclave-chart [spec]="b.spec" [compact]="true" />
+              @defer (on immediate) {
+                <conclave-chart [spec]="b.spec" [compact]="true" />
+              } @loading (after 60ms; minimum 120ms) {
+                <div class="skel-card" aria-hidden="true"><span class="skel" style="height: 140px; width: 100%"></span></div>
+              } @error {
+                <div class="alert-box">Couldn't load interactive chart module. Reload the page to retry.</div>
+              }
             </div>
           }
           @case ("mermaid") {
             <div style="margin: 10px 0">
-              <conclave-mermaid [code]="b.code" />
+              @defer (on immediate) {
+                <conclave-mermaid [code]="b.code" />
+              } @loading (after 60ms; minimum 120ms) {
+                <div class="skel-card" aria-hidden="true"><span class="skel" style="height: 120px; width: 100%"></span></div>
+              } @error {
+                <pre class="md-code-block"><code>{{ b.code }}</code></pre>
+              }
             </div>
           }
           @case ("code") {
