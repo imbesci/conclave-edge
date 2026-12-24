@@ -70,17 +70,6 @@ export function SpaceShareDrawer({
     }
   }, [targetId, destinations]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const targetSpace = destinations.find((d) => d.space_id === targetId);
 
   const handleShare = async (e: React.FormEvent) => {
@@ -206,8 +195,8 @@ export function SpaceShareDrawer({
                     setSharedToName(null);
                   }}
                 />
-                <span style={{ fontWeight: 500, flex: 1 }}>{s.name}</span>
-                <span className="lbl">{s.kind}</span>
+                <span className="truncate" style={{ fontWeight: 500, flex: 1, minWidth: 0 }}>{s.name}</span>
+                <span className="lbl shrink-0">{s.kind}</span>
               </label>
             ))}
           </div>

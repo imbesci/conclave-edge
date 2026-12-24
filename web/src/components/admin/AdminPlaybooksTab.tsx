@@ -210,7 +210,9 @@ export function AdminPlaybooksTab({
         schedule_cron: form.schedule_cron.trim() || null,
         schedule_timezone: form.schedule_timezone.trim() || "UTC",
         schedule_enabled: Boolean(form.schedule_cron.trim()) && form.schedule_enabled,
-        diff_threshold_pct: Number(form.diff_threshold_pct) || 5,
+        diff_threshold_pct: Number.isFinite(Number(form.diff_threshold_pct))
+          ? Number(form.diff_threshold_pct)
+          : 5,
       });
       const msg = editing
         ? `Playbook saved (v${editing.version + 1})`

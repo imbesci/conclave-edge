@@ -1462,7 +1462,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             "--headless=new",
             "--no-sandbox",
             "--disable-gpu",
-            "--window-size=1280,820",
+            "--window-size=1480,860",
             f"--remote-debugging-port={cdp_port}",
             f"--user-data-dir={user_dir}",
             edge_srv.url,

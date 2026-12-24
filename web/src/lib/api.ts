@@ -1120,16 +1120,16 @@ export function prefetchAdmin(canPlat: boolean, isPlatform: boolean): void {
   if (inflightPrefetch.has(key)) return;
   const ep = cacheEpoch;
   const job = Promise.all([
-    api.approvalPolicies().catch(() => []),
-    api.playbooks().catch(() => []),
-    api.schedules().catch(() => []),
-    api.divisions().catch(() => []),
-    canPlat ? api.platformConfig().catch(() => undefined) : Promise.resolve(undefined),
-    canPlat ? api.platformConfigHistory().catch(() => []) : Promise.resolve([]),
-    canPlat ? api.connectors().catch(() => []) : Promise.resolve([]),
-    api.channelBindings().catch(() => []),
-    api.adminDivisionSpaces().catch(() => []),
-    isPlatform ? api.providerSecrets().catch(() => undefined) : Promise.resolve(undefined),
+    api.approvalPolicies(),
+    api.playbooks(),
+    api.schedules(),
+    api.divisions(),
+    canPlat ? api.platformConfig() : Promise.resolve(undefined),
+    canPlat ? api.platformConfigHistory() : Promise.resolve([]),
+    canPlat ? api.connectors() : Promise.resolve([]),
+    api.channelBindings(),
+    api.adminDivisionSpaces(),
+    isPlatform ? api.providerSecrets() : Promise.resolve(undefined),
   ])
     .then(([policies, playbooks, schedules, divisions, platform, platformHistory, connectors, bindings, adminDivSpaces, secrets]) =>
       setCachedAdmin(

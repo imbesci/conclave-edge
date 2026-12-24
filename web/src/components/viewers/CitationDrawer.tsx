@@ -174,8 +174,8 @@ export function CitationDrawer({
         </button>
       </div>
 
-      <div className="lbl" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-        <span>{target.label || sourceLabel(activeSource)}</span>
+      <div className="lbl" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{target.label || sourceLabel(activeSource)}</span>
         {target.artifactId && onOpenArtifact && (
           <button
             className="link-btn"
@@ -232,7 +232,7 @@ export function CitationDrawer({
                   {citation.server}:{citation.object_ref}
                 </span>
               </div>
-              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6 }}>{citation.title}</div>
+              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6, overflowWrap: "anywhere" }}>{citation.title}</div>
               <div className="lbl" style={{ marginTop: 2 }}>
                 Read at {dateTime(citation.read_at)}
               </div>
@@ -349,8 +349,8 @@ export function CitationDrawer({
                     </div>
                     <div className="chips">
                       {sandboxInputs.map((inp) => (
-                        <span key={inp} className="chip" style={{ cursor: "default" }}>
-                          {inp}
+                        <span key={inp} className="chip" title={inp} style={{ cursor: "default" }}>
+                          <span>{inp}</span>
                         </span>
                       ))}
                     </div>
@@ -401,10 +401,11 @@ export function CitationDrawer({
                     <button
                       key={art.artifact_id}
                       className="chip"
+                      title={art.name}
                       type="button"
                       onClick={() => void api.download(art).catch(() => undefined)}
                     >
-                      ↓ {art.name}
+                      <span>↓ {art.name}</span>
                     </button>
                   ))}
                 </div>

@@ -336,10 +336,11 @@ export function SpaceAside({
                       gap: 6,
                     }}
                   >
-                    <strong style={{ fontSize: 12.5 }}>{m.title}</strong>
+                    <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>{m.title}</strong>
                     <button
                       type="button"
                       className="icon-tiny"
+                      style={{ flex: "none" }}
                       title="Remove pinned note"
                       aria-label="Remove pinned note"
                       onClick={() => void deletePin(m.memory_id)}
@@ -539,9 +540,9 @@ export function SpaceAside({
             <div className="aside-list">
               {bindings.map((b) => (
                 <div key={b.binding_id} className="aside-card">
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <Badge variant="outline">{b.provider}</Badge>
-                    <strong style={{ fontSize: 12.5 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <Badge variant="outline" className="shrink-0">{b.provider}</Badge>
+                    <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>
                       {b.external_channel_name || b.external_channel_id}
                     </strong>
                   </div>

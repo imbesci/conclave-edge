@@ -326,6 +326,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const liveRef = useRef<LiveHandle | null>(null);
     const probeTimesRef = useRef<number[]>([]);
     const lastSpaceIdRef = useRef<string>("");
+    const pinningIdsRef = useRef<Set<string>>(new Set());
     const callbacksRef = useRef({
       onRefreshSpaces,
       onAuthExpired,
@@ -613,23 +614,68 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       });
     }, [initialArtifactId]);
 
-    // Global Escape cascade for drawers
+    // Clear mobile context drawer on orientation/width expansion
+    useEffect(() => {
+      let lastW = window.innerWidth;
+      const onResize = () => {
+        const w = window.innerWidth;
+        if (w !== lastW) {
+          lastW = w;
+          if (w > 740) setMobileAsideOpen(false);
+        }
+      };
+      window.addEventListener("resize", onResize);
+      return () => window.removeEventListener("resize", onResize);
+    }, []);
+
+    // Unified single top-layer Escape cascade (ignore inside Office editor canvas)
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
         if (e.key !== "Escape") return;
-        if (composerRef.current?.dismissEscape()) return;
+        if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
+        if (diffReq || lineageReq || inviteOpen) return;
         if (divergeMessage) {
-          setDivergeMessage(null);
+          if (!diverging) {
+            e.preventDefault();
+            setDivergeMessage(null);
+          }
           return;
         }
-        if (diffReq || lineageReq || inviteOpen) return;
         if (citationTarget) {
+          e.preventDefault();
           setCitationTarget(null);
+          return;
         }
+        if (shareMessage) {
+          e.preventDefault();
+          setShareMessage(null);
+          return;
+        }
+        if (threadRoot) {
+          e.preventDefault();
+          setThreadRoot(null);
+          return;
+        }
+        if (mobileAsideOpen) {
+          e.preventDefault();
+          setMobileAsideOpen(false);
+          return;
+        }
+        if (composerRef.current?.dismissEscape()) return;
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [divergeMessage, diffReq, lineageReq, inviteOpen, citationTarget]);
+    }, [
+      divergeMessage,
+      diverging,
+      diffReq,
+      lineageReq,
+      inviteOpen,
+      citationTarget,
+      shareMessage,
+      threadRoot,
+      mobileAsideOpen,
+    ]);
 
     const taskStatusMap = useMemo(() => {
       const map: Record<string, string> = {};
@@ -857,43 +903,60 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         await handleUnpinMemory(existing.memory_id);
         return;
       }
+      if (pinningIdsRef.current.has(m.message_id)) return;
       const text = String(m.body?.text ?? m.body?.prompt ?? "").trim();
       if (!text) return;
       const plainTitle = text
         .replace(/[#*_`>~[\]]+/g, "")
         .replace(/\s+/g, " ")
         .trim();
+      const targetSpaceId = spaceId;
       const ep = getCacheEpoch();
+      pinningIdsRef.current.add(m.message_id);
       try {
-        const created = await api.createMemory(spaceId, {
+        const created = await api.createMemory(targetSpaceId, {
           title: plainTitle.slice(0, 64) + (plainTitle.length > 64 ? "…" : ""),
           body: text,
           source_message_id: m.message_id,
           task_id: m.task_id ?? undefined,
         });
+        if (lastSpaceIdRef.current !== targetSpaceId) return;
         setMemories((prev) => {
           const next = [created, ...prev.filter((x) => x.memory_id !== created.memory_id)];
-          setCachedSpace(spaceId, { memories: next }, ep);
+          setCachedSpace(targetSpaceId, { memories: next }, ep);
           return next;
         });
         toast.success("Pinned message to context");
       } catch (err) {
         toast.error((err as Error).message || "Could not pin message");
+      } finally {
+        pinningIdsRef.current.delete(m.message_id);
       }
     };
 
     const handleUnpinMemory = async (memoryId: string) => {
+      const targetSpaceId = spaceId;
       const ep = getCacheEpoch();
-      const snapshot = memories;
-      const optimistic = snapshot.filter((x) => x.memory_id !== memoryId);
-      setMemories(optimistic);
-      setCachedSpace(spaceId, { memories: optimistic }, ep);
+      const removedItem = memories.find((x) => x.memory_id === memoryId);
+      setMemories((prev) => {
+        const optimistic = prev.filter((x) => x.memory_id !== memoryId);
+        setCachedSpace(targetSpaceId, { memories: optimistic }, ep);
+        return optimistic;
+      });
       try {
-        await api.deleteMemory(spaceId, memoryId);
-        toast.success("Removed from pinned context");
+        await api.deleteMemory(targetSpaceId, memoryId);
+        if (lastSpaceIdRef.current === targetSpaceId) {
+          toast.success("Removed from pinned context");
+        }
       } catch (err) {
-        setMemories(snapshot);
-        setCachedSpace(spaceId, { memories: snapshot }, ep);
+        if (lastSpaceIdRef.current === targetSpaceId && removedItem) {
+          setMemories((prev) => {
+            if (prev.some((x) => x.memory_id === removedItem.memory_id)) return prev;
+            const restored = [removedItem, ...prev];
+            setCachedSpace(targetSpaceId, { memories: restored }, ep);
+            return restored;
+          });
+        }
         toast.error((err as Error).message || "Could not remove pinned note");
       }
     };
@@ -908,13 +971,28 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       e.preventDefault();
       if (!divergeMessage || diverging) return;
       setDiverging(true);
+      const openingQuestion = divergePrompt.trim();
+      let created: Awaited<ReturnType<typeof api.forkSpace>>;
       try {
-        const created = await api.forkSpace(spaceId, {
+        created = await api.forkSpace(spaceId, {
           up_to_message_id: divergeMessage.message_id,
           name: divergeName.trim() || undefined,
         });
-        const openingQuestion = divergePrompt.trim();
-        if (openingQuestion) {
+      } catch (err) {
+        toast.error((err as Error).message || "Could not diverge from this message");
+        setDiverging(false);
+        return;
+      }
+
+      // Fork succeeded: close modal and navigate immediately so a failed opening run never creates duplicate forks!
+      setDivergeMessage(null);
+      setDivergePrompt("");
+      setDivergeName("");
+      onRefreshSpaces();
+      onSelectSpace(created.space_id);
+
+      if (openingQuestion) {
+        try {
           await api.startRun(
             created.space_id,
             openingQuestion,
@@ -926,20 +1004,20 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               thinking_level: modelPref.thinkingLevel,
             },
           );
+          toast.success(
+            `Diverged into new personal session (${created.copied_messages} message${created.copied_messages === 1 ? "" : "s"} carried over)`,
+          );
+        } catch (err) {
+          toast.warning(
+            `Diverged into new session, but the opening question could not be sent: ${(err as Error).message || "try sending below"}`,
+          );
         }
-        setDivergeMessage(null);
-        setDivergePrompt("");
-        setDivergeName("");
-        onRefreshSpaces();
-        onSelectSpace(created.space_id);
+      } else {
         toast.success(
           `Diverged into new personal session (${created.copied_messages} message${created.copied_messages === 1 ? "" : "s"} carried over)`,
         );
-      } catch (err) {
-        toast.error((err as Error).message || "Could not diverge from this message");
-      } finally {
-        setDiverging(false);
       }
+      setDiverging(false);
     };
 
     const handleUploadFromAside = async (list: FileList) => {
@@ -992,6 +1070,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
+      setMobileAsideOpen(false);
       setActiveArtifact({ id, page });
       onArtifactRouteChange?.(id);
     };
@@ -1003,25 +1082,28 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openCitation = (target: CitationTarget) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
-      setActiveArtifact(initialArtifactId ? { id: initialArtifactId } : null);
+      if (activeArtifact || initialArtifactId) closeArtifact();
       setShareMessage(null);
       setThreadRoot(null);
+      setMobileAsideOpen(false);
       setCitationTarget(target);
     };
 
     const openShare = (m: Message) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
-      setActiveArtifact(initialArtifactId ? { id: initialArtifactId } : null);
+      if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setThreadRoot(null);
+      setMobileAsideOpen(false);
       setShareMessage(m);
     };
 
     const openThread = (m: Message) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
-      setActiveArtifact(initialArtifactId ? { id: initialArtifactId } : null);
+      if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setShareMessage(null);
+      setMobileAsideOpen(false);
       setThreadRoot(m);
     };
 
@@ -1122,13 +1204,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               )}
 
               {space && (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                   <Badge variant="outline">e{space.current_epoch}</Badge>
                   {space.label_mode === "strict" && (
                     <Badge variant="warning">Strict IFC</Badge>
                   )}
-                  {space.kind === "personal" && (
-                    <Badge variant="secondary">Private session</Badge>
+                  {space.kind === "personal" && !hasCustomRightDrawer && (
+                    <Badge variant="secondary" className="hide-sm">Private session</Badge>
                   )}
                 </div>
               )}
@@ -1268,9 +1350,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   onDiverge={openDiverge}
                   onLineage={(msg) => setLineageReq({ messageId: msg.message_id })}
                   onApprovalDecided={() => {
-                    void api.approvals().then((a) =>
-                      setApprovals(a.filter((x) => !x.space_id || x.space_id === spaceId)),
-                    );
+                    const sid = spaceId;
+                    void api.approvals().then((a) => {
+                      if (lastSpaceIdRef.current !== sid) return;
+                      setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+                    });
                     onRefreshSpaces();
                   }}
                   onRerun={(msg) => void handleRerun(msg)}
@@ -1318,12 +1402,31 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         </main>
 
+        {/* Mobile overlay scrim for right drawers */}
+        {(mobileAsideOpen ||
+          Boolean(citationTarget || shareMessage || liveThreadRoot)) && (
+          <div
+            className="mobile-nav-scrim show-mobile-only"
+            aria-hidden="true"
+            onClick={() => {
+              setMobileAsideOpen(false);
+              setCitationTarget(null);
+              setShareMessage(null);
+              setThreadRoot(null);
+            }}
+          />
+        )}
+
         {/* Right contextual panel (priority: Citation > Artifact > Share > Thread > SpaceAside) */}
         {citationTarget ? (
           <CitationDrawer
             target={citationTarget}
             onClose={() => setCitationTarget(null)}
             onOpenArtifact={(id) => openArtifact(id)}
+            onOpenLineage={(mid) => {
+              setCitationTarget(null);
+              setLineageReq({ messageId: mid });
+            }}
           />
         ) : activeArtifact ? (
           <ArtifactDrawer
@@ -1331,7 +1434,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
-            escapeDisabled={Boolean(diffReq || lineageReq)}
+            escapeDisabled={Boolean(
+              diffReq ||
+                lineageReq ||
+                inviteOpen ||
+                divergeMessage ||
+                citationTarget ||
+                shareMessage ||
+                liveThreadRoot,
+            )}
             onClose={closeArtifact}
             onSelectArtifact={(id) => openArtifact(id)}
             onCompareVersions={({ leftId, rightId }) =>
@@ -1342,7 +1453,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               onRefreshSpaces();
             }}
             onVersionSaved={() => {
-              void api.artifacts(spaceId).then(setFiles);
+              const sid = spaceId;
+              void api.artifacts(sid).then((arts) => {
+                if (lastSpaceIdRef.current === sid) setFiles(arts);
+              });
             }}
             onLineage={(id) => setLineageReq({ artifactId: id })}
           />
@@ -1358,6 +1472,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         ) : liveThreadRoot ? (
           <SpaceThreadDrawer
+            key={liveThreadRoot.message_id}
             spaceId={spaceId}
             spaceKind={space?.kind}
             rootMessage={liveThreadRoot}
@@ -1396,19 +1511,27 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onOpenInvite={() => setInviteOpen(true)}
             onLeave={() => void handleLeaveSpace()}
             onMemoriesChanged={() => {
+              const sid = spaceId;
               const ep = getCacheEpoch();
-              void api.memories(spaceId).then((m) => {
-                if (lastSpaceIdRef.current !== spaceId) return;
+              void api.memories(sid).then((m) => {
+                if (lastSpaceIdRef.current !== sid) return;
                 setMemories(m);
-                setCachedSpace(spaceId, { memories: m }, ep);
+                setCachedSpace(sid, { memories: m }, ep);
               });
             }}
             onDeleteMemory={handleUnpinMemory}
-            onBindingsChanged={() => void api.channelBindings(spaceId).then(setBindings)}
+            onBindingsChanged={() => {
+              const sid = spaceId;
+              void api.channelBindings(sid).then((b) => {
+                if (lastSpaceIdRef.current === sid) setBindings(b);
+              });
+            }}
             onApprovalsChanged={() => {
-              void api.approvals().then((a) =>
-                setApprovals(a.filter((x) => !x.space_id || x.space_id === spaceId)),
-              );
+              const sid = spaceId;
+              void api.approvals().then((a) => {
+                if (lastSpaceIdRef.current !== sid) return;
+                setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+              });
               onRefreshSpaces();
             }}
           />
@@ -1462,6 +1585,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   color: "var(--soft)",
                   maxHeight: 92,
                   overflow: "hidden",
+                  overflowWrap: "anywhere",
                 }}
               >
                 {String(divergeMessage.body?.text ?? divergeMessage.body?.prompt ?? "")
@@ -1484,6 +1608,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                     value={divergePrompt}
                     onChange={(e) => setDivergePrompt(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         void submitDiverge(e);

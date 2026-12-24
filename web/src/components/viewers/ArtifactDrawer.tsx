@@ -165,6 +165,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     ref,
   ) {
+    const drawerRef = useRef<HTMLElement>(null);
     const officeRef = useRef<OfficeViewerHandle>(null);
     const loadSeqRef = useRef(0);
 
@@ -177,8 +178,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const [contentLoading, setContentLoading] = useState(false);
 
-    // Resizable drawer width
+    // Resizable drawer width (clamped to keep >= 360px chat column or overlay cleanly)
     const [drawerWidth, setDrawerWidth] = useState<number>(readInitialWidth);
+    const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
+    const [overlayMode, setOverlayMode] = useState<boolean>(false);
     const [resizing, setResizing] = useState(false);
 
     // CSV sorting
@@ -208,16 +211,54 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
     useImperativeHandle(ref, () => ({ confirmDiscardIfDirty }), [confirmDiscardIfDirty]);
 
-    const persistWidth = useCallback((w: number) => {
-      const maxW = Math.max(MIN_WIDTH, Math.min(1320, Math.floor(window.innerWidth * 0.82)));
-      const clamped = Math.max(MIN_WIDTH, Math.min(maxW, Math.round(w)));
-      setDrawerWidth(clamped);
-      try {
-        localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
-      } catch {
-        /* ignore */
-      }
+    const computeBounds = useCallback(() => {
+      const shellW =
+        drawerRef.current?.parentElement?.clientWidth ||
+        Math.max(320, window.innerWidth - (window.innerWidth > 960 ? 244 : 0));
+      const minChatW = 360;
+      const shouldOverlay = window.innerWidth <= 960 || shellW < MIN_WIDTH + minChatW;
+      const maxW = shouldOverlay
+        ? Math.max(MIN_WIDTH, Math.min(960, window.innerWidth))
+        : Math.max(MIN_WIDTH, Math.min(1200, shellW - minChatW));
+      return { maxW, shouldOverlay };
     }, []);
+
+    const persistWidth = useCallback(
+      (w: number) => {
+        const { maxW } = computeBounds();
+        const clamped = Math.max(MIN_WIDTH, Math.min(maxW, Math.round(w)));
+        setMaxDrawerWidth(maxW);
+        setDrawerWidth(clamped);
+        try {
+          localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
+        } catch {
+          /* ignore */
+        }
+      },
+      [computeBounds],
+    );
+
+    // Re-clamp drawer width when window or parent space-shell resizes (e.g., nav sidebar drag)
+    useEffect(() => {
+      const syncBounds = () => {
+        const { maxW, shouldOverlay } = computeBounds();
+        setOverlayMode(shouldOverlay);
+        setMaxDrawerWidth(maxW);
+        setDrawerWidth((prev) => Math.max(MIN_WIDTH, Math.min(maxW, prev)));
+      };
+      syncBounds();
+      window.addEventListener("resize", syncBounds);
+      const parent = drawerRef.current?.parentElement;
+      const ro =
+        typeof ResizeObserver !== "undefined" && parent
+          ? new ResizeObserver(syncBounds)
+          : null;
+      if (ro && parent) ro.observe(parent);
+      return () => {
+        window.removeEventListener("resize", syncBounds);
+        ro?.disconnect();
+      };
+    }, [computeBounds]);
 
     const startResize = (e: React.PointerEvent) => {
       e.preventDefault();
@@ -241,14 +282,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       onClose();
     }, [confirmDiscardIfDirty, onClose]);
 
-    // Escape key handling
+    // Escape key handling (ignore inside Office editor canvas so editor Escape stays intact)
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
         if (escapeDisabled) return;
-        if (e.key === "Escape") {
-          e.preventDefault();
-          requestClose();
-        }
+        if (e.key !== "Escape") return;
+        if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
+        e.preventDefault();
+        requestClose();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
@@ -463,13 +504,19 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     };
 
     const toggleExpand = () => {
-      const wide = Math.min(1100, Math.floor(window.innerWidth * 0.72));
-      persistWidth(drawerWidth >= wide - 40 ? DEFAULT_WIDTH : wide);
+      const { maxW } = computeBounds();
+      const wide = Math.max(MIN_WIDTH, maxW);
+      persistWidth(drawerWidth >= wide - 40 ? Math.min(DEFAULT_WIDTH, maxW) : wide);
     };
 
     return (
       <aside
-        className={cn("drawer artifact-drawer", resizing && "sidebar-resizing")}
+        ref={drawerRef}
+        className={cn(
+          "drawer artifact-drawer",
+          overlayMode && "is-overlay",
+          resizing && "sidebar-resizing",
+        )}
         data-testid="conclave-artifact-drawer"
         style={
           {
@@ -490,30 +537,31 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         />
 
         <div className="artifact-head">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0, flex: 1, overflow: "hidden" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
               <FileText size={14} className="text-muted-foreground shrink-0" />
               <strong
                 style={{
                   fontSize: 13.5,
+                  minWidth: 0,
+                  flex: "0 1 auto",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  maxWidth: "100%",
                 }}
                 title={artifact?.title || artifact?.name}
               >
                 {artifact?.title || artifact?.name || "Loading artifact…"}
               </strong>
               {artifact?.version && (
-                <Badge variant="accent">v{artifact.version}</Badge>
+                <Badge variant="accent" className="shrink-0">v{artifact.version}</Badge>
               )}
               {artifact && (
-                <Badge variant="outline">{mode.toUpperCase()}</Badge>
+                <Badge variant="outline" className="shrink-0">{mode.toUpperCase()}</Badge>
               )}
             </div>
             {artifact && (
-              <div className="lbl" style={{ marginTop: 2 }}>
+              <div className="lbl truncate" style={{ marginTop: 2 }} title={artifact.name}>
                 {artifact.name}
                 {artifact.size_bytes ? ` · ${formatBytes(artifact.size_bytes)}` : ""}
                 {artifact.created_at ? ` · ${dateTime(artifact.created_at)}` : ""}
@@ -526,16 +574,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               type="range"
               className="art-width-slider hide-sm"
               aria-label="Artifact preview width"
-              min={420}
-              max={1200}
+              min={MIN_WIDTH}
+              max={Math.max(MIN_WIDTH + 20, maxDrawerWidth)}
               step={10}
-              value={drawerWidth}
+              value={Math.min(drawerWidth, Math.max(MIN_WIDTH + 20, maxDrawerWidth))}
               onChange={(e) => persistWidth(Number(e.target.value))}
               style={{ width: 84, accentColor: "var(--brand-accent)" }}
             />
             <Button
               size="icon"
               variant="ghost"
+              className="hide-sm"
               title={drawerWidth > 800 ? "Compact width" : "Expand split pane"}
               aria-label={drawerWidth > 800 ? "Compact width" : "Expand split pane"}
               onClick={toggleExpand}

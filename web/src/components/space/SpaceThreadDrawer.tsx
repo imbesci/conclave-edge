@@ -63,6 +63,7 @@ export function SpaceThreadDrawer({
 }: SpaceThreadDrawerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fetchSeqRef = useRef(0);
   const [replies, setReplies] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
@@ -88,17 +89,6 @@ export function SpaceThreadDrawer({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  useEffect(() => {
     setReplies([]);
     setPendingTaskIds([]);
     setLoading(true);
@@ -107,8 +97,10 @@ export function SpaceThreadDrawer({
   }, [spaceId, rootMessage.message_id]);
 
   const fetchReplies = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     try {
       const list = await api.messages(spaceId, rootMessage.message_id);
+      if (fetchSeqRef.current !== seq) return;
       const filtered = list.filter((m) => m.message_id !== rootMessage.message_id);
       setReplies(filtered);
       setLoading(false);
@@ -126,7 +118,7 @@ export function SpaceThreadDrawer({
         });
       }
     } catch {
-      setLoading(false);
+      if (fetchSeqRef.current === seq) setLoading(false);
     }
   }, [spaceId, rootMessage.message_id]);
 
@@ -141,18 +133,20 @@ export function SpaceThreadDrawer({
     return () => window.clearInterval(timer);
   }, [fetchReplies, hasActiveRun, replyCountHint]);
 
-  // Also check task status for pendingTaskIds so failed/cancelled runs stop spinning cleanly
+  // Also check task status for pendingTaskIds so failed/cancelled runs stop spinning and surface errors cleanly
   useEffect(() => {
     if (pendingTaskIds.length === 0) return;
     let active = true;
     const check = async () => {
       const doneIds = new Set<string>();
+      const failedIds: string[] = [];
       await Promise.allSettled(
         pendingTaskIds.map(async (tid) => {
           try {
             const st = await api.run(tid);
             if (["done", "completed", "failed", "cancelled", "canceled"].includes(st.status)) {
               doneIds.add(tid);
+              if (st.status === "failed") failedIds.push(tid);
             }
           } catch {
             /* ignore transient */
@@ -161,7 +155,10 @@ export function SpaceThreadDrawer({
       );
       if (active && doneIds.size > 0) {
         setPendingTaskIds((prev) => prev.filter((id) => !doneIds.has(id)));
-        void fetchReplies();
+        await fetchReplies();
+        if (failedIds.length > 0) {
+          toast.error("Side-chat agent run failed");
+        }
       }
     };
     const timer = window.setInterval(() => void check(), 2000);
@@ -375,28 +372,30 @@ export function SpaceThreadDrawer({
               </div>
 
               {arts.length > 0 && onOpenArtifact && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
                   {arts.map((a) => (
                     <button
                       key={a.artifact_id}
                       type="button"
                       className="chip"
+                      title={a.title || a.name}
                       onClick={() => onOpenArtifact(a.artifact_id)}
                     >
                       <FileText size={11} />
-                      {a.title || a.name}
+                      <span>{a.title || a.name}</span>
                     </button>
                   ))}
                 </div>
               )}
 
               {groupedCites.length > 0 && onInspectCitation && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
                   {groupedCites.map((g) => (
                     <button
                       key={g.key}
                       type="button"
                       className="chip"
+                      title={g.label}
                       onClick={() =>
                         onInspectCitation({
                           source: g.items[0]!,
@@ -449,6 +448,7 @@ export function SpaceThreadDrawer({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void askAgent();

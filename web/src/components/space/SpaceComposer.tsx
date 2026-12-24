@@ -175,6 +175,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     }, [me]);
 
     useEffect(() => {
+      setDraft("");
+      setStagedFiles([]);
       setActiveSkill(null);
       setSkillValues({});
       setSkillNote("");
@@ -539,6 +541,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           return;
         }
       }
+      if (e.nativeEvent.isComposing) return;
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         void submitMessage();

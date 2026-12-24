@@ -79,6 +79,7 @@ export function AdminView({
     setTabState(initialTab);
   }, [initialTab]);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [policies, setPolicies] = useState<ApprovalPolicy[]>(cached?.policies ?? []);
   const [playbooks, setPlaybooks] = useState<Playbook[]>(cached?.playbooks ?? []);
   const [schedules, setSchedules] = useState<ScheduleStatus[]>(cached?.schedules ?? []);
@@ -103,54 +104,86 @@ export function AdminView({
     setRefreshing(true);
     const ep = getCacheEpoch();
     try {
-      const [
-        pol,
-        pb,
-        sch,
-        divs,
-        plat,
-        platHist,
-        conns,
-        binds,
-        divSpaces,
-        secs,
-      ] = await Promise.all([
-        api.approvalPolicies().catch(() => []),
-        api.playbooks().catch(() => []),
-        api.schedules().catch(() => []),
-        api.divisions().catch(() => []),
-        canViewPlatform ? api.platformConfig().catch(() => undefined) : Promise.resolve(undefined),
-        canViewPlatform ? api.platformConfigHistory().catch(() => []) : Promise.resolve([]),
-        canViewPlatform ? api.connectors().catch(() => []) : Promise.resolve([]),
-        api.channelBindings().catch(() => []),
-        api.adminDivisionSpaces().catch(() => []),
-        isPlatform ? api.providerSecrets().catch(() => undefined) : Promise.resolve(undefined),
+      const results = await Promise.allSettled([
+        api.approvalPolicies(),
+        api.playbooks(),
+        api.schedules(),
+        api.divisions(),
+        canViewPlatform ? api.platformConfig() : Promise.resolve(undefined),
+        canViewPlatform ? api.platformConfigHistory() : Promise.resolve([]),
+        canViewPlatform ? api.connectors() : Promise.resolve([]),
+        api.channelBindings(),
+        api.adminDivisionSpaces(),
+        isPlatform ? api.providerSecrets() : Promise.resolve(undefined),
       ]);
-      setPolicies(pol);
-      setPlaybooks(pb);
-      setSchedules(sch);
-      setDivisions(divs);
-      setPlatform(plat);
-      setPlatformHistory(platHist);
-      setConnectors(conns);
-      setBindings(binds);
-      setAdminDivSpaces(divSpaces);
-      setSecrets(secs);
-      setCachedAdmin(
-        {
-          policies: pol,
-          playbooks: pb,
-          schedules: sch,
-          divisions: divs,
-          platform: plat,
-          platformHistory: platHist,
-          connectors: conns,
-          bindings: binds,
-          adminDivSpaces: divSpaces,
-          secrets: secs,
-        },
-        ep,
-      );
+      const labels = [
+        "Approval rules",
+        "Playbooks",
+        "Schedules",
+        "Divisions",
+        "Platform config",
+        "Platform history",
+        "Connectors",
+        "Channel bridges",
+        "Division spaces",
+        "Provider secrets",
+      ];
+      const failed: string[] = [];
+      results.forEach((r, idx) => {
+        if (r.status === "rejected") failed.push(labels[idx]!);
+      });
+      setLoadErrors(failed);
+
+      const prevCache = getCachedAdmin();
+      const nextPolicies =
+        results[0].status === "fulfilled" ? results[0].value : (prevCache?.policies ?? []);
+      const nextPlaybooks =
+        results[1].status === "fulfilled" ? results[1].value : (prevCache?.playbooks ?? []);
+      const nextSchedules =
+        results[2].status === "fulfilled" ? results[2].value : (prevCache?.schedules ?? []);
+      const nextDivisions =
+        results[3].status === "fulfilled" ? results[3].value : (prevCache?.divisions ?? []);
+      const nextPlatform =
+        results[4].status === "fulfilled" ? results[4].value : prevCache?.platform;
+      const nextPlatformHistory =
+        results[5].status === "fulfilled" ? results[5].value : (prevCache?.platformHistory ?? []);
+      const nextConnectors =
+        results[6].status === "fulfilled" ? results[6].value : (prevCache?.connectors ?? []);
+      const nextBindings =
+        results[7].status === "fulfilled" ? results[7].value : (prevCache?.bindings ?? []);
+      const nextDivSpaces =
+        results[8].status === "fulfilled" ? results[8].value : (prevCache?.adminDivSpaces ?? []);
+      const nextSecrets =
+        results[9].status === "fulfilled" ? results[9].value : prevCache?.secrets;
+
+      if (results[0].status === "fulfilled") setPolicies(nextPolicies);
+      if (results[1].status === "fulfilled") setPlaybooks(nextPlaybooks);
+      if (results[2].status === "fulfilled") setSchedules(nextSchedules);
+      if (results[3].status === "fulfilled") setDivisions(nextDivisions);
+      if (results[4].status === "fulfilled") setPlatform(nextPlatform);
+      if (results[5].status === "fulfilled") setPlatformHistory(nextPlatformHistory);
+      if (results[6].status === "fulfilled") setConnectors(nextConnectors);
+      if (results[7].status === "fulfilled") setBindings(nextBindings);
+      if (results[8].status === "fulfilled") setAdminDivSpaces(nextDivSpaces);
+      if (results[9].status === "fulfilled") setSecrets(nextSecrets);
+
+      if (failed.length === 0) {
+        setCachedAdmin(
+          {
+            policies: nextPolicies,
+            playbooks: nextPlaybooks,
+            schedules: nextSchedules,
+            divisions: nextDivisions,
+            platform: nextPlatform,
+            platformHistory: nextPlatformHistory,
+            connectors: nextConnectors,
+            bindings: nextBindings,
+            adminDivSpaces: nextDivSpaces,
+            secrets: nextSecrets,
+          },
+          ep,
+        );
+      }
     } finally {
       setRefreshing(false);
     }
@@ -228,6 +261,20 @@ export function AdminView({
             Refresh
           </Button>
         </header>
+
+        {/* Load Error Banner (never present failed policy loads as "no safeguards") */}
+        {loadErrors.length > 0 && (
+          <div className="admin-alert-bar" role="alert">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <AlertTriangle size={15} />
+              <strong>Could not load:</strong>
+              <span>{loadErrors.join(", ")} — showing last known data.</span>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+              Retry
+            </Button>
+          </div>
+        )}
 
         {/* Active Safeguards Banner */}
         {activeSafeguards.length > 0 && (
@@ -459,7 +506,11 @@ export function AdminView({
       </div>
 
       {citation && (
-        <CitationDrawer target={citation} onClose={() => setCitation(null)} />
+        <div className="drawer-overlay-host" onClick={() => setCitation(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", height: "100%" }}>
+            <CitationDrawer target={citation} onClose={() => setCitation(null)} />
+          </div>
+        </div>
       )}
       {diffReq && (
         <DiffDrawer

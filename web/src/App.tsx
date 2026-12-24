@@ -129,6 +129,7 @@ export function App() {
   const spaceViewRef = useRef<SpaceViewHandle>(null);
   const navRef = useRef<HTMLElement>(null);
   const lastSpaceIdRef = useRef<string | null>(null);
+  const lastWinWidthRef = useRef<number>(window.innerWidth);
   const hoverTimerRef = useRef<number | undefined>(undefined);
 
   const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
@@ -213,7 +214,11 @@ export function App() {
       setRoute(parseRoute(window.location.pathname));
     };
     const onResize = () => {
-      if (window.innerWidth > 740) setMobileNavOpen(false);
+      const w = window.innerWidth;
+      if (w !== lastWinWidthRef.current) {
+        lastWinWidthRef.current = w;
+        if (w > 740) setMobileNavOpen(false);
+      }
     };
     window.addEventListener("popstate", onPop);
     window.addEventListener("resize", onResize);
@@ -552,7 +557,7 @@ export function App() {
           error={authError}
           onSignedIn={() => void bootstrapSession(false)}
         />
-        <Toaster theme={isDark ? "dark" : "light"} position="bottom-right" richColors />
+        <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
       </>
     );
   }
@@ -668,6 +673,7 @@ export function App() {
           <button
             type="button"
             className={cn("ri", route.view === "inbox" && "on")}
+            aria-current={route.view === "inbox" ? "page" : undefined}
             onMouseEnter={() => scheduleHoverPrefetch(prefetchInbox)}
             onMouseLeave={cancelHoverPrefetch}
             onClick={() => navigate({ view: "inbox" })}
@@ -682,6 +688,7 @@ export function App() {
           <button
             type="button"
             className={cn("ri", route.view === "skills" && "on")}
+            aria-current={route.view === "skills" ? "page" : undefined}
             onMouseEnter={() => scheduleHoverPrefetch(prefetchSkills)}
             onMouseLeave={cancelHoverPrefetch}
             onClick={() => navigate({ view: "skills" })}
@@ -695,6 +702,7 @@ export function App() {
               key={f.label}
               type="button"
               className={cn("ri", f.views.includes(route.view) && "on")}
+              aria-current={f.views.includes(route.view) ? "page" : undefined}
               onClick={() => navigate(f.route)}
             >
               <f.icon size={14} />
@@ -705,6 +713,7 @@ export function App() {
           <button
             type="button"
             className={cn("ri", route.view === "compliance" && "on")}
+            aria-current={route.view === "compliance" ? "page" : undefined}
             onMouseEnter={() => scheduleHoverPrefetch(prefetchCompliance)}
             onMouseLeave={cancelHoverPrefetch}
             onClick={() => navigate({ view: "compliance" })}
@@ -717,6 +726,7 @@ export function App() {
             <button
               type="button"
               className={cn("ri", route.view === "admin" && "on")}
+              aria-current={route.view === "admin" ? "page" : undefined}
               onMouseEnter={() => scheduleHoverPrefetch(() => prefetchAdmin(canPlat, isPlatform))}
               onMouseLeave={cancelHoverPrefetch}
               onClick={() => navigate({ view: "admin", tab: "approvals" })}
@@ -786,6 +796,7 @@ export function App() {
                     <button
                       type="button"
                       className={cn("ri", active && "on")}
+                      aria-current={active ? "page" : undefined}
                       style={{ flex: 1, minWidth: 0 }}
                       onClick={() => navigate({ view: "space", spaceId: s.space_id })}
                     >
@@ -837,6 +848,7 @@ export function App() {
                 <button
                   type="button"
                   className={cn("ri", active && "on")}
+                  aria-current={active ? "page" : undefined}
                   style={{ flex: 1, minWidth: 0 }}
                   onClick={() => navigate({ view: "space", spaceId: s.space_id })}
                 >
@@ -876,6 +888,7 @@ export function App() {
                 <button
                   type="button"
                   className={cn("ri", activeSpaceId === s.space_id && "on")}
+                  aria-current={activeSpaceId === s.space_id ? "page" : undefined}
                   style={{ flex: 1, minWidth: 0 }}
                   onClick={() => navigate({ view: "space", spaceId: s.space_id })}
                 >
@@ -919,6 +932,7 @@ export function App() {
                 key={s.space_id}
                 type="button"
                 className={cn("ri", active && "on")}
+                aria-current={active ? "page" : undefined}
                 onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
                 onMouseLeave={cancelHoverPrefetch}
                 onClick={() => navigate({ view: "space", spaceId: s.space_id })}
@@ -954,6 +968,7 @@ export function App() {
                     key={s.space_id}
                     type="button"
                     className={cn("ri", active && "on")}
+                    aria-current={active ? "page" : undefined}
                     onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
                     onMouseLeave={cancelHoverPrefetch}
                     onClick={() => navigate({ view: "space", spaceId: s.space_id })}
@@ -1152,7 +1167,7 @@ export function App() {
         </div>
       )}
 
-      <Toaster theme={isDark ? "dark" : "light"} position="bottom-right" richColors />
+      <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
     </div>
     </EvidenceProvider>
   );

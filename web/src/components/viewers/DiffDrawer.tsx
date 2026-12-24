@@ -339,6 +339,7 @@ export function DiffDrawer({
                         <button
                           key={`r:${src.server}:${src.object_ref}`}
                           className="chip"
+                          title={sourceLabel(src)}
                           type="button"
                           onClick={() =>
                             onInspectCitation({
@@ -348,13 +349,14 @@ export function DiffDrawer({
                             })
                           }
                         >
-                          {sourceLabel(src)}
+                          <span>{sourceLabel(src)}</span>
                         </button>
                       ))}
                       {(diff.left["sources"] ?? []).map((src: SourceCitation) => (
                         <button
                           key={`l:${src.server}:${src.object_ref}`}
                           className="chip"
+                          title={`Prior: ${sourceLabel(src)}`}
                           type="button"
                           style={{ opacity: 0.78 }}
                           onClick={() =>
@@ -365,7 +367,7 @@ export function DiffDrawer({
                             })
                           }
                         >
-                          Prior: {sourceLabel(src)}
+                          <span>Prior: {sourceLabel(src)}</span>
                         </button>
                       ))}
                     </div>

@@ -901,15 +901,16 @@ export function AgentCard({
               <button
                 type="button"
                 className="artifact-chip-main"
+                title={a.title || a.name}
                 onClick={() => onOpenArtifact(a.artifact_id)}
               >
                 <FileText size={13} className="text-blue-500 shrink-0" />
-                <span className="truncate" style={{ maxWidth: 220 }}>
+                <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
                   {a.title || a.name}
                 </span>
-                {a.version && <Badge variant="outline">v{a.version}</Badge>}
+                {a.version && <Badge variant="outline" className="shrink-0">v{a.version}</Badge>}
                 {a.size_bytes ? (
-                  <span className="lbl">{formatBytes(a.size_bytes)}</span>
+                  <span className="lbl shrink-0">{formatBytes(a.size_bytes)}</span>
                 ) : null}
               </button>
               <button
@@ -937,7 +938,7 @@ export function AgentCard({
               key={g.key}
               type="button"
               className="chip"
-              title="Click to verify source against your live entitlements"
+              title={`${g.label} — click to verify source against your live entitlements`}
               onClick={() =>
                 onInspectCitation({
                   source: g.items[0]!,
@@ -1179,25 +1180,27 @@ export function MessageRow({
           <button
             type="button"
             className="chip"
+            title={attachedName || "Open attachment"}
             style={{ marginTop: 6 }}
             onClick={() => onOpenArtifact(attachedArtifactId)}
           >
             <FileText size={12} />
-            {attachedName || "Open attachment"}
+            <span>{attachedName || "Open attachment"}</span>
           </button>
         )}
         {attachments.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
             {attachments.map((att, idx) =>
               att.artifact_id ? (
                 <button
                   key={`${att.artifact_id}-${idx}`}
                   type="button"
                   className="chip"
+                  title={att.title || att.name || "Open attachment"}
                   onClick={() => onOpenArtifact(att.artifact_id!)}
                 >
                   <FileText size={12} />
-                  {att.title || att.name || "Open attachment"}
+                  <span>{att.title || att.name || "Open attachment"}</span>
                 </button>
               ) : null,
             )}

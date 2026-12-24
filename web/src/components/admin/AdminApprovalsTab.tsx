@@ -965,7 +965,7 @@ export function AdminApprovalsTab({
                       max={43200}
                       value={form.ttl_minutes}
                       onChange={(e) => setForm((f) => ({ ...f, ttl_minutes: e.target.value }))}
-                      placeholder="e.g. 60 (leave blank for no expiry)"
+                      placeholder="e.g. 60 (default: 4320 min / 72h)"
                     />
                   </label>
                 </div>

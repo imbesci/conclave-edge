@@ -290,7 +290,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span
               className="lbl truncate"
-              style={{ fontWeight: 600, color: "var(--text)", fontSize: 12.5, maxWidth: 360 }}
+              style={{ fontWeight: 600, color: "var(--text)", fontSize: 12.5, minWidth: 0, flex: "1 1 120px", maxWidth: "100%" }}
               title={fileName}
             >
               {fileName}
