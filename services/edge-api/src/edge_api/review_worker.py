@@ -104,6 +104,14 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             f"/v1/reviews/{review_id}/applied",
             json={"attempt": attempt, "changes": refused, "error": str(exc)[:600]},
         )
+    except Upstream as exc:
+        if 400 <= exc.status < 500:
+            return await svc.core(
+                "POST",
+                f"/v1/reviews/{review_id}/applied",
+                json={"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]},
+            )
+        raise
 
     if not any(c.get("status") == "applied" for c in all_changes):
         return await svc.core(
@@ -137,6 +145,9 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
     except BaseException:
         await delete_artifact(uri)
         raise
+    if not res.get("artifact_id"):
+        await delete_artifact(uri)
+        return res
     if text_pending:
         wake_reader()
     return res

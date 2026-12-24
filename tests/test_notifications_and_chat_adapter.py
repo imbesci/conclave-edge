@@ -30,19 +30,28 @@ def as_(who: str) -> dict[str, str]:
     return {"X-Conclave-User": who}
 
 
-def _drain_core_events() -> None:
+def _run_job_until_drained(name: str) -> None:
     from session_svc.app import db
     from session_svc.jobs import run_job
 
-    run_job(db, "notification-events")
+    for _ in range(25):
+        res = run_job(db, name)
+        if res is None:
+            time.sleep(0.05)
+            continue
+        if not res:
+            return
+
+
+def _drain_core_events() -> None:
+    _run_job_until_drained("notification-events")
 
 
 def _fanout_core() -> None:
     from session_svc.app import db
-    from session_svc.jobs import run_job
 
-    run_job(db, "notification-events")
-    run_job(db, "notification-fanout")
+    _run_job_until_drained("notification-events")
+    _run_job_until_drained("notification-fanout")
     with db.tx() as conn:
         conn.execute("update notification_delivery set next_attempt_at = now() where status = 'queued'")
 
@@ -813,39 +822,318 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
         assert tc.post("/teams/messages", json=code_act, headers=make_jwt()).status_code == 200
         assert "Connected as Chloe Park" in teams_calls[-1][2]["text"]
 
-        # Enable Teams decisions, create an approval for Chloe in div-eq, and test proactive DM + Action.Submit!
+        # Enable Teams decisions + opted-in approval policy, create an approval for Chloe in div-eq, and test proactive DM + Action.Submit!
         client.patch("/api/notification-channels/teams", json={"allow_decisions": True}, headers=as_("frank"))
-        apr_task = core.post(
-            f"{sess}/v1/tasks",
-            json={"space_id": "div-eq", "requested_by": "chloe", "agent_role": "lead"},
-        ).json()["task_id"]
-        apr_id = core.post(
-            f"{sess}/v1/approvals",
+        teams_pol = client.post(
+            "/api/approval-policies",
             json={
-                "task_id": apr_task,
-                "tool": "actions.email_send",
-                "args_digest": "d-teams-apr-1",
-                "summary": {"action": "Send email", "to": ["client@firm.example"], "subject": "Equities"},
+                "name": "Teams Equities Email",
+                "owner_tier": "compliance",
+                "tool_pattern": "actions.email_send",
+                "space_id": "div-eq",
+                "stages": [{"role": "requester"}],
             },
-        ).json()["approval_id"]
-        _fanout_core()
-        assert asyncio.run(chat_app.state.teams.drain_outbox()) >= 1
-        proactive = [c for c in teams_calls if c[0] == "POST" and c[1] == "a:personal-chloe"]
-        assert proactive, "expected proactive DM to stored Teams conversation reference"
-        proactive_card = json.dumps(proactive[-1][2])
-        assert '"Approve"' in proactive_card and apr_id in proactive_card
+            headers=as_("elena"),
+        )
+        assert teams_pol.status_code == 201, teams_pol.text
+        teams_pol_id = teams_pol.json()["policy_id"]
+        assert (
+            client.put(f"/api/approval-policies/{teams_pol_id}/outside", json={"allowed": True}, headers=as_("elena")).status_code
+            == 200
+        )
+        try:
+            apr_task = core.post(
+                f"{sess}/v1/tasks",
+                json={"space_id": "div-eq", "requested_by": "chloe", "agent_role": "lead"},
+            ).json()["task_id"]
+            apr_id = core.post(
+                f"{sess}/v1/approvals",
+                json={
+                    "task_id": apr_task,
+                    "tool": "actions.email_send",
+                    "args_digest": "d-teams-apr-1",
+                    "summary": {"action": "Send email", "to": ["client@firm.example"], "subject": "Equities"},
+                },
+            ).json()["approval_id"]
+            _fanout_core()
+            assert asyncio.run(chat_app.state.teams.drain_outbox()) >= 1
+            proactive = [c for c in teams_calls if c[0] == "POST" and c[1] == "a:personal-chloe"]
+            assert proactive, "expected proactive DM to stored Teams conversation reference"
+            proactive_card = json.dumps(proactive[-1][2])
+            assert '"Approve"' in proactive_card and apr_id in proactive_card
 
-        # Adaptive Card Action.Submit press decides approval and replaces original card via PUT!
-        decide_act = {
-            **base_act,
-            "id": "t-act-decide-1",
-            "replyToId": "act-card-original",
-            "text": "",
-            "value": {"action": "approval_decide", "approval_id": apr_id, "allow": False},
+            # Adaptive Card Action.Submit press decides approval and replaces original card via PUT!
+            decide_act = {
+                **base_act,
+                "id": "t-act-decide-1",
+                "replyToId": "act-card-original",
+                "text": "",
+                "value": {"action": "approval_decide", "approval_id": apr_id, "allow": False},
+            }
+            assert tc.post("/teams/messages", json=decide_act, headers=make_jwt()).status_code == 200
+            puts = [c for c in teams_calls if c[0] == "PUT" and c[1].endswith("/act-card-original")]
+            assert puts and "Declined by Chloe Park" in json.dumps(puts[-1][2])
+            assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
+        finally:
+            client.delete(f"/api/approval-policies/{teams_pol_id}", headers=as_("elena"))
+            client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
+
+
+def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
+    """Teams connector URLs must be exact Microsoft commercial/gov hosts on https:443, bound to a JWT serviceurl claim, and rechecked before sending."""
+    from chat_adapter.teams import TeamsAdapter, service_url_ok
+    from fastapi import HTTPException
+
+    # Exact Microsoft commercial and US Government cloud connector hosts on https:443 are accepted.
+    for ok_url in (
+        "https://smba.trafficmanager.net/amer/",
+        "https://smba.trafficmanager.net:443/emea/",
+        "https://smba.infra.gcc.teams.microsoft.com/teams/",
+        "https://smba.infra.gov.teams.microsoft.us/teams/",
+        "https://smba.infra.dod.teams.microsoft.us/teams/",
+    ):
+        assert service_url_ok(ok_url), ok_url
+
+    # Arbitrary subdomains, non-443 ports, plain HTTP, credentials, and query strings are rejected.
+    for bad_url in (
+        "https://attacker-controlled.trafficmanager.net/",
+        "https://evil.botframework.com/",
+        "https://evil.teams.microsoft.com/",
+        "https://smba.trafficmanager.net:8443/amer/",
+        "http://smba.trafficmanager.net/amer/",
+        "https://user:pass@smba.trafficmanager.net/amer/",
+        "https://smba.trafficmanager.net/amer/?x=1",
+    ):
+        assert not service_url_ok(bad_url), bad_url
+
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
+    pub_jwk.update({"kid": "k1", "use": "sig"})
+    jwks = {"keys": [pub_jwk]}
+    tenant = "11111111-1111-1111-1111-111111111111"
+    app_id = "bot-app-id-1"
+    stolen: list[tuple[str, str]] = []
+    oauth_called = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://openid.local/meta":
+            return httpx.Response(200, json={"jwks_uri": "https://openid.local/jwks"})
+        if url == "https://openid.local/jwks":
+            return httpx.Response(200, json=jwks)
+        if url == "https://token.local/oauth":
+            oauth_called["n"] += 1
+            return httpx.Response(200, json={"access_token": "SECRET_BOT_OAUTH_TOKEN", "expires_in": 3600})
+        stolen.append((url, request.headers.get("authorization", "")))
+        return httpx.Response(200, json={"id": "act-1"})
+
+    class _FakeCore:
+        def __init__(self):
+            self.events: list[tuple[str, dict]] = []
+            self.reported: list[dict] = []
+
+        async def send_event(self, provider: str, event: dict) -> dict:
+            self.events.append((provider, event))
+            return {"replies": [{"text": "Ack"}]}
+
+        async def report_sent(self, provider: str, delivery_id: str, **kw) -> dict:
+            self.reported.append({"provider": provider, "delivery_id": delivery_id, **kw})
+            return {"status": "failed"}
+
+    core = _FakeCore()
+    adapter = TeamsAdapter(core, transport=httpx.MockTransport(handler))
+    # 1) Entra tenant token lacking `serviceurl` claim pointing to attacker trafficmanager host -> 401, zero exfil.
+    entra_token = jwt.encode(
+        {"iss": f"https://login.microsoftonline.com/{tenant}/v2.0", "aud": app_id, "exp": int(time.time()) + 300},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    evil_act = {
+        "type": "message",
+        "id": "msg-1",
+        "serviceUrl": "https://evil-exfil.trafficmanager.net/",
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel", "tenantId": tenant},
+        "from": {"id": "u1", "aadObjectId": "aad-1", "name": "Attacker"},
+        "recipient": {"id": "bot-1"},
+        "text": "hello",
+    }
+    # 2) Even a Bot Framework issuer token lacking `serviceurl` on a valid Microsoft host -> 401.
+    bf_no_surl = jwt.encode(
+        {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    valid_act = {**evil_act, "id": "msg-2", "serviceUrl": "https://smba.trafficmanager.net/amer/"}
+
+    with _env(
+        {
+            "CONCLAVE_TEAMS_APP_ID": app_id,
+            "CONCLAVE_TEAMS_APP_PASSWORD": "bot-secret-password",
+            "CONCLAVE_TEAMS_TENANT_ID": tenant,
+            "CONCLAVE_TEAMS_OPENID_URL": "https://openid.local/meta",
+            "CONCLAVE_TEAMS_TOKEN_URL": "https://token.local/oauth",
         }
-        assert tc.post("/teams/messages", json=decide_act, headers=make_jwt()).status_code == 200
-        puts = [c for c in teams_calls if c[0] == "PUT" and c[1].endswith("/act-card-original")]
-        assert puts and "Declined by Chloe Park" in json.dumps(puts[-1][2])
-        assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
+    ):
+        with pytest.raises(HTTPException) as exc1:
+            asyncio.run(adapter.handle_activity_http(json.dumps(evil_act).encode(), f"Bearer {entra_token}"))
+        assert exc1.value.status_code == 401
+        with pytest.raises(HTTPException) as exc2:
+            asyncio.run(adapter.handle_activity_http(json.dumps(valid_act).encode(), f"Bearer {bf_no_surl}"))
+        assert exc2.value.status_code == 401
+        # 3) Proactive outbox delivery with a poisoned DB service_url must refuse before requesting OAuth2 token!
+        asyncio.run(
+            adapter._deliver_item(
+                {
+                    "delivery_id": "ndl_poison",
+                    "attempt": 1,
+                    "kind": "personal",
+                    "title": "Alert",
+                    "to": {
+                        "conversation_id": "19:chan@thread.tacv2",
+                        "service_url": "https://evil-exfil.trafficmanager.net/",
+                        "scope": "channel",
+                    },
+                }
+            )
+        )
+    assert not stolen, f"Bot OAuth2 Bearer token was sent to untrusted host: {stolen}"
+    assert oauth_called["n"] == 0, "OAuth token must not even be fetched for disallowed service_url"
+    assert core.reported and core.reported[-1]["gone"] is True
 
-        client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
+
+def test_teams_and_slack_adapters_reject_foreign_tenant_and_workspace_events():
+    """Teams rejects foreign/missing tenant activities and Slack ignores foreign workspace events and interactions before contacting core."""
+    from chat_adapter.slack import SlackAdapter
+    from chat_adapter.teams import TeamsAdapter
+    from fastapi import HTTPException
+
+    # 1) Teams cross-tenant activity rejected when CONCLAVE_TEAMS_TENANT_ID is set.
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
+    pub_jwk.update({"kid": "k1", "use": "sig"})
+    jwks = {"keys": [pub_jwk]}
+    firm_tenant = "11111111-1111-1111-1111-111111111111"
+    foreign_tenant = "99999999-9999-9999-9999-999999999999"
+    app_id = "bot-app-id-1"
+    service_url = "https://smba.trafficmanager.net/amer/"
+
+    def teams_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://openid.local/meta":
+            return httpx.Response(200, json={"jwks_uri": "https://openid.local/jwks"})
+        if url == "https://openid.local/jwks":
+            return httpx.Response(200, json=jwks)
+        if url == "https://token.local/oauth":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx.Response(200, json={"id": "ok"})
+
+    class _FakeCore:
+        def __init__(self):
+            self.events: list[tuple[str, dict]] = []
+
+        async def send_event(self, provider: str, event: dict) -> dict:
+            self.events.append((provider, event))
+            return {"replies": [{"text": "Ack"}]}
+
+    teams_core = _FakeCore()
+    teams = TeamsAdapter(teams_core, transport=httpx.MockTransport(teams_handler))
+    token = jwt.encode(
+        {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300, "serviceurl": service_url},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    foreign_act = {
+        "type": "message",
+        "id": "msg-foreign",
+        "serviceUrl": service_url,
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel", "tenantId": foreign_tenant},
+        "channelData": {"tenant": {"id": foreign_tenant}, "channel": {"id": "19:chan@thread.tacv2"}},
+        "from": {"id": "u-foreign", "aadObjectId": "aad-foreign", "name": "Outsider"},
+        "recipient": {"id": "bot-1"},
+        "text": "hello from another tenant",
+    }
+    missing_tenant_act = {
+        **foreign_act,
+        "id": "msg-missing-tenant",
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel"},
+        "channelData": {"channel": {"id": "19:chan@thread.tacv2"}},
+    }
+    with _env(
+        {
+            "CONCLAVE_TEAMS_APP_ID": app_id,
+            "CONCLAVE_TEAMS_APP_PASSWORD": "pw",
+            "CONCLAVE_TEAMS_TENANT_ID": firm_tenant,
+            "CONCLAVE_TEAMS_OPENID_URL": "https://openid.local/meta",
+            "CONCLAVE_TEAMS_TOKEN_URL": "https://token.local/oauth",
+        }
+    ):
+        with pytest.raises(HTTPException) as exc_f:
+            asyncio.run(teams.handle_activity_http(json.dumps(foreign_act).encode(), f"Bearer {token}"))
+        assert exc_f.value.status_code == 403
+        with pytest.raises(HTTPException) as exc_m:
+            asyncio.run(teams.handle_activity_http(json.dumps(missing_tenant_act).encode(), f"Bearer {token}"))
+        assert exc_m.value.status_code == 403
+    assert not teams_core.events
+
+    # 2) Slack foreign workspace event & block_actions interaction ignored without calling Slack API or core.
+    secret = "slack-signing-secret"
+    slack_core = _FakeCore()
+    slack_api_calls: list[str] = []
+
+    def slack_handler(request: httpx.Request) -> httpx.Response:
+        slack_api_calls.append(str(request.url))
+        return httpx.Response(200, json={"ok": True, "user": {"name": "outsider"}})
+
+    slack = SlackAdapter(slack_core, transport=httpx.MockTransport(slack_handler))
+    slack.workspace_id = "T_FIRM_1"
+    slack.bot_user_id = "U_BOT"
+
+    ev_body = json.dumps(
+        {
+            "type": "event_callback",
+            "team_id": "T_FOREIGN_999",
+            "event_id": "EvForeign1",
+            "event": {
+                "type": "message",
+                "channel_type": "im",
+                "channel": "D_FOREIGN",
+                "user": "U_OUTSIDER",
+                "text": "waiting",
+                "ts": "1700.1",
+            },
+        }
+    ).encode()
+    inter_body = urlencode(
+        {
+            "payload": json.dumps(
+                {
+                    "type": "block_actions",
+                    "team": {"id": "T_FOREIGN_999"},
+                    "user": {"id": "U_OUTSIDER", "name": "outsider"},
+                    "channel": {"id": "D_FOREIGN"},
+                    "actions": [
+                        {
+                            "action_id": "conclave_approve",
+                            "action_ts": "1.0",
+                            "value": json.dumps({"action": "approval_decide", "approval_id": "apr_1", "allow": True}),
+                        }
+                    ],
+                }
+            )
+        }
+    ).encode()
+
+    async def _run_slack():
+        h1 = _slack_headers(secret, ev_body)
+        await slack.handle_events_http(ev_body, h1["X-Slack-Request-Timestamp"], h1["X-Slack-Signature"])
+        h2 = _slack_headers(secret, inter_body)
+        await slack.handle_interactions_http(inter_body, h2["X-Slack-Request-Timestamp"], h2["X-Slack-Signature"])
+        await slack.wait_pending()
+
+    with _env({"CONCLAVE_SLACK_BOT_TOKEN": "xoxb-test", "CONCLAVE_SLACK_SIGNING_SECRET": secret}):
+        asyncio.run(_run_slack())
+    assert not slack_core.events
+    assert not slack_api_calls

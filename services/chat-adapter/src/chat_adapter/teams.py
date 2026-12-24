@@ -6,10 +6,13 @@ Never logs message content.
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import time
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -24,42 +27,80 @@ log = logging.getLogger("conclave.chat.teams")
 
 _DEFAULT_OPENID_URL = "https://login.botframework.com/v1/.well-known/openidconfiguration"
 _ALLOWED_ALGS = ("RS256", "RS384", "RS512")
-_SERVICE_SUFFIXES = (
-    ".botframework.com",
-    ".trafficmanager.net",
-    ".teams.microsoft.com",
-    ".botframework.us",
-    ".botframework.azure.us",
+# Exact Microsoft Teams Bot Framework connector hosts (commercial and US Government clouds).
+# Never use wildcard suffixes such as .trafficmanager.net, which anyone can register in Azure.
+_TEAMS_SERVICE_HOSTS = frozenset(
+    {
+        "smba.trafficmanager.net",
+        "smba.infra.gcc.teams.microsoft.com",
+        "smba.infra.gov.teams.microsoft.us",
+        "smba.infra.dod.teams.microsoft.us",
+    }
 )
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _AT_TAG_RE = re.compile(r"<at\b[^>]*>.*?</at>", re.IGNORECASE | re.DOTALL)
+
+
+def _extra_service_hosts() -> set[str]:
+    return {
+        h.strip().lower().rstrip(".")
+        for h in os.environ.get("CONCLAVE_TEAMS_ALLOWED_SERVICE_HOSTS", "").split(",")
+        if h.strip()
+    }
+
+
+def _is_public_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return ip.is_global and not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _resolve_pinned_public_ip(hostname: str, port: int = 443) -> str:
+    """Resolve hostname and require every address to be globally routable (DNS rebinding guard)."""
+    infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    addrs = sorted({info[4][0] for info in infos})
+    if not addrs:
+        raise ValueError("DNS resolution returned no addresses")
+    for addr in addrs:
+        if not _is_public_ip(addr):
+            raise ValueError(f"resolved non-public IP {addr}")
+    return addrs[0]
 
 
 def _normalize_service_url(url: str) -> str:
     u = urlparse(url.strip())
-    host = (u.hostname or "").lower()
+    host = (u.hostname or "").lower().rstrip(".")
     port = f":{u.port}" if u.port and not ((u.scheme == "https" and u.port == 443) or (u.scheme == "http" and u.port == 80)) else ""
     path = u.path.rstrip("/")
     return f"{u.scheme.lower()}://{host}{port}{path}"
 
 
 def service_url_ok(url: str) -> bool:
-    if not url:
+    cleaned = (url or "").strip()
+    if not cleaned or any(ord(c) < 32 or c.isspace() for c in cleaned):
         return False
     try:
-        u = urlparse(url.strip())
+        u = urlparse(cleaned)
+        port = u.port
     except ValueError:
         return False
-    if u.username or u.password or not u.hostname:
+    if u.username or u.password or not u.hostname or u.query or u.fragment:
         return False
     host = u.hostname.lower().rstrip(".")
-    extra = {
-        h.strip().lower()
-        for h in os.environ.get("CONCLAVE_TEAMS_ALLOWED_SERVICE_HOSTS", "").split(",")
-        if h.strip()
-    }
-    if host in extra:
-        return u.scheme == "https" or (u.scheme == "http" and host in ("127.0.0.1", "localhost"))
-    return u.scheme == "https" and any(host == s.lstrip(".") or host.endswith(s) for s in _SERVICE_SUFFIXES)
+    if host in _extra_service_hosts():
+        if host in _LOOPBACK_HOSTS:
+            return u.scheme in ("http", "https")
+        return u.scheme == "https" and port in (None, 443)
+    return u.scheme == "https" and port in (None, 443) and host in _TEAMS_SERVICE_HOSTS
 
 
 def _adaptive_card_attachment(card: dict[str, Any]) -> dict[str, Any]:
@@ -176,15 +217,14 @@ class TeamsAdapter:
         raw = os.environ.get("CONCLAVE_TEAMS_ISSUERS", "").strip()
         if raw:
             return {x.strip() for x in raw.split(",") if x.strip()}
-        issuers = {
+        return {
             "https://api.botframework.com",
+            "https://api.botframework.us",
             "https://sts.windows.net/d6d49420-f39b-4df7-a1dc-d59a935871db/",
             "https://login.microsoftonline.com/d6d49420-f39b-4df7-a1dc-d59a935871db/v2.0",
+            "https://sts.windows.net/cab8a31a-1906-4287-a0d8-4eef66b95f6e/",
+            "https://login.microsoftonline.us/cab8a31a-1906-4287-a0d8-4eef66b95f6e/v2.0",
         }
-        if self.tenant_id:
-            issuers.add(f"https://sts.windows.net/{self.tenant_id}/")
-            issuers.add(f"https://login.microsoftonline.com/{self.tenant_id}/v2.0")
-        return issuers
 
     def configured(self) -> bool:
         return bool(self.app_id and self.app_password)
@@ -247,14 +287,16 @@ class TeamsAdapter:
                 key=key,
                 algorithms=[alg],
                 audience=self.app_id,
-                options={"require": ["exp", "iss", "aud"]},
+                options={"require": ["exp", "iss", "aud", "serviceurl"]},
             )
         except jwt.InvalidTokenError as exc:
             raise HTTPException(401, f"invalid Bot Framework JWT: {type(exc).__name__}") from exc
         if str(claims.get("iss") or "") not in self._allowed_issuers():
             raise HTTPException(401, "untrusted Bot Framework JWT issuer")
         token_service_url = str(claims.get("serviceurl") or "").strip()
-        if token_service_url and _normalize_service_url(token_service_url) != _normalize_service_url(service_url):
+        if not token_service_url or not service_url_ok(token_service_url):
+            raise HTTPException(401, "Bot Framework JWT missing or disallowed serviceurl claim")
+        if _normalize_service_url(token_service_url) != _normalize_service_url(service_url):
             raise HTTPException(401, "Bot Framework JWT serviceurl does not match activity serviceUrl")
         return claims
 
@@ -292,7 +334,7 @@ class TeamsAdapter:
             await self._connector_token()
             res = await self.core.report_connection(
                 "teams",
-                workspace_id=self.tenant_id or self.app_id,
+                workspace_id=self.tenant_id,
                 workspace_name=self.tenant_id or "Microsoft Teams",
                 bot_name=self.bot_name,
                 state="ok",
@@ -321,19 +363,44 @@ class TeamsAdapter:
         """Send or update a Teams activity. Returns (ok, ref, retry_after, gone, error)."""
         if not service_url_ok(service_url):
             return False, "", None, True, "invalid_service_url"
-        token = await self._connector_token()
-        base = service_url.rstrip("/")
+        u = urlparse(service_url.strip())
+        host = (u.hostname or "").lower().rstrip(".")
+        base_path = u.path.rstrip("/")
         conv_seg = quote(conversation_id, safe="")
-        url = f"{base}/v3/conversations/{conv_seg}/activities"
+        rel_path = f"{base_path}/v3/conversations/{conv_seg}/activities"
         if activity_id:
-            url = f"{url}/{quote(activity_id, safe='')}"
+            rel_path = f"{rel_path}/{quote(activity_id, safe='')}"
+
+        headers: dict[str, str] = {}
+        extensions: dict[str, Any] = {}
+        if self.transport is None and host not in _extra_service_hosts():
+            try:
+                pinned_ip = await asyncio.to_thread(_resolve_pinned_public_ip, host, 443)
+            except (OSError, ValueError):
+                return False, "", None, True, "disallowed_service_ip"
+            ip_host = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+            url = f"https://{ip_host}:443{rel_path}"
+            headers["Host"] = host
+            extensions["sni_hostname"] = host
+        else:
+            url = f"{service_url.strip().rstrip('/')}/v3/conversations/{conv_seg}/activities"
+            if activity_id:
+                url = f"{url}/{quote(activity_id, safe='')}"
+
+        token = await self._connector_token()
+        headers["Authorization"] = f"Bearer {token}"
         async with httpx.AsyncClient(
-            headers={"Authorization": f"Bearer {token}"},
             timeout=10.0,
             follow_redirects=False,
             transport=self.transport,
         ) as client:
-            resp = await client.request(method, url, json=payload)
+            resp = await client.request(
+                method,
+                url,
+                json=payload,
+                headers=headers,
+                extensions=extensions or None,
+            )
         if resp.status_code == 429:
             retry = float(resp.headers.get("retry-after", "5") or "5")
             return False, "", retry, False, "ratelimited"
@@ -361,7 +428,7 @@ class TeamsAdapter:
         if not isinstance(activity, dict):
             raise HTTPException(400, "invalid activity")
         service_url = str(activity.get("serviceUrl") or "").strip()
-        await self.verify_jwt(authorization, service_url)
+        claims = await self.verify_jwt(authorization, service_url)
 
         atype = str(activity.get("type") or "")
         conv = activity.get("conversation") or {}
@@ -369,6 +436,20 @@ class TeamsAdapter:
         conv_type = str(conv.get("conversationType") or "")
         scope = "personal" if conv_type == "personal" else "channel"
         channel_data = activity.get("channelData") or {}
+        activity_tenant = str(
+            (channel_data.get("tenant") or {}).get("id") or conv.get("tenantId") or ""
+        ).strip()
+        token_tid = str(claims.get("tid") or "").strip()
+        if self.tenant_id:
+            if token_tid and token_tid.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "untrusted Teams tenant")
+            if not activity_tenant or activity_tenant.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "activity from untrusted Teams tenant")
+            workspace_id = self.tenant_id
+        else:
+            if not activity_tenant:
+                raise HTTPException(403, "missing Teams tenant id")
+            workspace_id = activity_tenant
         if scope == "channel":
             conversation_id = str(
                 (channel_data.get("channel") or {}).get("id") or raw_conv_id.split(";messageid=")[0]
@@ -377,12 +458,6 @@ class TeamsAdapter:
         else:
             conversation_id = raw_conv_id
             thread_ref = ""
-        workspace_id = str(
-            (channel_data.get("tenant") or {}).get("id")
-            or conv.get("tenantId")
-            or self.tenant_id
-            or "default"
-        )
         from_obj = activity.get("from") or {}
         recipient_obj = activity.get("recipient") or {}
         user_id = str(from_obj.get("aadObjectId") or from_obj.get("id") or "")
@@ -404,6 +479,7 @@ class TeamsAdapter:
                     "scope": scope,
                     "conversation_id": conversation_id,
                     "service_url": service_url,
+                    "service_url_verified": True,
                 },
             )
             return {}
@@ -423,6 +499,7 @@ class TeamsAdapter:
                         "conversation_id": conversation_id,
                         "thread_ref": thread_ref,
                         "service_url": service_url,
+                        "service_url_verified": True,
                         "approval_id": str(action_data.get("approval_id") or ""),
                         "allow": bool(action_data.get("allow")),
                     },
@@ -455,6 +532,7 @@ class TeamsAdapter:
                 "conversation_id": conversation_id,
                 "thread_ref": thread_ref,
                 "service_url": service_url,
+                "service_url_verified": True,
                 "approval_id": str(val.get("approval_id") or ""),
                 "allow": bool(val.get("allow")),
             }
@@ -470,6 +548,7 @@ class TeamsAdapter:
                 "conversation_id": conversation_id,
                 "thread_ref": thread_ref,
                 "service_url": service_url,
+                "service_url_verified": True,
                 "text": cleaned[:12_000],
             }
 
@@ -537,9 +616,9 @@ class TeamsAdapter:
         to = item.get("to") or {}
         conv_id = str(to.get("conversation_id") or "")
         service_url = str(to.get("service_url") or "")
-        if not conv_id or not service_url:
+        if not conv_id or not service_url or not service_url_ok(service_url):
             await self.core.report_sent(
-                "teams", did, attempt=attempt, ok=False, gone=True, error="no conversation reference"
+                "teams", did, attempt=attempt, ok=False, gone=True, error="invalid conversation reference"
             )
             return
         try:

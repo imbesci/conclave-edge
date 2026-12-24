@@ -39,14 +39,14 @@ from .excel_common import THIN_BORDER as _BORDER
 from .excel_common import TOTAL_BORDER as _TOTAL_BORDER
 from .excel_common import TOTAL_FILL as _TOTAL_FILL
 from .excel_common import ZEBRA_FILL as _ZEBRA_FILL
-from .excel_common import safe_excel_text
+from .excel_common import clean_excel_text, safe_excel_text
 from .excel_common import set_col_widths as _set_col_widths
 from .excel_common import write_text_cell as _write_text_cell
 
 
 def _number_format(unit: str) -> str:
     """Excel number format for a column's stored numeric unit (core stores % as e.g. 4.5, not 0.045)."""
-    u = (unit or "").strip()
+    u = " ".join(clean_excel_text(unit, max_len=20).split())
     if not u:
         return "#,##0.##"
     low = u.casefold().replace(" ", "")

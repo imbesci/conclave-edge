@@ -660,6 +660,21 @@ def test_citations_and_channel_bridge_webhook_flow(client, stack):
     )
     assert ana_post["my_pending_links"] == []
     assert ana_post["my_confirmed_links"] == ["teams:aad:ana"]
+    edge_pol = client.post(
+        "/api/approval-policies",
+        json={
+            "name": "Edge Bridge Test Email",
+            "owner_tier": "compliance",
+            "tool_pattern": "actions.email_send",
+            "space_id": room,
+            "stages": [{"role": "requester"}],
+        },
+        headers=as_("elena"),
+    )
+    assert edge_pol.status_code == 201, edge_pol.text
+    edge_pol_id = edge_pol.json()["policy_id"]
+    client.put(f"/api/approval-policies/{edge_pol_id}/outside", json={"allowed": True}, headers=as_("elena")).raise_for_status()
+    client.patch("/api/notification-channels/teams", json={"allow_decisions": True}, headers=as_("frank")).raise_for_status()
     try:
         t2 = client.post(
             f"/api/spaces/{room}/runs", json={"prompt": "Email ana from bridge"}, headers=as_("ben")
@@ -724,6 +739,8 @@ def test_citations_and_channel_bridge_webhook_flow(client, stack):
         assert ask_res.status_code == 200, ask_res.text
         assert ask_res.json()["run"]["task_id"].startswith("t_")
     finally:
+        client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank")).raise_for_status()
+        client.delete(f"/api/approval-policies/{edge_pol_id}", headers=as_("elena")).raise_for_status()
         client.delete(f"/api/channel-bindings/{binding['binding_id']}", headers=as_("ben")).raise_for_status()
 
 
