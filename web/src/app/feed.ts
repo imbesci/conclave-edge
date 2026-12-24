@@ -793,6 +793,19 @@ export class ApprovalCardComponent {
         </div>
       </div>
 
+      @if (draft().thinking) {
+        <details class="thinking-box">
+          <summary>Reasoning</summary>
+          <div class="thinking-body">{{ draft().thinking }}</div>
+        </details>
+      }
+
+      @if (draft().text) {
+        <div class="ai-body">
+          <conclave-markdown [content]="draft().text" [streaming]="true" />
+        </div>
+      }
+
       @if (draft().activities.length) {
         <div class="step-stack" [class.collapsed]="stepsCollapsed()">
           <button type="button" class="step-stack-head"
@@ -864,19 +877,6 @@ export class ApprovalCardComponent {
               }
             </ol>
           }
-        </div>
-      }
-
-      @if (draft().thinking) {
-        <details class="thinking-box">
-          <summary>Reasoning</summary>
-          <div class="thinking-body">{{ draft().thinking }}</div>
-        </details>
-      }
-
-      @if (draft().text) {
-        <div class="ai-body">
-          <conclave-markdown [content]="draft().text" [streaming]="true" />
         </div>
       }
     </article>
