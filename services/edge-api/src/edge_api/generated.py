@@ -20,6 +20,7 @@ from .uploads import (
     ALLOWED_EXTENSIONS,
     INLINE_PARSE_BYTES,
     MAX_INLINE_SECTIONS,
+    content_disposition,
     parse_upload_path,
     sanitize_filename,
 )
@@ -162,7 +163,7 @@ async def export_workbook_response(
             reason = detail or save_reason or "The Excel file couldn't be saved in the room."
 
     headers = {
-        "Content-Disposition": f'attachment; filename="{clean_name}"',
+        "Content-Disposition": content_disposition("attachment", clean_name),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
         "X-Conclave-Saved": "true" if saved_artifact_id else "false",

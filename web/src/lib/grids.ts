@@ -581,7 +581,7 @@ export async function sha256File(file: File): Promise<string | null> {
 
 /** Recursively expand dropped folders and files from a DragEvent's DataTransfer. */
 export async function collectDroppedFiles(dt: DataTransfer): Promise<File[]> {
-  const out: File[] = [];
+  const out: { file: File; path: string }[] = [];
   const items = Array.from(dt.items ?? []);
   const entries = items
     .map((it) => (it as DataTransferItem & { webkitGetAsEntry?: () => FileSystemEntry | null }).webkitGetAsEntry?.())
@@ -599,7 +599,7 @@ export async function collectDroppedFiles(dt: DataTransfer): Promise<File[]> {
           () => resolve(null),
         ),
       );
-      if (f && !f.name.startsWith("._") && f.name !== ".DS_Store") out.push(f);
+      if (f && !f.name.startsWith("._") && f.name !== ".DS_Store") out.push({ file: f, path: entry.fullPath.slice(1) });
     } else if (entry.isDirectory) {
       if (entry.name === "__MACOSX") return;
       const reader = (entry as FileSystemDirectoryEntry).createReader();
@@ -617,5 +617,33 @@ export async function collectDroppedFiles(dt: DataTransfer): Promise<File[]> {
   };
 
   for (const entry of entries) await walk(entry);
+  return withFolderNames(out);
+}
+
+/** Files that share a name also get their folder, so they can be told apart: "Credit Agreement (Folder A).pdf". */
+export function withFolderNames(files: { file: File; path: string }[]): File[] {
+  const groups = new Map<string, number[]>();
+  files.forEach(({ file }, i) => {
+    const key = file.name.toLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  });
+  const out = files.map((f) => f.file);
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const folders = group.map((i) => files[i]!.path.split("/").slice(0, -1));
+    const deepest = Math.max(...folders.map((f) => f.length));
+    let labels: string[] = [];
+    for (let depth = 1; depth <= Math.max(1, deepest); depth++) {
+      labels = folders.map((f) => f.slice(-depth).join(" - "));
+      if (new Set(labels.map((l) => l.toLowerCase())).size === group.length) break;
+    }
+    group.forEach((i, n) => {
+      const { file } = files[i]!;
+      if (!labels[n]) return;
+      const dot = file.name.lastIndexOf(".");
+      const [stem, ext] = dot > 0 ? [file.name.slice(0, dot), file.name.slice(dot)] : [file.name, ""];
+      out[i] = new File([file], `${stem} (${labels[n]})${ext}`, { type: file.type, lastModified: file.lastModified });
+    });
+  }
   return out;
 }

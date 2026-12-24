@@ -10,6 +10,7 @@ import zipfile
 
 import openpyxl
 import pytest
+from edge_api import uploads as up
 from edge_api import xlsx_review as xr
 from edge_api.uploads import parse_upload
 from edge_api.workbook_check import analyze_workbook
@@ -683,6 +684,169 @@ def test_a31_refuses_unit_numbers_text_and_slash_dates_in_number_and_date_cells(
         assert same is data
 
 
+def test_a31_percentages_and_ids_stay_what_they_look_like():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Model"
+    ws["A1"], ws["A2"], ws["A3"] = "n/a", "TBD", "+44 20 7946 0000"
+    ws["B1"] = 0.18
+    ws["B1"].number_format = "0.0%"
+    ws["B2"] = 18  # a percentage held as a plain number
+    ws["C1"] = dt.date(2026, 4, 30)
+    data = _wb_bytes(wb)
+
+    def put(ref: str, old: str, new: str):
+        changed, (res,) = xr.apply_edits(data, [{"comment_id": "c", "ref": f"Model!{ref}", "old": old, "new": new}])
+        return res, openpyxl.load_workbook(io.BytesIO(changed))["Model"][ref]
+
+    res, cell = put("A1", "n/a", "18.5%")
+    assert (res["status"], cell.value, cell.number_format) == ("applied", 0.185, "0.00%")
+    res, cell = put("A2", "TBD", "4.8x")
+    assert (res["status"], cell.value) == ("applied", "4.8x")
+    res, cell = put("A3", "+44 20 7946 0000", "+44 20 7946 0958")
+    assert (res["status"], cell.value) == ("applied", "+44 20 7946 0958")
+    res, cell = put("B1", "0.18", "19%")
+    assert (res["status"], cell.value) == ("applied", 0.19)
+    res, _ = put("B1", "0.18", "19")
+    assert res["status"] == "refused" and "% sign" in res["reason"]
+    res, _ = put("B2", "18", "19%")
+    assert res["status"] == "refused" and "without the % sign" in res["reason"]
+    # A new cell takes the kind of the one above it.
+    res, _ = put("C2", "", "15/05/2026")
+    assert res["status"] == "refused" and "date" in res["reason"]
+    res, cell = put("C2", "", "2026-05-15")
+    assert (res["status"], cell.value) == ("applied", dt.datetime(2026, 5, 15))
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("Prüfbericht Müller.pdf", "Prüfbericht Müller.pdf"),
+        ("契約書 (最終版) & notes.docx", "契約書 (最終版) & notes.docx"),
+        ("../../etc/passwd", "passwd"),
+        (".env", "env"),
+        ("", "upload"),
+        ("a" * 400 + ".xlsx", "a" * 155 + ".xlsx"),
+    ],
+)
+def test_file_names_keep_their_letters_and_travel_in_headers(given, kept):
+    name = up.sanitize_filename(given)
+    assert name == kept
+    header = up.content_disposition("attachment", name)
+    header.encode("latin-1")  # what a header can carry
+    assert ("filename*=UTF-8''" in header) == (not name.isascii())
 
+
+def test_a_grid_title_with_a_slash_keeps_all_its_words():
+    assert up.sanitize_filename("Q1/Q2 covenants.xlsx".replace("/", "-")) == "Q1-Q2 covenants.xlsx"
+
+
+# ---------------------------------------------------------------- order of additions, encodings, footnotes, zips
+def test_a7_two_additions_after_one_paragraph_keep_their_order():
+    import docx
+    import pptx
+    from edge_api import docx_review as dr
+    from edge_api import pptx_review as pr
+    from pptx.util import Inches
+
+    doc = docx.Document()
+    doc.add_paragraph("Intro.")
+    doc.add_paragraph("Close.")
+    buf = io.BytesIO()
+    doc.save(buf)
+    ref = next(b["ref"] for b in dr.list_blocks(buf.getvalue()) if b["text"] == "Intro.")
+    edits = [
+        {"comment_id": f"c{i}", "ref": ref, "old": "Intro.", "new": text, "action": "insert_after"}
+        for i, text in enumerate(["First.\nFirst, part two.", "Second.", "Third."])
+    ]
+    new, out = dr.apply_edits(buf.getvalue(), edits, [], asked_by="Ana")
+    assert [o["status"] for o in out] == ["applied"] * 3, out
+    assert [b["text"] for b in dr.list_blocks(new)] == ["Intro.", "First.", "First, part two.", "Second.", "Third.", "Close."]
+
+    deck = pptx.Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(2))
+    box.text_frame.text = "Intro."
+    buf = io.BytesIO()
+    deck.save(buf)
+    ref = next(b["ref"] for b in pr.list_blocks(buf.getvalue()) if b["text"] == "Intro.")
+    new, out = pr.apply_edits(buf.getvalue(), [{**e, "ref": ref} for e in edits])
+    assert [o["status"] for o in out] == ["applied"] * 3, out
+    assert [b["text"] for b in pr.list_blocks(new)] == ["Intro.", "First.", "First, part two.", "Second.", "Third."]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16"])
+def test_a39_text_files_from_windows_keep_their_signs(encoding, tmp_path):
+    data = "Facility,Größe\r\nTLB,£250m\r\nRCF,€40m\r\n".encode(encoding)
+    parsed = parse_upload("debt.csv", data)
+    assert parsed.meta["columns"] == ["Facility", "Größe"]
+    assert "TLB | £250m\nRCF | €40m" in parsed.chunks[0]["text"]
+    path = tmp_path / "debt.csv"
+    path.write_bytes(data)
+    streamed, _ = up.parse_upload_path(path, "debt.csv", raw_sha256="x")
+    assert streamed.chunks == parsed.chunks
+    note = parse_upload("note.txt", "Zinssatz für Müller: 4,5 % – fällig".encode(encoding))
+    assert "Zinssatz für Müller: 4,5 % – fällig" in note.chunks[0]["text"]
+    if encoding != "cp1252":
+        assert '"é": 1' in parse_upload("x.json", '{"é": 1}'.encode(encoding)).chunks[0]["text"]
+
+
+def test_a39_one_damaged_byte_does_not_change_the_whole_file():
+    data = "Müller £5 €6 ü ö ä".encode() + b" \xff end"
+    assert "Müller £5 €6" in parse_upload("a.txt", data).chunks[0]["text"]
+    with pytest.raises(ValueError, match="null bytes"):
+        parse_upload("a.csv", b"a,b\x00c")
+
+
+def test_a40_footnotes_and_endnotes_are_read_in_order():
+    import docx
+
+    doc = docx.Document()
+    doc.add_paragraph("Leverage was 4.5x")
+    buf = io.BytesIO()
+    doc.save(buf)
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+    def note(kind: str, i: int, text: str, extra: str = "") -> str:
+        return f'<w:{kind} w:id="{i}"{extra}><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:{kind}>'
+
+    foot = f'<w:footnotes {w}>{note("footnote", -1, "line", chr(32) + chr(119) + ":type=" + chr(34) + "separator" + chr(34))}{note("footnote", 2, "Before synergies of $12m.")}{note("footnote", 5, "Net of cash.")}</w:footnotes>'
+    end = f'<w:endnotes {w}>{note("endnote", 3, "Source: lender call.")}</w:endnotes>'
+    out = io.BytesIO()
+    with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w") as dst:
+        for n in src.namelist():
+            raw = src.read(n)
+            if n == "word/document.xml":
+                refs = b'<w:r><w:footnoteReference w:id="5"/></w:r><w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="3"/></w:r></w:p>'
+                raw = raw.replace(b"</w:p>", refs, 1)
+            dst.writestr(n, raw)
+        dst.writestr("word/footnotes.xml", foot)
+        dst.writestr("word/endnotes.xml", end)
+    parsed = parse_upload("memo.docx", out.getvalue())
+    by_heading = {c["heading"]: c["text"] for c in parsed.chunks}
+    assert by_heading["Footnotes"] == "Footnote 1: Net of cash.\n\nFootnote 2: Before synergies of $12m."
+    assert by_heading["Endnotes"] == "Endnote 1: Source: lender call."
+
+
+def test_a38_a_large_file_being_read_does_not_hold_up_a_small_one():
+    held = [up._BACKGROUND_SEM.acquire(timeout=1) for _ in range(2)]
+    try:
+        start = time.perf_counter()
+        assert parse_upload("a.txt", b"hello").chunks
+        assert time.perf_counter() - start < 1
+    finally:
+        for _ in held:
+            up._BACKGROUND_SEM.release()
+
+
+def test_a44_files_with_one_name_get_their_folder():
+    assert up.distinct_names(["A/Credit Agreement.pdf", "B/credit agreement.pdf", "B/Fees.pdf"]) == [
+        "Credit Agreement (A).pdf",
+        "credit agreement (B).pdf",
+        "Fees.pdf",
+    ]
+    assert up.distinct_names(["2024/Q1/Model.xlsx", "2025/Q1/Model.xlsx", "Model.xlsx"]) == [
+        "Model (2024 - Q1).xlsx",
+        "Model (2025 - Q1).xlsx",
+        "Model.xlsx",
+    ]

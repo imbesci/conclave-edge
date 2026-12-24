@@ -217,7 +217,8 @@ def _replace_span(p: etree._Element, start: int, end: int, new: str) -> None:
             parent.remove(x.run)
 
 
-def _insert_after(p: etree._Element, text: str) -> list[etree._Element]:
+def _insert_after(p: etree._Element, text: str, after: etree._Element) -> list[etree._Element]:
+    """New paragraphs after ``after``, looking like ``p``."""
     if p.getparent() is None:
         raise CannotEdit("This paragraph can't have text added after it.")
     ppr = p.find(_a("pPr"))
@@ -225,7 +226,7 @@ def _insert_after(p: etree._Element, text: str) -> list[etree._Element]:
     runs = [c for c in p if c.tag in (_a("r"), _a("fld"))]
     rpr = runs[-1].find(_a("rPr")) if runs else None
     made: list[etree._Element] = []
-    cursor = p
+    cursor = after
     for line in [x for x in text.split("\n") if x.strip()]:
         np = etree.Element(_a("p"))
         if ppr is not None:
@@ -272,6 +273,7 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
         key=lambda i: (checked[i].get("action") == "insert_after", -(checked[i]["span"] or (0, 0))[0]),
     )
     touched_any = False
+    added_last: dict[str, etree._Element] = {}  # two additions after one paragraph stay in the order they were asked for
     for i in order:
         e = checked[i]
         if e["refused"]:
@@ -285,10 +287,11 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
         if e.get("action") == "insert_after":
             made: list[etree._Element] = []
             try:
-                made = _insert_after(pl.node, new)
+                made = _insert_after(pl.node, new, added_last.get(pl.ref, pl.node))
                 if not made:
                     outcomes[i] = refuse(e, "There is no text to add.", e["place"])
                     continue
+                added_last[pl.ref] = made[-1]
                 package.touch(pl.part)
                 touched_any = True
                 outcomes[i] = applied(e, f"After {e['place']}", "", new)

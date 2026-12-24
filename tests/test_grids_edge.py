@@ -239,6 +239,31 @@ def test_zip_expansion_with_limits_and_safety(client):
         == 400
     )
 
+    # An unsafe path further back refuses the archive before anything is added.
+    late = io.BytesIO()
+    with zipfile.ZipFile(late, "w") as zf:
+        zf.writestr("good.txt", "fine")
+        zf.writestr("../escape.txt", "nope")
+    post = {"files": {"file": ("late.zip", late.getvalue(), "application/zip")}, "headers": as_("ana")}
+    assert client.post(f"/api/spaces/{room}/files/zip", **post).status_code == 400
+    assert client.get(f"/api/spaces/{room}/files", headers=as_("ana")).json()["files"] == []
+
+    # One damaged file inside doesn't stop the others.
+    hurt = io.BytesIO()
+    with zipfile.ZipFile(hurt, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("bad.txt", "words " * 400)
+        zf.writestr("fine.txt", "fine")
+    raw = bytearray(hurt.getvalue())
+    raw[45:60] = b"\xff" * 15
+    res = client.post(
+        f"/api/spaces/{room}/files/zip",
+        files={"file": ("hurt.zip", bytes(raw), "application/zip")},
+        headers=as_("ana"),
+    )
+    assert res.status_code == 201, res.text
+    assert [u["name"] for u in res.json()["uploaded"]] == ["fine.txt"]
+    assert res.json()["skipped"] == [{"name": "bad.txt", "reason": "Damaged in the zip."}]
+
     # Valid zip with good files + macOS junk + unsupported ext + nested zip
     bundle = io.BytesIO()
     with zipfile.ZipFile(bundle, "w") as zf:

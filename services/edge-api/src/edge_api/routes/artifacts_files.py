@@ -26,13 +26,14 @@ from ..deps import (
     svc,
 )
 from ..file_reader import wake_reader
-from ..middleware import _safe_filename
 from ..uploads import (
     INLINE_PARSE_BYTES,
     MAX_INLINE_SECTIONS,
     MAX_UPLOAD_BYTES,
     check_upload_head,
+    content_disposition,
     parse_upload_path,
+    sanitize_filename,
     validate_ooxml_header,
 )
 
@@ -199,7 +200,7 @@ async def _load_authorized_artifact_bytes(artifact_id: str, user: str) -> tuple[
         data = await read_artifact(uri)
     else:
         raise HTTPException(404, "artifact content unavailable")
-    fname = _safe_filename(art["name"])
+    fname = sanitize_filename(art["name"], "download")
     media = (art.get("mime_type") or "").strip() or mimetypes.guess_type(fname)[0] or "application/octet-stream"
     return art, data, fname, media
 
@@ -211,7 +212,7 @@ async def download(artifact_id: str, user: str = Depends(current_user)) -> Respo
         data,
         media_type=media,
         headers={
-            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Content-Disposition": content_disposition("attachment", fname),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
@@ -227,7 +228,7 @@ async def artifact_inline_content(artifact_id: str, user: str = Depends(current_
     """
     _art, data, fname, media = await _load_authorized_artifact_bytes(artifact_id, user)
     headers = {
-        "Content-Disposition": f'inline; filename="{fname}"',
+        "Content-Disposition": content_disposition("inline", fname),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
     }

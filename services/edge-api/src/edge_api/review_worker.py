@@ -26,6 +26,7 @@ from .office_xml import CannotEdit
 from .uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_upload, sanitize_filename
 
 log = logging.getLogger("conclave.edge.review_worker")
+UNWRITABLE = "The changes couldn't be written into this file. Save it again in Office, upload it as a new version and try once more."
 
 _wake_by_loop: dict[asyncio.AbstractEventLoop, asyncio.Event] = {}
 
@@ -118,6 +119,11 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
         if 400 <= exc.status < 500:
             return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]})
         raise
+    except httpx.HTTPError:
+        raise  # core or storage can't be reached just now: core hands the job out again
+    except Exception:
+        log.exception("review %s: the changes could not be written into %s file", review_id, mode or "text")
+        return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": UNWRITABLE})
 
     if not any(c.get("status") == "applied" for c in all_changes):
         return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "file": None})
@@ -175,8 +181,8 @@ async def drain_reviews_once(limit: int = 4) -> int:
     for job in jobs:
         try:
             await process_review_job(job)
-        except (Upstream, httpx.HTTPError, OSError) as exc:
-            log.warning("review worker failed for %s: %s", job.get("review_id"), exc)
+        except Exception:  # one job never holds up the others
+            log.exception("review worker failed for %s", job.get("review_id"))
     return len(jobs)
 
 

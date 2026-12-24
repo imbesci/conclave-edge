@@ -13,6 +13,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 
 from lxml import etree
 
@@ -37,6 +38,7 @@ S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 WORKBOOK = "xl/workbook.xml"
+STYLES = "xl/styles.xml"
 MAX_BLOCKS = 5_000
 NEAR_ROWS = 15
 _MAX_EXCEL_NUMBER = 1e308
@@ -81,6 +83,13 @@ def _is_date_format(code: str) -> bool:
     return bool(re.search(r"[dy]", plain)) and not re.search(r"[#0]", plain.replace(".0", ""))
 
 
+class Style(NamedTuple):
+    dated: bool = False
+    locked: bool = True  # on a protected sheet
+    text: bool = False  # the cell keeps whatever is typed as text
+    percent: bool = False
+
+
 class Workbook:
     def __init__(self, data: bytes) -> None:
         self.package = Package(data, "XLSX")
@@ -117,25 +126,41 @@ class Workbook:
             return []
         return [_string(si) for si in self.package.xml(name).iter(_s("si"))]
 
-    def _cell_formats(self) -> list[tuple[bool, bool]]:
-        """For each cell style: whether it shows a date, and whether a protected sheet locks it."""
-        name = "xl/styles.xml"
-        if name not in self.package.names:
+    def _cell_formats(self) -> list[Style]:
+        if STYLES not in self.package.names:
             return []
-        root = self.package.xml(name)
+        root = self.package.xml(STYLES)
         codes = {n.get("numFmtId"): n.get("formatCode", "") for n in root.iter(_s("numFmt"))}
         xfs = root.find(_s("cellXfs"))
         out = []
         for xf in xfs if xfs is not None else ():
             fmt = xf.get("numFmtId", "0")
-            dated = _is_date_format(codes[fmt]) if fmt in codes else fmt.isdigit() and int(fmt) in _DATE_IDS
+            code = codes.get(fmt, "")
+            dated = _is_date_format(code) if code else fmt.isdigit() and int(fmt) in _DATE_IDS
             guard = xf.find(_s("protection"))
-            out.append((dated, guard is None or guard.get("locked") not in ("0", "false")))
+            locked = guard is None or guard.get("locked") not in ("0", "false")
+            out.append(Style(dated, locked, fmt == "49" or code == "@", fmt in ("9", "10") or "%" in re.sub(r'"[^"]*"|\\.', "", code)))
         return out
 
-    def style(self, node: etree._Element) -> tuple[bool, bool]:
+    def style(self, node: etree._Element) -> Style:
         i = node.get("s", "0")
-        return self._formats[int(i)] if i.isdigit() and int(i) < len(self._formats) else (False, True)
+        return self._formats[int(i)] if i.isdigit() and int(i) < len(self._formats) else Style()
+
+    def show_percent(self, node: etree._Element) -> None:
+        """Give a cell the look of a percentage, as Excel does when one is typed into it."""
+        i, xfs = node.get("s", "0"), None
+        if STYLES in self.package.names:
+            xfs = self.package.xml(STYLES).find(_s("cellXfs"))
+        if xfs is None or not i.isdigit() or int(i) >= len(xfs) or len(xfs) != len(self._formats):
+            return
+        xf = copy.deepcopy(xfs[int(i)])
+        xf.set("numFmtId", "10")
+        xf.set("applyNumberFormat", "1")
+        xfs.append(xf)
+        xfs.set("count", str(len(xfs)))
+        node.set("s", str(len(xfs) - 1))
+        self._formats.append(self._formats[int(i)]._replace(percent=True))
+        self.package.touch(STYLES)
 
     def sheet(self, name: str) -> Sheet:
         if name not in self._sheets:
@@ -202,10 +227,10 @@ class Workbook:
         if kind == "e":
             return Cell(row, col, node, "error", v)
         if not v:
-            return Cell(row, col, node, "date" if self.style(node)[0] else "empty", "")
+            return Cell(row, col, node, "date" if self.style(node).dated else "empty", "")
         if kind == "d":
             return Cell(row, col, node, "date", v[:10])
-        if self.style(node)[0] and (day := _from_serial(v, self.epoch)):
+        if self.style(node).dated and (day := _from_serial(v, self.epoch)):
             return Cell(row, col, node, "date", day)
         return Cell(row, col, node, "number", _plain(v))
 
@@ -325,7 +350,7 @@ def _why_not(book: Workbook, sheet: Sheet, row: int, col: int, cell: Cell | None
     if cell is None and sheet.root.find(_s("sheetData")) is None:
         return "This sheet can't be changed here."
     guard = sheet.root.find(_s("sheetProtection"))
-    if guard is not None and guard.get("sheet") in ("1", "true") and (cell is None or book.style(cell.node)[1]):
+    if guard is not None and guard.get("sheet") in ("1", "true") and (cell is None or book.style(cell.node).locked):
         return "This sheet is protected. Unprotect it in Excel first."
     if cell is not None and cell.locked:
         return cell.locked
@@ -333,6 +358,43 @@ def _why_not(book: Workbook, sheet: Sheet, row: int, col: int, cell: Cell | None
         return "This cell is part of a merged cell. Change the merged cell's first cell instead."
     if any(row == r and a <= col <= b for r, a, b in _table_headings(book, sheet)):
         return "This is a heading of an Excel table, and formulas may use its name. Change it in Excel."
+    return ""
+
+
+# A figure as it would be typed into an empty cell: "1,250", "$4.2", "(3.1)", "18%". Not "00123", a phone number or "4.8x".
+_FIGURE_RE = re.compile(r"\(?[+-]?[$\u20ac\u00a3]?(?!0\d)(?:\d{1,3}(?:,\d{3})+|\d{1,15})?(?:\.\d{1,15})?%?\)?")
+
+
+def _is_figure(cell: Cell, entry: str) -> bool:
+    """Whether a figure typed over text is a number now ("TBD" becomes 42.5), or still text (an ID such as "00123")."""
+    return bool(_FIGURE_RE.fullmatch(entry)) and not _parse_number_raw(cell.value)[0]
+
+
+def _unfit(book: Workbook, sheet: Sheet, at: tuple[int, int], cell: Cell | None, entry: str) -> str:
+    """Why ``entry`` can't stand in a cell of this kind, or an empty string. Stored as text, it would drop out of every sum."""
+    above = sheet.cells.get((at[0] - 1, at[1]))
+    like = cell or above  # a new cell gets the format of the one above it
+    style, kind = book.style(like.node) if like else Style(), cell.kind if cell else "empty"
+    if style.text:
+        return ""
+    if kind == "date" or (style.dated and (kind != "text" or re.search(r"\d", entry))):
+        if _to_serial(entry, book.epoch) is None:
+            return "This cell holds a date. Write it like 2026-05-15 or 15 May 2026, so that day and month can't be mixed up."
+        return ""
+    if kind == "text":
+        return ""
+    looks_num, parsed = _parse_number_raw(entry)
+    if looks_num and parsed is None:
+        return "This number is too large for an Excel cell."
+    if kind != "number":
+        return ""
+    if parsed is None:
+        return "This cell holds a number. Write a plain figure such as 4200000 or 2.5%, without words or units like m or bps."
+    held, percent = parse_number(cell.value), entry.rstrip(" )").endswith("%")
+    if percent and not style.percent and held is not None and abs(held) >= 1:
+        return "This cell holds a plain number, not a percentage. Write the figure without the % sign."
+    if style.percent and not percent and abs(parsed) >= 1 and not (held is not None and abs(held) >= 1):
+        return "This cell shows a percentage. Write the figure with a % sign."
     return ""
 
 
@@ -415,14 +477,19 @@ def _write(book: Workbook, node: etree._Element, new: str, was: Cell | None) -> 
         return Cell(row, col, node, "empty", "")
     kind = was.kind if was else "empty"
     number: float | None = None
-    if kind == "date" or book.style(node)[0]:
+    style = book.style(node)
+    if style.text:
+        pass
+    elif kind == "date" or style.dated:
         number = _to_serial(new, book.epoch)
     elif kind == "bool" and new.upper() in ("TRUE", "FALSE"):
         node.set("t", "b")
         etree.SubElement(node, _s("v")).text = "1" if new.upper() == "TRUE" else "0"
         return Cell(row, col, node, "bool", new.upper())
-    elif kind != "text":
+    elif kind != "text" or _is_figure(was, new):
         number = parse_number(new)
+        if number is not None and kind != "number" and new.rstrip(")").endswith("%") and not style.percent:
+            book.show_percent(node)
     if number is not None and math.isfinite(number) and abs(number) < _MAX_EXCEL_NUMBER:
         value = etree.Element(_s("v"))
         value.text = str(int(number)) if abs(number) < 1e15 and float(number).is_integer() else repr(float(number))
@@ -498,10 +565,8 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
                 reason = "The new text is longer than a cell can hold."
             if not reason and entry.startswith("="):
                 reason = problem(entry, sheets, names)
-            if not reason and entry and not entry.startswith("=") and (cell is None or cell.kind != "text"):
-                looks_num, parsed = _parse_number_raw(entry)
-                if looks_num and parsed is None:
-                    reason = "This number is too large for an Excel cell."
+            if not reason and entry and not entry.startswith("="):
+                reason = _unfit(book, sheet, at, cell, entry)
             if reason:
                 outcomes.append(refuse(e, reason, place))
                 continue

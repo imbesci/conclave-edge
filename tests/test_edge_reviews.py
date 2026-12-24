@@ -867,3 +867,27 @@ def test_apply_comments_e2e_for_every_stored_and_inline_file_kind_and_damaged_fi
     assert failed_rv["status"] == "failed" and failed_rv["error"] and failed_rv["new_artifact_id"] is None
 
 
+def test_one_broken_review_is_reported_and_the_next_one_still_runs(client, monkeypatch):
+    from edge_api import review_worker as rw
+
+    told: list[tuple[str, str]] = []
+
+    class _Core:
+        async def core(self, _method, path, json=None, **_kw):
+            if path == "/v1/reviews/claim":
+                return [{"review_id": r, "attempt": 1, "render_mode": "docx", "uri": "x"} for r in ("one", "two")]
+            told.append((path, json.get("error", "")))
+            return {"status": "failed", "artifact_id": None}
+
+    async def _read(_uri):
+        return b"x"
+
+    def _boom(*_a, **_kw):
+        raise ZeroDivisionError("odd file")
+
+    monkeypatch.setattr(rw, "svc", _Core())
+    monkeypatch.setattr(rw, "read_artifact", _read)
+    monkeypatch.setattr(rw.docx_review, "apply_edits", _boom)
+    assert asyncio.run(rw.drain_reviews_once()) == 2
+    assert [p for p, _ in told] == ["/v1/reviews/one/applied", "/v1/reviews/two/applied"]
+    assert all("couldn't be written" in e and "odd file" not in e for _, e in told)

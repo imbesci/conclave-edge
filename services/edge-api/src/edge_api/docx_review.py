@@ -494,6 +494,7 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict], *, asked_b
     checked = pick_spans(edits, find)
     outcomes: list[dict | None] = [None] * len(checked)
     touched: dict[str, tuple[etree._Element, str | None, str | None]] = {}
+    added_last: dict[str, etree._Element] = {}  # two additions after one paragraph stay in the order they were asked for
     # Later places first, so that positions before them stay right. New paragraphs go in last.
     order = sorted(
         range(len(checked)), key=lambda i: (checked[i].get("action") == "insert_after", -(checked[i]["span"] or (0, 0))[0])
@@ -514,13 +515,14 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict], *, asked_b
         if e.get("action") == "insert_after":
             made: list[etree._Element] = []
             try:
-                last = p
+                last = added_last.get(edit_str(e, "ref"), p)
                 for line in [x for x in new.split("\n") if x.strip()]:
                     last = _new_paragraph(last, p, line, mark)
                     made.append(last)
                 if not made:
                     outcomes[i] = refuse(e, "There is no text to add.", e["place"])
                     continue
+                added_last[edit_str(e, "ref")] = last
                 first_ins = made[0].find(_w("ins"))
                 ins_id = first_ins.get(_w("id")) if first_ins is not None else None
                 touched.setdefault(cid, (made[0], ins_id, ins_id))

@@ -10,6 +10,7 @@ plain-English `notice`.
 
 from __future__ import annotations
 
+import codecs
 import csv
 import hashlib
 import io
@@ -19,14 +20,16 @@ import os
 import posixpath
 import re
 import threading
+import unicodedata
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from xml.parsers import expat
 
 MAX_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
@@ -83,9 +86,11 @@ ALLOWED_EXTENSIONS: dict[str, str] = {
     ".json": "json",
 }
 
-_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200  # a file system allows 255 bytes, and an id goes in front
 _CELL_COL_RE = re.compile(r"^([A-Za-z]+)")
 _EMPTY_ATTRS: dict[str, str] = {}
+_ASCII = bytes(range(128))
+_UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 BatchCallback = Callable[[int, list[dict[str, Any]], int], None]
 
@@ -111,9 +116,44 @@ class ExtractSummary:
     pages_read: int
 
 
-def sanitize_filename(name: str) -> str:
-    cleaned = _SAFE_NAME_RE.sub("_", Path(name or "upload").name).strip(" .")
-    return cleaned[:160] or "upload"
+def sanitize_filename(name: str, fallback: str = "upload") -> str:
+    """``name`` as a file name: letters and digits of any script, spaces and ``._-()&,'+``. Never a path, a control
+    character or a leading dot. A name that is too long keeps its extension."""
+    text = "".join(
+        c if c.isalnum() or c in " ._-()&,'+" or unicodedata.category(c) in ("Mn", "Mc") else "\0"
+        for c in unicodedata.normalize("NFC", Path(name or fallback).name)
+    )
+    text = re.sub("\0+", "_", text).strip(" .")
+    stem, dot, ext = text.rpartition(".")
+    tail = f".{ext}" if dot and len(ext) <= 10 else ""
+    body = (stem if tail else text)[: MAX_NAME_CHARS - len(tail)]
+    while len(f"{body}{tail}".encode()) > MAX_NAME_BYTES:
+        body = body[:-1]
+    return (body.rstrip(" .") or fallback) + tail
+
+
+def distinct_names(paths: list[str]) -> list[str]:
+    """The file name of each path. Files that share a name also get their folder: "Credit Agreement (Folder A).pdf"."""
+    split = [Path(p) for p in paths]
+    same: dict[str, list[int]] = {}
+    for i, p in enumerate(split):
+        same.setdefault(p.name.lower(), []).append(i)
+    out = [p.name for p in split]
+    for group in (g for g in same.values() if len(g) > 1):
+        for depth in range(1, max(len(split[i].parts) for i in group) + 1):
+            folders = [" - ".join(split[i].parts[:-1][-depth:]) for i in group]
+            if len({f.lower() for f in folders}) == len(group):
+                break
+        for i, folder in zip(group, folders, strict=True):
+            out[i] = f"{split[i].stem} ({folder}){split[i].suffix}" if folder else split[i].name
+    return out
+
+
+def content_disposition(kind: str, name: str) -> str:
+    """A ``Content-Disposition`` header for ``name`` in any script (a header itself can only carry plain letters)."""
+    plain = "".join(c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in name)
+    extended = "" if plain == name else f"; filename*=UTF-8''{quote(name, safe='')}"
+    return f'{kind}; filename="{plain}"{extended}'
 
 
 def check_upload_head(filename: str, head: bytes, size_bytes: int) -> tuple[str, str]:
@@ -132,7 +172,7 @@ def check_upload_head(filename: str, head: bytes, size_bytes: int) -> tuple[str,
         raise ValueError("file does not have a valid PDF header")
     if kind in ("docx", "xlsx", "pptx") and not head.startswith(b"PK\x03\x04"):
         raise ValueError(f"file does not have a valid {kind.upper()}/ZIP header")
-    if kind in ("csv", "markdown", "text", "json") and b"\x00" in head:
+    if kind in ("csv", "markdown", "text", "json") and b"\x00" in head and not head.startswith(_UTF16_MARKS):
         raise ValueError(f"{kind.upper()} file contains binary null bytes")
     return clean, kind
 
@@ -533,6 +573,25 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     return total_pages, meta, notice
 
 
+def _docx_notes(zf: zipfile.ZipFile, member: str, budget: list[int], name: str, order: list[str]) -> list[str]:
+    """``Footnote 3: …`` for each note the text refers to, numbered in the order they appear, as Word does."""
+    element, texts, note, fallback = name.lower(), {}, None, 0
+    for event, tag, attrs, text in _iter_zip_xml(zf, member, budget, "DOCX", text_tags=frozenset({"t"})):
+        if tag == "Fallback":
+            fallback += 1 if event == "start" else -1
+        elif fallback:
+            continue
+        elif tag == element:
+            note = next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), None) if event == "start" else None
+        elif note is not None and (event == "end") == (tag in ("t", "p")):
+            texts.setdefault(note, []).append(text if tag == "t" else " " if tag in ("p", "tab", "br", "cr") else "")
+    out = []
+    for i, ref in enumerate(dict.fromkeys(order), start=1):
+        if body := re.sub(r"\s+", " ", "".join(texts.get(ref, []))).strip():
+            out.append(f"{name} {i}: {body}")
+    return out
+
+
 def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     """Streaming DOCX parser supporting w:sdt content controls, nested tables, <w:tab/>, and mc:Fallback dedup."""
     zf = _open_ooxml_zip(source, "DOCX")
@@ -576,6 +635,7 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
             fallback_depth = 0
             cur_p_style = ""
             cur_p_parts: list[str] = []
+            notes: dict[str, list[str]] = {"footnoteReference": [], "endnoteReference": []}  # ids in the order they appear
 
             for event, tag, attrs, text in _iter_zip_xml(
                 zf, "word/document.xml", budget, "DOCX", text_tags=frozenset({"t"})
@@ -629,6 +689,8 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                         cur_p_parts.append(" ")
                     elif tag == "noBreakHyphen" and p_depth > 0:
                         cur_p_parts.append("-")
+                    elif tag in notes:
+                        notes[tag].append(next((v for k, v in attrs.items() if k.rsplit(":", 1)[-1] == "id"), ""))
                 else:
                     if tag == "t" and p_depth > 0 and text:
                         cur_p_parts.append(text)
@@ -690,6 +752,13 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                             notices.append(f"Only the first {MAX_DOCX_PARAGRAPHS:,} paragraphs were read.")
                             break
             flush()
+            for tag, heading in (("footnoteReference", "Footnotes"), ("endnoteReference", "Endnotes")):
+                member = f"word/{heading.lower()}.xml"
+                if notes[tag] and member in names and not sink.capped:
+                    cur_heading, cur_page = heading, page
+                    for line in _docx_notes(zf, member, budget, heading[:-1], notes[tag]):
+                        push_line(line)
+                    flush()
             if sink.capped:
                 truncated = True
                 notices.append(f"Only the first {sink.max_sections:,} sections were read.")
@@ -1274,18 +1343,32 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
 def _stream_csv(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     if isinstance(source, Path):
         with open(source, "rb") as bf:
-            while True:
-                blk = bf.read(262_144)
-                if not blk:
-                    break
-                if b"\x00" in blk:
-                    raise ValueError("CSV file contains binary null bytes")
-        with open(source, encoding="utf-8", errors="replace", newline="") as fh:
+            encoding = _text_encoding(iter(lambda: bf.read(262_144), b""), "CSV file")
+        with open(source, encoding=encoding, errors="replace", newline="") as fh:
             return _stream_csv_reader(fh, sink)
     raw = source.getvalue()
-    if b"\x00" in raw:
-        raise ValueError("CSV file contains binary null bytes")
-    return _stream_csv_reader(io.StringIO(raw.decode("utf-8", errors="replace"), newline=""), sink)
+    text = raw.decode(_text_encoding([raw], "CSV file"), errors="replace")
+    return _stream_csv_reader(io.StringIO(text, newline=""), sink)
+
+
+def _text_encoding(blocks: Iterable[bytes], what: str) -> str:
+    """How a text file is written: UTF-8 (with or without a mark in front), "Unicode text" from Excel, or older Windows."""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    high = broken = 0
+    first = True
+    for blk in blocks:
+        if first and blk.startswith(_UTF16_MARKS):
+            return "utf-16"
+        first = False
+        if b"\x00" in blk:
+            raise ValueError(f"{what} contains binary null bytes")
+        if not blk.isascii():
+            high += len(blk.translate(None, _ASCII))
+            broken += decoder.decode(blk).count("\ufffd")
+        else:
+            decoder.reset()
+    # A stray damaged byte in a UTF-8 file is one thing; when a good part of the special characters is broken, it isn't UTF-8.
+    return "cp1252" if broken * 3 > high else "utf-8-sig"
 
 
 def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
@@ -1383,20 +1466,18 @@ def _check_json_depth(value: Any) -> None:
 
 def _stream_text(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     raw = source.read_bytes() if isinstance(source, Path) else source.getvalue()
-    if b"\x00" in raw:
-        raise ValueError("text file contains binary null bytes")
+    decoded = raw.decode(_text_encoding([raw], "text file"), errors="replace")
     notices: list[str] = []
     truncated = False
     if kind == "json":
-        text = raw.decode("utf-8", errors="replace")
         try:
-            parsed = json.loads(text)
+            parsed = json.loads(decoded)
             _check_json_depth(parsed)
-            text = json.dumps(parsed, indent=2)
+            text = json.dumps(parsed, indent=2, ensure_ascii=False)
         except (json.JSONDecodeError, RecursionError, ValueError) as exc:
             raise ValueError(f"invalid JSON file: {exc}") from exc
     else:
-        text = raw.decode("utf-8", errors="replace")
+        text = decoded
     if len(text) > MAX_TEXT_CHARS:
         text = text[:MAX_TEXT_CHARS]
         truncated = True
@@ -1413,7 +1494,8 @@ def _stream_text(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tu
     return 1, meta, notice
 
 
-_PARSE_UPLOAD_SEM = threading.Semaphore(2)
+_PARSE_UPLOAD_SEM = threading.Semaphore(2)  # files somebody is waiting for
+_BACKGROUND_SEM = threading.Semaphore(2)  # large files, which take minutes and may not hold those up
 
 
 def _dispatch_parse(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tuple[int | None, dict[str, Any], str]:
@@ -1445,7 +1527,7 @@ def extract_file_streaming(
     if not resolved_kind:
         raise ValueError(f"unsupported file type for '{clean}'")
     sink = _SectionSink(on_batch=on_batch, batch_size=batch_size, max_sections=max_sections)
-    with _PARSE_UPLOAD_SEM:
+    with _BACKGROUND_SEM:
         page_count, meta, notice = _dispatch_parse(path, resolved_kind, sink)
         sink.flush()
     return ExtractSummary(

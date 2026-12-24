@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -21,7 +22,6 @@ from ..deps import _ART_ID_RE, _space_for, svc
 from ..file_reader import wake_reader
 from ..generated import export_workbook_response
 from ..grid_excel import build_grid_workbook
-from ..middleware import _safe_filename
 from ..uploads import (
     ALLOWED_EXTENSIONS,
     MAX_UPLOAD_BYTES,
@@ -29,6 +29,7 @@ from ..uploads import (
     MAX_ZIP_TOTAL_UNCOMPRESSED,
     MAX_ZIP_UPLOAD_BYTES,
     check_upload_head,
+    distinct_names,
     sanitize_filename,
     validate_ooxml_header,
 )
@@ -231,13 +232,17 @@ async def upload_zip_archive(
                     400,
                     f"This zip contains {len(file_entries):,} files; upload at most {MAX_ZIP_ENTRIES} files per zip.",
                 )
-            for info in file_entries:
-                if info.filename.startswith("/") or ".." in Path(info.filename).parts:
-                    raise HTTPException(400, "zip archive contains unsafe paths")
+            # Everything that refuses the whole archive comes first, so that a refusal never leaves half of it in the room.
+            if any(i.filename.startswith("/") or ".." in Path(i.filename).parts for i in file_entries):
+                raise HTTPException(400, "zip archive contains unsafe paths")
+            if sum(i.file_size for i in file_entries) > MAX_ZIP_TOTAL_UNCOMPRESSED:
+                raise HTTPException(400, "zip archive uncompressed size exceeds safety limit")
+            leaves = distinct_names([i.filename for i in file_entries])
+            for info, leaf_name in zip(file_entries, leaves, strict=True):
                 if _is_zip_symlink(info):
                     skipped.append({"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."})
                     continue
-                leaf = sanitize_filename(Path(info.filename).name)
+                leaf = sanitize_filename(leaf_name)
                 ext = Path(leaf).suffix.lower()
                 if ext == ".zip":
                     skipped.append({"name": leaf, "reason": "Nested zip archives are not expanded."})
@@ -255,10 +260,14 @@ async def upload_zip_archive(
                     entry_tmp, entry_size, sha, head = await asyncio.to_thread(
                         _extract_zip_entry_to_temp, zf, info, total_budget
                     )
-                except OverflowError as exc:
-                    raise HTTPException(400, str(exc)) from exc
-                except (ValueError, zipfile.BadZipFile, RuntimeError) as exc:
+                except (ValueError, OverflowError) as exc:
                     skipped.append({"name": leaf, "reason": str(exc)})
+                    continue
+                except RuntimeError:  # what zipfile raises for a password, or a method it doesn't know
+                    skipped.append({"name": leaf, "reason": "Protected by a password, or packed in a way that can't be read."})
+                    continue
+                except (zipfile.BadZipFile, zlib.error, EOFError):
+                    skipped.append({"name": leaf, "reason": "Damaged in the zip."})
                     continue
 
                 uri = ""
@@ -597,8 +606,8 @@ async def export_grid_excel(
     _check_id(grid_id, _GRID_ID_RE, "grid id")
     payload = await svc.core("POST", f"/v1/grids/{grid_id}/export", json={"viewer": user})
     xlsx_bytes = await asyncio.to_thread(build_grid_workbook, payload)
-    base = _safe_filename(payload.get("title") or "review-grid").removesuffix(".xlsx")
-    filename = f"{base or 'review-grid'}.xlsx"
+    title = str(payload.get("title") or "").removesuffix(".xlsx").replace("/", "-")
+    filename = sanitize_filename(f"{title}.xlsx", "review-grid")
     return await export_workbook_response(
         filename=filename,
         data=xlsx_bytes,

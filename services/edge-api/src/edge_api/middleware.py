@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import re
-from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
@@ -185,12 +184,6 @@ class _JsonSafetyMiddleware:
         await self.app(scope, _replay_receive, send)
 
 
-_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
-
-
-def _safe_filename(name: str) -> str:
-    cleaned = _SAFE_FILENAME_RE.sub("_", Path(name).name).strip(" .")
-    return cleaned[:120] or "download"
 
 
 def _scrub_surrogates(val: Any) -> Any:
