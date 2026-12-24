@@ -9,6 +9,7 @@ import {
   type ReviewAnchor,
 } from "@/lib/review";
 import { useTheme } from "@/lib/theme";
+import { confirmDiscardUnsaved, registerUnsavedSource } from "@/lib/unsaved-guard";
 
 export type OfficeKind = "docx" | "xlsx" | "pptx";
 
@@ -131,16 +132,13 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       hasUnsavedChanges: () => dirtyRef.current,
     }));
 
-    useEffect(() => {
-      const onBeforeUnload = (e: BeforeUnloadEvent) => {
-        if (dirtyRef.current) {
-          e.preventDefault();
-          e.returnValue = "";
-        }
-      };
-      window.addEventListener("beforeunload", onBeforeUnload);
-      return () => window.removeEventListener("beforeunload", onBeforeUnload);
-    }, []);
+    useEffect(
+      () =>
+        registerUnsavedSource(() =>
+          dirtyRef.current ? "You have unsaved edits in the Office document." : null,
+        ),
+      [],
+    );
 
     useEffect(() => {
       const el = mountRef.current;
@@ -493,8 +491,10 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       const next = !editMode;
       if (!next && kind === "xlsx" && dirtyRef.current) {
         if (
-          !window.confirm(
-            "Turning off live editing reloads the spreadsheet and discards your unsaved edits. Discard changes?",
+          !confirmDiscardUnsaved(() =>
+            dirtyRef.current
+              ? "Turning off live editing reloads the spreadsheet and loses your unsaved edits."
+              : null,
           )
         ) {
           return;

@@ -1,4 +1,8 @@
-/* Conclave web push service worker: displays push notifications and focuses the right page on click. */
+/* Conclave web push service worker: displays push notifications and routes open tabs in-app on click. */
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
 
 self.addEventListener("push", (event) => {
   let data = {};
@@ -37,15 +41,28 @@ self.addEventListener("notificationclick", (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ("focus" in client) {
-          return client.focus().then((focused) => {
-            if (focused && "navigate" in focused) {
-              return focused.navigate(targetUrl).catch(() => focused);
-            }
-            return focused;
-          });
+      const sameOrigin = clients.filter((c) => {
+        try {
+          return new URL(c.url).origin === self.location.origin;
+        } catch {
+          return false;
         }
+      });
+      const target =
+        sameOrigin.find((c) => c.focused) ||
+        sameOrigin.find((c) => c.visibilityState === "visible") ||
+        sameOrigin[0];
+
+      if (target) {
+        const focusPromise =
+          "focus" in target ? target.focus().catch(() => target) : Promise.resolve(target);
+        return focusPromise.then((focused) => {
+          const receiver = focused || target;
+          if (receiver && typeof receiver.postMessage === "function") {
+            receiver.postMessage({ type: "conclave:navigate", link: targetPath });
+          }
+          return receiver;
+        });
       }
       if (self.clients.openWindow) {
         return self.clients.openWindow(targetUrl);

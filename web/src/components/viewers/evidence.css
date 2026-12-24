@@ -54,3 +54,7 @@ mark.quote-hit {
 .evidence-modal-layer .overlay {
   z-index: 100;
 }
+
+.overlay.cmdk-overlay {
+  z-index: 105;
+}

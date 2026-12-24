@@ -17,6 +17,19 @@ type TrackedChangesPanelProps = {
   onOpenVersion: (artifactId: string) => void;
 };
 
+type PendingSettlePayload = {
+  decisions?: Record<string, "accept" | "reject">;
+  all?: "accept" | "reject";
+  remove_comments: boolean;
+};
+
+type ConflictState = {
+  reason: string;
+  artifactId?: string;
+  version?: number;
+  payload: PendingSettlePayload;
+};
+
 export function TrackedChangesPanel({
   spaceId,
   artifactId,
@@ -30,7 +43,7 @@ export function TrackedChangesPanel({
   const [removeComments, setRemoveComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<{ reason: string; artifactId?: string; version?: number } | null>(null);
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
 
   const selectedCount = Object.keys(decisions).length;
 
@@ -46,16 +59,21 @@ export function TrackedChangesPanel({
   const settle = async (payload: {
     decisions?: Record<string, "accept" | "reject">;
     all?: "accept" | "reject";
+    remove_comments?: boolean;
     only_if_latest?: boolean;
   }) => {
     if (busy) return;
+    const savedPayload: PendingSettlePayload = {
+      ...(payload.all ? { all: payload.all } : {}),
+      ...(payload.decisions ? { decisions: { ...payload.decisions } } : {}),
+      remove_comments: payload.remove_comments ?? removeComments,
+    };
     setBusy(true);
     setError(null);
     setConflict(null);
     try {
       const res = await reviewApi.settleTrackedChanges(spaceId, artifactId, {
-        ...payload,
-        remove_comments: removeComments,
+        ...savedPayload,
         only_if_latest: payload.only_if_latest ?? true,
       });
       setDecisions({});
@@ -69,6 +87,7 @@ export function TrackedChangesPanel({
           reason: err.detail.reason || "Someone saved a newer version while you were reviewing.",
           artifactId: err.detail.artifact_id,
           version: err.detail.version,
+          payload: savedPayload,
         });
       } else {
         const msg = (err as Error).message || "Could not update tracked changes";
@@ -162,13 +181,7 @@ export function TrackedChangesPanel({
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() =>
-                void settle(
-                  selectedCount > 0
-                    ? { decisions, only_if_latest: false }
-                    : { all: "accept", only_if_latest: false },
-                )
-              }
+              onClick={() => void settle({ ...conflict.payload, only_if_latest: false })}
             >
               Save anyway
             </Button>

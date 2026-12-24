@@ -41,6 +41,7 @@ import {
   type TrackedChange,
 } from "@/lib/review";
 import { useSpace } from "@/lib/space-context";
+import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
 import { cn, dateTime, formatBytes } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
 import { DirectEditor, type DirectEditorHandle } from "../review/DirectEditor";
@@ -204,9 +205,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const loadSeqRef = useRef(0);
 
     const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
+    const detailRef = useRef<ArtifactDetail | undefined>(undefined);
+    detailRef.current = detail;
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | undefined>(undefined);
     const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">("preview");
+    const [officeAlive, setOfficeAlive] = useState(false);
+    const [directEditorAlive, setDirectEditorAlive] = useState(false);
 
     const [textContent, setTextContent] = useState<string>("");
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -234,15 +239,20 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [includeComments, setIncludeComments] = useState(true);
     const [revising, setRevising] = useState(false);
 
-    const confirmDiscardIfDirty = useCallback((): boolean => {
+    const getDirtyReason = useCallback((): string | null => {
       if (officeRef.current?.hasUnsavedChanges()) {
-        return window.confirm("You have unsaved edits in the Office document. Discard your changes?");
+        return "You have unsaved edits in the Office document.";
       }
       if (directEditorRef.current?.hasUnsavedChanges()) {
-        return window.confirm("You have unsaved edits to this document. Discard your changes?");
+        return "You have unsaved edits to this document.";
       }
-      return true;
+      return null;
     }, []);
+
+    const confirmDiscardIfDirty = useCallback(
+      (): boolean => confirmDiscardUnsaved(getDirtyReason),
+      [getDirtyReason],
+    );
 
     useImperativeHandle(ref, () => ({ confirmDiscardIfDirty }), [confirmDiscardIfDirty]);
 
@@ -313,8 +323,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-        if (escapeDisabled) return;
+        if (escapeDisabled || e.defaultPrevented) return;
         if (e.key !== "Escape") return;
+        if (document.querySelector('[data-testid="conclave-command-palette"]')) return;
         if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
         e.preventDefault();
         requestClose();
@@ -324,8 +335,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }, [escapeDisabled, requestClose]);
 
     const refreshComments = useCallback(async () => {
+      const seq = loadSeqRef.current;
       try {
         const fresh = await reviewApi.listComments(spaceId, artifactId);
+        if (loadSeqRef.current !== seq) return;
         setDetail((d) => (d ? { ...d, comments: fresh } : d));
       } catch {
         /* ignore transient */
@@ -333,19 +346,27 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }, [spaceId, artifactId]);
 
     const refreshReviews = useCallback(async () => {
+      const seq = loadSeqRef.current;
       try {
         const fresh = await reviewApi.listReviews(spaceId, artifactId);
+        if (loadSeqRef.current !== seq) return;
         setReviews(fresh);
         // When a review finishes, also refresh artifact detail so versions & resolved comments update immediately
         const done = fresh[0];
         if (done && (done.status === "done" || done.status === "stale")) {
           const d = await api.artifactDetail(spaceId, artifactId);
+          if (loadSeqRef.current !== seq) return;
           setDetail(d);
         }
       } catch {
         /* ignore transient */
       }
     }, [spaceId, artifactId]);
+
+    const refreshCommentsRef = useRef(refreshComments);
+    refreshCommentsRef.current = refreshComments;
+    const refreshReviewsRef = useRef(refreshReviews);
+    refreshReviewsRef.current = refreshReviews;
 
     // Load artifact detail, Office blocks, tracked changes, and review history;
     // binary bytes load lazily only when needed so opening a 100 MB PDF directly to Extracted text stays instant.
@@ -359,6 +380,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setBlocks([]);
       setTrackedChanges([]);
       setPendingAnchor(null);
+      setOfficeAlive(false);
+      setDirectEditorAlive(false);
       setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
       setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl((prev) => {
@@ -446,8 +469,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       })();
     }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
 
+    const loadedArtifact = detail?.artifact;
     useEffect(() => {
-      const art = detail?.artifact;
+      const art = loadedArtifact;
       if (!art) return;
       const m = effectiveRenderMode(art);
       if (m === "docx" || m === "xlsx" || m === "pptx") return;
@@ -492,14 +516,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => {
         if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
       };
-    }, [detail, tab, blobUrl, textContent]);
+    }, [loadedArtifact, tab, blobUrl, textContent]);
 
     // Live refresh when WebSocket receives comment/review events
     useEffect(() => {
-      if (liveRefreshTick === 0 || !detail) return;
-      void refreshComments();
-      void refreshReviews();
-    }, [liveRefreshTick, detail, refreshComments, refreshReviews]);
+      if (liveRefreshTick === 0 || !detailRef.current) return;
+      void refreshCommentsRef.current();
+      void refreshReviewsRef.current();
+    }, [liveRefreshTick]);
 
     // Poll while an apply-comments review is running/applying
     const hasActiveReview = reviews.some((r) => ["running", "ready", "applying"].includes(r.status));
@@ -536,37 +560,69 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return idx > 0 ? sorted[idx - 1] : undefined;
     }, [artifact, versions]);
 
-    const handleSwitchTab = (next: typeof tab) => {
-      if (tab === "edit" && next !== "edit" && !confirmDiscardIfDirty()) return;
-      setTab(next);
-    };
+    const handleSwitchTab = useCallback(
+      (next: typeof tab): boolean => {
+        if (next === tab) return true;
+        if (next === "comments") {
+          if (isOffice && tab === "preview") setOfficeAlive(true);
+          if (canDirectEdit && tab === "edit") setDirectEditorAlive(true);
+          setTab("comments");
+          return true;
+        }
+        if (isOffice && (tab === "preview" || officeAlive) && next !== "preview") {
+          if (!confirmDiscardIfDirty()) return false;
+          setOfficeAlive(false);
+        }
+        if (canDirectEdit && (tab === "edit" || directEditorAlive) && next !== "edit") {
+          if (!confirmDiscardIfDirty()) return false;
+          setDirectEditorAlive(false);
+        }
+        if (next === "preview" && isOffice) setOfficeAlive(true);
+        if (next === "edit" && canDirectEdit) setDirectEditorAlive(true);
+        setTab(next);
+        return true;
+      },
+      [tab, isOffice, canDirectEdit, officeAlive, directEditorAlive, confirmDiscardIfDirty],
+    );
 
     const handleSwitchVersion = (nextId: string) => {
       if (nextId === artifactId) return;
       if (!confirmDiscardIfDirty()) return;
+      setOfficeAlive(false);
+      setDirectEditorAlive(false);
       onSelectArtifact(nextId);
     };
 
-    // Viewer -> open Comments tab pre-anchored to clicked/selected place
-    const handleRequestComment = useCallback((anchor: ReviewAnchor) => {
-      setPendingAnchor(anchor);
-      setTab("comments");
-    }, []);
+    // Viewer -> open Comments tab pre-anchored to clicked/selected place (keeps active editor alive)
+    const handleRequestComment = useCallback(
+      (anchor: ReviewAnchor) => {
+        setPendingAnchor(anchor);
+        handleSwitchTab("comments");
+      },
+      [handleSwitchTab],
+    );
 
-    // Viewer mark clicked -> highlight and open that comment
-    const handleClickCommentMark = useCallback((commentId: string) => {
-      setSelectedCommentId(commentId);
-      setTab("comments");
-    }, []);
+    // Viewer mark clicked -> highlight and open that comment (keeps active editor alive)
+    const handleClickCommentMark = useCallback(
+      (commentId: string) => {
+        setSelectedCommentId(commentId);
+        handleSwitchTab("comments");
+      },
+      [handleSwitchTab],
+    );
 
     // Comment clicked -> jump/scroll to its place in Preview
-    const handleSelectComment = useCallback((comment: ArtifactComment) => {
-      setSelectedCommentId(comment.comment_id);
-      if (comment.anchor && Object.keys(comment.anchor).length > 0) {
-        setFocusAnchor({ ...comment.anchor });
-        setTab("preview");
-      }
-    }, []);
+    const handleSelectComment = useCallback(
+      (comment: ArtifactComment) => {
+        setSelectedCommentId(comment.comment_id);
+        if (comment.anchor && Object.keys(comment.anchor).length > 0) {
+          if (handleSwitchTab("preview")) {
+            setFocusAnchor({ ...comment.anchor });
+          }
+        }
+      },
+      [handleSwitchTab],
+    );
 
     const submitRevision = async (instructionOverride?: string) => {
       const instruction = (instructionOverride ?? revisePrompt).trim();
@@ -899,29 +955,41 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </div>
           )}
 
-          {!loading && !error && artifact && tab === "preview" && (
+          {/* Keep OfficeViewer mounted (hidden) when switching to Comments so unsaved edits survive */}
+          {!loading && !error && artifact && isOffice && (tab === "preview" || (tab === "comments" && officeAlive)) && (
+            <div
+              style={
+                tab === "preview"
+                  ? { display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }
+                  : { display: "none" }
+              }
+            >
+              <OfficeViewer
+                ref={officeRef}
+                spaceId={spaceId}
+                artifactId={artifact.artifact_id}
+                fileName={artifact.name}
+                kind={mode as OfficeKind}
+                version={artifact.version ?? 1}
+                comments={comments}
+                blocks={blocks}
+                focusAnchor={focusAnchor}
+                onSaved={(created) => {
+                  setOfficeAlive(false);
+                  toast.success(`Saved ${created.name} as v${created.version ?? ""}`);
+                  onVersionSaved?.(created);
+                  onSelectArtifact(created.artifact_id);
+                }}
+                onOpenVersion={handleSwitchVersion}
+                onRequestComment={handleRequestComment}
+                onClickCommentMark={handleClickCommentMark}
+              />
+            </div>
+          )}
+
+          {!loading && !error && artifact && tab === "preview" && !isOffice && (
             <>
-              {isOffice ? (
-                <OfficeViewer
-                  ref={officeRef}
-                  spaceId={spaceId}
-                  artifactId={artifact.artifact_id}
-                  fileName={artifact.name}
-                  kind={mode as OfficeKind}
-                  version={artifact.version ?? 1}
-                  comments={comments}
-                  blocks={blocks}
-                  focusAnchor={focusAnchor}
-                  onSaved={(created) => {
-                    toast.success(`Saved ${created.name} as v${created.version ?? ""}`);
-                    onVersionSaved?.(created);
-                    onSelectArtifact(created.artifact_id);
-                  }}
-                  onOpenVersion={handleSwitchVersion}
-                  onRequestComment={handleRequestComment}
-                  onClickCommentMark={handleClickCommentMark}
-                />
-              ) : contentLoading ? (
+              {contentLoading ? (
                 <div className="office-loading">
                   <span className="dot running" />
                   <span>Loading preview…</span>
@@ -1007,22 +1075,35 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </>
           )}
 
-          {!loading && !error && artifact && tab === "edit" && canDirectEdit && (
-            <DirectEditor
-              ref={directEditorRef}
-              spaceId={spaceId}
-              artifact={artifact}
-              mode={mode}
-              initialContent={textContent}
-              onSaved={(created) => {
-                onVersionSaved?.(created);
-                onSelectArtifact(created.artifact_id);
-                setTab("preview");
-              }}
-              onCancel={() => setTab("preview")}
-              onOpenVersion={handleSwitchVersion}
-              onShowDiff={(diff) => onShowDiffResult?.(diff)}
-            />
+          {/* Keep DirectEditor mounted (hidden) when switching to Comments so unsaved edits survive */}
+          {!loading && !error && artifact && canDirectEdit && (tab === "edit" || (tab === "comments" && directEditorAlive)) && (
+            <div
+              style={
+                tab === "edit"
+                  ? { display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }
+                  : { display: "none" }
+              }
+            >
+              <DirectEditor
+                ref={directEditorRef}
+                spaceId={spaceId}
+                artifact={artifact}
+                mode={mode}
+                initialContent={textContent}
+                onSaved={(created) => {
+                  setDirectEditorAlive(false);
+                  onVersionSaved?.(created);
+                  onSelectArtifact(created.artifact_id);
+                  setTab("preview");
+                }}
+                onCancel={() => {
+                  setDirectEditorAlive(false);
+                  setTab("preview");
+                }}
+                onOpenVersion={handleSwitchVersion}
+                onShowDiff={(diff) => onShowDiffResult?.(diff)}
+              />
+            </div>
           )}
 
           {!loading && !error && artifact && tab === "changes" && mode === "docx" && (
@@ -1058,12 +1139,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <WorkbookCheckPanel
               artifactId={artifact.artifact_id}
               onJumpToCell={(sheet, cell) => {
-                setFocusAnchor({
-                  kind: "cell",
-                  ...(sheet ? { sheet } : {}),
-                  range: cell || "",
-                });
-                setTab("preview");
+                if (handleSwitchTab("preview")) {
+                  setFocusAnchor({
+                    kind: "cell",
+                    ...(sheet ? { sheet } : {}),
+                    range: cell || "",
+                  });
+                }
               }}
             />
           )}

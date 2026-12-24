@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { ApiError, type Artifact, type ChartSpec, type DiffResult } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { reviewApi } from "@/lib/review";
+import { confirmDiscardUnsaved, registerUnsavedSource } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { InlineChart } from "../viewers/InlineChart";
@@ -111,16 +112,13 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
 
   useImperativeHandle(ref, () => ({ hasUnsavedChanges: () => dirtyRef.current }), []);
 
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirtyRef.current) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  useEffect(
+    () =>
+      registerUnsavedSource(() =>
+        dirtyRef.current ? "You have unsaved edits to this document." : null,
+      ),
+    [],
+  );
 
   const wrapSelection = (before: string, after = "", fallback = "text") => {
     const el = textAreaRef.current;
@@ -277,7 +275,13 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
             size="sm"
             variant="ghost"
             onClick={() => {
-              if (!dirty || window.confirm("Discard your unsaved edits?")) onCancel();
+              if (
+                confirmDiscardUnsaved(() =>
+                  dirtyRef.current ? "You have unsaved edits to this document." : null,
+                )
+              ) {
+                onCancel();
+              }
             }}
           >
             <X size={13} />

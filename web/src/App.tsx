@@ -52,11 +52,12 @@ import {
   type Space,
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
-import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
+import { formatBadgeCount, parseNotificationLink, type RoomUnread } from "@/lib/notifications";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
 import { useTheme } from "@/lib/theme";
+import { confirmDiscardUnsaved, hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { useUnread } from "./components/notifications/useUnread";
 import "./components/notifications/notifications.css";
@@ -171,6 +172,14 @@ export function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
     parseRoute(window.location.pathname, window.location.search, window.location.hash),
   );
+  const routeRef = useRef<AppRoute>(route);
+  routeRef.current = route;
+  const historyIdxRef = useRef<number>(
+    typeof (window.history.state as any)?.__conclaveIdx === "number"
+      ? (window.history.state as any).__conclaveIdx
+      : 0,
+  );
+  const revertingPopRef = useRef(false);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState<string>("");
@@ -224,31 +233,75 @@ export function App() {
   );
 
   const navigate = useCallback(
-    (next: AppRoute, replace = false) => {
-      // Guard unsaved Office edits before navigating away from current space
-      if (
-        route.view === "space" &&
-        (next.view !== "space" || next.spaceId !== route.spaceId)
-      ) {
-        if (spaceViewRef.current && !spaceViewRef.current.confirmDiscardIfDirty()) {
+    (next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
+      const curUrl = routePath(routeRef.current);
+      const url = routePath(next);
+      if (!opts?.confirmed) {
+        if (url !== curUrl) {
+          if (!confirmDiscardUnsaved()) return;
+          closeEvidencePanel({ force: true });
+        } else if (!closeEvidencePanel()) {
           return;
         }
       }
+      routeRef.current = next;
       setRoute(next);
       setMobileNavOpen(false);
-      const url = routePath(next);
-      const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      if (curUrl !== url) {
-        if (replace) window.history.replaceState(null, "", url);
-        else window.history.pushState(null, "", url);
+      const browserUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (browserUrl !== url) {
+        if (replace) {
+          window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", url);
+        } else {
+          historyIdxRef.current += 1;
+          window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", url);
+        }
       }
     },
-    [route],
+    [],
   );
 
   useEffect(() => {
-    const onPop = () => {
-      setRoute(parseRoute(window.location.pathname, window.location.search, window.location.hash));
+    // Stamp initial history entry so Back/Forward can revert to the exact entry if the user stays.
+    const existing = window.history.state as { __conclaveIdx?: unknown } | null;
+    if (!existing || typeof existing.__conclaveIdx !== "number") {
+      const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      window.history.replaceState({ ...(existing || {}), __conclaveIdx: historyIdxRef.current }, "", curUrl);
+    }
+
+    const onPop = (ev: PopStateEvent) => {
+      if (revertingPopRef.current) {
+        revertingPopRef.current = false;
+        return;
+      }
+      const nextRoute = parseRoute(window.location.pathname, window.location.search, window.location.hash);
+      const curUrl = routePath(routeRef.current);
+      const nextUrl = routePath(nextRoute);
+      const incomingIdx =
+        ev.state && typeof (ev.state as any).__conclaveIdx === "number"
+          ? ((ev.state as any).__conclaveIdx as number)
+          : null;
+
+      if (nextUrl !== curUrl && hasAnyUnsavedChanges()) {
+        if (!confirmDiscardUnsaved()) {
+          if (incomingIdx !== null && incomingIdx !== historyIdxRef.current) {
+            const delta = historyIdxRef.current - incomingIdx;
+            revertingPopRef.current = true;
+            window.history.go(delta);
+          } else {
+            window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", curUrl);
+          }
+          return;
+        }
+      }
+
+      if (nextUrl !== curUrl) {
+        closeEvidencePanel({ force: true });
+      }
+      if (incomingIdx !== null) {
+        historyIdxRef.current = incomingIdx;
+      }
+      routeRef.current = nextRoute;
+      setRoute(nextRoute);
     };
     const onResize = () => {
       const w = window.innerWidth;
@@ -264,6 +317,27 @@ export function App() {
       window.removeEventListener("resize", onResize);
     };
   }, []);
+
+  // Handle in-app navigation messages from the push service worker (routes through the same unsaved guard).
+  useEffect(() => {
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    if (!sw || typeof sw.addEventListener !== "function") return;
+    const onSwMessage = (ev: MessageEvent) => {
+      const data = ev.data;
+      if (
+        data &&
+        typeof data === "object" &&
+        data.type === "conclave:navigate" &&
+        typeof data.link === "string" &&
+        data.link.startsWith("/") &&
+        !data.link.startsWith("//")
+      ) {
+        navigate(parseNotificationLink(data.link));
+      }
+    };
+    sw.addEventListener("message", onSwMessage);
+    return () => sw.removeEventListener("message", onSwMessage);
+  }, [navigate]);
 
   useEffect(() => {
     if (mobileNavOpen) {
@@ -294,11 +368,33 @@ export function App() {
     [showArchived],
   );
 
+  const handleAuthExpired = useCallback(() => {
+    setReauthOverlay(true);
+  }, []);
+
+  const handleRoomsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+  }, [refreshSpaces, showArchived]);
+
+  const handleSelectSpace = useCallback(
+    (sid: string) => navigate({ view: "space", spaceId: sid }),
+    [navigate],
+  );
+  const handleOpenTask = useCallback(
+    (tid: string) => navigate({ view: "task", taskId: tid }),
+    [navigate],
+  );
+  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
+  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
+  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "approvals" }), [navigate]);
+  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+
   const unread = useUnread({
     me,
     reauthOverlay,
-    onAuthExpired: () => setReauthOverlay(true),
-    onRoomsChanged: () => void refreshSpaces(showArchived),
+    onAuthExpired: handleAuthExpired,
+    onRoomsChanged: handleRoomsChanged,
     navigate,
   });
 
@@ -365,12 +461,20 @@ export function App() {
           const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
           const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
           if (firstAny) {
-            setRoute({ view: "space", spaceId: firstAny.space_id });
-            window.history.replaceState(null, "", routePath({ view: "space", spaceId: firstAny.space_id }));
+            const nextRoute: AppRoute = { view: "space", spaceId: firstAny.space_id };
+            routeRef.current = nextRoute;
+            setRoute(nextRoute);
+            window.history.replaceState(
+              { __conclaveIdx: historyIdxRef.current },
+              "",
+              routePath(nextRoute),
+            );
           } else {
+            routeRef.current = { view: "inbox" };
             setRoute({ view: "inbox" });
           }
         } else {
+          routeRef.current = curRoute;
           setRoute(curRoute);
         }
       } catch (err: any) {
@@ -415,6 +519,15 @@ export function App() {
     setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
   }, [me, activeSpaceId]);
 
+  const handleNotificationsChanged = useCallback(() => {
+    void unread.refreshUnread();
+  }, [unread.refreshUnread]);
+
+  const handleInboxApprovalsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+    void unread.refreshUnread();
+  }, [refreshSpaces, showArchived, unread.refreshUnread]);
+
   const handleOpenSearchPage = useCallback(
     ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
       setSearchDraft(q);
@@ -443,10 +556,11 @@ export function App() {
     [route.view, spaces, navigate],
   );
   const handleNewPersonalSession = async () => {
+    if (!confirmDiscardUnsaved()) return;
     try {
       const created = await api.newPersonalSession("New session");
       await refreshSpaces(showArchived);
-      navigate({ view: "space", spaceId: created.space_id });
+      navigate({ view: "space", spaceId: created.space_id }, false, { confirmed: true });
     } catch (err) {
       toast.error((err as Error).message || "Could not start new session");
     }
@@ -488,7 +602,8 @@ export function App() {
   };
 
   const handleSignOut = () => {
-    if (spaceViewRef.current && !spaceViewRef.current.confirmDiscardIfDirty()) return;
+    if (!confirmDiscardUnsaved()) return;
+    closeEvidencePanel({ force: true });
     signInAs(null);
     setBearerToken(null);
     clearClientCaches();
@@ -497,8 +612,9 @@ export function App() {
     setPendingApprovals(0);
     setReauthOverlay(false);
     setAuthError(undefined);
+    routeRef.current = { view: "root" };
     setRoute({ view: "root" });
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState({ __conclaveIdx: historyIdxRef.current }, "", "/");
   };
 
   const startNavResize = (e: React.PointerEvent) => {
@@ -597,10 +713,6 @@ export function App() {
     return r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread));
   };
 
-  useEffect(() => {
-    if (cmdOpen) closeEvidencePanel();
-  }, [cmdOpen]);
-
   if (!authChecked) {
     return (
       <div className="signin">
@@ -625,7 +737,7 @@ export function App() {
   }
 
   return (
-    <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)}>
+    <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
       {/* Mobile top bar */}
       <div className="mobile-bar">
@@ -1154,23 +1266,27 @@ export function App() {
               onMarkRoomUnread={unread.markRoomUnread}
               onToggleRoomMute={unread.toggleRoomMute}
               onMarkThreadRead={unread.markThreadRead}
-              onRefreshSpaces={() => void refreshSpaces(showArchived)}
-              onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
-              onArtifactRouteChange={(aid, page, highlight) =>
-                navigate({
-                  view: "space",
-                  spaceId: route.spaceId,
-                  artifactId: aid,
-                  artifactPage: page ?? undefined,
-                  artifactHighlight: highlight ?? undefined,
-                })
+              onRefreshSpaces={handleRoomsChanged}
+              onSelectSpace={handleSelectSpace}
+              onArtifactRouteChange={(aid, page, highlight, opts) =>
+                navigate(
+                  {
+                    view: "space",
+                    spaceId: route.spaceId,
+                    artifactId: aid,
+                    artifactPage: page ?? undefined,
+                    artifactHighlight: highlight ?? undefined,
+                  },
+                  false,
+                  opts,
+                )
               }
               onClearFocusMessage={() => {
                 if (route.view === "space" && route.messageId) {
                   navigate({ view: "space", spaceId: route.spaceId }, true);
                 }
               }}
-              onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+              onOpenTask={handleOpenTask}
               onLeftSpace={() => {
                 const fallback = spaces.find(
                   (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
@@ -1178,7 +1294,7 @@ export function App() {
                 if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
                 else navigate({ view: "inbox" });
               }}
-              onAuthExpired={() => setReauthOverlay(true)}
+              onAuthExpired={handleAuthExpired}
               onSpaceMissing={() => {
                 const missingId = route.spaceId;
                 invalidateSpaceCache(missingId);
@@ -1213,13 +1329,10 @@ export function App() {
             {route.view === "inbox" && (
               <InboxView
                 focusApprovalId={route.approvalId}
-                onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
-                onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
-                onApprovalsChanged={() => {
-                  void refreshSpaces(showArchived);
-                  void unread.refreshUnread();
-                }}
-                onNotificationsChanged={() => void unread.refreshUnread()}
+                onOpenSpace={handleSelectSpace}
+                onOpenTask={handleOpenTask}
+                onApprovalsChanged={handleInboxApprovalsChanged}
+                onNotificationsChanged={handleNotificationsChanged}
               />
             )}
             {route.view === "search" && (
@@ -1231,7 +1344,7 @@ export function App() {
                 initialSpaceId={route.initialSpaceId}
                 navigate={navigate}
                 onAskAgent={handleAskAgent}
-                onAuthExpired={() => setReauthOverlay(true)}
+                onAuthExpired={handleAuthExpired}
               />
             )}
             {route.view === "skills" && (
@@ -1256,7 +1369,7 @@ export function App() {
                 liveVersion={unread.liveVersion}
                 unreadCount={unread.notificationCount}
                 cap={unread.cap}
-                onChanged={() => void unread.refreshUnread()}
+                onChanged={handleNotificationsChanged}
                 me={me}
                 spaces={spaces}
                 navigate={navigate}
@@ -1329,17 +1442,17 @@ export function App() {
         currentSpace={activeSpace}
         hasAdminRole={hasAdminRole}
         pendingApprovals={pendingApprovals}
-        onNavigate={(next) => navigate(next)}
-        onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+        onNavigate={navigate}
+        onSelectSpace={handleSelectSpace}
         onNewPersonal={() => void handleNewPersonalSession()}
-        onNewRoom={() => navigate({ view: "new-room" })}
-        onOpenInbox={() => navigate({ view: "inbox" })}
-        onOpenSkills={() => navigate({ view: "skills" })}
-        onOpenCompliance={() => navigate({ view: "compliance" })}
-        onOpenAdmin={() => navigate({ view: "admin", tab: "approvals" })}
+        onNewRoom={handleOpenNewRoom}
+        onOpenInbox={handleOpenInbox}
+        onOpenSkills={handleOpenSkills}
+        onOpenCompliance={handleOpenCompliance}
+        onOpenAdmin={handleOpenAdmin}
         onOpenSearchPage={handleOpenSearchPage}
         onAskAgent={handleAskAgent}
-        onAuthExpired={() => setReauthOverlay(true)}
+        onAuthExpired={handleAuthExpired}
       />
 
       {/* In-place Re-Authentication Overlay (preserves workspace drafts & Office edits!) */}

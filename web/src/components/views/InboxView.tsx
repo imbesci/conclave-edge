@@ -8,7 +8,7 @@ import {
   Inbox,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   api,
@@ -68,6 +68,9 @@ export function InboxView({
     return () => window.clearInterval(timer);
   }, []);
 
+  const onNotificationsChangedRef = useRef(onNotificationsChanged);
+  onNotificationsChangedRef.current = onNotificationsChanged;
+
   // Opening a linked approval marks its notification read and settles it if already decided.
   useEffect(() => {
     if (!focusApprovalId) {
@@ -77,7 +80,7 @@ export function InboxView({
     let alive = true;
     void notificationsApi
       .mark({ approval_id: focusApprovalId, action: "read" })
-      .then(() => onNotificationsChanged?.())
+      .then(() => onNotificationsChangedRef.current?.())
       .catch(() => undefined);
     void notificationsApi
       .approvalDetail(focusApprovalId)
@@ -105,7 +108,7 @@ export function InboxView({
     return () => {
       alive = false;
     };
-  }, [focusApprovalId, onNotificationsChanged]);
+  }, [focusApprovalId]);
 
   const approvals = data?.approvals ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
