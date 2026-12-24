@@ -1,0 +1,151 @@
+"""Shared edge service clients, authorization guards, ID patterns, and room run launcher."""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+from .clients import Services, Upstream
+
+svc = Services()
+
+ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
+
+
+class RunIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=16_500)
+    role: str = "lead"
+    thread_root_id: str | None = None
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+
+
+class DecisionIn(BaseModel):
+    allow: bool
+
+
+_MEM_ID_RE = re.compile(r"^mem_[a-z0-9]+$")
+_SKILL_ID_RE = re.compile(r"^skl_[a-z0-9_]+$")
+_ART_ID_RE = re.compile(r"^art_[a-z0-9]+$")
+_CMT_ID_RE = re.compile(r"^cmt_[a-z0-9]+$")
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
+
+
+async def _space_for(space_id: str, me: str) -> dict:
+    try:
+        space = await svc.core("GET", f"/v1/spaces/{space_id}")
+    except Upstream as exc:
+        if exc.status in (403, 404):
+            raise HTTPException(404, "no such space") from exc
+        raise
+    if me not in space["members"]:
+        raise HTTPException(404, "no such space")
+    return space
+
+
+async def _task_for(task_id: str, user: str) -> dict:
+    """Fetch a task only if the user is a member AND (for private rooms) joined at or before its epoch (M1)."""
+    try:
+        task = await svc.core("GET", f"/v1/tasks/{task_id}", params={"viewer": user})
+    except Upstream as exc:
+        if exc.status in (403, 404):
+            raise HTTPException(404, "no such task") from exc
+        raise
+    await _space_for(task["space_id"], user)
+    return task
+
+
+async def _launch_room_run(
+    space_id: str,
+    user: str,
+    *,
+    prompt: str,
+    display_prompt: str,
+    role: str = "lead",
+    thread_root_id: str | None = None,
+    artifact_ids: list[str] | None = None,
+    extra_msg_body: dict | None = None,
+) -> dict:
+    """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
+    await _space_for(space_id, user)
+    if thread_root_id:
+        msgs = await svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 200})
+        if not any(m["message_id"] == thread_root_id for m in msgs):
+            raise HTTPException(404, "unknown thread")
+    attached: list[dict] = []
+    for aid in artifact_ids or []:
+        try:
+            art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
+        except Upstream as exc:
+            raise HTTPException(404, "unknown attached file") from exc
+        if art["space_id"] != space_id:
+            raise HTTPException(404, "unknown attached file")
+        attached.append(
+            {
+                "artifact_id": art["artifact_id"],
+                "name": art["name"],
+                "kind": art["kind"],
+                "size_bytes": art.get("size_bytes"),
+                "page_count": art.get("page_count"),
+            }
+        )
+    effective_prompt = prompt
+    if attached:
+        desc = ", ".join(
+            f"{a['name']} (artifact_id={a['artifact_id']}, kind={a['kind']}"
+            + (f", pages={a['page_count']}" if a.get("page_count") else "")
+            + ")"
+            for a in attached
+        )
+        effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
+    run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": role}
+    if thread_root_id:
+        run_payload["thread_root_id"] = thread_root_id
+    if attached:
+        run_payload["source_artifact_ids"] = [a["artifact_id"] for a in attached]
+    run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
+    msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
+    if extra_msg_body:
+        msg_body.update(extra_msg_body)
+    if attached:
+        msg_body["attachments"] = attached
+    msg_payload: dict = {
+        "author": user,
+        "kind": "task",
+        "body": msg_body,
+        "task_id": run["task_id"],
+    }
+    if thread_root_id:
+        msg_payload["thread_root_id"] = thread_root_id
+    await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
+    return run
+
+
+async def _require_compliance_user(user: str) -> None:
+    p = await svc.core("GET", f"/v1/principals/{user}")
+    if not p.get("active", True):
+        raise HTTPException(403, "account is inactive")
+    if not p.get("is_compliance"):
+        raise HTTPException(403, "compliance officer authority required")
+
+
+async def _require_any_admin(user: str) -> dict:
+    p = await svc.core("GET", f"/v1/principals/{user}")
+    if not p.get("active", True):
+        raise HTTPException(403, "account is inactive")
+    roles = p.get("roles", [])
+    if not roles and not p.get("is_compliance"):
+        raise HTTPException(403, "admin role required")
+    return p
+
+
+async def _require_platform_or_compliance_user(user: str) -> dict:
+    p = await svc.core("GET", f"/v1/principals/{user}")
+    if not p.get("active", True):
+        raise HTTPException(403, "account is inactive")
+    role_names = {r["role"] for r in p.get("roles", [])}
+    if not (p.get("is_compliance") or "platform_admin" in role_names or "compliance_admin" in role_names):
+        raise HTTPException(403, "platform_admin or compliance_admin role required")
+    return p

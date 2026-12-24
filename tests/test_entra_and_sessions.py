@@ -975,9 +975,16 @@ def test_mobile_overlay_zindex_skills_head_and_lineage_button(client, stack):
             if _cdp_eval(ws_url, "Boolean(document.querySelector('nav.nav.mobile-open'))"):
                 break
             time.sleep(0.1)
-        # LOW: Verify nav dialog role & rotation from 390x844 -> 844x390 clears scrim and mobile-open!
-        nav_role = _cdp_eval(ws_url, "document.querySelector('nav.nav')?.getAttribute('role')")
-        assert nav_role == "dialog"
+        # LOW: Verify nav dialog role, focus moves into drawer, & rotation from 390x844 -> 844x390 clears scrim and mobile-open!
+        nav_focus = _cdp_eval(
+            ws_url,
+            """(() => {
+              const nav = document.querySelector('nav.nav');
+              return { role: nav?.getAttribute('role'), focusedInside: Boolean(nav && nav.contains(document.activeElement)) };
+            })()""",
+        )
+        assert nav_focus["role"] == "dialog"
+        assert nav_focus["focusedInside"] is True, f"Pass2-LOW-1 focus did not enter Spaces drawer: {nav_focus}"
         _cdp("Emulation.setDeviceMetricsOverride", {"width": 844, "height": 390, "deviceScaleFactor": 1, "mobile": False})
         time.sleep(0.25)
         scrim_after_rot = _cdp_eval(ws_url, "Boolean(document.querySelector('.mobile-nav-scrim'))")

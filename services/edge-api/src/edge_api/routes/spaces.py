@@ -1,0 +1,157 @@
+"""People, inbox, spaces, personal sessions, and room membership endpoints."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from ..auth import auth, current_user
+from ..deps import _space_for, svc
+
+router = APIRouter()
+
+
+@router.get("/api/me")
+async def me(user: str = Depends(current_user)) -> dict:
+    p = await svc.core("GET", f"/v1/principals/{user}")
+    return {
+        "principal_id": p["principal_id"],
+        "display_name": p["display_name"],
+        "is_compliance": bool(p.get("is_compliance", False)),
+        "roles": p.get("roles", []),
+        "auth_mode": auth().mode,
+    }
+
+
+@router.get("/api/people")
+async def people(q: str = "", user: str = Depends(current_user)) -> list[dict]:
+    return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20})
+
+
+@router.get("/api/inbox")
+async def inbox(user: str = Depends(current_user)) -> dict:
+    return await svc.core("GET", "/v1/inbox", params={"principal_id": user})
+
+
+@router.get("/api/spaces")
+async def spaces(include_archived: bool = False, user: str = Depends(current_user)) -> list[dict]:
+    params: dict[str, Any] = {"principal_id": user}
+    if include_archived:
+        params["include_archived"] = "true"
+    return await svc.core("GET", "/v1/spaces", params=params)
+
+
+class PersonalSessionIn(BaseModel):
+    name: str = Field(default="New session", min_length=1, max_length=120)
+
+
+@router.post("/api/personal/sessions", status_code=201)
+async def new_personal_session(body: PersonalSessionIn, user: str = Depends(current_user)) -> dict:
+    """Create a new owner-only personal workspace session (appears under Working/Idle in sidebar)."""
+    title = body.name.strip() or "New session"
+    return await svc.core(
+        "POST",
+        "/v1/spaces",
+        json={
+            "kind": "personal",
+            "name": title,
+            "created_by": user,
+            "members": [],
+        },
+    )
+
+
+class SpacePatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    archived: bool | None = None
+
+
+@router.patch("/api/spaces/{space_id}")
+async def patch_space(space_id: str, body: SpacePatchIn, user: str = Depends(current_user)) -> dict:
+    """Rename or archive a personal workspace session (owner-only in core)."""
+    await _space_for(space_id, user)
+    payload: dict[str, Any] = {"actor": user}
+    if body.name is not None:
+        payload["name"] = body.name
+    if body.archived is not None:
+        payload["archived"] = body.archived
+    return await svc.core("PATCH", f"/v1/spaces/{space_id}", json=payload)
+
+
+class CheckInvite(BaseModel):
+    candidate: str
+    existing_members: list[str] = Field(default_factory=list)
+    space_id: str | None = None
+
+
+@router.post("/api/spaces/check-invite")
+async def check_invite(body: CheckInvite, user: str = Depends(current_user)) -> dict:
+    """Checks ONLY Cedar barrier rules for a specific invite (never accepts arbitrary colleague lists — M3)."""
+    if body.space_id:
+        await _space_for(body.space_id, user)
+    return await svc.core(
+        "POST",
+        "/v1/spaces/check-invite",
+        json={"inviter": user, "candidate": body.candidate, "space_id": body.space_id},
+    )
+
+
+class NewRoom(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    members: list[str] = Field(default_factory=list)
+
+
+@router.post("/api/spaces", status_code=201)
+async def new_room(body: NewRoom, user: str = Depends(current_user)) -> dict:
+    return await svc.core(
+        "POST",
+        "/v1/spaces",
+        json={
+            "kind": "private",
+            "name": body.name,
+            "created_by": user,
+            "members": [m for m in body.members if m != user],
+        },
+    )
+
+
+@router.get("/api/spaces/{space_id}")
+async def space(space_id: str, user: str = Depends(current_user)) -> dict:
+    s = await _space_for(space_id, user)
+    ids = ",".join(s["members"])
+    rows = await svc.core("GET", "/v1/principals", params={"ids": ids}) if ids else []
+    names = {p["principal_id"]: p["display_name"] for p in rows}
+    return {**s, "people": [{"principal_id": m, "display_name": names.get(m, m)} for m in s["members"]]}
+
+
+@router.post("/api/spaces/{space_id}/join")
+async def join(space_id: str, user: str = Depends(current_user)) -> dict:
+    """Division spaces only: you join yourself if you meet the space's policy."""
+    listed = {s["space_id"]: s for s in await svc.core("GET", "/v1/spaces", params={"principal_id": user})}
+    if space_id not in listed or listed[space_id]["kind"] != "division":
+        raise HTTPException(404, "no such space")
+    return await svc.core(
+        "POST", f"/v1/spaces/{space_id}/members", json={"principal_id": user, "added_by": user}
+    )
+
+
+class Invite(BaseModel):
+    principal_id: str
+
+
+@router.post("/api/spaces/{space_id}/members")
+async def invite(space_id: str, body: Invite, user: str = Depends(current_user)) -> dict:
+    s = await _space_for(space_id, user)
+    if s["kind"] != "private":
+        raise HTTPException(400, "only private rooms take invitations")
+    return await svc.core(
+        "POST", f"/v1/spaces/{space_id}/members", json={"principal_id": body.principal_id, "added_by": user}
+    )
+
+
+@router.delete("/api/spaces/{space_id}/members/me")
+async def leave(space_id: str, user: str = Depends(current_user)) -> dict:
+    await _space_for(space_id, user)
+    return await svc.core("DELETE", f"/v1/spaces/{space_id}/members/{user}")

@@ -225,7 +225,7 @@ export function runState(taskId: () => string | null, live = true) {
               </span>
             }
             @if (m().task_id && (!finished() || phase() === "failed" || phase() === "cancelled" || !steps().length)) {
-              <button class="link-btn" type="button" style="font-size: 11.5px" (click)="openTask.emit(m().task_id!)">Details</button>
+              <button class="link-btn task-details-link" type="button" style="font-size: 11.5px" (click)="openTask.emit(m().task_id!)">Details</button>
             }
           </div>
           <div class="text">{{ m().body["prompt"] }}</div>

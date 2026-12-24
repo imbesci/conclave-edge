@@ -852,8 +852,7 @@ export class AppComponent {
         queueMicrotask(() => {
           const el = this.navEl()?.nativeElement;
           if (!el) return;
-          const first = el.querySelector<HTMLElement>("button, input, [tabindex]:not([tabindex='-1'])");
-          (first ?? el).focus({ preventScroll: true });
+          el.focus({ preventScroll: true });
         });
       } else if (this.lastFocusedBeforeNav) {
         const prev = this.lastFocusedBeforeNav;
