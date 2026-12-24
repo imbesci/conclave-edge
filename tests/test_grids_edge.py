@@ -414,7 +414,7 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert ws_sum["B4"].value == "=COUNTA(Answers!A2:A3)"
     assert ws_sum["E4"].value == "=SUM(E7:E10)"
     # Row 8 is Leverage (number): live AVERAGE, MIN, MAX, SUM, COUNTIF flags
-    assert ws_sum["C8"].value == '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")'
+    assert ws_sum["C8"].value == '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")-COUNTIF(Answers!C2:C3,"Error:*")'
     assert ws_sum["E8"].value == '=COUNTIF(Flags!C2:C3,"<>")'
     assert ws_sum["F8"].value == '=IF(COUNT(Answers!C2:C3)>0,AVERAGE(Answers!C2:C3),"")'
     assert ws_sum["G8"].value == '=IF(COUNT(Answers!C2:C3)>0,MIN(Answers!C2:C3),"")'
