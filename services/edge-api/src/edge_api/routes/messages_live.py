@@ -90,7 +90,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
         await ws.close(code=code)
         return
     await ws.accept(subprotocol=ws_subproto)
-    seen: dict[str, int] = {}
+    seen: dict[str, tuple[int, str | None]] = {}
     approvals: set[str] = set()
     files_sig: tuple[str, ...] = ()
     memories_sig: tuple[str, ...] = ()
@@ -170,9 +170,13 @@ async def live(ws: WebSocket, space_id: str) -> None:
             if initial:
                 initial_sent.set()
             return True
-        fresh = [m for m in msgs if seen.get(m["message_id"]) != m.get("reply_count", 0)]
+        fresh = [
+            m
+            for m in msgs
+            if seen.get(m["message_id"]) != (m.get("reply_count", 0), m.get("last_reply_at"))
+        ]
         for m in fresh:
-            seen[m["message_id"]] = m.get("reply_count", 0)
+            seen[m["message_id"]] = (m.get("reply_count", 0), m.get("last_reply_at"))
         pending = {a["approval_id"] for a in mine}
         cur_files = tuple(a["artifact_id"] for a in arts)
         cur_mems = tuple(m["memory_id"] for m in mems)
@@ -234,6 +238,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
                                     return
                         elif etype == "space_event":
                             wake.set()
+                            kind = ev.get("kind")
+                            if kind in ("comment", "review") and not await send_safe({"event": kind}):
+                                return
                 except Upstream as exc:
                     if exc.status in (403, 404):
                         stop_flag.set()
@@ -290,6 +297,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
     stop_waiter = asyncio.create_task(stop_flag.wait())
     recv_task: asyncio.Task | None = None
     typing_active = False
+    typing_thread: str | None = None
     last_typing_true = 0.0
     last_typing_false = 0.0
     try:
@@ -316,25 +324,35 @@ async def live(ws: WebSocket, space_id: str) -> None:
                         frame = None
                     if isinstance(frame, dict) and frame.get("type") == "typing":
                         is_typing = bool(frame.get("typing"))
+                        raw_thread = frame.get("thread_root_id")
+                        thread_id = raw_thread if isinstance(raw_thread, str) and 0 < len(raw_thread) <= 120 else None
                         now = time.monotonic()
+                        switched_thread = is_typing and thread_id != typing_thread
                         # Pass2-LOW (M11): Rate-limit BOTH state transitions (min 0.5s between True starts or False stops)
                         # and True heartbeats (1.5s) so alternating True/False frames cannot flood core!
                         should_send = (
-                            ((not typing_active and now - last_typing_true >= 0.5) or now - last_typing_true >= 1.5)
+                            (
+                                ((not typing_active or switched_thread) and now - last_typing_true >= 0.5)
+                                or now - last_typing_true >= 1.5
+                            )
                             if is_typing
                             else (typing_active and now - last_typing_false >= 0.5)
                         )
                         if should_send:
                             typing_active = is_typing
+                            typing_thread = thread_id if is_typing else None
                             if is_typing:
                                 last_typing_true = now
                             else:
                                 last_typing_false = now
+                            typing_payload: dict = {"principal_id": user, "typing": is_typing}
+                            if thread_id:
+                                typing_payload["thread_root_id"] = thread_id
                             try:
                                 await svc.core(
                                     "POST",
                                     f"/v1/spaces/{space_id}/typing",
-                                    json={"principal_id": user, "typing": is_typing},
+                                    json=typing_payload,
                                 )
                             except (Upstream, httpx.HTTPError, OSError):
                                 pass

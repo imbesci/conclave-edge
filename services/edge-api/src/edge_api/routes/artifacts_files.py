@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import math
 import mimetypes
 from typing import Annotated, Literal
 
@@ -15,7 +14,6 @@ from ..auth import current_user
 from ..clients import Upstream, delete_artifact, read_artifact, write_artifact
 from ..deps import (
     _ART_ID_RE,
-    _CMT_ID_RE,
     _SAFE_ID_RE,
     _launch_room_run,
     _space_for,
@@ -186,6 +184,7 @@ async def save_artifact_version(
     file: Annotated[UploadFile, File(...)],
     note: Annotated[str, Form()] = "",
     post_message: Annotated[bool, Form()] = True,
+    only_if_latest: Annotated[bool, Form()] = False,
     user: str = Depends(current_user),
 ) -> dict:
     """Save an edited Office document (.docx/.xlsx) back from the Extend-HQ viewer as a new immutable version."""
@@ -223,6 +222,7 @@ async def save_artifact_version(
                 "chunks": parsed.chunks,
                 "note": note[:500],
                 "post_message": post_message,
+                "only_if_latest": only_if_latest,
             },
         )
     except BaseException:
@@ -230,64 +230,11 @@ async def save_artifact_version(
         raise
 
 
-class ArtifactCommentIn(BaseModel):
-    body: str = Field(min_length=1, max_length=2000)
-    anchor: dict = Field(default_factory=dict)
-
-
-class ArtifactCommentPatchIn(BaseModel):
-    status: Literal["open", "resolved"]
-
-
 class ArtifactReviseIn(BaseModel):
     instruction: str = Field(min_length=1, max_length=4000)
     role: Literal["lead", "analyst", "researcher", "reviewer"] | None = None
     include_open_comments: bool = True
     runtime_error: str | None = Field(default=None, max_length=2000)
-
-
-@router.post("/api/spaces/{space_id}/artifacts/{artifact_id}/comments", status_code=201)
-async def create_artifact_comment(
-    space_id: str,
-    artifact_id: str,
-    body: ArtifactCommentIn,
-    user: str = Depends(current_user),
-) -> dict:
-    if not _ART_ID_RE.match(artifact_id):
-        raise HTTPException(400, "invalid artifact id")
-    if len(body.anchor) > 16 or any(
-        not isinstance(k, str)
-        or len(k) > 64
-        or not isinstance(v, (str, int, float, bool, type(None)))
-        or (isinstance(v, str) and len(v) > 256)
-        or (isinstance(v, float) and not math.isfinite(v))
-        for k, v in body.anchor.items()
-    ):
-        raise HTTPException(400, "comment anchor must be a flat map of scalar values")
-    await _space_for(space_id, user)
-    return await svc.core(
-        "POST",
-        f"/v1/spaces/{space_id}/artifacts/{artifact_id}/comments",
-        json={"author": user, "body": body.body, "anchor": body.anchor},
-    )
-
-
-@router.patch("/api/spaces/{space_id}/artifacts/{artifact_id}/comments/{comment_id}")
-async def patch_artifact_comment(
-    space_id: str,
-    artifact_id: str,
-    comment_id: str,
-    body: ArtifactCommentPatchIn,
-    user: str = Depends(current_user),
-) -> dict:
-    if not _ART_ID_RE.match(artifact_id) or not _CMT_ID_RE.match(comment_id):
-        raise HTTPException(400, "invalid artifact or comment id")
-    await _space_for(space_id, user)
-    return await svc.core(
-        "PATCH",
-        f"/v1/spaces/{space_id}/artifacts/{artifact_id}/comments/{comment_id}",
-        json={"actor": user, "status": body.status},
-    )
 
 
 def _escape_fence(s: str) -> str:
