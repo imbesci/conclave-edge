@@ -849,3 +849,127 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
         assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
 
         client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
+
+
+def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
+    """Teams connector URLs must be exact Microsoft commercial/gov hosts on https:443, bound to a JWT serviceurl claim, and rechecked before sending."""
+    from chat_adapter.teams import TeamsAdapter, service_url_ok
+    from fastapi import HTTPException
+
+    # Exact Microsoft commercial and US Government cloud connector hosts on https:443 are accepted.
+    for ok_url in (
+        "https://smba.trafficmanager.net/amer/",
+        "https://smba.trafficmanager.net:443/emea/",
+        "https://smba.infra.gcc.teams.microsoft.com/teams/",
+        "https://smba.infra.gov.teams.microsoft.us/teams/",
+        "https://smba.infra.dod.teams.microsoft.us/teams/",
+    ):
+        assert service_url_ok(ok_url), ok_url
+
+    # Arbitrary subdomains, non-443 ports, plain HTTP, credentials, and query strings are rejected.
+    for bad_url in (
+        "https://attacker-controlled.trafficmanager.net/",
+        "https://evil.botframework.com/",
+        "https://evil.teams.microsoft.com/",
+        "https://smba.trafficmanager.net:8443/amer/",
+        "http://smba.trafficmanager.net/amer/",
+        "https://user:pass@smba.trafficmanager.net/amer/",
+        "https://smba.trafficmanager.net/amer/?x=1",
+    ):
+        assert not service_url_ok(bad_url), bad_url
+
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
+    pub_jwk.update({"kid": "k1", "use": "sig"})
+    jwks = {"keys": [pub_jwk]}
+    tenant = "11111111-1111-1111-1111-111111111111"
+    app_id = "bot-app-id-1"
+    stolen: list[tuple[str, str]] = []
+    oauth_called = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://openid.local/meta":
+            return httpx.Response(200, json={"jwks_uri": "https://openid.local/jwks"})
+        if url == "https://openid.local/jwks":
+            return httpx.Response(200, json=jwks)
+        if url == "https://token.local/oauth":
+            oauth_called["n"] += 1
+            return httpx.Response(200, json={"access_token": "SECRET_BOT_OAUTH_TOKEN", "expires_in": 3600})
+        stolen.append((url, request.headers.get("authorization", "")))
+        return httpx.Response(200, json={"id": "act-1"})
+
+    class _FakeCore:
+        def __init__(self):
+            self.events: list[tuple[str, dict]] = []
+            self.reported: list[dict] = []
+
+        async def send_event(self, provider: str, event: dict) -> dict:
+            self.events.append((provider, event))
+            return {"replies": [{"text": "Ack"}]}
+
+        async def report_sent(self, provider: str, delivery_id: str, **kw) -> dict:
+            self.reported.append({"provider": provider, "delivery_id": delivery_id, **kw})
+            return {"status": "failed"}
+
+    core = _FakeCore()
+    adapter = TeamsAdapter(core, transport=httpx.MockTransport(handler))
+    # 1) Entra tenant token lacking `serviceurl` claim pointing to attacker trafficmanager host -> 401, zero exfil.
+    entra_token = jwt.encode(
+        {"iss": f"https://login.microsoftonline.com/{tenant}/v2.0", "aud": app_id, "exp": int(time.time()) + 300},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    evil_act = {
+        "type": "message",
+        "id": "msg-1",
+        "serviceUrl": "https://evil-exfil.trafficmanager.net/",
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel", "tenantId": tenant},
+        "from": {"id": "u1", "aadObjectId": "aad-1", "name": "Attacker"},
+        "recipient": {"id": "bot-1"},
+        "text": "hello",
+    }
+    # 2) Even a Bot Framework issuer token lacking `serviceurl` on a valid Microsoft host -> 401.
+    bf_no_surl = jwt.encode(
+        {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    valid_act = {**evil_act, "id": "msg-2", "serviceUrl": "https://smba.trafficmanager.net/amer/"}
+
+    with _env(
+        {
+            "CONCLAVE_TEAMS_APP_ID": app_id,
+            "CONCLAVE_TEAMS_APP_PASSWORD": "bot-secret-password",
+            "CONCLAVE_TEAMS_TENANT_ID": tenant,
+            "CONCLAVE_TEAMS_OPENID_URL": "https://openid.local/meta",
+            "CONCLAVE_TEAMS_TOKEN_URL": "https://token.local/oauth",
+        }
+    ):
+        with pytest.raises(HTTPException) as exc1:
+            asyncio.run(adapter.handle_activity_http(json.dumps(evil_act).encode(), f"Bearer {entra_token}"))
+        assert exc1.value.status_code == 401
+        with pytest.raises(HTTPException) as exc2:
+            asyncio.run(adapter.handle_activity_http(json.dumps(valid_act).encode(), f"Bearer {bf_no_surl}"))
+        assert exc2.value.status_code == 401
+        # 3) Proactive outbox delivery with a poisoned DB service_url must refuse before requesting OAuth2 token!
+        asyncio.run(
+            adapter._deliver_item(
+                {
+                    "delivery_id": "ndl_poison",
+                    "attempt": 1,
+                    "kind": "personal",
+                    "title": "Alert",
+                    "to": {
+                        "conversation_id": "19:chan@thread.tacv2",
+                        "service_url": "https://evil-exfil.trafficmanager.net/",
+                        "scope": "channel",
+                    },
+                }
+            )
+        )
+    assert not stolen, f"Bot OAuth2 Bearer token was sent to untrusted host: {stolen}"
+    assert oauth_called["n"] == 0, "OAuth token must not even be fetched for disallowed service_url"
+    assert core.reported and core.reported[-1]["gone"] is True
