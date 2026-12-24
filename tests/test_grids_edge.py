@@ -568,11 +568,11 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
         },
         {"title": "Governing law", "question": "Which law governs?", "answer_type": "text"},
     ]
-    grid_id = client.post(
+    client.post(
         f"/api/spaces/{room}/grids",
         json={"title": "Atlas Credit Diligence", "questions": questions, "artifact_ids": [art1, art2]},
         headers=as_("ana"),
-    ).json()["grid_id"]
+    ).raise_for_status()
 
     claimed = core.post(f"{s}/v1/launches/claim", json={"limit": 10}).json()
     for c in claimed:
