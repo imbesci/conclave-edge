@@ -1,9 +1,11 @@
 import {
+  ArrowDown,
   Check,
   Code2,
   FileSearch,
   GitBranch,
   Hash,
+  Loader2,
   Lock,
   PanelRight,
   Pencil,
@@ -51,13 +53,15 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
+import { searchApi } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import "../search/search.css";
 import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
-import { LiveStreamCard, MessageRow } from "./Feed";
+import { LiveStreamCard, MessageFeedList, type MessageFeedHandle } from "./Feed";
 import { SpaceAside } from "./SpaceAside";
 import {
   SpaceComposer,
@@ -71,19 +75,32 @@ import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
 export type SpaceViewHandle = {
   confirmDiscardIfDirty: () => boolean;
   reconnectLive: () => void;
+  prefillPrompt: (prompt: string) => void;
 };
 
 type SpaceViewProps = {
   spaceId: string;
   initialArtifactId?: string;
+  initialArtifactPage?: number;
+  initialArtifactHighlight?: string;
   /** Open the feed at this message (a link from search, a notification or a monitor). */
   focusMessageId?: string;
+  /** Open the right panel scrolled to this pinned note. */
+  focusNoteId?: string;
+  /** Optional prompt prefilled from the command palette or search page. */
+  pendingPrompt?: { id: number; text: string } | null;
+  onConsumedPrompt?: () => void;
   me: string;
   allSpaces: Space[];
   modelsCatalog?: ModelsCatalog;
   onRefreshSpaces: () => void;
   onSelectSpace: (spaceId: string) => void;
-  onArtifactRouteChange?: (artifactId: string | undefined) => void;
+  onArtifactRouteChange?: (
+    artifactId: string | undefined,
+    page?: number | null,
+    highlight?: string | null,
+  ) => void;
+  onClearFocusMessage?: () => void;
   onOpenTask: (taskId: string) => void;
   onLeftSpace: () => void;
   onAuthExpired: () => void;
@@ -197,6 +214,14 @@ function reduceStreamEvent(
   return prev;
 }
 
+function compareMessages(a: Message, b: Message): number {
+  const ta = Date.parse(a.created_at);
+  const tb = Date.parse(b.created_at);
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+  return a.message_id < b.message_id ? -1 : a.message_id > b.message_id ? 1 : 0;
+}
+
 function mergeIncrementalMessages(
   prev: Message[],
   incoming: Message[],
@@ -220,11 +245,7 @@ function mergeIncrementalMessages(
     }
   }
   if (!changed) return prev;
-  return Array.from(byId.values()).sort((a, b) => {
-    if (a.created_at < b.created_at) return -1;
-    if (a.created_at > b.created_at) return 1;
-    return a.message_id.localeCompare(b.message_id);
-  });
+  return Array.from(byId.values()).sort(compareMessages);
 }
 
 const STARTERS: Record<
@@ -307,12 +328,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     {
       spaceId,
       initialArtifactId,
+      initialArtifactPage,
+      initialArtifactHighlight,
+      focusMessageId,
+      focusNoteId,
+      pendingPrompt,
+      onConsumedPrompt,
       me,
       allSpaces,
       modelsCatalog,
       onRefreshSpaces,
       onSelectSpace,
       onArtifactRouteChange,
+      onClearFocusMessage,
       onOpenTask,
       onLeftSpace,
       onAuthExpired,
@@ -321,23 +349,62 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     ref,
   ) {
     const feedRef = useRef<HTMLDivElement>(null);
+    const feedListRef = useRef<MessageFeedHandle>(null);
     const composerRef = useRef<SpaceComposerHandle>(null);
     const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
     const liveRef = useRef<LiveHandle | null>(null);
     const probeTimesRef = useRef<number[]>([]);
     const lastSpaceIdRef = useRef<string>("");
     const pinningIdsRef = useRef<Set<string>>(new Set());
+    const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
+    focusMessageIdRef.current = focusMessageId;
+    const handledFocusRef = useRef<string | null>(null);
+    const highlightTimerRef = useRef<number | undefined>(undefined);
+    const pageSeqRef = useRef(0);
+    const messagesRef = useRef<Message[]>([]);
+    const olderCursorRef = useRef<string | null>(null);
+    const newerCursorRef = useRef<string | null>(null);
+    const loadingOlderRef = useRef(false);
+    const loadingNewerRef = useRef(false);
     const callbacksRef = useRef({
       onRefreshSpaces,
       onAuthExpired,
       onSpaceMissing,
+      onClearFocusMessage,
+      onConsumedPrompt,
     });
-    callbacksRef.current = { onRefreshSpaces, onAuthExpired, onSpaceMissing };
+    callbacksRef.current = {
+      onRefreshSpaces,
+      onAuthExpired,
+      onSpaceMissing,
+      onClearFocusMessage,
+      onConsumedPrompt,
+    };
 
-    const initialCache = getCachedSpace(spaceId);
+    const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
 
     const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
     const [messages, setMessages] = useState<Message[]>(initialCache?.messages ?? []);
+    const [olderCursor, setOlderCursor] = useState<string | null>(
+      initialCache?.olderCursor ?? null,
+    );
+    const [newerCursor, setNewerCursor] = useState<string | null>(null);
+    const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
+    const [loadingOlder, setLoadingOlder] = useState(false);
+    const [loadingNewer, setLoadingNewer] = useState(false);
+    const [pagingError, setPagingError] = useState<string | null>(null);
+    const [focusNotice, setFocusNotice] = useState<string | null>(null);
+    const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+    const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
+    const [pendingLiveCount, setPendingLiveCount] = useState(0);
+    const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
+
+    messagesRef.current = messages;
+    olderCursorRef.current = olderCursor;
+    newerCursorRef.current = newerCursor;
+    loadingOlderRef.current = loadingOlder;
+    loadingNewerRef.current = loadingNewer;
+
     const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
     const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
     const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
@@ -364,7 +431,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [activeArtifact, setActiveArtifact] = useState<{
       id: string;
       page?: number | null;
-    } | null>(null);
+      highlight?: string | null;
+    } | null>(
+      initialArtifactId
+        ? {
+            id: initialArtifactId,
+            page: initialArtifactPage ?? null,
+            highlight: initialArtifactHighlight ?? null,
+          }
+        : null,
+    );
     const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
     const [shareMessage, setShareMessage] = useState<Message | null>(null);
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
@@ -407,90 +483,319 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       () => ({
         confirmDiscardIfDirty,
         reconnectLive: () => liveRef.current?.reconnect(),
+        prefillPrompt: (prompt: string) => {
+          composerRef.current?.setPromptAndFocus(prompt);
+        },
       }),
       [confirmDiscardIfDirty],
     );
 
-    // Auto-scroll feed when messages/streams arrive if already near bottom
-    const scrollToBottom = useCallback((force = false) => {
-      const el = feedRef.current;
-      if (!el) return;
-      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (force || dist < 160) {
-        requestAnimationFrame(() => {
-          el.scrollTop = el.scrollHeight;
-        });
-      }
+    // Apply prompt prefill when navigating here from search / ⌘K "Ask the agent about ..."
+    useEffect(() => {
+      if (!pendingPrompt?.text) return;
+      const timer = window.setTimeout(() => {
+        composerRef.current?.setPromptAndFocus(pendingPrompt.text);
+        callbacksRef.current.onConsumedPrompt?.();
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }, [pendingPrompt?.id, pendingPrompt?.text]);
+
+    const flashHighlight = useCallback((messageId: string) => {
+      window.clearTimeout(highlightTimerRef.current);
+      setHighlightedMessageId(messageId);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedMessageId((cur) => (cur === messageId ? null : cur));
+      }, 3600);
     }, []);
 
-    const refreshSpaceData = useCallback(
-      async (sid: string) => {
-        const ep = getCacheEpoch();
-        try {
-          const [sp, msgs] = await Promise.all([api.space(sid), api.messages(sid)]);
+    useEffect(() => () => window.clearTimeout(highlightTimerRef.current), []);
+
+    // Auto-scroll feed when messages/streams arrive if already near bottom
+    const scrollToBottom = useCallback((force = false) => {
+      feedListRef.current?.scrollToBottom(force);
+    }, []);
+
+    const loadSecondaryData = useCallback((sid: string, ep: number) => {
+      void Promise.allSettled([
+        api.artifacts(sid).then((f) => {
           if (lastSpaceIdRef.current !== sid) return;
+          setFiles(f);
+          setCachedSpace(sid, { files: f }, ep);
+        }),
+        api.memories(sid).then((m) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setMemories(m);
+          setMemoriesLoaded(true);
+          setCachedSpace(sid, { memories: m }, ep);
+        }),
+        api.spaceTasks(sid).then((t) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setTasks(t);
+          setCachedSpace(sid, { tasks: t }, ep);
+        }),
+        api.approvals().then((a) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+        }),
+        api.channelBindings(sid).then((b) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setBindings(b);
+          setCachedSpace(sid, { bindings: b }, ep);
+        }),
+        api.skills(sid).then((sk) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setSkills(sk);
+          setCachedSpace(sid, { skills: sk }, ep);
+        }),
+      ]);
+    }, []);
+
+    const loadSpaceInitial = useCallback(
+      async (sid: string, aroundId?: string | null) => {
+        const ep = getCacheEpoch();
+        const seq = ++pageSeqRef.current;
+        setLoadingPage(true);
+        setPagingError(null);
+        setFocusNotice(null);
+        try {
+          const sp = await api.space(sid);
+          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
           setSpace(sp);
-          setMessages(msgs);
           setLoadingSpace(false);
           setLoadError(undefined);
-          setCachedSpace(sid, { space: sp, messages: msgs }, ep);
+          setCachedSpace(sid, { space: sp }, ep);
+
+          if (aroundId) {
+            try {
+              const page = await searchApi.messagesPage(sid, { around: aroundId, limit: 60 });
+              if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+              setMessages(page.messages);
+              setOlderCursor(page.older);
+              setNewerCursor(page.newer);
+              setPendingLiveCount(0);
+              setLoadingPage(false);
+              const feedTarget = page.thread_root_id ?? page.focus_id ?? aroundId;
+              flashHighlight(feedTarget);
+              feedListRef.current?.scrollToMessage(feedTarget);
+              if (page.thread_root_id) {
+                const rootMsg = page.messages.find(
+                  (m) => m.message_id === page.thread_root_id,
+                );
+                if (rootMsg) {
+                  setActiveArtifact(null);
+                  setCitationTarget(null);
+                  setShareMessage(null);
+                  setThreadRoot(rootMsg);
+                  setFocusThreadReplyId(page.focus_id ?? aroundId);
+                }
+              }
+              loadSecondaryData(sid, ep);
+              return;
+            } catch (aroundErr: any) {
+              if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+              if (aroundErr?.status === 401) {
+                callbacksRef.current.onAuthExpired();
+                return;
+              }
+              if (aroundErr?.status === 404) {
+                setFocusNotice("That message is not available.");
+              } else {
+                setPagingError((aroundErr as Error).message || "Could not jump to that message.");
+              }
+            }
+          }
+
+          const latest = await searchApi.messagesPage(sid, { limit: 60 });
+          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+          setMessages(latest.messages);
+          setOlderCursor(latest.older);
+          setNewerCursor(null);
+          setPendingLiveCount(0);
+          setLoadingPage(false);
+          setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
+          feedListRef.current?.scrollToBottom(true);
+          loadSecondaryData(sid, ep);
         } catch (err: any) {
-          if (lastSpaceIdRef.current !== sid) return;
+          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
           setLoadingSpace(false);
+          setLoadingPage(false);
           if (err?.status === 401) {
             callbacksRef.current.onAuthExpired();
             return;
           }
           if (err?.status === 404 || err?.status === 403) {
-            setLoadError((err as Error).message || "Space unavailable.");
+            setLoadError("This space is not available.");
             callbacksRef.current.onSpaceMissing?.();
             return;
           }
           setLoadError((err as Error).message || "Could not load space.");
         }
-
-        // Secondary data in parallel (non-blocking)
-        void Promise.allSettled([
-          api.artifacts(sid).then((f) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setFiles(f);
-            setCachedSpace(sid, { files: f }, ep);
-          }),
-          api.memories(sid).then((m) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setMemories(m);
-            setCachedSpace(sid, { memories: m }, ep);
-          }),
-          api.spaceTasks(sid).then((t) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setTasks(t);
-            setCachedSpace(sid, { tasks: t }, ep);
-          }),
-          api.approvals().then((a) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
-          }),
-          api.channelBindings(sid).then((b) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setBindings(b);
-            setCachedSpace(sid, { bindings: b }, ep);
-          }),
-          api.skills(sid).then((sk) => {
-            if (lastSpaceIdRef.current !== sid) return;
-            setSkills(sk);
-            setCachedSpace(sid, { skills: sk }, ep);
-          }),
-        ]);
       },
-      [],
+      [flashHighlight, loadSecondaryData],
     );
+
+    const refreshSpaceData = useCallback(
+      async (sid: string) => {
+        const ep = getCacheEpoch();
+        try {
+          const [sp, latest] = await Promise.all([
+            api.space(sid),
+            searchApi.messagesPage(sid, { limit: 60 }),
+          ]);
+          if (lastSpaceIdRef.current !== sid) return;
+          setSpace(sp);
+          setLoadingSpace(false);
+          setLoadError(undefined);
+          setCachedSpace(sid, { space: sp }, ep);
+
+          if (newerCursorRef.current === null) {
+            setMessages((prev) => {
+              let accepted = latest.messages;
+              if (prev.length > 0 && olderCursorRef.current !== null) {
+                const existingIds = new Set(prev.map((m) => m.message_id));
+                const oldestLoaded = prev[0]!;
+                accepted = latest.messages.filter(
+                  (m) => existingIds.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+                );
+              }
+              const merged = mergeIncrementalMessages(prev, accepted);
+              if (prev.length === 0) setOlderCursor(latest.older);
+              setCachedSpace(
+                sid,
+                { messages: merged.slice(-60), olderCursor: olderCursorRef.current ?? latest.older },
+                ep,
+              );
+              return merged;
+            });
+          } else {
+            // Viewing older history: only refresh existing rows (e.g., reply counts) without creating a gap
+            setMessages((prev) => {
+              const existingIds = new Set(prev.map((m) => m.message_id));
+              const overlapping = latest.messages.filter((m) => existingIds.has(m.message_id));
+              return overlapping.length > 0 ? mergeIncrementalMessages(prev, overlapping) : prev;
+            });
+          }
+          loadSecondaryData(sid, ep);
+        } catch (err: any) {
+          if (lastSpaceIdRef.current !== sid) return;
+          if (err?.status === 401) {
+            callbacksRef.current.onAuthExpired();
+            return;
+          }
+          if (err?.status === 404 || err?.status === 403) {
+            setLoadError("This space is not available.");
+            callbacksRef.current.onSpaceMissing?.();
+          }
+        }
+      },
+      [loadSecondaryData],
+    );
+
+    const loadOlder = useCallback(async () => {
+      const cursor = olderCursorRef.current;
+      if (!cursor || loadingOlderRef.current) return;
+      const sid = lastSpaceIdRef.current;
+      const seq = pageSeqRef.current;
+      loadingOlderRef.current = true;
+      setLoadingOlder(true);
+      setPagingError(null);
+      try {
+        const page = await searchApi.messagesPage(sid, { before: cursor, limit: 60 });
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        feedListRef.current?.captureAnchor();
+        setMessages((prev) => mergeIncrementalMessages(prev, page.messages));
+        setOlderCursor(page.older);
+      } catch (err: any) {
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        if (err?.status === 401) {
+          callbacksRef.current.onAuthExpired();
+        } else {
+          setPagingError((err as Error).message || "Could not load older messages.");
+        }
+      } finally {
+        if (lastSpaceIdRef.current === sid) {
+          loadingOlderRef.current = false;
+          setLoadingOlder(false);
+        }
+      }
+    }, []);
+
+    const loadNewer = useCallback(async () => {
+      const cursor = newerCursorRef.current;
+      if (!cursor || loadingNewerRef.current) return;
+      const sid = lastSpaceIdRef.current;
+      const seq = pageSeqRef.current;
+      loadingNewerRef.current = true;
+      setLoadingNewer(true);
+      setPagingError(null);
+      try {
+        const page = await searchApi.messagesPage(sid, { after: cursor, limit: 60 });
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        setMessages((prev) => mergeIncrementalMessages(prev, page.messages));
+        setNewerCursor(page.newer);
+        if (page.newer === null) {
+          setPendingLiveCount(0);
+          callbacksRef.current.onClearFocusMessage?.();
+        }
+      } catch (err: any) {
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        if (err?.status === 401) {
+          callbacksRef.current.onAuthExpired();
+        } else {
+          setPagingError((err as Error).message || "Could not load newer messages.");
+        }
+      } finally {
+        if (lastSpaceIdRef.current === sid) {
+          loadingNewerRef.current = false;
+          setLoadingNewer(false);
+        }
+      }
+    }, []);
+
+    const jumpToLatest = useCallback(async () => {
+      const sid = lastSpaceIdRef.current;
+      const seq = ++pageSeqRef.current;
+      handledFocusRef.current = null;
+      setFocusNotice(null);
+      setPagingError(null);
+      setLoadingPage(true);
+      callbacksRef.current.onClearFocusMessage?.();
+      try {
+        const latest = await searchApi.messagesPage(sid, { limit: 60 });
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        setMessages(latest.messages);
+        setOlderCursor(latest.older);
+        setNewerCursor(null);
+        setPendingLiveCount(0);
+        setLoadingPage(false);
+        feedListRef.current?.scrollToBottom(true);
+      } catch (err: any) {
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        setLoadingPage(false);
+        if (err?.status === 401) callbacksRef.current.onAuthExpired();
+        else setPagingError((err as Error).message || "Could not load latest messages.");
+      }
+    }, []);
 
     // Hydrate + load + subscribe to live WebSocket when spaceId changes
     useEffect(() => {
       lastSpaceIdRef.current = spaceId;
-      const cached = getCachedSpace(spaceId);
+      const initialFocus = focusMessageIdRef.current ?? null;
+      handledFocusRef.current = initialFocus;
+      const cached = initialFocus ? undefined : getCachedSpace(spaceId);
       setSpace(cached?.space);
       setMessages(cached?.messages ?? []);
+      setOlderCursor(cached?.olderCursor ?? null);
+      setNewerCursor(null);
+      setLoadingPage(!cached?.messages);
+      setLoadingOlder(false);
+      setLoadingNewer(false);
+      setPagingError(null);
+      setFocusNotice(null);
+      setHighlightedMessageId(null);
+      setFocusThreadReplyId(null);
+      setPendingLiveCount(0);
+      setMemoriesLoaded(Boolean(cached?.memories));
       setFiles(cached?.files ?? []);
       setMemories(cached?.memories ?? []);
       setTasks(cached?.tasks ?? []);
@@ -501,7 +806,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setStreams({});
       setLoadingSpace(!cached?.space);
       setLoadError(undefined);
-      setActiveArtifact(initialArtifactId ? { id: initialArtifactId } : null);
+      setActiveArtifact(
+        initialArtifactId
+          ? {
+              id: initialArtifactId,
+              page: initialArtifactPage ?? null,
+              highlight: initialArtifactHighlight ?? null,
+            }
+          : null,
+      );
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
@@ -513,7 +826,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setLineageReq(null);
       setRenaming(false);
 
-      void refreshSpaceData(spaceId).then(() => scrollToBottom(true));
+      void loadSpaceInitial(spaceId, initialFocus);
 
       const handle = live(spaceId, (u: LiveUpdate) => {
         if (lastSpaceIdRef.current !== spaceId) return;
@@ -544,12 +857,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.messages && u.messages.length > 0) {
-          setMessages((prev) => {
-            const merged = mergeIncrementalMessages(prev, u.messages!);
-            setCachedSpace(spaceId, { messages: merged }, ep);
-            return merged;
-          });
-          scrollToBottom();
+          if (newerCursorRef.current !== null) {
+            // Viewing older history: update matching rows in place, and notify about newer messages
+            setMessages((prev) => {
+              const byId = new Set(prev.map((m) => m.message_id));
+              const lastVisible = prev[prev.length - 1];
+              const unseenNew = lastVisible
+                ? u.messages!.filter(
+                    (m) => !byId.has(m.message_id) && compareMessages(m, lastVisible) > 0,
+                  )
+                : [];
+              if (unseenNew.length > 0) {
+                setPendingLiveCount((c) => c + unseenNew.length);
+              }
+              const overlapping = u.messages!.filter((m) => byId.has(m.message_id));
+              return overlapping.length > 0
+                ? mergeIncrementalMessages(prev, overlapping)
+                : prev;
+            });
+          } else {
+            setMessages((prev) => {
+              let accepted = u.messages!;
+              if (prev.length > 0 && olderCursorRef.current !== null) {
+                const byId = new Set(prev.map((m) => m.message_id));
+                const oldestLoaded = prev[0]!;
+                accepted = u.messages!.filter(
+                  (m) => byId.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+                );
+              }
+              const merged = mergeIncrementalMessages(prev, accepted);
+              setCachedSpace(
+                spaceId,
+                { messages: merged.slice(-60), olderCursor: olderCursorRef.current },
+                ep,
+              );
+              return merged;
+            });
+            scrollToBottom();
+          }
           // Clear any finished stream drafts whose agent answer just landed
           const answeredTaskIds = new Set(
             u.messages
@@ -584,6 +929,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.memories) {
           setMemories(u.memories);
+          setMemoriesLoaded(true);
           setCachedSpace(spaceId, { memories: u.memories }, ep);
         }
         if (u.presence) {
@@ -594,7 +940,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.stream) {
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
-          scrollToBottom();
+          if (newerCursorRef.current === null) scrollToBottom();
         }
       });
 
@@ -603,16 +949,94 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         handle.close();
         if (liveRef.current === handle) liveRef.current = null;
       };
-    }, [spaceId, me, refreshSpaceData, scrollToBottom]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [spaceId, me, loadSpaceInitial, refreshSpaceData, scrollToBottom]);
 
-    // Sync artifact drawer when URL changes (e.g., browser Back/Forward)
+    // Jump to a different message within the already-open room (e.g. from ⌘K)
+    useEffect(() => {
+      if (!focusMessageId) {
+        handledFocusRef.current = null;
+        return;
+      }
+      if (handledFocusRef.current === focusMessageId) return;
+      handledFocusRef.current = focusMessageId;
+      if (messagesRef.current.some((m) => m.message_id === focusMessageId)) {
+        setFocusNotice(null);
+        flashHighlight(focusMessageId);
+        feedListRef.current?.scrollToMessage(focusMessageId);
+        return;
+      }
+      const sid = spaceId;
+      const seq = ++pageSeqRef.current;
+      setLoadingPage(true);
+      setFocusNotice(null);
+      setPagingError(null);
+      void searchApi
+        .messagesPage(sid, { around: focusMessageId, limit: 60 })
+        .then((page) => {
+          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+          setMessages(page.messages);
+          setOlderCursor(page.older);
+          setNewerCursor(page.newer);
+          setPendingLiveCount(0);
+          setLoadingPage(false);
+          const feedTarget = page.thread_root_id ?? page.focus_id ?? focusMessageId;
+          flashHighlight(feedTarget);
+          feedListRef.current?.scrollToMessage(feedTarget);
+          if (page.thread_root_id) {
+            const rootMsg = page.messages.find(
+              (m) => m.message_id === page.thread_root_id,
+            );
+            if (rootMsg) {
+              setActiveArtifact(null);
+              setCitationTarget(null);
+              setShareMessage(null);
+              setThreadRoot(rootMsg);
+              setFocusThreadReplyId(page.focus_id ?? focusMessageId);
+            }
+          }
+        })
+        .catch((err: any) => {
+          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+          setLoadingPage(false);
+          if (err?.status === 401) callbacksRef.current.onAuthExpired();
+          else if (err?.status === 404) setFocusNotice("That message is not available.");
+          else setPagingError((err as Error).message || "Could not jump to that message.");
+        });
+    }, [spaceId, focusMessageId, flashHighlight]);
+
+    // Open aside and check access when jumped to a pinned note (/spaces/:id/notes/:noteId)
+    useEffect(() => {
+      if (!focusNoteId) return;
+      setActiveArtifact(null);
+      setCitationTarget(null);
+      setShareMessage(null);
+      setThreadRoot(null);
+      setAsideOpen(true);
+      if (window.innerWidth <= 960) setMobileAsideOpen(true);
+      if (memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId)) {
+        setFocusNotice("That pinned note is not available.");
+      }
+    }, [focusNoteId, memoriesLoaded, memories]);
+
+    // Sync artifact drawer when URL changes (e.g., search result jump or Back/Forward)
     useEffect(() => {
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
-        if (prev?.id === initialArtifactId) return prev;
-        return { id: initialArtifactId };
+        if (
+          prev?.id === initialArtifactId &&
+          (prev.page ?? null) === (initialArtifactPage ?? null) &&
+          (prev.highlight ?? null) === (initialArtifactHighlight ?? null)
+        ) {
+          return prev;
+        }
+        return {
+          id: initialArtifactId,
+          page: initialArtifactPage ?? null,
+          highlight: initialArtifactHighlight ?? null,
+        };
       });
-    }, [initialArtifactId]);
+    }, [initialArtifactId, initialArtifactPage, initialArtifactHighlight]);
 
     // Clear mobile context drawer on orientation/width expansion
     useEffect(() => {
@@ -756,9 +1180,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             await api.post(spaceId, payload.text);
           }
         }
-        void refreshSpaceData(spaceId);
+        if (newerCursorRef.current !== null) {
+          await jumpToLatest();
+        } else {
+          void refreshSpaceData(spaceId);
+          scrollToBottom(true);
+        }
         onRefreshSpaces();
-        scrollToBottom(true);
         return true;
       } catch (err) {
         toast.error((err as Error).message || "Could not send message");
@@ -788,9 +1216,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           thinking_level: modelPref.thinkingLevel,
         });
         toast.success(`Started /${payload.skill.slug}`);
-        void refreshSpaceData(spaceId);
+        if (newerCursorRef.current !== null) {
+          await jumpToLatest();
+        } else {
+          void refreshSpaceData(spaceId);
+          scrollToBottom(true);
+        }
         onRefreshSpaces();
-        scrollToBottom(true);
         return true;
       } catch (err) {
         toast.error((err as Error).message || "Could not run skill");
@@ -1065,14 +1497,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
     };
 
-    const openArtifact = (id: string, page?: number | null) => {
+    const openArtifact = (
+      id: string,
+      page?: number | null,
+      highlight?: string | null,
+    ) => {
       if (activeArtifact && activeArtifact.id !== id && !confirmDiscardIfDirty()) return;
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
+      setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
-      setActiveArtifact({ id, page });
-      onArtifactRouteChange?.(id);
+      setActiveArtifact({ id, page: page ?? null, highlight: highlight ?? null });
+      onArtifactRouteChange?.(id, page ?? null, highlight ?? null);
     };
 
     const closeArtifact = () => {
@@ -1085,6 +1522,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       if (activeArtifact || initialArtifactId) closeArtifact();
       setShareMessage(null);
       setThreadRoot(null);
+      setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
       setCitationTarget(target);
     };
@@ -1094,6 +1532,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setThreadRoot(null);
+      setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
       setShareMessage(m);
     };
@@ -1104,8 +1543,93 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setCitationTarget(null);
       setShareMessage(null);
       setMobileAsideOpen(false);
+      setFocusThreadReplyId(null);
       setThreadRoot(m);
     };
+
+    // Stable callback wrappers so memoized MessageRow skips re-renders during scrolling/streaming
+    const rowActionRef = useRef({
+      openCitation,
+      openArtifact,
+      openThread,
+      onOpenTask,
+      handleCancelTask,
+      handlePinMessage,
+      handleUnpinMemory,
+      openShare,
+      openDiverge,
+      handleRerun,
+      onRefreshSpaces,
+      spaceId,
+    });
+    rowActionRef.current = {
+      openCitation,
+      openArtifact,
+      openThread,
+      onOpenTask,
+      handleCancelTask,
+      handlePinMessage,
+      handleUnpinMemory,
+      openShare,
+      openDiverge,
+      handleRerun,
+      onRefreshSpaces,
+      spaceId,
+    };
+
+    const stableInspectCitation = useCallback(
+      (t: CitationTarget) => rowActionRef.current.openCitation(t),
+      [],
+    );
+    const stableOpenArtifact = useCallback(
+      (id: string) => rowActionRef.current.openArtifact(id),
+      [],
+    );
+    const stableOpenThread = useCallback(
+      (m: Message) => rowActionRef.current.openThread(m),
+      [],
+    );
+    const stableOpenTask = useCallback(
+      (tid: string) => rowActionRef.current.onOpenTask(tid),
+      [],
+    );
+    const stableCancelTask = useCallback(
+      (tid: string) => void rowActionRef.current.handleCancelTask(tid),
+      [],
+    );
+    const stablePin = useCallback(
+      (m: Message) => void rowActionRef.current.handlePinMessage(m),
+      [],
+    );
+    const stableUnpin = useCallback(
+      (memId: string) => void rowActionRef.current.handleUnpinMemory(memId),
+      [],
+    );
+    const stableShare = useCallback(
+      (m: Message) => rowActionRef.current.openShare(m),
+      [],
+    );
+    const stableDiverge = useCallback(
+      (m: Message) => rowActionRef.current.openDiverge(m),
+      [],
+    );
+    const stableLineage = useCallback(
+      (m: Message) => setLineageReq({ messageId: m.message_id }),
+      [],
+    );
+    const stableApprovalDecided = useCallback(() => {
+      const sid = rowActionRef.current.spaceId;
+      void api.approvals().then((a) => {
+        if (lastSpaceIdRef.current !== sid) return;
+        setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+      });
+      rowActionRef.current.onRefreshSpaces();
+    }, []);
+    const stableRerun = useCallback(
+      (m: Message) => void rowActionRef.current.handleRerun(m),
+      [],
+    );
+    const stablePeople = useMemo(() => space?.people ?? [], [space?.people]);
 
     const kindIcon =
       space?.kind === "personal" ? (
@@ -1249,6 +1773,21 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             </div>
           </header>
 
+          {/* Unavailable jump-target notice */}
+          {focusNotice && (
+            <div className="feed-notice-bar" role="status" data-testid="conclave-focus-notice">
+              <span>{focusNotice}</span>
+              <button
+                type="button"
+                className="icon-tiny"
+                aria-label="Dismiss notice"
+                onClick={() => setFocusNotice(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           {/* Feed */}
           <section ref={feedRef} className="feed" aria-label="Space conversation">
             {loadError && (
@@ -1257,7 +1796,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               </div>
             )}
 
-            {!loadingSpace && !loadError && messages.length === 0 && mainStreams.length === 0 && space && (
+            {!loadingSpace && !loadingPage && !loadError && messages.length === 0 && mainStreams.length === 0 && space && (
               <div className="launchpad">
                 <div className="launchpad-hero">
                   <div className="launchpad-badge">
@@ -1328,52 +1867,147 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             )}
 
             <div className="feed-inner">
-              {messages.map((m) => (
-                <MessageRow
-                  key={m.message_id}
-                  message={m}
-                  me={me}
-                  people={space?.people ?? []}
-                  files={files}
-                  approvals={approvals}
-                  taskStatuses={taskStatusMap}
-                  modelsCatalog={modelsCatalog}
-                  pinnedMemory={pinnedByMessageId.get(m.message_id)}
-                  onInspectCitation={openCitation}
-                  onOpenArtifact={(id) => openArtifact(id)}
-                  onOpenThread={openThread}
-                  onOpenTask={onOpenTask}
-                  onCancelTask={(tid) => void handleCancelTask(tid)}
-                  onPin={(msg) => void handlePinMessage(msg)}
-                  onUnpin={(memId) => void handleUnpinMemory(memId)}
-                  onShare={openShare}
-                  onDiverge={openDiverge}
-                  onLineage={(msg) => setLineageReq({ messageId: msg.message_id })}
-                  onApprovalDecided={() => {
-                    const sid = spaceId;
-                    void api.approvals().then((a) => {
-                      if (lastSpaceIdRef.current !== sid) return;
-                      setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
-                    });
-                    onRefreshSpaces();
+              {loadingPage && messages.length === 0 && !loadError && (
+                <div className="feed-page-edge">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Loading conversation…</span>
+                </div>
+              )}
+
+              {!loadingPage && messages.length > 0 && olderCursor === null && (
+                <div className="feed-beginning" data-testid="conclave-feed-beginning">
+                  Beginning of the conversation
+                </div>
+              )}
+
+              {olderCursor !== null && (
+                <div className="feed-page-edge" data-testid="conclave-load-older">
+                  {loadingOlder ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>Loading older messages…</span>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void loadOlder()}
+                    >
+                      Load older messages
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {pagingError && (
+                <div
+                  className="alert-box"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "8px 12px",
+                    fontSize: 12.5,
                   }}
-                  onRerun={(msg) => void handleRerun(msg)}
-                />
-              ))}
+                >
+                  <span>{pagingError}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if (olderCursorRef.current) void loadOlder();
+                      else if (newerCursorRef.current) void loadNewer();
+                      else void jumpToLatest();
+                    }}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
 
-              {mainStreams.map((draft) => (
-                <LiveStreamCard
-                  key={draft.task_id}
-                  draft={draft}
-                  onOpenTask={onOpenTask}
-                  onCancel={(tid) => void handleCancelTask(tid)}
-                />
-              ))}
+              <MessageFeedList
+                ref={feedListRef}
+                spaceId={spaceId}
+                feedRef={feedRef}
+                messages={messages}
+                highlightedMessageId={highlightedMessageId}
+                me={me}
+                people={stablePeople}
+                files={files}
+                approvals={approvals}
+                taskStatuses={taskStatusMap}
+                modelsCatalog={modelsCatalog}
+                pinnedByMessageId={pinnedByMessageId}
+                onNearTop={() => void loadOlder()}
+                onNearBottom={() => void loadNewer()}
+                onInspectCitation={stableInspectCitation}
+                onOpenArtifact={stableOpenArtifact}
+                onOpenThread={stableOpenThread}
+                onOpenTask={stableOpenTask}
+                onCancelTask={stableCancelTask}
+                onPin={stablePin}
+                onUnpin={stableUnpin}
+                onShare={stableShare}
+                onDiverge={stableDiverge}
+                onLineage={stableLineage}
+                onApprovalDecided={stableApprovalDecided}
+                onRerun={stableRerun}
+              />
 
-              {typing.length > 0 && (
+              {newerCursor !== null && (
+                <div className="feed-page-edge" data-testid="conclave-load-newer">
+                  {loadingNewer ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>Loading newer messages…</span>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void loadNewer()}
+                    >
+                      Load newer messages
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {newerCursor === null &&
+                mainStreams.map((draft) => (
+                  <LiveStreamCard
+                    key={draft.task_id}
+                    draft={draft}
+                    onOpenTask={onOpenTask}
+                    onCancel={(tid) => void handleCancelTask(tid)}
+                  />
+                ))}
+
+              {newerCursor === null && typing.length > 0 && (
                 <div className="lbl" style={{ padding: "4px 6px" }}>
                   {typing.map((p) => p.display_name).join(", ")}{" "}
                   {typing.length === 1 ? "is" : "are"} typing…
+                </div>
+              )}
+
+              {newerCursor !== null && (
+                <div className="feed-jump-bar">
+                  <button
+                    type="button"
+                    className="feed-jump-btn"
+                    data-testid="conclave-jump-latest"
+                    onClick={() => void jumpToLatest()}
+                  >
+                    <ArrowDown size={14} />
+                    <span>
+                      {mainStreams.length > 0
+                        ? "Agent is replying · Jump to latest"
+                        : pendingLiveCount > 0
+                          ? `New messages · Jump to latest`
+                          : "Jump to latest"}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1434,6 +2068,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
+            highlight={activeArtifact.highlight}
             escapeDisabled={Boolean(
               diffReq ||
                 lineageReq ||
@@ -1476,12 +2111,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             spaceKind={space?.kind}
             rootMessage={liveThreadRoot}
+            focusMessageId={focusThreadReplyId}
             replyCountHint={liveThreadRoot.reply_count ?? 0}
             people={space?.people ?? []}
             files={files}
             modelPref={modelPref}
             streams={threadStreams}
-            onClose={() => setThreadRoot(null)}
+            onClose={() => {
+              setThreadRoot(null);
+              setFocusThreadReplyId(null);
+            }}
             onReplied={() => void refreshSpaceData(spaceId)}
             onOpenArtifact={(id) => openArtifact(id)}
             onInspectCitation={openCitation}
@@ -1493,6 +2132,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             space={space}
             files={files}
             memories={memories}
+            focusNoteId={focusNoteId}
             tasks={tasks}
             approvals={approvals}
             presence={presence}

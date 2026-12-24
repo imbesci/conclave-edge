@@ -22,7 +22,8 @@ import {
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
-import { groupCitations, nameOf, time } from "@/lib/utils";
+import { searchApi } from "@/lib/search";
+import { cn, groupCitations, nameOf, time } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
@@ -32,6 +33,7 @@ type SpaceThreadDrawerProps = {
   spaceId: string;
   spaceKind?: "personal" | "private" | "division";
   rootMessage: Message;
+  focusMessageId?: string | null;
   replyCountHint?: number;
   people: Person[];
   files: Artifact[];
@@ -49,6 +51,7 @@ export function SpaceThreadDrawer({
   spaceId,
   spaceKind,
   rootMessage,
+  focusMessageId,
   replyCountHint,
   people,
   files,
@@ -70,6 +73,8 @@ export function SpaceThreadDrawer({
   const [sending, setSending] = useState(false);
   const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
   const [rootExpanded, setRootExpanded] = useState(false);
+  const [focusedReplyId, setFocusedReplyId] = useState<string | null>(focusMessageId ?? null);
+  const focusScrolledRef = useRef<string | null>(null);
 
   const rootText = String(
     rootMessage.body?.text ?? rootMessage.body?.prompt ?? "",
@@ -99,8 +104,21 @@ export function SpaceThreadDrawer({
   const fetchReplies = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     try {
-      const list = await api.messages(spaceId, rootMessage.message_id);
+      let list = await api.messages(spaceId, rootMessage.message_id);
       if (fetchSeqRef.current !== seq) return;
+      if (focusMessageId && !list.some((m) => m.message_id === focusMessageId)) {
+        try {
+          const around = await searchApi.messagesPage(spaceId, {
+            around: focusMessageId,
+            threadRootId: rootMessage.message_id,
+            limit: 60,
+          });
+          if (fetchSeqRef.current !== seq) return;
+          list = around.messages;
+        } catch {
+          /* keep default thread replies */
+        }
+      }
       const filtered = list.filter((m) => m.message_id !== rootMessage.message_id);
       setReplies(filtered);
       setLoading(false);
@@ -169,8 +187,21 @@ export function SpaceThreadDrawer({
   }, [pendingTaskIds, fetchReplies]);
 
   useEffect(() => {
+    if (focusMessageId && focusScrolledRef.current !== focusMessageId) {
+      const target = scrollRef.current?.querySelector<HTMLElement>(
+        `[data-message-id="${CSS.escape(focusMessageId)}"]`,
+      );
+      if (target) {
+        focusScrolledRef.current = focusMessageId;
+        setFocusedReplyId(focusMessageId);
+        target.scrollIntoView({ block: "center" });
+        const timer = window.setTimeout(() => setFocusedReplyId(null), 3500);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
     scrollToBottom();
-  }, [replies.length, streams.length, scrollToBottom]);
+  }, [replies.length, streams.length, scrollToBottom, focusMessageId]);
 
   const askAgent = async () => {
     const trimmed = text.trim();
@@ -343,7 +374,12 @@ export function SpaceThreadDrawer({
           return (
             <div
               key={m.message_id}
-              className={isAgent ? "thread-msg is-agent" : "thread-msg is-user"}
+              data-message-id={m.message_id}
+              data-highlighted={focusedReplyId === m.message_id ? "true" : undefined}
+              className={cn(
+                isAgent ? "thread-msg is-agent" : "thread-msg is-user",
+                focusedReplyId === m.message_id && "is-search-focus",
+              )}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                 {isAgent && (
