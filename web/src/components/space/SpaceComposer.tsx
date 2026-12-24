@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   ArrowUp,
   Bot,
   Code2,
@@ -33,6 +34,7 @@ import type {
 import {
   loadRoomAudience,
   previewAudience,
+  reviewApi,
   saveRoomAudience,
   type AudienceMode,
 } from "@/lib/review";
@@ -167,6 +169,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const [checkAnswer, setCheckAnswer] = useState(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
+    const [attachmentNotice, setAttachmentNotice] = useState("");
 
     // Slash skill parameter form
     const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
@@ -206,6 +209,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSkillNote("");
       setSuggest(null);
       setStagedArtifacts([]);
+      setAttachmentNotice("");
       setCheckAnswer(false);
     }, [space?.space_id]);
 
@@ -465,6 +469,35 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
     const willAskAgent = effectiveAudience.to === "agent";
     const effectiveRole: AgentRole = effectiveAudience.role ?? role;
+    const stagedArtifactIdsKey = useMemo(
+      () => stagedArtifacts.map((a) => a.artifact_id).join(","),
+      [stagedArtifacts],
+    );
+
+    useEffect(() => {
+      if (!space?.space_id || space.kind !== "private" || !stagedArtifactIdsKey) {
+        setAttachmentNotice("");
+        return;
+      }
+      let cancelled = false;
+      const ids = stagedArtifactIdsKey.split(",");
+      void reviewApi
+        .address(space.space_id, {
+          text: "",
+          to: willAskAgent ? "agent" : "people",
+          role: effectiveRole,
+          artifact_ids: ids,
+        })
+        .then((res) => {
+          if (!cancelled) setAttachmentNotice(res.attachment_notice || "");
+        })
+        .catch(() => {
+          if (!cancelled) setAttachmentNotice("");
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [space?.space_id, space?.kind, stagedArtifactIdsKey, willAskAgent, effectiveRole]);
 
     const submitMessage = async () => {
       const trimmed = draft.trim();
@@ -826,6 +859,17 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   </button>
                 </span>
               ))}
+            </div>
+          )}
+
+          {attachmentNotice && (
+            <div
+              className="composer-attachment-notice"
+              role="status"
+              data-testid="composer-attachment-notice"
+            >
+              <AlertTriangle size={13} className="shrink-0" />
+              <span>{attachmentNotice}</span>
             </div>
           )}
 

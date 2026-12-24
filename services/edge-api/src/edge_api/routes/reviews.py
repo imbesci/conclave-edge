@@ -272,10 +272,15 @@ async def settle_tracked_changes(
         total = counts["accepted"] + counts["rejected"]
         note = f"{', '.join(parts)} tracked change{'s' if total != 1 else ''}"
 
+    store_epoch = (
+        min(int(sp["current_epoch"]), int(art.get("epoch", sp["current_epoch"])))
+        if sp.get("kind") == "private"
+        else int(sp["current_epoch"])
+    )
     try:
         uri, file_payload, text_pending = await store_file_payload(
             space_id=space_id,
-            epoch=int(sp["current_epoch"]),
+            epoch=store_epoch,
             filename=str(art["name"]),
             data=new_bytes,
             fallback_kind="docx",
@@ -523,10 +528,15 @@ async def edit_artifact_directly(
 
     # Stored text file (e.g. uploaded .md, .html, .csv, .json, .txt)
     data = body.content.encode("utf-8")
+    store_epoch = (
+        min(int(sp["current_epoch"]), int(art.get("epoch", sp["current_epoch"])))
+        if sp.get("kind") == "private"
+        else int(sp["current_epoch"])
+    )
     try:
         uri, file_payload, text_pending = await store_file_payload(
             space_id=space_id,
-            epoch=int(sp["current_epoch"]),
+            epoch=store_epoch,
             filename=str(art["name"]),
             data=data,
             fallback_kind=str(art.get("kind") or "text"),
@@ -564,10 +574,11 @@ async def compare_artifact_draft(
 
 # ---------------------------------------------------------------- people or the agent, and thread deep links
 class AddressIn(BaseModel):
-    text: str = Field(min_length=1, max_length=16_500)
+    text: str = Field(default="", max_length=16_500)
     to: Literal["people", "agent"] = "people"
     role: Literal["lead", "analyst", "researcher", "reviewer"] | None = None
     thread_root_id: str | None = Field(default=None, max_length=120)
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
 
 
 class SendIn(BaseModel):
@@ -593,6 +604,8 @@ async def address_message(
         payload["role"] = body.role
     if body.thread_root_id:
         payload["thread_root_id"] = body.thread_root_id
+    if body.artifact_ids:
+        payload["artifact_ids"] = list(body.artifact_ids)
     return await svc.core("POST", f"/v1/spaces/{space_id}/address", json=payload)
 
 
@@ -609,6 +622,8 @@ async def send_message(
         addr_payload["role"] = body.role
     if body.thread_root_id:
         addr_payload["thread_root_id"] = body.thread_root_id
+    if body.artifact_ids:
+        addr_payload["artifact_ids"] = list(body.artifact_ids)
     decision = await svc.core("POST", f"/v1/spaces/{space_id}/address", json=addr_payload)
 
     if decision["to"] == "agent":

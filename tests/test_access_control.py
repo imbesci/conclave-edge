@@ -306,6 +306,24 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
     core.post(f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
     assert client.get(f"/api/spaces/{room}/artifacts/{art_pj}", headers=_as("ben")).status_code in (403, 404)
 
+    # Pre-send /address warns Ana that Ben won't see the message, while Ben probing gets 404.
+    addr_ana = client.post(
+        f"/api/spaces/{room}/address",
+        headers=_as("ana"),
+        json={"text": "", "to": "people", "artifact_ids": [art_pj]},
+    )
+    assert addr_ana.status_code == 200, addr_ana.text
+    assert [p["principal_id"] for p in addr_ana.json()["hidden_from"]] == ["ben"]
+    assert "won't see this message" in addr_ana.json()["attachment_notice"]
+    assert (
+        client.post(
+            f"/api/spaces/{room}/address",
+            headers=_as("ben"),
+            json={"text": "", "to": "people", "artifact_ids": [art_pj]},
+        ).status_code
+        == 404
+    )
+
     client.post(
         f"/api/spaces/{room}/send",
         headers=_as("ana"),

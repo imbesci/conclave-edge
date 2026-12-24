@@ -273,12 +273,18 @@ async def save_artifact_version(
         raise HTTPException(400, "invalid artifact id")
     sp = await _space_for(space_id, user)
     # Fail fast before writing bytes if viewer cannot access parent artifact.
-    await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
+    detail = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
+    parent_art = detail.get("artifact") or {}
+    store_epoch = (
+        min(int(sp["current_epoch"]), int(parent_art.get("epoch", sp["current_epoch"])))
+        if sp.get("kind") == "private"
+        else int(sp["current_epoch"])
+    )
     raw_name = file.filename or "edited.docx"
     try:
         uri, size_bytes, raw_sha256, head = await stream_upload_to_storage(
             space_id,
-            int(sp["current_epoch"]),
+            store_epoch,
             raw_name,
             file.read,
             max_bytes=MAX_UPLOAD_BYTES,

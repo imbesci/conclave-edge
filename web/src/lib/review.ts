@@ -141,6 +141,14 @@ export type SourceDocumentCandidate = {
   render_mode: string;
 };
 
+export type AddressDecision = {
+  to: AudienceMode;
+  role: ReviewRole | null;
+  mentions: string[];
+  hidden_from?: { principal_id: string; display_name: string }[];
+  attachment_notice?: string;
+};
+
 export type SendResult =
   | {
       to: "people";
@@ -449,6 +457,17 @@ export const reviewApi = {
     req<DiffResult>("POST", `/api/spaces/${enc(spaceId)}/artifacts/${enc(artifactId)}/compare`, {
       content,
     }),
+
+  address: (
+    spaceId: string,
+    payload: {
+      text?: string;
+      to: AudienceMode;
+      role?: ReviewRole | null;
+      thread_root_id?: string | null;
+      artifact_ids?: string[];
+    },
+  ) => req<AddressDecision>("POST", `/api/spaces/${enc(spaceId)}/address`, payload),
 
   sendMessage: (
     spaceId: string,
