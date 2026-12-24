@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _ART_ID_RE, _space_for, svc
+from ..deps import _ART_ID_RE, _require_active_user, _space_for, svc
 from ..generated import save_generated
 from ..scenario_workbook import render
 
@@ -42,7 +42,7 @@ class ExportExcelBody(BaseModel):
 
 @router.get("/api/scenarios/templates")
 async def list_templates(user: str = Depends(current_user)) -> list[dict[str, Any]]:
-    _ = user
+    await _require_active_user(user)
     return await svc.core("GET", "/v1/scenarios/templates")
 
 

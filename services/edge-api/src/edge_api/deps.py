@@ -41,14 +41,28 @@ _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
 
 async def _space_for(space_id: str, me: str) -> dict:
     try:
-        space = await svc.core("GET", f"/v1/spaces/{space_id}")
+        space = await svc.core("GET", f"/v1/spaces/{space_id}", params={"viewer": me})
     except Upstream as exc:
-        if exc.status in (403, 404):
+        if exc.status == 404:
             raise HTTPException(404, "no such space") from exc
+        if exc.status == 403:
+            raise HTTPException(403, exc.detail) from exc
         raise
     if me not in space["members"]:
         raise HTTPException(404, "no such space")
     return space
+
+
+async def _require_active_user(user: str) -> dict:
+    try:
+        p = await svc.core("GET", f"/v1/principals/{user}")
+    except Upstream as exc:
+        if exc.status == 404:
+            raise HTTPException(403, "unknown principal") from exc
+        raise
+    if not p.get("active", True):
+        raise HTTPException(403, "account is inactive")
+    return p
 
 
 async def _task_for(task_id: str, user: str) -> dict:
@@ -56,8 +70,10 @@ async def _task_for(task_id: str, user: str) -> dict:
     try:
         task = await svc.core("GET", f"/v1/tasks/{task_id}", params={"viewer": user})
     except Upstream as exc:
-        if exc.status in (403, 404):
+        if exc.status == 404:
             raise HTTPException(404, "no such task") from exc
+        if exc.status == 403:
+            raise HTTPException(403, exc.detail) from exc
         raise
     await _space_for(task["space_id"], user)
     return task
@@ -138,14 +154,14 @@ async def _launch_room_run(
         msg_body["thinking_level"] = thinking_level
     if extra_msg_body:
         msg_body.update(extra_msg_body)
-    if attached:
-        msg_body["attachments"] = attached
     msg_payload: dict = {
         "author": user,
         "kind": "task",
         "body": msg_body,
         "task_id": run["task_id"],
     }
+    if attached:
+        msg_payload["artifact_ids"] = [a["artifact_id"] for a in attached]
     if thread_root_id:
         msg_payload["thread_root_id"] = thread_root_id
     await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
@@ -153,17 +169,13 @@ async def _launch_room_run(
 
 
 async def _require_compliance_user(user: str) -> None:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     if not p.get("is_compliance"):
         raise HTTPException(403, "compliance officer authority required")
 
 
 async def _require_any_admin(user: str) -> dict:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     roles = p.get("roles", [])
     if not roles and not p.get("is_compliance"):
         raise HTTPException(403, "admin role required")
@@ -171,9 +183,7 @@ async def _require_any_admin(user: str) -> dict:
 
 
 async def _require_platform_or_compliance_user(user: str) -> dict:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     role_names = {r["role"] for r in p.get("roles", [])}
     if not (p.get("is_compliance") or "platform_admin" in role_names or "compliance_admin" in role_names):
         raise HTTPException(403, "platform_admin or compliance_admin role required")

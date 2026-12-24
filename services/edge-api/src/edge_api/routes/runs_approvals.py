@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import DecisionIn, RunIn, _launch_room_run, _space_for, _task_for, svc
+from ..deps import DecisionIn, RunIn, _launch_room_run, _require_active_user, _space_for, _task_for, svc
 
 router = APIRouter()
 
@@ -17,7 +17,7 @@ router = APIRouter()
 @router.get("/api/models")
 async def list_models(user: str = Depends(current_user)) -> dict:
     """Return active provider's curated models and supported thinking levels for all signed-in users."""
-    _ = user
+    await _require_active_user(user)
     try:
         return await svc.agents_call("GET", "/v1/models")
     except Upstream:

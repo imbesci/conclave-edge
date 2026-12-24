@@ -8,14 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import auth, current_user
-from ..deps import _space_for, svc
+from ..deps import _require_active_user, _space_for, svc
 
 router = APIRouter()
 
 
 @router.get("/api/me")
 async def me(user: str = Depends(current_user)) -> dict:
-    p = await svc.core("GET", f"/v1/principals/{user}")
+    p = await _require_active_user(user)
     return {
         "principal_id": p["principal_id"],
         "display_name": p["display_name"],
@@ -27,7 +27,7 @@ async def me(user: str = Depends(current_user)) -> dict:
 
 @router.get("/api/people")
 async def people(q: str = "", user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20})
+    return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20, "viewer": user})
 
 
 @router.get("/api/inbox")
