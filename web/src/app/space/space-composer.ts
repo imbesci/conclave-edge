@@ -17,6 +17,7 @@ import {
   type Person,
   type PresenceViewer,
   type Skill,
+  type TaskSteer,
   type UploadedFile,
 } from "../api";
 import { HlmBadgeDirective, HlmButtonDirective } from "../hlm";
@@ -171,21 +172,36 @@ type AutocompleteItem = {
             (keydown)="onComposerKeydown($event, spaceKind() === 'personal')"
             (blur)="onComposerBlur()"
             (paste)="onComposerPaste($event)"
-            [placeholder]="spaceKind() === 'personal' ? 'Ask your agent…' : 'Message room…'"></textarea>
+            [placeholder]="composerPlaceholder()"></textarea>
           <div class="composer-submit-group">
-            @if (spaceKind() !== "personal") {
-              <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="send($event, true)">
-                <span class="lead-full">Ask &#64;lead</span><span class="lead-short">&#64;lead</span>
-              </button>
+            @if (steerMode()) {
+              @if (spaceKind() !== "personal") {
+                <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="sendAsChat($event)">
+                  Chat
+                </button>
+              }
+              <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Steer" }}</button>
+            } @else {
+              @if (spaceKind() !== "personal") {
+                <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="send($event, true)">
+                  <span class="lead-full">Ask &#64;lead</span><span class="lead-short">&#64;lead</span>
+                </button>
+              }
+              <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Send" }}</button>
             }
-            <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Send" }}</button>
           </div>
         </form>
       </div>
+      @if (steerMode()) {
+        <div class="steer-composer-bar" role="status">
+          <span class="dot running" style="width: 6px; height: 6px"></span>
+          <span>Steering running agent · message queues greyed out until read</span>
+        </div>
+      }
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      <p class="lbl composer-hint">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to send</p>
+      <p class="lbl composer-hint">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to {{ steerMode() ? "steer" : "send" }}</p>
     </div>
   `,
 })
@@ -201,12 +217,28 @@ export class SpaceComposerComponent {
   readonly skills = input<Skill[]>([]);
   readonly files = input<Artifact[]>([]);
   readonly externalError = input<string | undefined>(undefined);
+  readonly activeSteerTaskId = input<string | null>(null);
+  readonly activeSteerRole = input<string | null>(null);
 
   readonly typingChange = output<boolean>();
   readonly openSkills = output<void>();
   readonly activityChanged = output<void>();
   readonly uploaded = output<void>();
   readonly errorCleared = output<void>();
+  readonly steered = output<{ taskId: string; steer: TaskSteer }>();
+
+  protected readonly steerMode = computed(
+    () =>
+      Boolean(this.activeSteerTaskId()) &&
+      this.pendingFiles().length === 0 &&
+      !this.selectedSkill(),
+  );
+  protected readonly composerPlaceholder = computed(() => {
+    if (this.steerMode()) {
+      return "Steer the running agent (queues until next step)…";
+    }
+    return this.spaceKind() === "personal" ? "Ask your agent…" : "Message room…";
+  });
 
   protected readonly draft = signal("");
   protected readonly localError = signal<string | undefined>(undefined);
@@ -602,13 +634,44 @@ export class SpaceComposerComponent {
     this.pendingFiles.update((list) => list.filter((f) => f.artifact_id !== artifactId));
   }
 
-  protected async send(e: Event, ask: boolean) {
+  protected async sendAsChat(e: Event) {
+    await this.send(e, false, true);
+  }
+
+  protected async send(e: Event, ask: boolean, forceChat = false) {
     e.preventDefault();
     if (this.sending()) return;
     const sid = this.spaceId();
     const text = this.draft().trim();
     const staged = this.pendingFiles();
     if (!text && !staged.length) return;
+    // Unified steering: when an agent run is active in this space, send from the main chat bar as a steer!
+    const steerTarget = !forceChat && this.steerMode() ? this.activeSteerTaskId() : null;
+    if (steerTarget && text && !text.startsWith("/")) {
+      this.sending.set(true);
+      this.localError.set(undefined);
+      this.errorCleared.emit();
+      try {
+        const res = await api.steerRun(steerTarget, text);
+        if (this.spaceId() === sid) {
+          this.draft.set("");
+          this.typingChange.emit(false);
+          const steerRec: TaskSteer = res?.steer ?? {
+            steerId: `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            rootTaskId: steerTarget,
+            author: this.me(),
+            text,
+            applied: false,
+          };
+          this.steered.emit({ taskId: steerTarget, steer: steerRec });
+        }
+      } catch (err) {
+        if (this.spaceId() === sid) this.localError.set((err as Error).message);
+      } finally {
+        this.sending.set(false);
+      }
+      return;
+    }
     // Pass2-M17: Guard sending BEFORE awaiting resolveSkill and lock target room id `sid`
     // so double-Enter never runs a skill twice and switching rooms mid-resolve never posts to the new room!
     this.sending.set(true);

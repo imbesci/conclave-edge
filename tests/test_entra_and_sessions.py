@@ -1329,3 +1329,360 @@ def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
         except subprocess.TimeoutExpired:
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(stack):
+    """Headless Chrome verification of Kevin's UX overhaul:
+    1. Personal sidebar renders Idle ABOVE Working with a blue unread dot (.unread-dot) on idle sessions with unseen replies.
+    2. Chunked room_files citations (4 chunks of 1 file) group into 1 human-named chip with section switcher + Open file.
+    3. Legacy 'Run actions.email_send' approval cards display human-readable tool wording (never raw internal tool id).
+    4. Steering lives in the main chat bar (no separate steer-form under task bubble), renders greyed-out unread bubble,
+       and flips to applied when live WS steer frame arrives.
+    5. Live agent activities render as a stacked vertical list (.step-stack) with expandable error logs.
+    6. Artifact previewer width slider resizes the drawer and persists to localStorage.
+    7. Task Detail omits internal replay/VM subtext.
+    """
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, sess, pol = stack["core"], stack["session"], stack["policy"]
+    lbl_credit = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["credit"], "any_of": []}).json()["label_id"]
+    # Create an isolated non-admin user so this test starts spotless.
+    core.post(
+        f"{sess}/v1/principals",
+        json={
+            "principal_id": "ux_tester",
+            "display_name": "UX Tester",
+            "barrier": "public",
+            "groups": ["research", "credit"],
+        },
+    ).raise_for_status()
+
+    # Create a second personal session ("Active Run Session") that will be working, while personal_ux_tester stays idle with an unread reply.
+    active_sid = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "personal", "name": "Active Run Session", "created_by": "ux_tester"},
+    ).json()["space_id"]
+    idle_sid = "personal_ux_tester"
+
+    # Deliver an unread agent reply in idle_sid citing 4 chunks of 1 uploaded CSV file + a legacy approval card.
+    edge_srv = Served(edge_app, "edge-ux-chrome")
+    import socket
+
+    up_resp = httpx.post(
+        f"{edge_srv.url}/api/spaces/{idle_sid}/files",
+        headers={"X-Conclave-User": "ux_tester"},
+        files={"file": ("Portfolio_Tracker.csv", b"issuer,ticker\nNorthwind,NWL\nHarbor,HBU\n", "text/csv")},
+        timeout=10,
+    )
+    assert up_resp.status_code == 201, up_resp.text
+    art_id = up_resp.json()["artifact_id"]
+
+    t_idle = core.post(
+        f"{sess}/v1/tasks",
+        json={"space_id": idle_sid, "requested_by": "ux_tester", "agent_role": "lead"},
+    ).json()["task_id"]
+    core.post(
+        f"{sess}/v1/tasks/{t_idle}/reads",
+        json={
+            "server": "room_files",
+            "items": [
+                {"label_id": lbl_credit, "object_ref": f"{art_id}#{i}", "evidence": {"kind": "passage", "title": "Portfolio_Tracker.csv", "text": f"Chunk {i} data"}}
+                for i in range(4)
+            ],
+        },
+    ).raise_for_status()
+    core.post(
+        f"{sess}/v1/tasks/{t_idle}/deliver",
+        json={"body": {"text": "Reviewed all 4 sections of the tracker."}},
+    ).raise_for_status()
+    # Post a legacy-shaped approval card to verify frontend humanization too.
+    core.post(
+        f"{sess}/v1/spaces/{idle_sid}/messages",
+        json={
+            "author": "agent:lead",
+            "kind": "approval",
+            "body": {
+                "approval_id": "apr_ux_legacy",
+                "action": "Run actions.email_send",
+                "tool": "actions.email_send",
+                "to": ["ben"],
+                "subject": "Quarterly Summary",
+                "preview": "Attached summary.",
+                "approver": "ux_tester",
+            },
+        },
+    ).raise_for_status()
+
+    # Start a running task in active_sid so it appears in Working while idle_sid stays in Idle.
+    t_run = core.post(
+        f"{sess}/v1/tasks",
+        json={"space_id": active_sid, "requested_by": "ux_tester", "agent_role": "lead"},
+    ).json()["task_id"]
+    core.post(
+        f"{sess}/v1/spaces/{active_sid}/messages",
+        json={"author": "ux_tester", "kind": "task", "task_id": t_run, "body": {"prompt": "Sort tickers alphabetically"}},
+    ).raise_for_status()
+
+    with socket.socket() as s_port:
+        s_port.bind(("127.0.0.1", 0))
+        cdp_port = s_port.getsockname()[1]
+    user_dir = tempfile.mkdtemp(prefix="conclave-ux-chrome-")
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1280,820",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            edge_srv.url,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        # Sign in as ux_tester via the person id box.
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-sign-in input[aria-label=\"Person id\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const inp = document.querySelector('conclave-sign-in input[aria-label="Person id"]');
+              inp.value = 'ux_tester';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('conclave-sign-in form button[type="submit"]')?.click();
+            })()""",
+        )
+        for _ in range(50):
+            if _cdp_eval(ws_url, "document.querySelectorAll('.nav-subsec').length >= 2"):
+                break
+            time.sleep(0.15)
+
+        # 1. Verify Idle is ABOVE Working!
+        order = _cdp_eval(
+            ws_url,
+            """(() => {
+              const secs = Array.from(document.querySelectorAll('.nav-subsec')).map(el => ({
+                text: el.textContent.trim(),
+                top: el.getBoundingClientRect().top,
+              }));
+              return secs;
+            })()""",
+        )
+        assert len(order) >= 2 and order[0]["text"].startswith("Idle") and order[1]["text"].startswith("Working"), (
+            f"Expected Idle above Working, got: {order}"
+        )
+        assert order[0]["top"] < order[1]["top"]
+
+        # Switch to Active Run Session first so personal_ux_tester is not active, then verify blue unread dot on Idle!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Active Run Session'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "(document.querySelector('header.head h1')?.textContent || '').includes('Active Run Session')"):
+                break
+            time.sleep(0.15)
+        # Reset seenAt for personal_ux_tester to simulate an unseen background reply, then verify .unread-dot!
+        _cdp_eval(ws_url, "localStorage.setItem('conclave.seen.ux_tester', JSON.stringify({}))")
+        time.sleep(0.2)
+        # Trigger a quick focus/refresh on Idle session check via reload
+        _cdp_eval(ws_url, "location.reload()")
+        for _ in range(50):
+            if _cdp_eval(ws_url, "document.querySelectorAll('.nav-subsec').length >= 2"):
+                break
+            time.sleep(0.15)
+        # Switch to Active Run Session (since reload defaults to first personal session) and verify idle session shows .unread-dot!
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              localStorage.setItem('conclave.seen.ux_tester', JSON.stringify({}));
+              Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Active Run Session'))?.click();
+            })()""",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "(document.querySelector('header.head h1')?.textContent || '').includes('Active Run Session')"):
+                break
+            time.sleep(0.15)
+        # Even if Active Run Session was clicked after idle, deliver one fresh reply to idle_sid so its last_agent_at > seenAt!
+        t_idle2 = core.post(
+            f"{sess}/v1/tasks",
+            json={"space_id": idle_sid, "requested_by": "ux_tester", "agent_role": "lead"},
+        ).json()["task_id"]
+        core.post(
+            f"{sess}/v1/tasks/{t_idle2}/deliver",
+            json={"body": {"text": "Background update ready for review."}},
+        ).raise_for_status()
+        has_blue_dot = False
+        for _ in range(35):
+            has_blue_dot = bool(
+                _cdp_eval(
+                    ws_url,
+                    """(() => {
+                      const btn = Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('My workspace'));
+                      return Boolean(btn && btn.querySelector('.unread-dot'));
+                    })()""",
+                )
+            )
+            if has_blue_dot:
+                break
+            time.sleep(0.25)
+        assert has_blue_dot, "Expected blue .unread-dot on idle session with background reply"
+
+        # 4 & 5. On Active Run Session: verify NO separate form.steer-form, push live stacked step with error, and steer via main composer!
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-card form.steer-form'))"), (
+            "Separate steer-form under task bubble must be removed"
+        )
+        core.post(
+            f"{sess}/v1/tasks/{t_run}/stream",
+            json={
+                "kind": "activity",
+                "step_id": "st_err_1",
+                "tool": "sandbox.office_mutate",
+                "label": "Edit Office document",
+                "role": "analyst",
+                "status": "failed",
+                "args_preview": "path=Portfolio_Tracker.csv · ops=[sort_rows]",
+                "error": "office mutate failed: unsupported op",
+            },
+        ).raise_for_status()
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .step-stack'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .step-stack'))")
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .activity-rail'))")
+        # Click the failed step to expand its log box and verify the exact error text is visible!
+        _cdp_eval(ws_url, "document.querySelector('conclave-stream-card .step-stack-item-btn')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "(document.querySelector('conclave-stream-card .step-log-box')?.innerText || '').includes('unsupported op')"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "(document.querySelector('conclave-stream-card .step-log-box')?.innerText || '').includes('unsupported op')")
+
+        # Steer via the main bottom chat composer -> verify greyed-out .steer-bubble.unread -> flip to .applied!
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer .steer-composer-bar'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer .steer-composer-bar'))")
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const ta = document.querySelector('conclave-composer textarea#msg');
+              ta.value = 'Also remove row borders';
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('conclave-composer form button[type="submit"]')?.click();
+            })()""",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.unread'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "(document.querySelector('.steer-bubble.unread')?.textContent || '').includes('Also remove row borders')")
+        # Push steer applied event -> verify it transitions to .steer-bubble.applied ("Read by agent")!
+        steer_id = stack["agents_seen"]["steer_records"][-1]["steerId"]
+        core.post(
+            f"{sess}/v1/tasks/{t_run}/stream",
+            json={"kind": "steer", "steer_id": steer_id, "author": "ux_tester", "text": "Also remove row borders", "applied": True},
+        ).raise_for_status()
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.applied'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.applied'))")
+
+        # 7. Open Task Details and verify NO replay/VM subtext!
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-stream-card button')).find(b => b.textContent.trim() === 'Details')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-detail h1'))"):
+                break
+            time.sleep(0.15)
+        td_text = _cdp_eval(ws_url, "document.querySelector('conclave-task-detail')?.innerText || ''") or ""
+        assert "Safe to replay after a crash" not in td_text
+        assert "Not replayed after a crash" not in td_text
+        assert "Its own VM" not in td_text
+        assert "Each step survives a worker restart" not in td_text
+
+        # 2, 3, 6. Switch to My workspace (clears blue dot!), check grouped 1-chip citation, human approval wording, and artifact width slider!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('My workspace'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.answer-chips button.chip')).some(b => b.textContent.includes('Portfolio_Tracker.csv'))"):
+                break
+            time.sleep(0.15)
+        chips = _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.answer-chips button.chip')).map(b => b.textContent.trim())",
+        )
+        tracker_chips = [c for c in chips if "Portfolio_Tracker.csv" in c]
+        assert len(tracker_chips) == 1 and "4 sections" in tracker_chips[0], f"Expected 1 grouped chip, got: {chips}"
+        assert not any(art_id in c for c in chips), f"Raw artifact ID leaked into citation chips: {chips}"
+
+        # Legacy approval card must show human-readable wording!
+        appr_text = _cdp_eval(ws_url, "document.querySelector('conclave-approval-card')?.innerText || ''") or ""
+        assert 'Run tool "Email Send"' in appr_text, f"Expected humanized approval title, got: {appr_text!r}"
+        assert "actions.email_send" not in appr_text, f"Raw tool id leaked on approval card: {appr_text!r}"
+
+        # Open grouped citation -> click "Open file" -> resize artifact drawer via slider!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.answer-chips button.chip')).find(b => b.textContent.includes('Portfolio_Tracker.csv'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "document.querySelectorAll('conclave-citation-drawer [role=\"tab\"]').length === 4"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "document.querySelectorAll('conclave-citation-drawer [role=\"tab\"]').length === 4")
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-citation-drawer button')).find(b => b.textContent.includes('Open file'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer input.art-width-slider'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const sl = document.querySelector('conclave-artifact-drawer input.art-width-slider');
+              sl.value = '840';
+              sl.dispatchEvent(new Event('input', { bubbles: true }));
+            })()""",
+        )
+        time.sleep(0.15)
+        w = _cdp_eval(ws_url, "Math.round(document.querySelector('aside.artifact-drawer').getBoundingClientRect().width)")
+        assert abs(w - 840) <= 4, f"Expected artifact drawer width ~840px after slider move, got {w}px"
+        assert _cdp_eval(ws_url, "localStorage.getItem('conclave.artifactWidth')") == "840"
+    finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)

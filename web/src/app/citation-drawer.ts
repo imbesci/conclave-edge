@@ -13,6 +13,9 @@ import { dateTime, IconComponent, sourceLabel } from "./ui";
 
 export type CitationTarget = {
   source: SourceCitation;
+  allSources?: SourceCitation[];
+  label?: string;
+  artifactId?: string;
   messageId?: string | null;
   taskId?: string | null;
 };
@@ -58,7 +61,29 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
         <button class="btn small" type="button" aria-label="Close" (click)="closed.emit()">×</button>
       </div>
 
-      <div class="lbl">{{ formatSource(target().source) }}</div>
+      <div class="lbl" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+        <span>{{ target().label || formatSource(activeSource()) }}</span>
+        @if (target().artifactId) {
+          <button class="link-btn" type="button" style="font-size: 12px"
+            (click)="openArtifact.emit(target().artifactId!)">
+            Open file →
+          </button>
+        }
+      </div>
+
+      @if (allSources().length > 1) {
+        <div class="chips" role="tablist" aria-label="Cited sections" style="gap: 5px">
+          @for (s of allSources(); track s.object_ref; let idx = $index) {
+            <button class="chip" type="button" role="tab"
+              [style.border-color]="selectedIdx() === idx ? 'var(--brand-accent)' : null"
+              [style.background]="selectedIdx() === idx ? 'var(--accent-bg)' : null"
+              [attr.aria-selected]="selectedIdx() === idx"
+              (click)="selectedIdx.set(idx)">
+              Section {{ sectionNum(s, idx) }}
+            </button>
+          }
+        </div>
+      }
 
       @if (error()) {
         <div class="alert-box" role="alert">
@@ -206,11 +231,30 @@ export class CitationDrawerComponent {
   readonly target = input.required<CitationTarget>();
   readonly closed = output<void>();
   readonly openLineage = output<string>();
+  readonly openArtifact = output<string>();
 
+  protected readonly selectedIdx = signal(0);
+  protected readonly allSources = computed<SourceCitation[]>(() => {
+    const t = this.target();
+    return t.allSources && t.allSources.length > 0 ? t.allSources : [t.source];
+  });
+  protected readonly activeSource = computed<SourceCitation>(() => {
+    const list = this.allSources();
+    const idx = Math.max(0, Math.min(this.selectedIdx(), list.length - 1));
+    return list[idx] ?? this.target().source;
+  });
   protected readonly citation = signal<CitationEvidence | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly formatSource = sourceLabel;
   protected readonly whenDate = dateTime;
+
+  protected sectionNum(src: SourceCitation, idx: number): number {
+    if (src.object_ref.includes("#")) {
+      const n = Number(src.object_ref.split("#")[1]);
+      if (Number.isFinite(n)) return n + 1;
+    }
+    return idx + 1;
+  }
 
   protected readonly passageParts = computed(() => {
     const c = this.citation();
@@ -247,8 +291,13 @@ export class CitationDrawerComponent {
   private reqSeq = 0;
 
   constructor() {
+    effect(() => {
+      this.target();
+      this.selectedIdx.set(0);
+    });
     effect((onCleanup) => {
       const t = this.target();
+      const src = this.activeSource();
       const seq = ++this.reqSeq;
       let cancelled = false;
       onCleanup(() => {
@@ -258,8 +307,8 @@ export class CitationDrawerComponent {
       this.error.set(undefined);
       void api
         .citation({
-          server: t.source.server,
-          object_ref: t.source.object_ref,
+          server: src.server,
+          object_ref: src.object_ref,
           message_id: t.messageId ?? undefined,
           task_id: t.taskId ?? undefined,
         })

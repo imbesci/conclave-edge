@@ -319,10 +319,18 @@ export class NewRoomComponent {
           <div class="mobile-nav-scrim" (click)="mobileNavOpen.set(false)" aria-hidden="true"></div>
         }
         <nav #navEl class="nav" [class.mobile-open]="mobileNavOpen()"
+          [class.sidebar-resizing]="navResizing()"
+          [style.--nav-w.px]="navWidth()"
           [attr.role]="mobileNavOpen() ? 'dialog' : null"
           [attr.aria-modal]="mobileNavOpen() ? 'true' : null"
           tabindex="-1"
           aria-label="Spaces">
+          <div class="nav-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize navigation sidebar"
+            title="Drag to resize sidebar"
+            (pointerdown)="startNavResize($event)"
+            (pointermove)="onNavResize($event)"
+            (pointerup)="endNavResize($event)"
+            (pointercancel)="endNavResize($event)"></div>
           <div class="brand-row">
             <div class="brand"><span class="logo">Co</span>Conclave</div>
             <div style="display: flex; align-items: center; gap: 4px">
@@ -377,41 +385,6 @@ export class NewRoomComponent {
               <conclave-icon name="plus" [size]="13" />
             </button>
           </div>
-          @if (workingPersonal().length) {
-            <div class="nav-subsec">
-              <span class="dot running" style="width: 6px; height: 6px"></span>
-              Working ({{ workingPersonal().length }})
-            </div>
-            @for (p of workingPersonal(); track p.space_id) {
-              <div class="session-item" [class.is-active]="view() === 'space' && current() === p.space_id">
-                @if (renamingSpaceId() === p.space_id) {
-                  <form class="session-rename-form" (submit)="saveSessionRename($event, p.space_id)">
-                    <input #sessionRenameInput class="session-rename-input" [value]="renameText()" (input)="renameText.set($any($event.target).value)"
-                      (keydown.escape)="cancelSessionRename()" (blur)="commitSessionRenameOnBlur(p.space_id)" aria-label="Rename session" />
-                  </form>
-                } @else {
-                  <button class="ri" type="button" [attr.aria-current]="view() === 'space' && current() === p.space_id ? 'page' : null"
-                    (pointerenter)="scheduleSpacePrefetch(p.space_id)" (pointerleave)="cancelPrefetch()" (focus)="scheduleSpacePrefetch(p.space_id)"
-                    (click)="selectSpace(p.space_id)">
-                    <span class="dot running" style="width: 6px; height: 6px"></span>
-                    <span class="session-label">{{ p.name }}</span>
-                  </button>
-                  <div class="session-acts">
-                    <button class="session-act-btn" type="button" title="Rename session" aria-label="Rename session"
-                      (click)="startSessionRename(p)">
-                      <conclave-icon name="edit" [size]="11" />
-                    </button>
-                    @if (personalSessions().length > 1) {
-                      <button class="session-act-btn" type="button" title="Archive session" aria-label="Archive session"
-                        (click)="archiveSession(p)">
-                        <conclave-icon name="archive" [size]="11" />
-                      </button>
-                    }
-                  </div>
-                }
-              </div>
-            }
-          }
           @if (idlePersonal().length) {
             @if (workingPersonal().length || personalSessions().length > 1) {
               <div class="nav-subsec">Idle ({{ idlePersonal().length }})</div>
@@ -431,9 +404,45 @@ export class NewRoomComponent {
                     <span class="session-label">{{ p.name }}</span>
                     @if (p.activity_state === "needs_input") {
                       <span class="status-pill needs-input">Approval</span>
+                      <span class="unread-dot" title="Waiting for your approval" aria-label="Waiting for your approval"></span>
                     } @else if (hasUnseenReview(p)) {
-                      <span class="status-pill review">Review</span>
+                      <span class="unread-dot" title="New reply to review" aria-label="Unread reply"></span>
                     }
+                  </button>
+                  <div class="session-acts">
+                    <button class="session-act-btn" type="button" title="Rename session" aria-label="Rename session"
+                      (click)="startSessionRename(p)">
+                      <conclave-icon name="edit" [size]="11" />
+                    </button>
+                    @if (personalSessions().length > 1) {
+                      <button class="session-act-btn" type="button" title="Archive session" aria-label="Archive session"
+                        (click)="archiveSession(p)">
+                        <conclave-icon name="archive" [size]="11" />
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          }
+          @if (workingPersonal().length) {
+            <div class="nav-subsec">
+              <span class="dot running" style="width: 6px; height: 6px"></span>
+              Working ({{ workingPersonal().length }})
+            </div>
+            @for (p of workingPersonal(); track p.space_id) {
+              <div class="session-item" [class.is-active]="view() === 'space' && current() === p.space_id">
+                @if (renamingSpaceId() === p.space_id) {
+                  <form class="session-rename-form" (submit)="saveSessionRename($event, p.space_id)">
+                    <input #sessionRenameInput class="session-rename-input" [value]="renameText()" (input)="renameText.set($any($event.target).value)"
+                      (keydown.escape)="cancelSessionRename()" (blur)="commitSessionRenameOnBlur(p.space_id)" aria-label="Rename session" />
+                  </form>
+                } @else {
+                  <button class="ri" type="button" [attr.aria-current]="view() === 'space' && current() === p.space_id ? 'page' : null"
+                    (pointerenter)="scheduleSpacePrefetch(p.space_id)" (pointerleave)="cancelPrefetch()" (focus)="scheduleSpacePrefetch(p.space_id)"
+                    (click)="selectSpace(p.space_id)">
+                    <span class="dot running" style="width: 6px; height: 6px"></span>
+                    <span class="session-label">{{ p.name }}</span>
                   </button>
                   <div class="session-acts">
                     <button class="session-act-btn" type="button" title="Rename session" aria-label="Rename session"
@@ -678,6 +687,50 @@ export class AppComponent {
   protected readonly hasAdminRole = computed(() => Boolean((this.me()?.roles ?? []).length || this.me()?.is_compliance));
   protected readonly activeTaskId = signal<string | undefined>(undefined);
   protected readonly mobileNavOpen = signal(false);
+  protected readonly navWidth = signal(this.loadNavWidth());
+  protected readonly navResizing = signal(false);
+  private navDragStartX = 0;
+  private navDragStartW = 236;
+
+  private loadNavWidth(): number {
+    try {
+      const v = Number(localStorage.getItem("conclave.navWidth"));
+      if (Number.isFinite(v) && v >= 190 && v <= 420) return Math.round(v);
+    } catch {
+      /* ignore */
+    }
+    return 236;
+  }
+
+  protected startNavResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.navResizing.set(true);
+    this.navDragStartX = e.clientX;
+    this.navDragStartW = this.navWidth();
+  }
+
+  protected onNavResize(e: PointerEvent) {
+    if (!this.navResizing()) return;
+    const w = Math.round(Math.max(190, Math.min(420, this.navDragStartW + (e.clientX - this.navDragStartX))));
+    this.navWidth.set(w);
+  }
+
+  protected endNavResize(e: PointerEvent) {
+    if (!this.navResizing()) return;
+    this.navResizing.set(false);
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    try {
+      localStorage.setItem("conclave.navWidth", String(this.navWidth()));
+    } catch {
+      /* ignore */
+    }
+  }
   protected readonly mobileViewTitle = computed(() => {
     switch (this.view()) {
       case "inbox":
@@ -1121,6 +1174,10 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    const prev = this.current();
+    if (this.view() === "space" && prev) {
+      this.markSpaceSeen(prev);
+    }
     this.navError.set(undefined);
     this.current.set(id);
     this.markSpaceSeen(id);

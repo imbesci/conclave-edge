@@ -86,10 +86,20 @@ function parseCsvRows(text: string): { headers: string[]; rows: string[][] } {
   host: {
     style: "display: contents",
     "(window:keydown.escape)": "onEscape($event)",
+    "(window:resize)": "onWindowResize()",
   },
   template: `
-    <aside #drawerEl class="drawer artifact-drawer" [class.artifact-expanded]="expanded()"
+    <aside #drawerEl class="drawer artifact-drawer"
+      [class.artifact-resizing]="resizing()"
+      [style.--art-drawer-w.px]="drawerWidth()"
       role="dialog" aria-label="Artifact workspace" tabindex="-1">
+      <div class="drawer-resizer desktop-only-btn"
+        role="separator" aria-orientation="vertical" aria-label="Drag to resize artifact preview"
+        title="Drag to resize"
+        (pointerdown)="startDragResize($event)"
+        (pointermove)="onDragResize($event)"
+        (pointerup)="endDragResize($event)"
+        (pointercancel)="endDragResize($event)"></div>
       <!-- Top Header -->
       <div class="art-head">
         <div style="min-width: 0; flex: 1">
@@ -114,12 +124,19 @@ function parseCsvRows(text: string): { headers: string[]; rows: string[][] } {
             </div>
           }
         </div>
-        <div style="display: flex; align-items: center; gap: 6px; flex: none">
+        <div style="display: flex; align-items: center; gap: 8px; flex: none">
+          <label class="art-size-control desktop-only-btn" title="Adjust preview width">
+            <span class="sr-only">Preview width</span>
+            <input type="range" class="art-width-slider"
+              [min]="minWidth" [max]="maxWidth()" [value]="drawerWidth()"
+              (input)="setWidthFromSlider($any($event.target).value)"
+              aria-label="Preview width" />
+          </label>
           <button hlmBtn variant="ghost" size="icon" type="button" class="desktop-only-btn"
-            [title]="expanded() ? 'Compact width' : 'Expand split pane'"
-            [attr.aria-label]="expanded() ? 'Compact width' : 'Expand split pane'"
-            (click)="expanded.set(!expanded())">
-            <conclave-icon [name]="expanded() ? 'shrink' : 'expand'" [size]="15" />
+            [title]="isWide() ? 'Compact width' : 'Expand split pane'"
+            [attr.aria-label]="isWide() ? 'Compact width' : 'Expand split pane'"
+            (click)="togglePresetWidth()">
+            <conclave-icon [name]="isWide() ? 'shrink' : 'expand'" [size]="15" />
           </button>
           <button hlmBtn variant="ghost" size="icon" type="button" aria-label="Close artifact drawer"
             (click)="requestClose()">×</button>
@@ -431,7 +448,92 @@ export class ArtifactDrawerComponent implements AfterViewInit, OnDestroy {
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly actionError = signal<string | undefined>(undefined);
   protected readonly detail = signal<ArtifactDetail | undefined>(undefined);
-  protected readonly expanded = signal(false);
+  protected readonly minWidth = 380;
+  protected readonly maxWidth = signal(this.computeMaxWidth());
+  protected readonly drawerWidth = signal(this.loadSavedWidth());
+  protected readonly resizing = signal(false);
+  protected readonly isWide = computed(() => this.drawerWidth() >= Math.min(780, this.maxWidth() - 40));
+  private dragStartX = 0;
+  private dragStartWidth = 580;
+
+  private computeMaxWidth(): number {
+    if (typeof window === "undefined") return 1120;
+    return Math.max(this.minWidth, Math.min(1240, Math.floor(window.innerWidth * 0.82)));
+  }
+
+  private clampWidth(w: number): number {
+    return Math.round(Math.max(this.minWidth, Math.min(this.maxWidth(), w)));
+  }
+
+  private loadSavedWidth(): number {
+    const max = this.computeMaxWidth();
+    try {
+      const saved = Number(localStorage.getItem("conclave.artifactWidth"));
+      if (Number.isFinite(saved) && saved >= this.minWidth) {
+        return Math.round(Math.max(this.minWidth, Math.min(max, saved)));
+      }
+    } catch {
+      /* ignore */
+    }
+    return Math.min(580, max);
+  }
+
+  private persistWidth(w: number) {
+    try {
+      localStorage.setItem("conclave.artifactWidth", String(w));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  protected onWindowResize() {
+    const nextMax = this.computeMaxWidth();
+    this.maxWidth.set(nextMax);
+    if (this.drawerWidth() > nextMax) {
+      this.drawerWidth.set(nextMax);
+    }
+  }
+
+  protected setWidthFromSlider(raw: string | number) {
+    const w = this.clampWidth(Number(raw));
+    this.drawerWidth.set(w);
+    this.persistWidth(w);
+  }
+
+  protected togglePresetWidth() {
+    const target = this.isWide()
+      ? this.clampWidth(580)
+      : this.clampWidth(Math.min(1040, this.maxWidth()));
+    this.drawerWidth.set(target);
+    this.persistWidth(target);
+  }
+
+  protected startDragResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.resizing.set(true);
+    this.dragStartX = e.clientX;
+    this.dragStartWidth = this.drawerWidth();
+  }
+
+  protected onDragResize(e: PointerEvent) {
+    if (!this.resizing()) return;
+    const delta = this.dragStartX - e.clientX;
+    this.drawerWidth.set(this.clampWidth(this.dragStartWidth + delta));
+  }
+
+  protected endDragResize(e: PointerEvent) {
+    if (!this.resizing()) return;
+    this.resizing.set(false);
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    this.persistWidth(this.drawerWidth());
+  }
+
   protected readonly tab = signal<"viewer" | "chunks">("viewer");
   protected readonly commentsOpen = signal(false);
   protected readonly reviseOpen = signal(false);

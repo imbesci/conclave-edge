@@ -13,7 +13,7 @@ import {
   CitationDrawerComponent,
   type CitationTarget,
 } from "./citation-drawer";
-import { IconComponent, sourceLabel } from "./ui";
+import { groupCitations, type GroupedCitation, humanToolName, IconComponent } from "./ui";
 
 const FINISHED = ["done", "failed", "cancelled"];
 
@@ -36,7 +36,7 @@ const FINISHED = ["done", "failed", "cancelled"];
           }
         </header>
         <div class="lbl" style="font-size: 13px">
-          Started by {{ d.task.requested_by }} · pinned to epoch {{ d.task.epoch }} · everyone in the space can watch
+          Started by {{ d.task.requested_by }} · {{ d.space.name }}
         </div>
         @if (d.prompt) {
           <p style="margin: 10px 0 0; font-size: 14px; color: var(--soft)">“{{ d.prompt }}”</p>
@@ -44,12 +44,9 @@ const FINISHED = ["done", "failed", "cancelled"];
 
         <div class="detail-grid">
           <section class="card" aria-label="Steps">
-            <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Steps</h2>
-            <div class="lbl" style="margin-bottom: 6px">
-              Each step survives a worker restart. Tool calls carry their own 5-minute token.
-            </div>
+            <h2 style="margin: 0 0 8px; font-size: 15px; font-weight: 600">Steps</h2>
             @for (st of steps(); track st.stepId) {
-              <div class="step-row">
+              <div class="step-row" [class.is-failed]="st.status === 'failed'">
                 @if (st.status === "done") {
                   <conclave-icon name="check" color="var(--ok)" />
                 } @else if (st.status === "running" || st.status === "waiting") {
@@ -57,12 +54,22 @@ const FINISHED = ["done", "failed", "cancelled"];
                 } @else {
                   <conclave-icon name="circle" color="var(--destructive)" />
                 }
-                <div>
-                  <b>{{ st.label }}</b>
-                  <div class="mono">{{ st.tool }}</div>
-                  <div class="lbl">
-                    {{ st.replaySafe ? "Safe to replay after a crash" : "Not replayed after a crash: the agent checks state first" }}
+                <div style="min-width: 0; flex: 1">
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+                    <b>{{ st.label || formatTool(st.tool) }}</b>
+                    <span class="lbl">{{ formatTool(st.tool) }}</span>
+                    @if (st.status === "failed") {
+                      <span class="step-badge-err">Failed</span>
+                    }
                   </div>
+                  @if (st.argsPreview) {
+                    <div class="lbl" style="margin-top: 2px; word-break: break-word">{{ st.argsPreview }}</div>
+                  }
+                  @if (st.error) {
+                    <pre class="step-log-box step-log-err" style="margin-top: 6px; white-space: pre-wrap">{{ st.error }}</pre>
+                  } @else if (st.detail) {
+                    <div class="step-log-box" style="margin-top: 5px">{{ st.detail }}</div>
+                  }
                 </div>
               </div>
             } @empty {
@@ -92,11 +99,8 @@ const FINISHED = ["done", "failed", "cancelled"];
             </div>
           </section>
 
-          <section class="card" aria-label="Sandbox and files">
-            <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Sandbox &amp; outputs</h2>
-            <div class="lbl" style="margin-bottom: 12px">
-              Its own VM · no network · no credentials inside · shared by this task's agents
-            </div>
+          <section class="card" aria-label="Outputs and sources">
+            <h2 style="margin: 0 0 10px; font-size: 15px; font-weight: 600">Outputs &amp; sources</h2>
             <div style="font-size: 13px; font-weight: 500; margin-bottom: 6px">Exported files</div>
             @if (d.artifacts.length) {
               <ul class="file-list">
@@ -111,13 +115,13 @@ const FINISHED = ["done", "failed", "cancelled"];
               <div class="empty" style="padding: 4px 0 12px">No files exported by this task yet.</div>
             }
 
-            @if (d.sources.length) {
+            @if (groupedSources().length) {
               <div style="font-size: 13px; font-weight: 500; margin: 12px 0 6px">Sources read (click to verify)</div>
               <div class="chips">
-                @for (src of d.sources; track src.server + ':' + src.object_ref) {
+                @for (grp of groupedSources(); track grp.key) {
                   <button class="chip" type="button"
-                    (click)="inspectingCitation.set({ source: src, taskId: d.task.task_id })">
-                    ✓ {{ formatSource(src) }}
+                    (click)="inspectingCitation.set({ source: grp.items[0]!, allSources: grp.items, label: grp.label, artifactId: grp.artifactId, taskId: d.task.task_id })">
+                    ✓ {{ grp.label }} <span class="lbl">· {{ grp.badge }}</span>
                   </button>
                 }
               </div>
@@ -180,7 +184,10 @@ export class TaskDetailComponent {
   protected readonly inspectingCitation = signal<CitationTarget | undefined>(
     undefined,
   );
-  protected readonly formatSource = sourceLabel;
+  protected readonly formatTool = humanToolName;
+  protected readonly groupedSources = computed<GroupedCitation[]>(() =>
+    groupCitations(this.details()?.sources ?? [], this.details()?.artifacts ?? []),
+  );
 
   protected readonly phase = computed(
     () =>

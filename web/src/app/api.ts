@@ -382,10 +382,19 @@ export type StreamActivity = {
   label: string;
   role: string;
   status: string;
+  args_preview?: string;
+  detail?: string;
+  error?: string;
+};
+export type StreamSteer = {
+  steer_id: string;
+  author: string;
+  text: string;
+  applied: boolean;
 };
 export type StreamEvent = {
   type: "stream";
-  kind: "snapshot" | "token" | "thinking" | "activity" | "clear";
+  kind: "snapshot" | "token" | "thinking" | "activity" | "steer" | "clear";
   task_id: string;
   space_id: string;
   epoch?: number;
@@ -399,7 +408,14 @@ export type StreamEvent = {
   tool?: string;
   label?: string;
   status?: string;
+  args_preview?: string;
+  detail?: string;
+  error?: string;
+  steer_id?: string;
+  author?: string;
+  applied?: boolean;
   activities?: StreamActivity[];
+  steers?: StreamSteer[];
 };
 export type StreamDraft = {
   task_id: string;
@@ -407,6 +423,7 @@ export type StreamDraft = {
   text: string;
   thinking: string;
   activities: StreamActivity[];
+  steers: StreamSteer[];
   seq: number;
   updatedAt?: number;
 };
@@ -419,6 +436,9 @@ export type TaskStep = {
   label: string;
   replaySafe: boolean;
   status: "running" | "waiting" | "done" | "failed";
+  argsPreview?: string;
+  detail?: string;
+  error?: string;
   createdAt?: string;
 };
 export type TaskSteer = {

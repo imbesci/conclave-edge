@@ -4,7 +4,7 @@ import { api, getCachedInbox, getCacheEpoch, setCachedInbox, type Approval, type
 import { CitationDrawerComponent, type CitationTarget } from "./citation-drawer";
 import { DiffDrawerComponent, type DiffRequest } from "./diff-drawer";
 import { LineageModalComponent } from "./lineage-modal";
-import { IconComponent, dateTime, time } from "./ui";
+import { IconComponent, dateTime, formatApprovalAction, humanToolName, time } from "./ui";
 
 @Component({
   selector: "conclave-inbox",
@@ -44,7 +44,7 @@ import { IconComponent, dateTime, time } from "./ui";
             }
           </div>
           <div style="font-size: 16px; font-weight: 600; margin-top: 4px">
-            {{ a.summary["action"] || a.tool }}{{ a.summary["to"]?.length ? " to " + a.summary["to"].join(", ") : "" }}?
+            {{ formatAction(a.summary["action"], a.tool) }}{{ a.summary["to"]?.length ? " to " + a.summary["to"].join(", ") : "" }}?
           </div>
           @if (a.summary["subject"]) {
             <div style="font-size: 14px; font-weight: 500; margin-top: 6px">{{ a.summary["subject"] }}</div>
@@ -161,7 +161,7 @@ import { IconComponent, dateTime, time } from "./ui";
             <div class="lbl"><b>To:</b> {{ (a.summary["to"] || []).join(", ") }}</div>
             <div class="lbl"><b>Subject:</b> {{ a.summary["subject"] || "(no subject)" }}</div>
           } @else {
-            <div class="lbl"><b>Tool:</b> {{ a.tool }}</div>
+            <div class="lbl"><b>Tool:</b> {{ formatTool(a.tool) }}</div>
           }
           @if (a.summary["integrity"] === "untrusted_data_read") {
             <div class="lbl" style="color: var(--warn-ink)">Generated after reading external data — inspect carefully before approving.</div>
@@ -207,6 +207,8 @@ export class InboxViewComponent {
   protected readonly lineageMsgId = signal<string | undefined>(undefined);
   protected readonly when = time;
   protected readonly whenDate = dateTime;
+  protected readonly formatAction = formatApprovalAction;
+  protected readonly formatTool = humanToolName;
   protected formatArgs(val: unknown) {
     try {
       return JSON.stringify(val, null, 2);

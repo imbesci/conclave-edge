@@ -17,18 +17,25 @@ import {
   type Person,
   type RunState,
   type SourceCitation,
+  type StreamActivity,
   type StreamDraft,
+  type TaskSteer,
+  type TaskStep,
 } from "./api";
 import { parseChartSpec } from "./chart-spec";
+import type { CitationTarget } from "./citation-drawer";
 import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
 import { InlineChartComponent } from "./inline-chart";
 import { MarkdownComponent } from "./markdown";
 import {
   AvatarComponent,
+  formatApprovalAction,
   formatBytes,
+  groupCitations,
+  type GroupedCitation,
+  humanToolName,
   IconComponent,
   nameOf,
-  sourceLabel,
   time,
 } from "./ui";
 
@@ -127,6 +134,14 @@ export function runState(taskId: () => string | null, live = true) {
   return state.asReadonly();
 }
 
+export type TaskRunSnapshot = {
+  taskId: string;
+  phase: string;
+  role: string;
+  steps: TaskStep[];
+  steers: TaskSteer[];
+};
+
 @Component({
   selector: "conclave-task-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -153,19 +168,6 @@ export function runState(taskId: () => string | null, live = true) {
               <button class="link-btn" type="button" style="color: var(--muted-text)" (click)="stop()">Stop</button>
             }
           </div>
-          @if (m().task_id) {
-            <form class="steer-form" style="max-width: 520px; width: 100%" (submit)="sendSteer($event)">
-              <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
-              <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
-                placeholder="Steer while running…" />
-              @if (steerText().trim()) {
-                <button class="btn small" type="submit">Steer</button>
-              }
-            </form>
-          }
-          @if (steered()) {
-            <div class="lbl">Steer queued · applies after current step</div>
-          }
         } @else if (phase() === "failed" || phase() === "cancelled") {
           <div class="turn-status-row">
             <span class="status">
@@ -179,21 +181,44 @@ export function runState(taskId: () => string | null, live = true) {
         } @else if (steps().length) {
           <details class="tool-trace">
             <summary>
-              <conclave-icon name="check" color="var(--ok)" [size]="12" />
-              <span>Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}</span>
+              <conclave-icon [name]="failedStepCount() ? 'circle' : 'check'" [color]="failedStepCount() ? 'var(--destructive)' : 'var(--ok)'" [size]="12" />
+              <span>
+                Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}
+                @if (failedStepCount()) { · {{ failedStepCount() }} failed }
+              </span>
               <conclave-icon name="chevron-down" [size]="12" />
             </summary>
             <ol class="step-mini">
               @for (st of steps(); track st.stepId) {
-                <li>
-                  @if (st.status === "done") {
-                    <conclave-icon name="check" color="var(--ok)" [size]="13" />
-                  } @else if (st.status === "running" || st.status === "waiting") {
-                    <conclave-icon name="spin" color="var(--brand-accent)" [size]="13" />
-                  } @else {
-                    <conclave-icon name="circle" color="var(--muted-text)" [size]="13" />
+                <li class="step-mini-item" [class.is-failed]="st.status === 'failed'">
+                  <button type="button" class="step-mini-btn" (click)="toggleStep(st.stepId)">
+                    @if (st.status === "done") {
+                      <conclave-icon name="check" color="var(--ok)" [size]="12" />
+                    } @else if (st.status === "running" || st.status === "waiting") {
+                      <conclave-icon name="spin" color="var(--brand-accent)" [size]="12" />
+                    } @else {
+                      <conclave-icon name="circle" color="var(--destructive)" [size]="12" />
+                    }
+                    <span class="step-mini-label">{{ st.label || formatTool(st.tool) }}</span>
+                    @if (st.argsPreview || st.detail || st.error) {
+                      <conclave-icon name="chevron-down" [size]="11" class="step-mini-chev" />
+                    }
+                  </button>
+                  @if (st.error && !expandedStepIds().has(st.stepId)) {
+                    <div class="step-inline-err">{{ st.error }}</div>
                   }
-                  <span>{{ st.label }}</span>
+                  @if (expandedStepIds().has(st.stepId)) {
+                    <div class="step-log-box">
+                      @if (st.argsPreview) {
+                        <div><span class="step-log-k">Input:</span> {{ st.argsPreview }}</div>
+                      }
+                      @if (st.error) {
+                        <div class="step-log-err"><span class="step-log-k">Error:</span> {{ st.error }}</div>
+                      } @else if (st.detail) {
+                        <div><span class="step-log-k">Result:</span> {{ st.detail }}</div>
+                      }
+                    </div>
+                  }
                 </li>
               }
             </ol>
@@ -203,6 +228,19 @@ export function runState(taskId: () => string | null, live = true) {
               </button>
             }
           </details>
+        }
+        @if (finished() && appliedSteers().length) {
+          <div class="applied-steers-list">
+            @for (st of appliedSteers(); track st.steerId) {
+              <div class="steer-bubble applied">
+                <div class="user-bubble-text">{{ st.text }}</div>
+                <div class="steer-meta">
+                  <conclave-icon name="check" color="var(--ok)" [size]="11" />
+                  <span>Steer read by agent</span>
+                </div>
+              </div>
+            }
+          </div>
         }
         @if (error()) {
           <div class="alert-box" role="alert" style="margin-top: 6px">{{ error() }}</div>
@@ -227,32 +265,43 @@ export function runState(taskId: () => string | null, live = true) {
             @if (m().task_id && (!finished() || phase() === "failed" || phase() === "cancelled" || !steps().length)) {
               <button class="link-btn task-details-link" type="button" style="font-size: 11.5px" (click)="openTask.emit(m().task_id!)">Details</button>
             }
+            @if (!finished() && m().task_id && m().author.startsWith("svc:")) {
+              <button class="link-btn" type="button" style="font-size: 11.5px; color: var(--muted-text)" (click)="stop()">Stop</button>
+            }
           </div>
           <div class="text">{{ m().body["prompt"] }}</div>
-          @if (!finished() && m().task_id) {
-            <form class="steer-form" (submit)="sendSteer($event)">
-              <label class="sr-only" [attr.for]="'steer-' + m().message_id">Steer this task</label>
-              <input [id]="'steer-' + m().message_id" [value]="steerText()" (input)="steerText.set($any($event.target).value)"
-                placeholder="Steer this task…" />
-              @if (steerText().trim()) {
-                <button class="btn small" type="submit">Steer</button>
-              }
-              @if (m().author.startsWith("svc:")) {
-                <button class="btn small" type="button" (click)="stop()">Stop</button>
-              }
-            </form>
-          } @else if (steps().length) {
+          @if (finished() && steps().length) {
             <details class="tool-trace" style="margin-top: 4px">
               <summary>
-                <conclave-icon name="check" color="var(--ok)" [size]="12" />
-                <span>Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}</span>
+                <conclave-icon [name]="failedStepCount() ? 'circle' : 'check'" [color]="failedStepCount() ? 'var(--destructive)' : 'var(--ok)'" [size]="12" />
+                <span>
+                  Used {{ steps().length }} {{ steps().length === 1 ? "tool" : "tools" }}
+                  @if (failedStepCount()) { · {{ failedStepCount() }} failed }
+                </span>
                 <conclave-icon name="chevron-down" [size]="12" />
               </summary>
               <ol class="step-mini">
                 @for (st of steps(); track st.stepId) {
-                  <li>
-                    <conclave-icon [name]="st.status === 'done' ? 'check' : 'circle'" [color]="st.status === 'done' ? 'var(--ok)' : 'var(--muted-text)'" [size]="13" />
-                    <span>{{ st.label }}</span>
+                  <li class="step-mini-item" [class.is-failed]="st.status === 'failed'">
+                    <button type="button" class="step-mini-btn" (click)="toggleStep(st.stepId)">
+                      <conclave-icon [name]="st.status === 'done' ? 'check' : 'circle'" [color]="st.status === 'done' ? 'var(--ok)' : (st.status === 'failed' ? 'var(--destructive)' : 'var(--muted-text)')" [size]="12" />
+                      <span class="step-mini-label">{{ st.label || formatTool(st.tool) }}</span>
+                    </button>
+                    @if (st.error && !expandedStepIds().has(st.stepId)) {
+                      <div class="step-inline-err">{{ st.error }}</div>
+                    }
+                    @if (expandedStepIds().has(st.stepId)) {
+                      <div class="step-log-box">
+                        @if (st.argsPreview) {
+                          <div><span class="step-log-k">Input:</span> {{ st.argsPreview }}</div>
+                        }
+                        @if (st.error) {
+                          <div class="step-log-err"><span class="step-log-k">Error:</span> {{ st.error }}</div>
+                        } @else if (st.detail) {
+                          <div><span class="step-log-k">Result:</span> {{ st.detail }}</div>
+                        }
+                      </div>
+                    }
                   </li>
                 }
               </ol>
@@ -262,9 +311,6 @@ export function runState(taskId: () => string | null, live = true) {
                 </button>
               }
             </details>
-          }
-          @if (steered()) {
-            <div class="lbl" style="margin-top: 4px">Steer queued · applies after current step</div>
           }
           @if (error()) {
             <div class="alert-box" role="alert" style="margin-top: 6px">{{ error() }}</div>
@@ -279,11 +325,19 @@ export class TaskCardComponent {
   readonly people = input.required<Person[]>();
   readonly me = input.required<string>();
   readonly openTask = output<string>();
+  readonly runUpdated = output<TaskRunSnapshot>();
 
   protected readonly phaseText = PHASE_TEXT;
+  protected readonly formatTool = humanToolName;
   private readonly run = runState(() => this.m().task_id);
   protected readonly phase = computed(() => phaseOf(this.run()));
   protected readonly steps = computed(() => this.run()?.workflow?.steps ?? []);
+  protected readonly failedStepCount = computed(
+    () => this.steps().filter((s) => s.status === "failed").length,
+  );
+  protected readonly appliedSteers = computed(() =>
+    (this.run()?.workflow?.steers ?? []).filter((s) => s.applied),
+  );
   protected readonly activeStepLabel = computed(() => {
     const running = this.steps().find((s) => s.status === "running" || s.status === "waiting");
     return running?.label;
@@ -299,22 +353,31 @@ export class TaskCardComponent {
     nameOf(this.people(), this.m().author),
   );
   protected readonly when = computed(() => time(this.m().created_at));
-  protected readonly steerText = signal("");
-  protected readonly steered = signal(false);
   protected readonly error = signal<string | undefined>(undefined);
+  protected readonly expandedStepIds = signal<Set<string>>(new Set());
 
-  protected async sendSteer(e: Event) {
-    e.preventDefault();
-    const text = this.steerText().trim();
-    if (!text || !this.m().task_id) return;
-    this.error.set(undefined);
-    try {
-      await api.steerRun(this.m().task_id!, text);
-      this.steerText.set("");
-      this.steered.set(true);
-    } catch (err) {
-      this.error.set((err as Error).message);
-    }
+  constructor() {
+    effect(() => {
+      const r = this.run();
+      const tid = this.m().task_id;
+      if (!tid || !r) return;
+      this.runUpdated.emit({
+        taskId: tid,
+        phase: phaseOf(r),
+        role: r.role || "lead",
+        steps: r.workflow?.steps ?? [],
+        steers: r.workflow?.steers ?? [],
+      });
+    });
+  }
+
+  protected toggleStep(stepId: string) {
+    this.expandedStepIds.update((cur) => {
+      const next = new Set(cur);
+      if (next.has(stepId)) next.delete(stepId);
+      else next.add(stepId);
+      return next;
+    });
   }
 
   protected async stop() {
@@ -392,10 +455,21 @@ export class TaskCardComponent {
       }
       @if (hasProvenance()) {
         <div class="chips answer-chips" style="margin-top: 8px">
-          @for (src of sources(); track src.server + ':' + src.object_ref) {
-            <button class="chip" type="button" title="Click to inspect source"
-              (click)="inspectCitation.emit({ source: src, messageId: m().message_id, taskId: m().task_id })">
-              {{ formatSource(src) }}
+          @for (grp of groupedSources(); track grp.key) {
+            <button class="chip" type="button" title="Click to inspect cited source"
+              (click)="inspectCitation.emit({
+                source: grp.items[0]!,
+                allSources: grp.items,
+                label: grp.label,
+                artifactId: grp.artifactId,
+                messageId: m().message_id,
+                taskId: m().task_id
+              })">
+              @if (grp.server === "room_files") {
+                <conclave-icon name="file" [size]="12" color="var(--muted-text)" />
+              }
+              <span>{{ grp.label }}</span>
+              <span class="lbl">· {{ grp.badge }}</span>
             </button>
           }
           @for (id of artifacts(); track id) {
@@ -447,14 +521,9 @@ export class AgentCardComponent {
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
   readonly openArtifact = output<string>();
-  readonly inspectCitation = output<{
-    source: SourceCitation;
-    messageId?: string | null;
-    taskId?: string | null;
-  }>();
+  readonly inspectCitation = output<CitationTarget>();
 
   protected readonly copied = signal(false);
-  protected readonly formatSource = sourceLabel;
   protected readonly artifacts = computed<string[]>(
     () => this.m().body["artifacts"] ?? [],
   );
@@ -475,6 +544,9 @@ export class AgentCardComponent {
   );
   protected readonly sources = computed<SourceCitation[]>(
     () => this.m().body["sources"] ?? [],
+  );
+  protected readonly groupedSources = computed<GroupedCitation[]>(() =>
+    groupCitations(this.sources(), this.files()),
   );
   protected readonly hasProvenance = computed(
     () => this.sources().length > 0 || this.artifacts().length > 0,
@@ -538,7 +610,7 @@ export class AgentCardComponent {
     <article class="card warn" aria-label="Approval request">
       <div class="who">
         <conclave-icon [name]="isEmail() ? 'mail' : 'shield'" color="var(--warn-ink)" />
-        <b>{{ m().body["action"] ?? "Action" }}{{ recipients() }}?</b>
+        <b>{{ actionTitle() }}{{ recipients() }}?</b>
       </div>
       @if (m().body["subject"]) {
         <p style="margin: 8px 0 0; font-size: 14px"><b>{{ m().body["subject"] }}</b></p>
@@ -598,7 +670,7 @@ export class AgentCardComponent {
             <div class="lbl"><b>To:</b> {{ recipientsList() }}</div>
             <div class="lbl"><b>Subject:</b> {{ m().body["subject"] || "(no subject)" }}</div>
           } @else {
-            <div class="lbl"><b>Tool:</b> {{ m().body["tool"] || m().body["action"] }}</div>
+            <div class="lbl"><b>Tool:</b> {{ friendlyTool() }}</div>
           }
           @if (m().body["integrity"] === "untrusted_data_read") {
             <div class="lbl" style="color: var(--warn-ink)">
@@ -638,6 +710,12 @@ export class ApprovalCardComponent {
     () =>
       this.m().body["tool"] === "actions.email_send" ||
       Boolean(this.m().body["to"]?.length),
+  );
+  protected readonly actionTitle = computed(() =>
+    formatApprovalAction(this.m().body["action"], this.m().body["tool"]),
+  );
+  protected readonly friendlyTool = computed(() =>
+    humanToolName(this.m().body["tool"] || this.m().body["action"]),
   );
   protected readonly stageSummary = computed(() => {
     const stages = this.m().body["stages"] as { role: string }[] | undefined;
@@ -716,20 +794,75 @@ export class ApprovalCardComponent {
       </div>
 
       @if (draft().activities.length) {
-        <div class="activity-rail">
-          @for (act of draft().activities; track act.step_id) {
-            <span class="activity-pill" [class.done]="act.status === 'done'" [class.failed]="act.status === 'failed'">
-              @if (act.status === "done") {
-                <conclave-icon name="check" color="var(--ok)" [size]="12" />
-              } @else if (act.status === "running") {
-                <span class="dot running"></span>
-              } @else if (act.status === "waiting") {
-                <span class="dot asleep"></span>
-              } @else {
-                <span class="dot failed"></span>
+        <div class="step-stack" [class.collapsed]="stepsCollapsed()">
+          <button type="button" class="step-stack-head"
+            [attr.aria-expanded]="!stepsCollapsed()"
+            (click)="stepsCollapsed.set(!stepsCollapsed())">
+            @if (runningStep()) {
+              <span class="dot running" style="width: 6px; height: 6px"></span>
+            } @else if (failedCount() > 0) {
+              <span class="dot failed" style="width: 6px; height: 6px"></span>
+            } @else {
+              <conclave-icon name="check" color="var(--ok)" [size]="12" />
+            }
+            <span class="step-stack-title">{{ headerSummary() }}</span>
+            <span class="step-stack-meta">
+              {{ draft().activities.length }} {{ draft().activities.length === 1 ? "step" : "steps" }}
+              @if (failedCount() > 0) {
+                <span class="step-err-count">· {{ failedCount() }} failed</span>
               }
-              <span>{{ act.label || act.tool }}</span>
             </span>
+            <conclave-icon name="chevron-down" [size]="12" class="step-stack-chev" />
+          </button>
+
+          @if (!stepsCollapsed()) {
+            <ol class="step-stack-list">
+              @for (act of draft().activities; track act.step_id) {
+                <li class="step-stack-row" [class.is-failed]="act.status === 'failed'" [class.is-running]="act.status === 'running'">
+                  <button type="button" class="step-stack-item-btn" (click)="toggleStep(act.step_id)">
+                    <span class="step-stack-icon">
+                      @if (act.status === "done") {
+                        <conclave-icon name="check" color="var(--ok)" [size]="12" />
+                      } @else if (act.status === "running") {
+                        <span class="dot running" style="width: 6px; height: 6px"></span>
+                      } @else if (act.status === "waiting") {
+                        <span class="dot asleep" style="width: 6px; height: 6px"></span>
+                      } @else {
+                        <span class="dot failed" style="width: 6px; height: 6px"></span>
+                      }
+                    </span>
+                    <span class="step-stack-body">
+                      <span class="step-stack-label">{{ act.label || formatTool(act.tool) }}</span>
+                      @if (act.args_preview && !expandedIds().has(act.step_id)) {
+                        <span class="step-stack-hint">{{ act.args_preview }}</span>
+                      }
+                    </span>
+                    @if (act.status === "failed") {
+                      <span class="step-badge-err">Failed</span>
+                    }
+                    <conclave-icon name="chevron-down" [size]="11" class="step-row-chev" [class.open]="expandedIds().has(act.step_id)" />
+                  </button>
+                  @if (act.error && !expandedIds().has(act.step_id)) {
+                    <div class="step-inline-err" (click)="toggleStep(act.step_id)">{{ act.error }}</div>
+                  }
+                  @if (expandedIds().has(act.step_id)) {
+                    <div class="step-log-box">
+                      <div><span class="step-log-k">Tool:</span> {{ formatTool(act.tool) }} <span class="mono" style="opacity: 0.7">({{ act.tool }})</span></div>
+                      @if (act.args_preview) {
+                        <div><span class="step-log-k">Input:</span> {{ act.args_preview }}</div>
+                      }
+                      @if (act.error) {
+                        <div class="step-log-err"><span class="step-log-k">Error:</span> {{ act.error }}</div>
+                      } @else if (act.detail) {
+                        <div><span class="step-log-k">Output:</span> {{ act.detail }}</div>
+                      } @else {
+                        <div class="lbl">{{ act.status === "running" ? "Running…" : "No extra log output." }}</div>
+                      }
+                    </div>
+                  }
+                </li>
+              }
+            </ol>
           }
         </div>
       }
@@ -753,10 +886,35 @@ export class LiveStreamCardComponent {
   readonly draft = input.required<StreamDraft>();
   readonly openTask = output<string>();
 
+  protected readonly formatTool = humanToolName;
+  protected readonly stepsCollapsed = signal(false);
+  protected readonly expandedIds = signal<Set<string>>(new Set());
+
   protected readonly roleLabel = computed(() => {
     const r = this.draft().role || "lead";
     return r === "lead" ? "Conclave" : `${r[0]!.toUpperCase()}${r.slice(1)}`;
   });
+  protected readonly runningStep = computed<StreamActivity | undefined>(() =>
+    [...this.draft().activities].reverse().find((a) => a.status === "running" || a.status === "waiting"),
+  );
+  protected readonly failedCount = computed(
+    () => this.draft().activities.filter((a) => a.status === "failed").length,
+  );
+  protected readonly headerSummary = computed(() => {
+    const cur = this.runningStep();
+    if (cur) return cur.label || humanToolName(cur.tool);
+    const last = this.draft().activities[this.draft().activities.length - 1];
+    return last ? (last.label || humanToolName(last.tool)) : "Agent activity";
+  });
+
+  protected toggleStep(stepId: string) {
+    this.expandedIds.update((cur) => {
+      const next = new Set(cur);
+      if (next.has(stepId)) next.delete(stepId);
+      else next.add(stepId);
+      return next;
+    });
+  }
 
   protected stop() {
     void api.cancelRun(this.draft().task_id).catch(() => undefined);
@@ -792,7 +950,8 @@ export class LiveStreamCardComponent {
         }
       }
       @case ("task") {
-        <conclave-task-card [m]="m()" [people]="people()" [me]="me()" (openTask)="openTask.emit($event)" />
+        <conclave-task-card [m]="m()" [people]="people()" [me]="me()"
+          (openTask)="openTask.emit($event)" (runUpdated)="runUpdated.emit($event)" />
         @if (attachments().length) {
           <div class="chips" style="margin: -8px 0 4px 4px">
             @for (att of attachments(); track att.artifact_id) {
@@ -857,12 +1016,9 @@ export class MessageComponent {
   readonly openThread = output<Message>();
   readonly openLineage = output<string>();
   readonly previewFile = output<string>();
-  readonly inspectCitation = output<{
-    source: SourceCitation;
-    messageId?: string | null;
-    taskId?: string | null;
-  }>();
+  readonly inspectCitation = output<CitationTarget>();
   readonly rerun = output<string>();
+  readonly runUpdated = output<TaskRunSnapshot>();
 
   protected readonly fmtBytes = formatBytes;
   protected readonly attachments = computed<

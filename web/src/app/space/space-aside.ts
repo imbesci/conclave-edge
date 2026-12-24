@@ -19,7 +19,7 @@ import {
 } from "../api";
 import { phaseOf, runState } from "../feed";
 import { HlmBadgeDirective } from "../hlm";
-import { AvatarComponent, IconComponent, nameOf } from "../ui";
+import { AvatarComponent, formatApprovalAction, IconComponent, nameOf } from "../ui";
 
 @Component({
   selector: "conclave-task-row",
@@ -45,10 +45,18 @@ export class TaskRowComponent {
   host: {
     class: "aside",
     "[class.mobile-drawer-open]": "mobileOpen()",
+    "[class.sidebar-resizing]": "resizing()",
+    "[style.--aside-w.px]": "asideWidth()",
     role: "complementary",
     "aria-label": "Space activity",
   },
   template: `
+    <div class="aside-resizer" role="separator" aria-orientation="vertical" aria-label="Drag to resize details sidebar"
+      title="Drag to resize sidebar"
+      (pointerdown)="startResize($event)"
+      (pointermove)="onResize($event)"
+      (pointerup)="endResize($event)"
+      (pointercancel)="endResize($event)"></div>
     @if (mobileOpen()) {
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line)">
         <b style="font-size: 14px">Room details</b>
@@ -112,7 +120,7 @@ export class TaskRowComponent {
       <h2>Waiting on someone</h2>
       @for (ap of waitingApprovals(); track ap.message_id) {
         <div class="row">
-          <span>{{ ap.body["action"] ?? "Action" }} · waiting on {{ ap.body["approver"] === me() ? "you" : approverName(ap.body["approver"]) }}</span>
+          <span>{{ formatAction(ap.body["action"], ap.body["tool"]) }} · waiting on {{ ap.body["approver"] === me() ? "you" : approverName(ap.body["approver"]) }}</span>
         </div>
       }
     }
@@ -164,8 +172,7 @@ export class TaskRowComponent {
     }
     <h2>Sandbox</h2>
     <div style="font-size: 13px; color: var(--soft); padding: 0 10px; line-height: 1.6">
-      Ready · {{ files().length }} {{ files().length === 1 ? "file" : "files" }}<br />
-      <span class="lbl">Shared by this space's agents · no network</span>
+      Ready · {{ files().length }} {{ files().length === 1 ? "file" : "files" }}
     </div>
     @if (space().kind === "private") {
       <h2>What changed</h2>
@@ -224,6 +231,53 @@ export class AsideComponent {
   readonly addMemory = output<{ title: string; body: string }>();
   readonly unpinMemory = output<string>();
   readonly compareFiles = output<{ leftId: string; rightId: string }>();
+
+  protected readonly formatAction = formatApprovalAction;
+  protected readonly asideWidth = signal(this.loadAsideWidth());
+  protected readonly resizing = signal(false);
+  private dragStartX = 0;
+  private dragStartW = 280;
+
+  private loadAsideWidth(): number {
+    try {
+      const v = Number(localStorage.getItem("conclave.asideWidth"));
+      if (Number.isFinite(v) && v >= 220 && v <= 520) return Math.round(v);
+    } catch {
+      /* ignore */
+    }
+    return 280;
+  }
+
+  protected startResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.resizing.set(true);
+    this.dragStartX = e.clientX;
+    this.dragStartW = this.asideWidth();
+  }
+
+  protected onResize(e: PointerEvent) {
+    if (!this.resizing()) return;
+    const maxW = typeof window !== "undefined" ? Math.min(520, Math.floor(window.innerWidth * 0.42)) : 520;
+    const w = Math.round(Math.max(220, Math.min(maxW, this.dragStartW + (this.dragStartX - e.clientX))));
+    this.asideWidth.set(w);
+  }
+
+  protected endResize(e: PointerEvent) {
+    if (!this.resizing()) return;
+    this.resizing.set(false);
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    try {
+      localStorage.setItem("conclave.asideWidth", String(this.asideWidth()));
+    } catch {
+      /* ignore */
+    }
+  }
 
   protected readonly addingPin = signal(false);
   protected readonly pinTitle = signal("");

@@ -45,6 +45,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         "routed": [],
         "cancelled": [],
         "steers": [],
+        "steer_records": [],
         "schedules": {},
         "triggered_schedules": [],
     }
@@ -81,8 +82,17 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
 
     @app.post("/v1/runs/{task_id}/steer", status_code=202)
     def steer(task_id: str, body: dict) -> dict:
+        steer_id = f"st_fake_{len(seen['steers']) + 1}"
+        rec = {
+            "steerId": steer_id,
+            "rootTaskId": task_id,
+            "author": str(body.get("author") or ""),
+            "text": str(body.get("text") or ""),
+            "applied": False,
+        }
         seen["steers"].append((task_id, body))
-        return {"steered": True}
+        seen["steer_records"].append(rec)
+        return {"steered": True, "steer": rec}
 
     @app.post("/v1/runs/{task_id}/cancel", status_code=202)
     def cancel(task_id: str) -> dict:

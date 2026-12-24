@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
 
-import type { Person, SourceCitation } from "./api";
+import type { Artifact, Person, SourceCitation } from "./api";
 
 const AVATAR_CLASSES = [
   "av-violet",
@@ -40,9 +40,144 @@ export function initials(name: string): string {
 export const nameOf = (people: Person[], id: string) =>
   people.find((p) => p.principal_id === id)?.display_name ?? id;
 
-export function sourceLabel(src: SourceCitation): string {
+const TOOL_FRIENDLY_NAMES: Record<string, string> = {
+  "actions.email_send": "Email Send",
+  "store1.search": "Search Warehouse Records",
+  "store1.get": "Read Warehouse Record",
+  "store1.aggregate": "Aggregate Warehouse Records",
+  "store1.export": "Export Warehouse Data",
+  "docs.search": "Search Research Library",
+  "docs.read": "Read Research Document",
+  "docs.export": "Export Research Documents",
+  "room_files.search": "Search Room Files",
+  "room_files.read": "Read Room File",
+  "skills.load": "Load Conclave Skill",
+  "crm.search": "Search Client Notes",
+  "crm.get": "Read Client Note",
+  "sandbox.acquire": "Start Sandbox",
+  "sandbox.load_data": "Load Data into Sandbox",
+  "sandbox.exec": "Run Sandbox Command",
+  "sandbox.python": "Run Python Analysis",
+  "sandbox.export": "Export Sandbox File",
+  "sandbox.write_file": "Write Sandbox File",
+  "sandbox.read_file": "Read Sandbox File",
+  "sandbox.list_files": "List Sandbox Files",
+  "sandbox.snapshot": "Snapshot Sandbox Workspace",
+  "sandbox.office_inspect": "Inspect Office Document",
+  "sandbox.office_export_html": "Extract Office Content",
+  "sandbox.office_create": "Create Office Document",
+  "sandbox.office_mutate": "Edit Office Document",
+  "sandbox.render_deliverable": "Generate Office Deliverable",
+  "sandbox.release": "Release Sandbox",
+  "artifacts.read": "Read Artifact",
+  "artifacts.create": "Create Artifact",
+  "artifacts.revise": "Revise Artifact",
+};
+
+export function humanToolName(tool?: string | null): string {
+  const t = (tool || "").trim();
+  if (!t) return "Tool";
+  if (TOOL_FRIENDLY_NAMES[t]) return TOOL_FRIENDLY_NAMES[t]!;
+  if (t.startsWith("delegate.")) {
+    const role = t.slice("delegate.".length);
+    return `Delegate to ${role ? role[0]!.toUpperCase() + role.slice(1) : "Specialist"}`;
+  }
+  const leaf = t.includes(".") ? t.slice(t.indexOf(".") + 1) : t;
+  return leaf
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+/** Turn internal approval action text (including legacy "Run actions.email_send") into plain business wording. */
+export function formatApprovalAction(
+  action?: string | null,
+  tool?: string | null,
+): string {
+  const rawAction = (action || "").trim();
+  const rawTool = (tool || "").trim();
+  const effectiveTool =
+    rawTool ||
+    (/^Run\s+([a-z0-9_]+\.[a-z0-9_]+)$/i.exec(rawAction)?.[1] ?? "");
+  if (effectiveTool === "actions.email_send") {
+    return 'Run tool "Email Send"';
+  }
+  if (effectiveTool) {
+    if (!rawAction || /^Run\s+[a-z0-9_]+\.[a-z0-9_]+$/i.test(rawAction) || rawAction === effectiveTool) {
+      return `Run tool "${humanToolName(effectiveTool)}"`;
+    }
+  }
+  return rawAction || (effectiveTool ? `Run tool "${humanToolName(effectiveTool)}"` : "Approve action");
+}
+
+export type GroupedCitation = {
+  key: string;
+  server: string;
+  baseRef: string;
+  label: string;
+  badge: string;
+  artifactId?: string;
+  items: SourceCitation[];
+};
+
+export function sourceLabel(src: SourceCitation, files?: Artifact[]): string {
   const srv = SERVER_LABELS[src.server] ?? src.server;
+  const baseRef = src.object_ref.split("#")[0] ?? src.object_ref;
+  if (src.server === "room_files") {
+    const file = files?.find((f) => f.artifact_id === baseRef);
+    const name = file?.title || file?.name || src.title || baseRef;
+    const chunk = src.object_ref.includes("#") ? ` · §${Number(src.object_ref.split("#")[1]) + 1}` : "";
+    return `${name}${chunk}`;
+  }
+  if (src.title && src.title.trim()) {
+    return `${src.title.trim()} · ${srv}`;
+  }
   return `${src.object_ref} · ${srv}`;
+}
+
+/** Group chunked citations (e.g. art_...#0..#7 or doc-...#0..#2) by parent document so 1 file shows as 1 clean chip. */
+export function groupCitations(
+  sources: SourceCitation[],
+  files: Artifact[] = [],
+): GroupedCitation[] {
+  const fileById = new Map(files.map((f) => [f.artifact_id, f]));
+  const groups = new Map<string, GroupedCitation>();
+  for (const src of sources) {
+    const isChunked =
+      (src.server === "room_files" || src.server === "docs") &&
+      src.object_ref.includes("#");
+    const baseRef = isChunked ? src.object_ref.split("#")[0]! : src.object_ref;
+    const key = `${src.server}:${baseRef}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(src);
+      continue;
+    }
+    const srv = SERVER_LABELS[src.server] ?? src.server;
+    let label = src.title?.trim() || baseRef;
+    let artifactId: string | undefined;
+    if (src.server === "room_files") {
+      const f = fileById.get(baseRef);
+      label = f?.title || f?.name || src.title?.trim() || baseRef;
+      artifactId = baseRef;
+    }
+    groups.set(key, {
+      key,
+      server: src.server,
+      baseRef,
+      label,
+      badge: srv,
+      artifactId,
+      items: [src],
+    });
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    badge:
+      g.items.length > 1
+        ? `${g.items.length} sections`
+        : g.badge,
+  }));
 }
 
 export function time(iso: string): string {

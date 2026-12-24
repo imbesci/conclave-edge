@@ -31,6 +31,8 @@ import {
   type SpaceDetail,
   type StreamDraft,
   type StreamEvent,
+  type StreamSteer,
+  type TaskSteer,
 } from "./api";
 import { ArtifactDrawerComponent } from "./artifact-drawer";
 import {
@@ -38,7 +40,11 @@ import {
   type CitationTarget,
 } from "./citation-drawer";
 import { DiffDrawerComponent, type DiffFileJump, type DiffRequest } from "./diff-drawer";
-import { LiveStreamCardComponent, MessageComponent } from "./feed";
+import {
+  LiveStreamCardComponent,
+  MessageComponent,
+  type TaskRunSnapshot,
+} from "./feed";
 import { HlmBadgeDirective, HlmButtonDirective } from "./hlm";
 import { LineageModalComponent } from "./lineage-modal";
 import { AsideComponent } from "./space/space-aside";
@@ -250,7 +256,7 @@ const SCOPE: Record<string, [string, string]> = {
               (pin)="pinMessage($event)" (compareRuns)="openPlaybookDiff($event)"
               (openThread)="openThread($event)" (openLineage)="lineageMsgId.set($event)"
               (inspectCitation)="openCitation($event)" (previewFile)="openFilePreview($event)"
-              (rerun)="rerunQuestion($event)" />
+              (rerun)="rerunQuestion($event)" (runUpdated)="onRunUpdated($event)" />
           } @empty {
             @if (!activeStreams().length) {
               <div class="empty">
@@ -261,6 +267,25 @@ const SCOPE: Record<string, [string, string]> = {
           }
           @for (st of activeStreams(); track st.task_id) {
             <conclave-stream-card [draft]="st" (openTask)="openTask.emit($event)" />
+          }
+          @for (qs of activeSteerBubbles(); track qs.steer_id) {
+            <div class="user-turn" aria-label="Queued steer message">
+              <div class="steer-bubble" [class.unread]="!qs.applied" [class.applied]="qs.applied">
+                @if (qs.author !== me()) {
+                  <div class="lbl" style="margin-bottom: 2px; font-weight: 600">{{ authorLabel(qs.author) }}</div>
+                }
+                <div class="user-bubble-text">{{ qs.text }}</div>
+              </div>
+              <div class="steer-meta">
+                @if (qs.applied) {
+                  <conclave-icon name="check" color="var(--ok)" [size]="11" />
+                  <span>Read by agent</span>
+                } @else {
+                  <span class="dot asleep" style="width: 6px; height: 6px"></span>
+                  <span>Queued · unread by agent</span>
+                }
+              </div>
+            </div>
           }
         </section>
 
@@ -277,17 +302,21 @@ const SCOPE: Record<string, [string, string]> = {
           [skills]="skills()"
           [files]="files()"
           [externalError]="error()"
+          [activeSteerTaskId]="activeSteerTask()?.taskId ?? null"
+          [activeSteerRole]="activeSteerTask()?.role ?? null"
           (typingChange)="notifyTyping($event)"
           (openSkills)="openSkills.emit()"
           (activityChanged)="activityChanged.emit()"
           (uploaded)="load()"
+          (steered)="onComposerSteered($event)"
           (errorCleared)="error.set(undefined)" />
       </main>
 
       @if (inspecting(); as cite) {
         @defer {
           <conclave-citation-drawer [target]="cite" (closed)="inspecting.set(undefined)"
-            (openLineage)="inspecting.set(undefined); lineageArtifactId.set(undefined); lineageMsgId.set($event)" />
+            (openLineage)="inspecting.set(undefined); lineageArtifactId.set(undefined); lineageMsgId.set($event)"
+            (openArtifact)="openFilePreview($event)" />
         } @loading {
           <aside class="drawer"><div class="lbl" style="padding: 20px">Loading citation…</div></aside>
         } @error {
@@ -327,28 +356,36 @@ const SCOPE: Record<string, [string, string]> = {
           </div></aside>
         }
       } @else if (sharing(); as msg) {
-        <conclave-share-drawer
-          [message]="msg"
-          [spaceId]="spaceId()"
-          [allSpaces]="allSpaces()"
-          (closed)="sharing.set(undefined)"
-          (openSpace)="openSpace.emit($event)" />
+        @defer (on immediate) {
+          <conclave-share-drawer
+            [message]="msg"
+            [spaceId]="spaceId()"
+            [allSpaces]="allSpaces()"
+            (closed)="sharing.set(undefined)"
+            (openSpace)="openSpace.emit($event)" />
+        } @loading {
+          <aside class="drawer"><div class="lbl" style="padding: 20px">Loading share…</div></aside>
+        }
       } @else if (threadRoot(); as root) {
-        <conclave-thread-drawer
-          [spaceId]="spaceId()"
-          [spaceKind]="s.kind"
-          [root]="root"
-          [people]="s.people"
-          [me]="me()"
-          [approvals]="approvals()"
-          [files]="files()"
-          (closed)="threadRoot.set(undefined)"
-          (openTask)="openTask.emit($event)"
-          (pin)="pinMessage($event)"
-          (compareRuns)="openPlaybookDiff($event)"
-          (inspectCitation)="openCitation($event)"
-          (openLineage)="lineageMsgId.set($event)"
-          (startRoom)="startRoom.emit()" />
+        @defer (on immediate) {
+          <conclave-thread-drawer
+            [spaceId]="spaceId()"
+            [spaceKind]="s.kind"
+            [root]="root"
+            [people]="s.people"
+            [me]="me()"
+            [approvals]="approvals()"
+            [files]="files()"
+            (closed)="threadRoot.set(undefined)"
+            (openTask)="openTask.emit($event)"
+            (pin)="pinMessage($event)"
+            (compareRuns)="openPlaybookDiff($event)"
+            (inspectCitation)="openCitation($event)"
+            (openLineage)="lineageMsgId.set($event)"
+            (startRoom)="startRoom.emit()" />
+        } @loading {
+          <aside class="drawer"><div class="lbl" style="padding: 20px">Loading thread…</div></aside>
+        }
       } @else {
         @if (mobileAsideOpen()) {
           <div class="mobile-aside-scrim" (click)="mobileAsideOpen.set(false)" aria-hidden="true"></div>
@@ -365,12 +402,14 @@ const SCOPE: Record<string, [string, string]> = {
       }
 
       @if (inviting()) {
-        <conclave-invite-modal
-          [spaceId]="spaceId()"
-          [spaceName]="s.name"
-          [members]="s.members"
-          (closed)="inviting.set(false)"
-          (added)="load()" />
+        @defer (on immediate) {
+          <conclave-invite-modal
+            [spaceId]="spaceId()"
+            [spaceName]="s.name"
+            [members]="s.members"
+            (closed)="inviting.set(false)"
+            (added)="load()" />
+        }
       }
       @if (lineageMsgId() || lineageArtifactId()) {
         @defer {
@@ -484,13 +523,70 @@ export class SpaceViewComponent {
 
   // Live streaming state (task_id -> ephemeral streaming draft)
   protected readonly streamMap = signal<Record<string, StreamDraft>>({});
+  protected readonly activeRuns = signal<Record<string, TaskRunSnapshot>>({});
+  protected readonly localSteers = signal<Record<string, StreamSteer[]>>({});
   protected readonly activeStreams = computed(() => {
     const deliveredTasks = new Set(
       this.messages()
         .filter((m) => m.kind === "agent" && m.task_id)
         .map((m) => m.task_id!),
     );
-    return Object.values(this.streamMap()).filter((d) => !deliveredTasks.has(d.task_id));
+    return Object.values(this.streamMap()).filter(
+      (d) =>
+        !deliveredTasks.has(d.task_id) &&
+        (d.text.length > 0 || d.thinking.length > 0 || d.activities.length > 0),
+    );
+  });
+  protected readonly activeSteerTask = computed<{ taskId: string; role: string } | null>(() => {
+    const done = new Set(["done", "failed", "cancelled"]);
+    const deliveredTasks = new Set(
+      this.messages()
+        .filter((m) => m.kind === "agent" && m.task_id)
+        .map((m) => m.task_id!),
+    );
+    const msgs = this.messages();
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]!;
+      if (m.kind !== "task" || !m.task_id) continue;
+      if (deliveredTasks.has(m.task_id)) continue;
+      const run = this.activeRuns()[m.task_id];
+      if (run && !done.has(run.phase)) {
+        return { taskId: run.taskId, role: run.role };
+      }
+      if (!run && this.streamMap()[m.task_id]) {
+        return { taskId: m.task_id, role: this.streamMap()[m.task_id]!.role || "lead" };
+      }
+    }
+    const liveDrafts = this.activeStreams();
+    if (liveDrafts.length) {
+      const last = liveDrafts[liveDrafts.length - 1]!;
+      return { taskId: last.task_id, role: last.role || "lead" };
+    }
+    return null;
+  });
+  protected readonly activeSteerBubbles = computed<StreamSteer[]>(() => {
+    const active = this.activeSteerTask();
+    if (!active) return [];
+    const tid = active.taskId;
+    const byId = new Map<string, StreamSteer>();
+    const merge = (s: StreamSteer) => {
+      const prev = byId.get(s.steer_id);
+      if (prev) {
+        byId.set(s.steer_id, { ...prev, ...s, applied: prev.applied || s.applied });
+      } else {
+        byId.set(s.steer_id, s);
+      }
+    };
+    for (const s of this.activeRuns()[tid]?.steers ?? []) {
+      merge({ steer_id: s.steerId, author: s.author, text: s.text, applied: s.applied });
+    }
+    for (const s of this.streamMap()[tid]?.steers ?? []) {
+      merge(s);
+    }
+    for (const s of this.localSteers()[tid] ?? []) {
+      merge(s);
+    }
+    return [...byId.values()];
   });
 
   // Drawers, modals, and drag-and-drop state
@@ -563,6 +659,8 @@ export class SpaceViewComponent {
         this.presence.set([]);
         this.typers.set([]);
         this.streamMap.set({});
+        this.activeRuns.set({});
+        this.localSteers.set({});
         this.error.set(undefined);
         this.diffRequest.set(undefined);
         this.inspecting.set(undefined);
@@ -678,6 +776,11 @@ export class SpaceViewComponent {
             for (const tid of finishedIds) delete next[tid];
             return next;
           });
+          this.localSteers.update((cur) => {
+            const next = { ...cur };
+            for (const tid of finishedIds) delete next[tid];
+            return next;
+          });
         }
         if (u.messages.some((m) => m.kind === "agent" || m.kind === "event" || m.kind === "task")) {
           this.activityChanged.emit();
@@ -711,7 +814,8 @@ export class SpaceViewComponent {
     effect(() => {
       this.messages().length;
       const streams = this.activeStreams();
-      const streamChars = streams.reduce((n, s) => n + s.text.length + s.activities.length, 0);
+      const steersLen = this.activeSteerBubbles().length;
+      const streamChars = streams.reduce((n, s) => n + s.text.length + s.activities.length, 0) + steersLen;
       void streamChars;
       const el = this.feed()?.nativeElement;
       if (el) {
@@ -1037,6 +1141,51 @@ export class SpaceViewComponent {
     }, 3500);
   }
 
+  protected authorLabel(pid: string): string {
+    return nameOf(this.viewSpace()?.people ?? [], pid);
+  }
+
+  protected onRunUpdated(snap: TaskRunSnapshot) {
+    this.activeRuns.update((cur) => ({ ...cur, [snap.taskId]: snap }));
+    if (snap.steers.length) {
+      this.localSteers.update((cur) => {
+        const existing = cur[snap.taskId];
+        if (!existing?.length) return cur;
+        const appliedById = new Map(snap.steers.map((s) => [s.steerId, s.applied]));
+        const nextList = existing.map((s) =>
+          appliedById.get(s.steer_id) ? { ...s, applied: true } : s,
+        );
+        return { ...cur, [snap.taskId]: nextList };
+      });
+    }
+    if (["done", "failed", "cancelled"].includes(snap.phase)) {
+      this.streamMap.update((cur) => {
+        if (!(snap.taskId in cur)) return cur;
+        const next = { ...cur };
+        delete next[snap.taskId];
+        return next;
+      });
+    }
+  }
+
+  protected onComposerSteered(ev: { taskId: string; steer: TaskSteer }) {
+    const entry: StreamSteer = {
+      steer_id: ev.steer.steerId,
+      author: ev.steer.author,
+      text: ev.steer.text,
+      applied: Boolean(ev.steer.applied),
+    };
+    this.localSteers.update((cur) => {
+      const list = cur[ev.taskId] ?? [];
+      const idx = list.findIndex((x) => x.steer_id === entry.steer_id);
+      const nextList =
+        idx >= 0
+          ? list.map((x, i) => (i === idx ? { ...x, applied: x.applied || entry.applied } : x))
+          : [...list, entry];
+      return { ...cur, [ev.taskId]: nextList };
+    });
+  }
+
   private applyStreamEvent(ev: StreamEvent) {
     const tid = ev.task_id;
     if (!tid) return;
@@ -1056,6 +1205,7 @@ export class SpaceViewComponent {
         text: "",
         thinking: "",
         activities: [],
+        steers: [],
         seq: 0,
         updatedAt: Date.now(),
       };
@@ -1070,11 +1220,13 @@ export class SpaceViewComponent {
         seq: Math.max(prev.seq, seq),
         updatedAt: Date.now(),
         activities: [...prev.activities],
+        steers: [...(prev.steers ?? [])],
       };
       if (ev.kind === "snapshot") {
         next.text = ev.text ?? prev.text;
         next.thinking = ev.thinking ?? prev.thinking;
         if (ev.activities) next.activities = [...ev.activities];
+        if (ev.steers) next.steers = [...ev.steers];
       } else if (ev.kind === "token") {
         if (typeof ev.text === "string") next.text = ev.text;
         else if (typeof ev.delta === "string") next.text = ev.reset ? ev.delta : prev.text + ev.delta;
@@ -1083,16 +1235,43 @@ export class SpaceViewComponent {
         else if (typeof ev.delta === "string") next.thinking = ev.reset ? ev.delta : prev.thinking + ev.delta;
       } else if (ev.kind === "activity") {
         const sid = ev.step_id || ev.tool || String(next.activities.length);
+        const idx = next.activities.findIndex((a) => a.step_id === sid);
+        const existing = idx >= 0 ? next.activities[idx] : undefined;
         const item = {
           step_id: sid,
-          tool: ev.tool || "",
-          label: ev.label || ev.tool || "",
-          role: ev.role || next.role,
+          tool: ev.tool || existing?.tool || "",
+          label: ev.label || ev.tool || existing?.label || "",
+          role: ev.role || existing?.role || next.role,
           status: ev.status || "running",
+          ...(ev.args_preview || existing?.args_preview
+            ? { args_preview: ev.args_preview || existing?.args_preview }
+            : {}),
+          ...(ev.detail ? { detail: ev.detail } : {}),
+          ...(ev.error ? { error: ev.error } : {}),
         };
-        const idx = next.activities.findIndex((a) => a.step_id === sid);
         if (idx >= 0) next.activities[idx] = item;
         else next.activities.push(item);
+      } else if (ev.kind === "steer" && ev.steer_id) {
+        const sidx = next.steers.findIndex((s) => s.steer_id === ev.steer_id);
+        const prevS = sidx >= 0 ? next.steers[sidx] : undefined;
+        const updatedS: StreamSteer = {
+          steer_id: ev.steer_id,
+          author: ev.author || prevS?.author || "",
+          text: ev.text ?? prevS?.text ?? "",
+          applied: Boolean(prevS?.applied) || Boolean(ev.applied),
+        };
+        if (sidx >= 0) next.steers[sidx] = updatedS;
+        else next.steers.push(updatedS);
+        if (updatedS.applied) {
+          this.localSteers.update((lc) => {
+            const list = lc[tid];
+            if (!list?.length) return lc;
+            return {
+              ...lc,
+              [tid]: list.map((x) => (x.steer_id === updatedS.steer_id ? { ...x, applied: true } : x)),
+            };
+          });
+        }
       }
       return { ...cur, [tid]: next };
     });
