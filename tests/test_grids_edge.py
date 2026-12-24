@@ -414,7 +414,7 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert ws_sum["B4"].value == "=COUNTA(Answers!A2:A3)"
     assert ws_sum["E4"].value == "=SUM(E7:E10)"
     # Row 8 is Leverage (number): live AVERAGE, MIN, MAX, SUM, COUNTIF flags
-    assert ws_sum["C8"].value == '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")'
+    assert ws_sum["C8"].value == '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")-COUNTIF(Answers!C2:C3,"Error:*")'
     assert ws_sum["E8"].value == '=COUNTIF(Flags!C2:C3,"<>")'
     assert ws_sum["F8"].value == '=IF(COUNT(Answers!C2:C3)>0,AVERAGE(Answers!C2:C3),"")'
     assert ws_sum["G8"].value == '=IF(COUNT(Answers!C2:C3)>0,MIN(Answers!C2:C3),"")'
@@ -823,4 +823,130 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
         edge_srv.server.should_exit = True
+
+
+def test_grid_excel_summary_excludes_error_cells_from_answered():
+    import tempfile
+
+    import duke_sheets
+    from edge_api.grid_excel import build_grid_workbook
+
+    payload = {
+        "title": "Error Count Grid",
+        "space_name": "Deal Room",
+        "columns": [
+            {"column_id": "col1", "title": "Revenue", "answer_type": "text", "unit": ""},
+            {"column_id": "col2", "title": "Leverage", "answer_type": "number", "unit": "x"},
+        ],
+        "rows": [
+            {
+                "artifact_id": "art1",
+                "name": "doc1.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"stated": True, "text": "$100M", "value": "$100M"},
+                    "col2": {"stated": True, "text": "4.5x", "value": 4.5},
+                },
+            },
+            {
+                "artifact_id": "art2",
+                "name": "doc2.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"stated": False},
+                    "col2": {"error": "couldn't parse"},
+                },
+            },
+            {
+                "artifact_id": "art3",
+                "name": "doc3.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"error": "timed out"},
+                    "col2": {"stated": False},
+                },
+            },
+        ],
+    }
+    raw = build_grid_workbook(payload)
+    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+        tmp.write(raw)
+        tmp.flush()
+        wb = duke_sheets.Workbook.open(tmp.name)
+        wb.calculate()
+        summary = wb.get_sheet("Summary")
+        assert str(summary.get_calculated_value("C7")) == "1"
+        assert str(summary.get_calculated_value("D7")) == "1"
+        assert str(summary.get_calculated_value("C8")) == "1"
+        assert str(summary.get_calculated_value("D8")) == "1"
+        assert str(summary.get_calculated_value("C9")) == "2"
+
+
+def test_legacy_stored_question_with_control_chars_loads_and_exports_valid_xlsx(client, stack):
+    import duke_sheets
+    import psycopg
+
+    room = client.post(
+        "/api/spaces",
+        json={"kind": "private", "name": "Control Char Export Room"},
+        headers=as_("ana"),
+    ).json()["space_id"]
+
+    # New question with Excel-illegal control char is refused through Edge too.
+    bad = client.post(
+        f"/api/spaces/{room}/grids",
+        json={
+            "title": "Bad Unit Grid",
+            "questions": [{"title": "Size", "question": "Size?", "answer_type": "number", "unit": "$m\x07"}],
+        },
+        headers=as_("ana"),
+    )
+    assert bad.status_code == 422 and "control characters" in str(bad.json()).lower()
+
+    # Upload a file, build a valid grid, then simulate a legacy DB column containing control chars.
+    up = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("legacy.txt", b"Facility size is $125m.", "text/plain")},
+        headers=as_("ana"),
+    )
+    up.raise_for_status()
+    art_id = up.json()["artifact_id"]
+    made = client.post(
+        f"/api/spaces/{room}/grids",
+        json={
+            "title": "Legacy Control Grid",
+            "questions": [{"title": "Size", "question": "Facility size?", "answer_type": "number", "unit": "$m"}],
+            "artifact_ids": [art_id],
+        },
+        headers=as_("ana"),
+    )
+    made.raise_for_status()
+    grid_id = made.json()["grid_id"]
+    detail = client.get(f"/api/grids/{grid_id}", headers=as_("ana")).json()
+    col_id = detail["columns"][0]["column_id"]
+    row_id = client.get(f"/api/grids/{grid_id}/rows", headers=as_("ana")).json()["rows"][0]["row_id"]
+    client.post(
+        f"/api/grids/{grid_id}/cells/{row_id}/{col_id}",
+        json={"action": "correct", "stated": True, "value": "125"},
+        headers=as_("ana"),
+    ).raise_for_status()
+
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
+        conn.execute(
+            "update grid_column set title = %s, question = %s, unit = %s where column_id = %s",
+            ("Size\x01", "Facility\x0b size?", "$m\x07", col_id),
+        )
+
+    assert client.get(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
+    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_("ana"))
+    assert exp.status_code == 200, exp.text
+    wb_ox = load_workbook(io.BytesIO(exp.content), data_only=False)
+    assert wb_ox["Answers"]["B2"].value == 125
+    assert wb_ox["Answers"]["B2"].number_format == '"$"#,##0.0"m"'
+    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+        tmp.write(exp.content)
+        tmp.flush()
+        wb_ds = duke_sheets.Workbook.open(tmp.name)
+        wb_ds.calculate()
+        assert str(wb_ds.get_sheet("Summary").get_calculated_value("C7")) == "1"
 
