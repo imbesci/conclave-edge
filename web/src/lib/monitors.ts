@@ -1,4 +1,4 @@
-import { req, type EvidenceRef } from "./api";
+import { getCacheEpoch, onClearClientCaches, req, type EvidenceRef } from "./api";
 
 export type MonitorState = "watching" | "paused" | "attention" | "confirm";
 export type ConditionType =
@@ -247,6 +247,7 @@ type CacheEntry = { ts: number; data?: MonitorSummary[]; inflight?: Promise<Moni
 const spaceCache = new Map<string, CacheEntry>();
 const listeners = new Set<() => void>();
 const CACHE_TTL_MS = 12_000;
+onClearClientCaches(() => spaceCache.clear());
 
 export function subscribeSpaceMonitors(fn: () => void): () => void {
   listeners.add(fn);
@@ -265,14 +266,15 @@ export async function getSpaceMonitorsCached(spaceId: string): Promise<MonitorSu
   const hit = spaceCache.get(spaceId);
   if (hit?.data && now - hit.ts < CACHE_TTL_MS) return hit.data;
   if (hit?.inflight) return hit.inflight;
+  const epoch = getCacheEpoch();
   const inflight = monitorsApi
     .list(spaceId, 100)
     .then((res) => {
-      spaceCache.set(spaceId, { ts: Date.now(), data: res.monitors });
+      if (getCacheEpoch() === epoch) spaceCache.set(spaceId, { ts: Date.now(), data: res.monitors });
       return res.monitors;
     })
     .catch(() => {
-      spaceCache.delete(spaceId);
+      if (getCacheEpoch() === epoch) spaceCache.delete(spaceId);
       return [] as MonitorSummary[];
     });
   spaceCache.set(spaceId, { ts: now, data: hit?.data, inflight });
