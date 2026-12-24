@@ -472,6 +472,7 @@ export function AdminView({
           <AdminBridgesTab
             bindings={bindings}
             spaces={allSpacesForSelectors}
+            canViewPlatform={canViewPlatform}
             onChanged={() => void loadAll()}
           />
         </div>

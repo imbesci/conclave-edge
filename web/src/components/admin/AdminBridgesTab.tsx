@@ -22,17 +22,20 @@ import {
   type Space,
 } from "@/lib/api";
 import { cn, dateTime } from "@/lib/utils";
+import { AdminChannelsSection } from "../notifications/AdminChannelsSection";
 import { Badge, Button } from "../ui/primitives";
 
 type AdminBridgesTabProps = {
   bindings: ChannelBinding[];
   spaces: Space[];
+  canViewPlatform?: boolean;
   onChanged: () => void;
 };
 
 export function AdminBridgesTab({
   bindings,
   spaces,
+  canViewPlatform = false,
   onChanged,
 }: AdminBridgesTabProps) {
   const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
@@ -229,6 +232,8 @@ export function AdminBridgesTab({
       data-testid="conclave-admin-bridges-tab"
       style={{ display: "flex", flexDirection: "column", gap: 12 }}
     >
+      {canViewPlatform && <AdminChannelsSection />}
+
       {/* One-time HMAC secret banner (persists across tab switches) */}
       {oneTimeSecret && (
         <div className="admin-notice-bar">

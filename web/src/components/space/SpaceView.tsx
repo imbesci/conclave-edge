@@ -1,10 +1,13 @@
 import {
+  Bell,
+  BellOff,
   Check,
   Code2,
   FileSearch,
   GitBranch,
   Hash,
   Lock,
+  Mail,
   PanelRight,
   Pencil,
   ShieldCheck,
@@ -51,6 +54,7 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
+import type { RoomUnread } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
@@ -81,6 +85,11 @@ type SpaceViewProps = {
   me: string;
   allSpaces: Space[];
   modelsCatalog?: ModelsCatalog;
+  roomUnread?: RoomUnread;
+  onMarkRoomRead?: (spaceId: string, messageId?: string) => void;
+  onMarkRoomUnread?: (spaceId: string, messageId?: string) => void;
+  onToggleRoomMute?: (spaceId: string, muted: boolean) => void;
+  onMarkThreadRead?: (spaceId: string, threadRootId: string) => void;
   onRefreshSpaces: () => void;
   onSelectSpace: (spaceId: string) => void;
   onArtifactRouteChange?: (artifactId: string | undefined) => void;
@@ -310,6 +319,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       me,
       allSpaces,
       modelsCatalog,
+      roomUnread,
+      onMarkRoomRead,
+      onMarkRoomUnread,
+      onToggleRoomMute,
+      onMarkThreadRead,
       onRefreshSpaces,
       onSelectSpace,
       onArtifactRouteChange,
@@ -327,6 +341,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const probeTimesRef = useRef<number[]>([]);
     const lastSpaceIdRef = useRef<string>("");
     const pinningIdsRef = useRef<Set<string>>(new Set());
+    const manualUnreadRef = useRef<boolean>(false);
+    const lastMarkedMsgRef = useRef<string>("");
+    const capturedUnreadSpaceRef = useRef<string>("");
+    const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
+    roomUnreadRef.current = roomUnread;
+    const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
     const callbacksRef = useRef({
       onRefreshSpaces,
       onAuthExpired,
@@ -488,6 +508,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     // Hydrate + load + subscribe to live WebSocket when spaceId changes
     useEffect(() => {
       lastSpaceIdRef.current = spaceId;
+      manualUnreadRef.current = false;
+      lastMarkedMsgRef.current = "";
+      const initialUnread = roomUnreadRef.current;
+      if (initialUnread && (initialUnread.unread > 0 || initialUnread.marked_unread)) {
+        capturedUnreadSpaceRef.current = spaceId;
+        setNewSinceAt(initialUnread.last_read_at);
+      } else {
+        capturedUnreadSpaceRef.current = "";
+        setNewSinceAt(null);
+      }
       const cached = getCachedSpace(spaceId);
       setSpace(cached?.space);
       setMessages(cached?.messages ?? []);
@@ -604,6 +634,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (liveRef.current === handle) liveRef.current = null;
       };
     }, [spaceId, me, refreshSpaceData, scrollToBottom]);
+
+    // Capture last_read_at when roomUnread arrives after a direct load, and mark the room read once messages load.
+    useEffect(() => {
+      if (
+        capturedUnreadSpaceRef.current !== spaceId &&
+        roomUnread &&
+        (roomUnread.unread > 0 || roomUnread.marked_unread)
+      ) {
+        capturedUnreadSpaceRef.current = spaceId;
+        setNewSinceAt(roomUnread.last_read_at);
+      }
+      if (!space || space.space_id !== spaceId || manualUnreadRef.current) return;
+      const feedMsgs = messages.filter(
+        (m) => !m.thread_root_id && (m.kind === "chat" || m.kind === "task" || m.kind === "agent"),
+      );
+      const latest = feedMsgs[feedMsgs.length - 1];
+      const latestKey = `${spaceId}:${latest?.message_id ?? "empty"}`;
+      const hasAnyUnread = Boolean(
+        roomUnread && (roomUnread.unread > 0 || roomUnread.mentions > 0 || roomUnread.marked_unread),
+      );
+      if (!hasAnyUnread && (!latest || latest.author === me || lastMarkedMsgRef.current === latestKey)) {
+        return;
+      }
+      lastMarkedMsgRef.current = latestKey;
+      onMarkRoomRead?.(spaceId, latest?.message_id);
+    }, [space, spaceId, messages, roomUnread, me, onMarkRoomRead]);
+
+    const firstUnreadMessageId = useMemo(() => {
+      if (!newSinceAt) return null;
+      const hit = messages.find(
+        (m) =>
+          !m.thread_root_id &&
+          (m.kind === "chat" || m.kind === "task" || m.kind === "agent") &&
+          m.author !== me &&
+          m.created_at > newSinceAt,
+      );
+      return hit?.message_id ?? null;
+    }, [messages, newSinceAt, me]);
 
     // Sync artifact drawer when URL changes (e.g., browser Back/Forward)
     useEffect(() => {
@@ -1105,6 +1173,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setShareMessage(null);
       setMobileAsideOpen(false);
       setThreadRoot(m);
+      onMarkThreadRead?.(spaceId, m.message_id);
     };
 
     const kindIcon =
@@ -1217,6 +1286,31 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {space && onToggleRoomMute && (
+                <Button
+                  size="icon"
+                  variant={roomUnread?.muted ? "secondary" : "ghost"}
+                  title={roomUnread?.muted ? "Unmute room" : "Mute room (mentions still count)"}
+                  aria-label={roomUnread?.muted ? "Unmute room" : "Mute room"}
+                  onClick={() => onToggleRoomMute(space.space_id, !roomUnread?.muted)}
+                >
+                  {roomUnread?.muted ? <BellOff size={14} /> : <Bell size={14} />}
+                </Button>
+              )}
+              {space && onMarkRoomUnread && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Mark room as unread"
+                  aria-label="Mark room as unread"
+                  onClick={() => {
+                    manualUnreadRef.current = true;
+                    onMarkRoomUnread(space.space_id);
+                  }}
+                >
+                  <Mail size={14} />
+                </Button>
+              )}
               {space?.kind === "private" && (
                 <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
                   <UserPlus size={13} />
@@ -1329,36 +1423,47 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
             <div className="feed-inner">
               {messages.map((m) => (
-                <MessageRow
-                  key={m.message_id}
-                  message={m}
-                  me={me}
-                  people={space?.people ?? []}
-                  files={files}
-                  approvals={approvals}
-                  taskStatuses={taskStatusMap}
-                  modelsCatalog={modelsCatalog}
-                  pinnedMemory={pinnedByMessageId.get(m.message_id)}
-                  onInspectCitation={openCitation}
-                  onOpenArtifact={(id) => openArtifact(id)}
-                  onOpenThread={openThread}
-                  onOpenTask={onOpenTask}
-                  onCancelTask={(tid) => void handleCancelTask(tid)}
-                  onPin={(msg) => void handlePinMessage(msg)}
-                  onUnpin={(memId) => void handleUnpinMemory(memId)}
-                  onShare={openShare}
-                  onDiverge={openDiverge}
-                  onLineage={(msg) => setLineageReq({ messageId: msg.message_id })}
-                  onApprovalDecided={() => {
-                    const sid = spaceId;
-                    void api.approvals().then((a) => {
-                      if (lastSpaceIdRef.current !== sid) return;
-                      setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
-                    });
-                    onRefreshSpaces();
-                  }}
-                  onRerun={(msg) => void handleRerun(msg)}
-                />
+                <div key={m.message_id}>
+                  {firstUnreadMessageId === m.message_id && (
+                    <div
+                      className="new-messages-divider"
+                      role="separator"
+                      aria-label="New messages"
+                      data-testid="new-messages-divider"
+                    >
+                      <span>New messages</span>
+                    </div>
+                  )}
+                  <MessageRow
+                    message={m}
+                    me={me}
+                    people={space?.people ?? []}
+                    files={files}
+                    approvals={approvals}
+                    taskStatuses={taskStatusMap}
+                    modelsCatalog={modelsCatalog}
+                    pinnedMemory={pinnedByMessageId.get(m.message_id)}
+                    onInspectCitation={openCitation}
+                    onOpenArtifact={(id) => openArtifact(id)}
+                    onOpenThread={openThread}
+                    onOpenTask={onOpenTask}
+                    onCancelTask={(tid) => void handleCancelTask(tid)}
+                    onPin={(msg) => void handlePinMessage(msg)}
+                    onUnpin={(memId) => void handleUnpinMemory(memId)}
+                    onShare={openShare}
+                    onDiverge={openDiverge}
+                    onLineage={(msg) => setLineageReq({ messageId: msg.message_id })}
+                    onApprovalDecided={() => {
+                      const sid = spaceId;
+                      void api.approvals().then((a) => {
+                        if (lastSpaceIdRef.current !== sid) return;
+                        setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+                      });
+                      onRefreshSpaces();
+                    }}
+                    onRerun={(msg) => void handleRerun(msg)}
+                  />
+                </div>
               ))}
 
               {mainStreams.map((draft) => (

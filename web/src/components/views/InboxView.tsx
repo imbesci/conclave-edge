@@ -18,6 +18,7 @@ import {
   type InboxAlert,
   type InboxData,
 } from "@/lib/api";
+import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
 import { Badge, Button } from "../ui/primitives";
@@ -28,15 +29,19 @@ import { LineageModal } from "../viewers/LineageModal";
 type InboxFilter = "all" | "approvals" | "alerts" | "finished" | "mentions";
 
 type InboxViewProps = {
+  focusApprovalId?: string;
   onOpenSpace: (spaceId: string) => void;
   onOpenTask: (taskId: string) => void;
   onApprovalsChanged?: () => void;
+  onNotificationsChanged?: () => void;
 };
 
 export function InboxView({
+  focusApprovalId,
   onOpenSpace,
   onOpenTask,
   onApprovalsChanged,
+  onNotificationsChanged,
 }: InboxViewProps) {
   const [data, setData] = useState<InboxData | undefined>(() => getCachedInbox());
   const [loading, setLoading] = useState(!getCachedInbox());
@@ -44,6 +49,7 @@ export function InboxView({
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
   const [lineageId, setLineageId] = useState<string | null>(null);
   const [citation, setCitation] = useState<CitationTarget | null>(null);
+  const [settledNotice, setSettledNotice] = useState<string | null>(null);
 
   const load = async () => {
     const ep = getCacheEpoch();
@@ -61,6 +67,45 @@ export function InboxView({
     const timer = window.setInterval(() => void load(), 4000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Opening a linked approval marks its notification read and settles it if already decided.
+  useEffect(() => {
+    if (!focusApprovalId) {
+      setSettledNotice(null);
+      return;
+    }
+    let alive = true;
+    void notificationsApi
+      .mark({ approval_id: focusApprovalId, action: "read" })
+      .then(() => onNotificationsChanged?.())
+      .catch(() => undefined);
+    void notificationsApi
+      .approvalDetail(focusApprovalId)
+      .then((a) => {
+        if (!alive) return;
+        if (a.status !== "pending") {
+          const doneStage = [...(a.stages ?? [])].reverse().find((s) => s.decided_by);
+          const by = doneStage?.decided_by ? ` by ${doneStage.decided_by}` : "";
+          const words: Record<string, string> = {
+            approved: `Already approved${by}.`,
+            declined: `Already declined${by}.`,
+            expired: "This approval request expired before it was decided.",
+            cancelled: "This approval request is no longer needed.",
+          };
+          setSettledNotice(words[a.status] ?? `This approval is already ${a.status}.`);
+        } else {
+          setSettledNotice(null);
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setSettledNotice("This approval is no longer waiting or is not available to you.");
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [focusApprovalId, onNotificationsChanged]);
 
   const approvals = data?.approvals ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
@@ -132,6 +177,25 @@ export function InboxView({
             Mentions ({mentions.length})
           </button>
         </div>
+
+        {settledNotice && (
+          <div
+            className="safe-note"
+            role="status"
+            style={{
+              marginBottom: 14,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <span>{settledNotice}</span>
+            <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
 
         {loading && !data && <div className="lbl">Loading inbox…</div>}
 
