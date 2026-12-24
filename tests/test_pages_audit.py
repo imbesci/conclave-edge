@@ -23,7 +23,7 @@ import httpx
 import pytest
 import uvicorn
 import websockets.sync.client as ws_sync
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser"
@@ -226,7 +226,7 @@ class ChromeSession:
         raise AssertionError(f"Timed out waiting for: {predicate_js} (url={href}, body={body!r})")
 
     def sign_in_and_open(self, url: str) -> None:
-        self.wait_for("document.readyState === 'complete'")
+        self.wait_for("window.location.origin.startsWith('http') && document.readyState === 'complete'")
         self.eval(
             f"""(() => {{
               localStorage.setItem('conclave.user', 'ana');
@@ -707,4 +707,250 @@ def test_a17_scenario_save_conflict_prompt():
     finally:
         chrome.close()
         srv.stop()
+
+
+def test_a53_cell_inspector_race_and_live_refresh():
+    """A53: out-of-order cell replies never overwrite the open cell, and the open inspector refreshes when the agent finishes it."""
+    import asyncio
+
+    release_a = threading.Event()
+    a_entered = threading.Event()
+    cell_c_done = False
+    confirmed_cells: list[tuple[str, str]] = []
+    ws_queues: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = []
+
+    col_def = {
+        "column_id": "col_1",
+        "title": "Leverage cap",
+        "question": "What is the maximum leverage ratio?",
+        "answer_type": "text",
+        "unit": "",
+        "options": [],
+        "guidance": "",
+        "flag_rule": None,
+    }
+
+    def make_rows() -> list[dict[str, Any]]:
+        return [
+            {
+                "row_id": "row_a",
+                "position": 0,
+                "artifact_id": "art_a",
+                "name": "Acorn Credit Agreement.pdf",
+                "kind": "pdf",
+                "page_count": 12,
+                "text_state": "ready",
+                "cells": {
+                    "col_1": {"state": "answered", "stated": True, "text": "4.50x (Acorn)", "confidence": "high"},
+                },
+            },
+            {
+                "row_id": "row_b",
+                "position": 1,
+                "artifact_id": "art_b",
+                "name": "Boreal Loan.pdf",
+                "kind": "pdf",
+                "page_count": 10,
+                "text_state": "ready",
+                "cells": {
+                    "col_1": {"state": "answered", "stated": True, "text": "6.25x (Boreal)", "confidence": "high"},
+                },
+            },
+            {
+                "row_id": "row_c",
+                "position": 2,
+                "artifact_id": "art_c",
+                "name": "Cedar Term Sheet.pdf",
+                "kind": "pdf",
+                "page_count": 8,
+                "text_state": "ready",
+                "cells": {
+                    "col_1": (
+                        {"state": "answered", "stated": True, "text": "5.00x (Cedar)", "confidence": "high"}
+                        if cell_c_done
+                        else {"state": "running"}
+                    ),
+                },
+            },
+        ]
+
+    def make_answer(ans_id: str, display: str) -> dict[str, Any]:
+        return {
+            "answer_id": ans_id,
+            "attempt": 1,
+            "kind": "agent",
+            "question": col_def["question"],
+            "stated": True,
+            "value": display,
+            "display": display,
+            "confidence": "high",
+            "reasons": [],
+            "evidence": [],
+            "agent_flag": "",
+            "check_flag": "",
+            "created_by": "ana",
+            "created_by_name": "Ana Reyes",
+            "reason": "",
+            "created_at": "2026-12-24T10:00:00Z",
+        }
+
+    def setup(app: FastAPI) -> None:
+        @app.get("/api/grids/grd_1")
+        def get_grid() -> dict[str, Any]:
+            return {
+                "grid_id": "grd_1",
+                "space_id": "spc_deal",
+                "space_name": "Northwind Credit Desk",
+                "space_kind": "private",
+                "title": "Covenant Review",
+                "created_by": "ana",
+                "created_at": "2026-12-24T09:00:00Z",
+                "updated_at": "2026-12-24T09:00:00Z",
+                "columns": [col_def],
+                "progress": {
+                    "files": 3,
+                    "files_done": 3 if cell_c_done else 2,
+                    "files_failed": 0,
+                    "open": 0 if cell_c_done else 1,
+                    "answered": 3 if cell_c_done else 2,
+                    "flagged": 0,
+                },
+                "archived": False,
+                "can_delete": True,
+                "can_edit": True,
+                "can_ask": True,
+                "can_save_export": True,
+                "export_save_reason": "",
+                "notice": "",
+                "limits": {"files": 500, "questions": 50},
+            }
+
+        @app.get("/api/grids/grd_1/rows")
+        def get_rows(since: str | None = None) -> dict[str, Any]:
+            rows = make_rows()
+            return {
+                "cursor": "cur_2" if cell_c_done else "cur_1",
+                "rows": [rows[2]] if (since and cell_c_done) else ([] if since else rows),
+                "progress": {
+                    "files": 3,
+                    "files_done": 3 if cell_c_done else 2,
+                    "files_failed": 0,
+                    "open": 0 if cell_c_done else 1,
+                    "answered": 3 if cell_c_done else 2,
+                    "flagged": 0,
+                },
+                "rows_key": "rk1",
+                "columns_key": "ck1",
+            }
+
+        @app.get("/api/grids/grd_1/cells/{row_id}/{column_id}")
+        def get_cell(row_id: str, column_id: str) -> dict[str, Any]:
+            if row_id == "row_a":
+                a_entered.set()
+                release_a.wait(timeout=5)
+                ans = make_answer("ans_a", "4.50x (Acorn)")
+                return {
+                    "row": {"row_id": "row_a", "artifact_id": "art_a", "name": "Acorn Credit Agreement.pdf", "kind": "pdf", "page_count": 12},
+                    "file": {"state": "ready", "error": "", "notice": "", "sections": 12, "pages_read": 12},
+                    "column": col_def,
+                    "state": "answered",
+                    "error": "",
+                    "flag": "",
+                    "flag_reason": "",
+                    "answer": ans,
+                    "agent_answer": ans,
+                    "history": [ans],
+                }
+            if row_id == "row_b":
+                ans = make_answer("ans_b", "6.25x (Boreal)")
+                return {
+                    "row": {"row_id": "row_b", "artifact_id": "art_b", "name": "Boreal Loan.pdf", "kind": "pdf", "page_count": 10},
+                    "file": {"state": "ready", "error": "", "notice": "", "sections": 10, "pages_read": 10},
+                    "column": col_def,
+                    "state": "answered",
+                    "error": "",
+                    "flag": "",
+                    "flag_reason": "",
+                    "answer": ans,
+                    "agent_answer": ans,
+                    "history": [ans],
+                }
+            ans_c = make_answer("ans_c", "5.00x (Cedar)") if cell_c_done else None
+            return {
+                "row": {"row_id": "row_c", "artifact_id": "art_c", "name": "Cedar Term Sheet.pdf", "kind": "pdf", "page_count": 8},
+                "file": {"state": "ready", "error": "", "notice": "", "sections": 8, "pages_read": 8},
+                "column": col_def,
+                "state": "answered" if cell_c_done else "running",
+                "error": "",
+                "flag": "",
+                "flag_reason": "",
+                "answer": ans_c,
+                "agent_answer": ans_c,
+                "history": [ans_c] if ans_c else [],
+            }
+
+        @app.post("/api/grids/grd_1/cells/{row_id}/{column_id}")
+        def change_cell(row_id: str, column_id: str) -> dict[str, Any]:
+            confirmed_cells.append((row_id, column_id))
+            return {"rows": make_rows()}
+
+        @app.websocket("/api/spaces/spc_deal/live")
+        async def ws_live(ws: WebSocket) -> None:
+            await ws.accept()
+            loop = asyncio.get_running_loop()
+            q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+            ws_queues.append((loop, q))
+            await ws.send_json({"messages": [], "tasks": [], "approvals": [], "artifacts": []})
+            try:
+                while True:
+                    ev = await q.get()
+                    await ws.send_json(ev)
+            except Exception:
+                pass
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/grids/grd_1")
+        chrome.wait_for("document.querySelectorAll('[role=\"gridcell\"]').length >= 3")
+
+        # 1. Click cell A (slow), wait until request A is in flight, then click cell B (fast)
+        chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[0].click(); true")
+        assert a_entered.wait(timeout=5), "Request for cell A never reached server"
+        chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[1].click(); true")
+        chrome.wait_for("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('6.25x (Boreal)')")
+
+        # Release A's slow reply -> must NOT overwrite B!
+        release_a.set()
+        time.sleep(0.35)
+        inspector_txt = chrome.eval("document.querySelector('[data-testid=\"grid-cell-inspector\"]').innerText")
+        assert "6.25x (Boreal)" in inspector_txt, f"Stale A reply overwrote B: {inspector_txt!r}"
+        assert "4.50x (Acorn)" not in inspector_txt, f"Stale A reply leaked into B: {inspector_txt!r}"
+
+        # Confirm acts on B (matching displayed answer)
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('[data-testid="grid-cell-inspector"] button')].find(x => x.textContent?.includes('Confirm'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        time.sleep(0.2)
+        assert confirmed_cells == [("row_b", "col_1")], confirmed_cells
+
+        # 2. Open cell C while running -> agent finishes and pushes live grid event -> inspector refreshes automatically
+        chrome.eval("document.querySelectorAll('[role=\"gridcell\"]')[2].click(); true")
+        chrome.wait_for("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('Reading this document now')")
+        cell_c_done = True
+        for loop, q in ws_queues:
+            loop.call_soon_threadsafe(q.put_nowait, {"space_event": {"kind": "grid"}})
+        chrome.wait_for(
+            "document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.innerText.includes('5.00x (Cedar)')",
+            timeout=6.0,
+        )
+    finally:
+        release_a.set()
+        chrome.close()
+        srv.stop()
+
 

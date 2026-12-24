@@ -744,6 +744,25 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   const phoneRow = filteredRows[phoneRowIdx];
   const exportSaveReason = grid.export_save_reason || "";
   const canSaveExport = grid.can_save_export !== false && !exportSaveReason;
+  const selectedRow = selected ? rows.find((r) => r.row_id === selected.rowId) : undefined;
+  const selectedCell = selectedRow && selected ? selectedRow.cells[selected.columnId] : undefined;
+  const selectedCellSig = selected
+    ? JSON.stringify([
+        selectedRow?.text_state ?? "",
+        selectedRow?.text_error ?? "",
+        selectedRow?.notice ?? "",
+        selectedCell?.state ?? "",
+        selectedCell?.stated ?? null,
+        selectedCell?.text ?? "",
+        selectedCell?.value ?? null,
+        selectedCell?.flag ?? "",
+        selectedCell?.flag_reason ?? "",
+        selectedCell?.error ?? "",
+        selectedCell?.checked_by_person ?? "",
+        selectedCell?.confidence ?? "",
+        selectedCell?.where ?? "",
+      ])
+    : "";
 
   return (
     <div className="grid-workspace">
@@ -1521,6 +1540,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
             spaceId={grid.space_id}
             rowId={selected.rowId}
             columnId={selected.columnId}
+            cellSignature={selectedCellSig}
             canEdit={grid.can_edit}
             canAsk={grid.can_ask}
             onClose={() => setSelected(null)}
