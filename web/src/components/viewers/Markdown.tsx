@@ -122,6 +122,8 @@ export function Markdown({
               </a>
             );
           },
+          // Never load a picture an answer points at: that would tell an outside server what the model read, and who read it.
+          img: ({ alt }) => (alt ? <span>{alt}</span> : null),
           table: ({ children }) => (
             <div className="md-table-wrap">
               <table className="md-table">{children}</table>
