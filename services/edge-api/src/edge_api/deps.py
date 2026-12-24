@@ -41,14 +41,28 @@ _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
 
 async def _space_for(space_id: str, me: str) -> dict:
     try:
-        space = await svc.core("GET", f"/v1/spaces/{space_id}")
+        space = await svc.core("GET", f"/v1/spaces/{space_id}", params={"viewer": me})
     except Upstream as exc:
-        if exc.status in (403, 404):
+        if exc.status == 404:
             raise HTTPException(404, "no such space") from exc
+        if exc.status == 403:
+            raise HTTPException(403, exc.detail) from exc
         raise
     if me not in space["members"]:
         raise HTTPException(404, "no such space")
     return space
+
+
+async def _require_active_user(user: str) -> dict:
+    try:
+        p = await svc.core("GET", f"/v1/principals/{user}")
+    except Upstream as exc:
+        if exc.status == 404:
+            raise HTTPException(403, "unknown principal") from exc
+        raise
+    if not p.get("active", True):
+        raise HTTPException(403, "account is inactive")
+    return p
 
 
 async def _task_for(task_id: str, user: str) -> dict:
@@ -56,8 +70,10 @@ async def _task_for(task_id: str, user: str) -> dict:
     try:
         task = await svc.core("GET", f"/v1/tasks/{task_id}", params={"viewer": user})
     except Upstream as exc:
-        if exc.status in (403, 404):
+        if exc.status == 404:
             raise HTTPException(404, "no such task") from exc
+        if exc.status == 403:
+            raise HTTPException(403, exc.detail) from exc
         raise
     await _space_for(task["space_id"], user)
     return task
