@@ -1274,6 +1274,7 @@ export function MessageRow({
     const effectiveApproval: Approval = liveApproval ?? {
       approval_id: approvalId ?? message.message_id,
       task_id: message.task_id ?? "",
+      space_id: typeof message.body?.space_id === "string" ? message.body.space_id : undefined,
       approver: String(message.body?.approver ?? ""),
       tool: String(message.body?.tool ?? ""),
       status: String(message.body?.status ?? "pending"),

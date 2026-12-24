@@ -63,6 +63,7 @@ type TextReviewViewerProps = {
   comments: ArtifactComment[];
   selectedCommentId: string | null;
   focusAnchor: ReviewAnchor | null;
+  highlight?: string | null;
   onRequestComment: (anchor: TextAnchor | CellAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
 };
@@ -73,6 +74,7 @@ export function TextReviewViewer({
   comments,
   selectedCommentId,
   focusAnchor,
+  highlight = null,
   onRequestComment,
   onClickCommentMark,
 }: TextReviewViewerProps) {
@@ -91,12 +93,12 @@ export function TextReviewViewer({
     setSelectionAnchor(null);
   }, [content, mode]);
 
-  // Highlight text quotes inside rendered Markdown DOM & scroll to focused comment
+  // Highlight text quotes inside rendered Markdown DOM & scroll to focused comment or cited quote
   useEffect(() => {
     if (mode !== "markdown" || !containerRef.current) return;
     const root = containerRef.current;
     // Remove any previous highlight spans cleanly
-    for (const el of Array.from(root.querySelectorAll("mark[data-review-cmt]"))) {
+    for (const el of Array.from(root.querySelectorAll("mark[data-review-cmt], mark[data-cite-hit]"))) {
       const parent = el.parentNode;
       if (parent) {
         parent.replaceChild(document.createTextNode(el.textContent ?? ""), el);
@@ -110,7 +112,7 @@ export function TextReviewViewer({
       let node: Node | null;
       while ((node = walker.nextNode())) {
         const textNode = node as Text;
-        if (textNode.parentElement?.closest("mark[data-review-cmt], pre, code")) continue;
+        if (textNode.parentElement?.closest("mark[data-review-cmt], mark[data-cite-hit], pre, code")) continue;
         const hit = findQuote(textNode.data, quote);
         if (hit) {
           const [start, end] = hit;
@@ -131,24 +133,54 @@ export function TextReviewViewer({
         }
       }
     }
-  }, [mode, content, openComments, selectedCommentId, onClickCommentMark]);
+    const cited = highlight?.trim();
+    if (cited && cited.length >= 2) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        const textNode = node as Text;
+        if (textNode.parentElement?.closest("mark[data-review-cmt], mark[data-cite-hit]")) continue;
+        const hit = findQuote(textNode.data, cited);
+        if (hit) {
+          const [start, end] = hit;
+          const after = textNode.splitText(end);
+          const mid = textNode.splitText(start);
+          const mark = document.createElement("mark");
+          mark.className = "review-mark is-active";
+          mark.setAttribute("data-cite-hit", "true");
+          mark.textContent = mid.data;
+          mid.parentNode?.replaceChild(mark, mid);
+          mark.scrollIntoView({ behavior: "smooth", block: "center" });
+          void after;
+          break;
+        }
+      }
+    }
+  }, [mode, content, openComments, selectedCommentId, highlight, onClickCommentMark]);
 
-  // Scroll to focused comment mark
+  // Scroll to focused comment mark, CSV cell, or cited passage
   useEffect(() => {
-    if (!focusAnchor || !containerRef.current) return;
-    if (selectedCommentId) {
-      const el = containerRef.current.querySelector(`[data-review-cmt="${selectedCommentId}"]`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!containerRef.current) return;
+    if (focusAnchor) {
+      if (selectedCommentId) {
+        const el = containerRef.current.querySelector(`[data-review-cmt="${selectedCommentId}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+      }
+      if (focusAnchor.kind === "cell" && focusAnchor.range) {
+        const cellRef = String(focusAnchor.range).split(":")[0]!.replace(/\$/g, "").toUpperCase();
+        const td = containerRef.current.querySelector(`[data-csv-cell="${cellRef}"]`);
+        td?.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
       }
     }
-    if (focusAnchor.kind === "cell" && focusAnchor.range) {
-      const cellRef = String(focusAnchor.range).split(":")[0]!.toUpperCase();
-      const td = containerRef.current.querySelector(`[data-csv-cell="${cellRef}"]`);
-      td?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (highlight && (mode === "text" || mode === "json")) {
+      const el = containerRef.current.querySelector('[data-cite-hit="true"]');
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [focusAnchor, selectedCommentId]);
+  }, [focusAnchor, selectedCommentId, highlight, mode, content]);
 
   const handleTextSelection = () => {
     if (mode === "csv") return;
@@ -175,11 +207,11 @@ export function TextReviewViewer({
     }
   }, [mode, content]);
 
-  // For plain text / JSON, segment text with clickable highlight marks
+  // For plain text / JSON, segment text with clickable highlight marks and cited-quote mark
   const markedPlainSegments = useMemo(() => {
     if (mode !== "text" && mode !== "json") return null;
     const src = mode === "json" ? prettyJson : content;
-    const spans: { start: number; end: number; comment: ArtifactComment }[] = [];
+    const spans: { start: number; end: number; comment?: ArtifactComment; cited?: boolean }[] = [];
     for (const c of openComments) {
       const quote = typeof c.anchor?.quote === "string" ? c.anchor.quote.trim() : "";
       if (!quote) continue;
@@ -188,17 +220,27 @@ export function TextReviewViewer({
         spans.push({ start: hit[0], end: hit[1], comment: c });
       }
     }
+    const cited = highlight?.trim();
+    if (cited) {
+      const hit = findQuote(src, cited);
+      if (hit && !spans.some((s) => hit[0] < s.end && s.start < hit[1])) {
+        spans.push({ start: hit[0], end: hit[1], cited: true });
+      }
+    }
     spans.sort((a, b) => a.start - b.start);
-    const out: ({ kind: "plain"; text: string } | { kind: "mark"; text: string; comment: ArtifactComment })[] = [];
+    const out: (
+      | { kind: "plain"; text: string }
+      | { kind: "mark"; text: string; comment?: ArtifactComment; cited?: boolean }
+    )[] = [];
     let pos = 0;
     for (const sp of spans) {
       if (sp.start > pos) out.push({ kind: "plain", text: src.slice(pos, sp.start) });
-      out.push({ kind: "mark", text: src.slice(sp.start, sp.end), comment: sp.comment });
+      out.push({ kind: "mark", text: src.slice(sp.start, sp.end), comment: sp.comment, cited: sp.cited });
       pos = sp.end;
     }
     if (pos < src.length) out.push({ kind: "plain", text: src.slice(pos) });
     return out;
-  }, [mode, content, prettyJson, openComments]);
+  }, [mode, content, prettyJson, openComments, highlight]);
 
   const csvData = useMemo(() => {
     if (mode !== "csv" || !content) return null;
@@ -280,13 +322,17 @@ export function TextReviewViewer({
             {markedPlainSegments?.map((seg, i) =>
               seg.kind === "plain" ? (
                 <span key={i}>{seg.text}</span>
+              ) : seg.cited ? (
+                <mark key={i} data-cite-hit="true" className="review-mark is-active">
+                  {seg.text}
+                </mark>
               ) : (
                 <mark
                   key={i}
-                  data-review-cmt={seg.comment.comment_id}
-                  className={cn("review-mark", selectedCommentId === seg.comment.comment_id && "is-active")}
-                  title={`${seg.comment.author_name || seg.comment.author}: ${seg.comment.body}`}
-                  onClick={() => onClickCommentMark(seg.comment.comment_id)}
+                  data-review-cmt={seg.comment!.comment_id}
+                  className={cn("review-mark", selectedCommentId === seg.comment!.comment_id && "is-active")}
+                  title={`${seg.comment!.author_name || seg.comment!.author}: ${seg.comment!.body}`}
+                  onClick={() => onClickCommentMark(seg.comment!.comment_id)}
                 >
                   {seg.text}
                 </mark>
@@ -340,13 +386,20 @@ export function TextReviewViewer({
                       const ref = `${colLetter(ci)}${row.rowNo}`;
                       const val = row.cells[ci] ?? "";
                       const cmt = csvCommentByCell.get(ref);
+                      const isFocusedCell =
+                        focusAnchor?.kind === "cell" &&
+                        typeof focusAnchor.range === "string" &&
+                        focusAnchor.range.split(":")[0]!.replace(/\$/g, "").toUpperCase() === ref;
                       return (
                         <td
                           key={ci}
                           data-csv-cell={ref}
                           data-review-cmt={cmt?.comment_id}
-                          className={cn(cmt && "review-commented-cell")}
-                          style={{ cursor: "pointer" }}
+                          className={cn((cmt || isFocusedCell) && "review-commented-cell")}
+                          style={{
+                            cursor: "pointer",
+                            ...(isFocusedCell ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 } : {}),
+                          }}
                           title={cmt ? `${cmt.author_name || cmt.author}: ${cmt.body}` : `Click to comment on ${ref}`}
                           onClick={() => {
                             if (cmt) onClickCommentMark(cmt.comment_id);

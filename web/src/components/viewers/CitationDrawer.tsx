@@ -68,7 +68,10 @@ type CitationDrawerProps = {
   target: CitationTarget;
   onClose: () => void;
   onOpenLineage?: (messageId: string) => void;
-  onOpenArtifact?: (artifactId: string) => void;
+  onOpenArtifact?: (
+    artifactId: string,
+    opts?: { page?: number | null; highlight?: string | null; ord?: number | null },
+  ) => void;
 };
 
 export function CitationDrawer({
@@ -182,7 +185,20 @@ export function CitationDrawer({
             className="link-btn"
             type="button"
             style={{ fontSize: 12 }}
-            onClick={() => onOpenArtifact(target.artifactId!)}
+            onClick={() => {
+              const rawPage = citation?.evidence["page"];
+              const page = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
+              const hashIdx = activeSource.object_ref.indexOf("#");
+              const rawOrd = hashIdx >= 0 ? Number(activeSource.object_ref.slice(hashIdx + 1)) : NaN;
+              const ord = Number.isInteger(rawOrd) && rawOrd >= 0 ? rawOrd : null;
+              const passage = typeof citation?.evidence["text"] === "string" ? citation.evidence["text"] : "";
+              const highlight =
+                target.quote?.trim() ||
+                (typeof citation?.evidence["query"] === "string" ? citation.evidence["query"].trim() : "") ||
+                passage.trim().slice(0, 140) ||
+                null;
+              onOpenArtifact(target.artifactId!, { page, highlight, ord });
+            }}
           >
             Open file →
           </button>

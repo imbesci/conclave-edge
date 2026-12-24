@@ -458,6 +458,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [activeArtifact, setActiveArtifact] = useState<{
       id: string;
       page?: number | null;
+      ord?: number | null;
       highlight?: string | null;
       commentId?: string | null;
       reviewId?: string | null;
@@ -1668,6 +1669,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       id: string,
       page?: number | null,
       highlight?: string | null,
+      ord?: number | null,
     ) => {
       if (activeArtifact && activeArtifact.id !== id && !confirmDiscardIfDirty()) return;
       setCitationTarget(null);
@@ -1675,7 +1677,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setThreadRoot(null);
       setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
-      setActiveArtifact({ id, page: page ?? null, highlight: highlight ?? null });
+      setActiveArtifact({ id, page: page ?? null, ord: ord ?? null, highlight: highlight ?? null });
       onArtifactRouteChange?.(id, page ?? null, highlight ?? null);
     };
 
@@ -2260,7 +2262,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <CitationDrawer
             target={citationTarget}
             onClose={() => setCitationTarget(null)}
-            onOpenArtifact={(id) => openArtifact(id)}
+            onOpenArtifact={(id, opts) => openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)}
             onOpenLineage={(mid) => {
               setCitationTarget(null);
               setLineageReq({ messageId: mid });
@@ -2272,6 +2274,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
+            initialOrd={activeArtifact.ord}
             highlight={activeArtifact.highlight}
             initialCommentId={activeArtifact.commentId}
             initialReviewId={activeArtifact.reviewId}

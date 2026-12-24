@@ -1,7 +1,8 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Quote } from "lucide-react";
 
 import type { EvidenceRef } from "@/lib/api";
+import type { ReviewAnchor } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
 import "./evidence.css";
@@ -12,7 +13,7 @@ const CitationDrawer = lazy(() => import("./CitationDrawer").then((m) => ({ defa
 /** Where the reader is when they open a source: the room decides access, the message or run narrows the search. */
 export type EvidenceContext = { spaceId: string; messageId?: string | null };
 
-type Opened = { evidence: EvidenceRef; context: EvidenceContext };
+type Opened = { evidence: EvidenceRef; context: EvidenceContext; seq: number };
 
 const OpenEvidence = createContext<(evidence: EvidenceRef, context: EvidenceContext) => void>(() => {});
 
@@ -26,6 +27,35 @@ function fileOf(e: EvidenceRef): string | null {
   return null;
 }
 
+function ordOf(e: EvidenceRef): number | null {
+  if (e.server !== "room_files" && e.server !== "artifacts") return null;
+  const hash = e.object_ref.indexOf("#");
+  if (hash < 0) return null;
+  const n = Number(e.object_ref.slice(hash + 1));
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+function cleanSheetName(sheet?: string | null): string | undefined {
+  const raw = (sheet ?? "").trim();
+  if (!raw) return undefined;
+  if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  return raw;
+}
+
+function cellAnchorOf(e: EvidenceRef): ReviewAnchor | null {
+  const sheet = cleanSheetName(e.sheet);
+  const range = (e.cell ?? "").trim();
+  if (!sheet && !range) return null;
+  return {
+    kind: "cell",
+    ...(sheet ? { sheet } : {}),
+    range,
+    ...(e.quote ? { quote: e.quote } : {}),
+  };
+}
+
 /** "Page 12", "Debt!B7", or the record's id: enough to say where a link goes. */
 export function evidenceLabel(e: EvidenceRef): string {
   if (e.cell) return e.sheet ? `${e.sheet}!${e.cell}` : e.cell;
@@ -35,9 +65,11 @@ export function evidenceLabel(e: EvidenceRef): string {
 }
 
 export function EvidenceProvider({ children }: { children: ReactNode }) {
+  const seqRef = useRef(0);
   const [opened, setOpened] = useState<Opened | null>(null);
   const open = useCallback(
-    (evidence: EvidenceRef, context: EvidenceContext) => setOpened({ evidence, context }),
+    (evidence: EvidenceRef, context: EvidenceContext) =>
+      setOpened({ evidence, context, seq: ++seqRef.current }),
     [],
   );
   const close = useCallback(() => setOpened(null), []);
@@ -58,6 +90,16 @@ export function EvidenceProvider({ children }: { children: ReactNode }) {
   const file = opened ? fileOf(opened.evidence) : null;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => setShown(file), [file, opened]);
+
+  const isTargetFile = shown === file || !shown;
+  const initialFocusAnchor = useMemo(
+    () => (opened && isTargetFile ? cellAnchorOf(opened.evidence) : null),
+    [opened, isTargetFile],
+  );
+  const initialOrd = useMemo(
+    () => (opened && isTargetFile ? ordOf(opened.evidence) : null),
+    [opened, isTargetFile],
+  );
 
   const citation = useMemo(
     () =>
@@ -84,8 +126,10 @@ export function EvidenceProvider({ children }: { children: ReactNode }) {
               <ArtifactDrawer
                 spaceId={opened.context.spaceId}
                 artifactId={shown ?? file!}
-                initialPage={shown === file || !shown ? (opened.evidence.page ?? null) : null}
-                highlight={opened.evidence.quote}
+                initialPage={isTargetFile ? (opened.evidence.page ?? null) : null}
+                initialOrd={initialOrd}
+                initialFocusAnchor={initialFocusAnchor}
+                highlight={isTargetFile ? (opened.evidence.quote ?? null) : null}
                 escapeDisabled
                 onClose={close}
                 onSelectArtifact={setShown}

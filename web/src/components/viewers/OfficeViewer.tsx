@@ -40,9 +40,19 @@ function ensurePptxCss() {
   document.head.appendChild(link);
 }
 
+function normalizeSheetName(sheet?: string): string | undefined {
+  const raw = (sheet ?? "").trim();
+  if (!raw) return undefined;
+  if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  return raw;
+}
+
 function sheetQualifiedRef(sheet: string | undefined, range: string): string {
-  if (!sheet) return range;
-  const escaped = sheet.replace(/'/g, "''");
+  const clean = normalizeSheetName(sheet);
+  if (!clean) return range;
+  const escaped = clean.replace(/'/g, "''");
   return `'${escaped}'!${range}`;
 }
 
@@ -89,6 +99,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
     blocksRef.current = blocks;
 
     const [loading, setLoading] = useState(true);
+    const [viewerReady, setViewerReady] = useState(false);
     const [initError, setInitError] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
     const [saveConflict, setSaveConflict] = useState<{
@@ -158,6 +169,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
 
       cleanup();
       setLoading(true);
+      setViewerReady(false);
       setInitError(null);
       setSaveError(null);
       setSaveConflict(null);
@@ -188,10 +200,15 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               showComments: true,
             });
             let baseHistRev: number | null = null;
+            let markedReady = false;
             unsubRef.current = viewer.subscribe(() => {
               if (mountSeqRef.current !== seq) return;
               const ctrl = viewer.getController();
               if (!ctrl || ctrl.isLoading) return;
+              if (!markedReady) {
+                markedReady = true;
+                setViewerReady(true);
+              }
               if (baseHistRev === null) {
                 baseHistRev = ctrl.historyRevision;
               } else {
@@ -291,10 +308,19 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               height: "100%",
             });
             let baseRev: number | null = null;
+            let markedReady = false;
+            const markXlsxReady = () => {
+              const ctrl = viewer.getController();
+              if (!markedReady && ctrl && !ctrl.isLoading && Array.isArray(ctrl.sheets) && ctrl.sheets.length > 0) {
+                markedReady = true;
+                setViewerReady(true);
+              }
+            };
             unsubRef.current = viewer.subscribe(() => {
               if (mountSeqRef.current !== seq) return;
               const ctrl = viewer.getController();
               if (!ctrl || ctrl.isLoading) return;
+              markXlsxReady();
               if (baseRev === null) {
                 baseRev = ctrl.revision;
               } else {
@@ -312,6 +338,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 });
               }
             });
+            markXlsxReady();
             handleRef.current = {
               kind,
               destroy: () => viewer.destroy(),
@@ -328,7 +355,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               },
               highlightCells: (refs, autoScroll) => {
                 const ctrl = viewer.getController();
-                if (!ctrl) return;
+                if (!ctrl || ctrl.isLoading) return;
                 try {
                   if (refs.length === 0) ctrl.clearHighlightedRanges();
                   else ctrl.highlightRanges(refs, { autoScroll });
@@ -338,17 +365,26 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               },
               focusAnchor: (anc) => {
                 const ctrl = viewer.getController();
-                if (!ctrl || anc.kind !== "cell" || !anc.range) return;
+                if (!ctrl || ctrl.isLoading || anc.kind !== "cell") return;
+                const cleanSheet = normalizeSheetName(anc.sheet);
+                const cleanRange = anc.range ? String(anc.range).trim() : "";
+                if (!cleanSheet && !cleanRange) return;
                 try {
-                  if (anc.sheet && Array.isArray(ctrl.sheets)) {
+                  let targetSheetName = cleanSheet;
+                  if (cleanSheet && Array.isArray(ctrl.sheets)) {
                     const idx = ctrl.sheets.findIndex(
-                      (s) => s.name.toLowerCase() === String(anc.sheet).toLowerCase(),
+                      (s) => s.name.toLowerCase() === cleanSheet.toLowerCase(),
                     );
-                    if (idx >= 0) ctrl.setActiveSheetIndex(idx);
+                    if (idx >= 0) {
+                      targetSheetName = ctrl.sheets[idx]!.name;
+                      ctrl.setActiveSheetIndex(idx);
+                    }
                   }
-                  ctrl.highlightRanges([sheetQualifiedRef(anc.sheet, String(anc.range))], {
-                    autoScroll: true,
-                  });
+                  if (cleanRange) {
+                    ctrl.highlightRanges([sheetQualifiedRef(targetSheetName, cleanRange)], {
+                      autoScroll: true,
+                    });
+                  }
                 } catch {
                   /* ignore */
                 }
@@ -391,6 +427,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 });
               },
             };
+            setViewerReady(true);
           }
           if (mountSeqRef.current === seq) setLoading(false);
         } catch (err) {
@@ -408,20 +445,21 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [artifactId, kind, fileName]);
 
-    // Sync Excel highlighted comment ranges
+    // Sync Excel highlighted comment ranges (do not clear an active cited-cell focus)
     useEffect(() => {
-      if (kind !== "xlsx" || loading) return;
+      if (kind !== "xlsx" || loading || !viewerReady) return;
+      if (focusAnchor?.kind === "cell" && (focusAnchor.range || focusAnchor.sheet)) return;
       const refs = openComments
         .filter((c) => c.anchor?.kind === "cell" && c.anchor.range)
         .map((c) => sheetQualifiedRef(c.anchor.sheet, String(c.anchor.range)));
       handleRef.current?.highlightCells?.(refs, false);
-    }, [kind, loading, openComments]);
+    }, [kind, loading, viewerReady, openComments, focusAnchor]);
 
-    // Jump to focused comment when user clicks a comment in CommentsPanel
+    // Jump to focused comment or cited cell once the underlying viewer has finished loading
     useEffect(() => {
-      if (!focusAnchor || loading) return;
+      if (!focusAnchor || loading || !viewerReady) return;
       handleRef.current?.focusAnchor?.(focusAnchor);
-    }, [focusAnchor, loading]);
+    }, [focusAnchor, loading, viewerReady]);
 
     // Capture DOM text selection inside DOCX/PPTX in read-only mode
     const handleCanvasMouseUp = () => {

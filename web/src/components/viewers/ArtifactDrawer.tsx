@@ -65,6 +65,8 @@ type ArtifactDrawerProps = {
   spaceId: string;
   artifactId: string;
   initialPage?: number | null;
+  initialOrd?: number | null;
+  initialFocusAnchor?: ReviewAnchor | null;
   initialCommentId?: string | null;
   initialReviewId?: string | null;
   /** Words to mark in the extracted text, when a citation opened this file. */
@@ -149,6 +151,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       spaceId,
       artifactId,
       initialPage = null,
+      initialOrd = null,
+      initialFocusAnchor = null,
       initialCommentId = null,
       initialReviewId = null,
       highlight = null,
@@ -328,7 +332,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setBlocks([]);
       setTrackedChanges([]);
       setPendingAnchor(null);
-      setFocusAnchor(null);
+      setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
       setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -336,7 +340,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       });
       if (initialCommentId || initialReviewId) {
         setTab("comments");
-      } else if ((initialPage && initialPage >= 1) || highlight) {
+      } else if (initialFocusAnchor) {
+        setTab("preview");
+      } else if ((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) {
         setTab("extracted");
       } else {
         setTab("preview");
@@ -350,6 +356,24 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           setLoading(false);
 
           const m = effectiveRenderMode(d.artifact);
+          const hasExtracted = d.chunks.length > 0 || Boolean(d.artifact.uploaded_by);
+          if (!initialCommentId && !initialReviewId) {
+            if (initialFocusAnchor) {
+              if (m === "xlsx" || m === "csv" || m === "docx" || m === "pptx") {
+                setFocusAnchor({ ...initialFocusAnchor });
+                setTab("preview");
+              } else if (hasExtracted) {
+                setTab("extracted");
+              } else {
+                setTab("preview");
+              }
+            } else if (((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) && !hasExtracted) {
+              if (m === "pptx" && initialPage && initialPage >= 1) {
+                setFocusAnchor({ kind: "slide", slide: initialPage, ...(highlight ? { quote: highlight } : {}) });
+              }
+              setTab("preview");
+            }
+          }
           // Load reviews in parallel
           void reviewApi
             .listReviews(spaceId, artifactId)
@@ -393,7 +417,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           }
         }
       })();
-    }, [spaceId, artifactId, initialPage, initialCommentId, initialReviewId, highlight]);
+    }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
 
     useEffect(() => {
       const art = detail?.artifact;
@@ -912,6 +936,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   comments={comments}
                   selectedCommentId={selectedCommentId}
                   focusAnchor={focusAnchor}
+                  highlight={highlight}
                   onRequestComment={handleRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
@@ -995,6 +1020,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               artifactId={artifact.artifact_id}
               mode={mode}
               initialPage={initialPage}
+              initialOrd={initialOrd}
               highlight={highlight}
               fallbackChunks={chunks}
               onRequestComment={handleRequestComment}
