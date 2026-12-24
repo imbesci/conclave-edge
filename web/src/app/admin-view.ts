@@ -920,7 +920,7 @@ export class AdminViewComponent {
     if (pc.model_provider === "scripted") {
       return "Scripted (local demo)";
     }
-    return "Environment default (Scripted locally)";
+    return "Environment default";
   });
   protected readonly hasUnsavedPlatformChanges = computed(() => {
     const pc = this.platform();
@@ -1374,12 +1374,36 @@ export class AdminViewComponent {
     }
   }
 
+  private looksLikeBedrockModel(id: string): boolean {
+    const v = id.trim();
+    if (!v) return false;
+    return /^(us|eu|ap|global|anthropic|amazon|meta|mistral|cohere)\.|^arn:aws:bedrock:/i.test(v);
+  }
+
   protected onProviderChange(next: string) {
+    const prevSaved = this.platform();
     this.modelProvider.set(next);
-    // LOW-5 / Pass3-LOW: Clear stale cross-provider model IDs in the form without clearing valid Bedrock ARNs (`arn:.../...`).
+    // Clear inherited cross-provider Bedrock/OpenRouter IDs on provider switch, while preserving
+    // explicitly user-typed invalid model IDs so server validation surfaces a clear error.
     if (next === "openrouter") {
-      if (this.leadModel().trim() && !this.leadModel().includes("/")) this.leadModel.set("");
-      if (this.specModel().trim() && !this.specModel().includes("/")) this.specModel.set("");
+      const lead = this.leadModel().trim();
+      const spec = this.specModel().trim();
+      if (
+        lead &&
+        !lead.includes("/") &&
+        (this.looksLikeBedrockModel(lead) ||
+          (prevSaved && prevSaved.model_provider !== "openrouter" && lead === (prevSaved.lead_model ?? "").trim()))
+      ) {
+        this.leadModel.set("");
+      }
+      if (
+        spec &&
+        !spec.includes("/") &&
+        (this.looksLikeBedrockModel(spec) ||
+          (prevSaved && prevSaved.model_provider !== "openrouter" && spec === (prevSaved.specialist_model ?? "").trim()))
+      ) {
+        this.specModel.set("");
+      }
     } else if (next === "bedrock") {
       const lead = this.leadModel().trim();
       const spec = this.specModel().trim();

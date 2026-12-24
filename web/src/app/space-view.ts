@@ -362,6 +362,7 @@ export class AsideComponent {
   host: {
     style: "display: contents",
     "(window:keydown.escape)": "onEscape($event)",
+    "(window:resize)": "onWindowResize()",
   },
   template: `
     @if (viewSpace(); as s) {
@@ -842,7 +843,7 @@ export class AsideComponent {
         </aside>
       } @else {
         @if (mobileAsideOpen()) {
-          <div class="mobile-scrim" (click)="mobileAsideOpen.set(false)" aria-hidden="true"></div>
+          <div class="mobile-aside-scrim" (click)="mobileAsideOpen.set(false)" aria-hidden="true"></div>
         }
         <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
           [filesLoaded]="filesLoaded()" [memoriesLoaded]="memoriesLoaded()" [peopleLoaded]="peopleLoaded()"
@@ -1726,10 +1727,28 @@ export class SpaceViewComponent {
     }
   }
 
-  protected leave() {
+  protected onWindowResize() {
+    if (this.mobileAsideOpen() && typeof window !== "undefined" && window.innerWidth > 1100) {
+      this.mobileAsideOpen.set(false);
+    }
+  }
+
+  protected async leave() {
+    if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
+    const sp = this.viewSpace();
+    const label = sp?.kind === "division" ? `division space "# ${sp.name}"` : `room "${sp?.name ?? "this room"}"`;
+    if (!window.confirm(`Leave ${label}? You can rejoin later if permitted.`)) {
+      return;
+    }
     const sid = this.spaceId();
-    invalidateSpaceCache(sid);
-    void api.leave(sid).then(() => this.left.emit());
+    this.error.set(undefined);
+    try {
+      await api.leave(sid);
+      invalidateSpaceCache(sid);
+      this.left.emit();
+    } catch (err) {
+      this.error.set((err as Error).message || "Could not leave this space.");
+    }
   }
 
   private applyStreamEvent(ev: StreamEvent) {

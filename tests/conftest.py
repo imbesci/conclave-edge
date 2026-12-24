@@ -152,15 +152,17 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
 
 
 @pytest.fixture(scope="session")
-def stack():
+def stack(tmp_path_factory):
     with psycopg.connect(f"{BASE}/postgres", autocommit=True) as conn:
         conn.execute(f"drop database if exists {DB} with (force)")
         conn.execute(f"create database {DB}")
+    artifact_dir = tmp_path_factory.mktemp("edge-artifacts")
     os.environ.update(
         CONCLAVE_APP_DB_URL=f"{BASE}/{DB}",
         CONCLAVE_SERVICE_AUTH="static",
         CONCLAVE_SERVICE_TOKEN=TOKEN,
         CONCLAVE_BROKER_KEY_FILE=os.path.join(tempfile.mkdtemp(), "broker.pem"),
+        CONCLAVE_ARTIFACT_BASE=f"file://{artifact_dir}",
         CONCLAVE_EDGE_AUTH="dev",
         CONCLAVE_EDGE_DEV_AUTH_OK="1",
         CONCLAVE_LIVE_INTERVAL="0.1",

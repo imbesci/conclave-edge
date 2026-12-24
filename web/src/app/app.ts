@@ -294,6 +294,7 @@ export class NewRoomComponent {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "(window:keydown.escape)": "mobileNavOpen() && mobileNavOpen.set(false)",
+    "(window:resize)": "onWindowResize()",
   },
   imports: [
     AdminViewComponent,
@@ -315,9 +316,13 @@ export class NewRoomComponent {
     } @else if (me(); as me) {
       <div class="app">
         @if (mobileNavOpen()) {
-          <div class="mobile-scrim" (click)="mobileNavOpen.set(false)" aria-hidden="true"></div>
+          <div class="mobile-nav-scrim" (click)="mobileNavOpen.set(false)" aria-hidden="true"></div>
         }
-        <nav class="nav" [class.mobile-open]="mobileNavOpen()" aria-label="Spaces">
+        <nav #navEl class="nav" [class.mobile-open]="mobileNavOpen()"
+          [attr.role]="mobileNavOpen() ? 'dialog' : null"
+          [attr.aria-modal]="mobileNavOpen() ? 'true' : null"
+          tabindex="-1"
+          aria-label="Spaces">
           <div class="brand-row">
             <div class="brand"><span class="logo">Co</span>Conclave</div>
             <div style="display: flex; align-items: center; gap: 4px">
@@ -654,7 +659,9 @@ export class NewRoomComponent {
 export class AppComponent {
   protected readonly theme = inject(ThemeService);
   private readonly spaceView = viewChild(SpaceViewComponent);
+  private readonly navEl = viewChild<ElementRef<HTMLElement>>("navEl");
   private readonly sessionRenameInput = viewChild<ElementRef<HTMLInputElement>>("sessionRenameInput");
+  private lastFocusedBeforeNav: HTMLElement | null = null;
   /** undefined while loading, null when nobody is signed in. */
   protected readonly me = signal<Person | null | undefined>(undefined);
   protected readonly authMode = signal<"dev" | "alb" | "entra">("dev");
@@ -836,6 +843,30 @@ export class AppComponent {
         clearTimeout(this.prefetchTimer);
       });
     });
+    effect(() => {
+      const open = this.mobileNavOpen();
+      if (open) {
+        if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+          this.lastFocusedBeforeNav = document.activeElement;
+        }
+        queueMicrotask(() => {
+          const el = this.navEl()?.nativeElement;
+          if (!el) return;
+          const first = el.querySelector<HTMLElement>("button, input, [tabindex]:not([tabindex='-1'])");
+          (first ?? el).focus({ preventScroll: true });
+        });
+      } else if (this.lastFocusedBeforeNav) {
+        const prev = this.lastFocusedBeforeNav;
+        this.lastFocusedBeforeNav = null;
+        if (prev.isConnected) prev.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  protected onWindowResize() {
+    if (this.mobileNavOpen() && typeof window !== "undefined" && window.innerWidth > 740) {
+      this.mobileNavOpen.set(false);
+    }
   }
 
   protected reloadApp() {

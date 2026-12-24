@@ -224,6 +224,9 @@ export function runState(taskId: () => string | null, live = true) {
                 {{ waiting() ? "Waiting for approval" : (phaseText[phase()] ?? phase()) }}
               </span>
             }
+            @if (m().task_id && (!finished() || phase() === "failed" || phase() === "cancelled" || !steps().length)) {
+              <button class="link-btn" type="button" style="font-size: 11.5px" (click)="openTask.emit(m().task_id!)">Details</button>
+            }
           </div>
           <div class="text">{{ m().body["prompt"] }}</div>
           @if (!finished() && m().task_id) {
@@ -424,7 +427,7 @@ export class TaskCardComponent {
         <button class="ai-act-btn" type="button" (click)="share.emit(m())">
           {{ spaceKind() === "personal" ? "Share to room" : "Share" }}
         </button>
-        @if (hasProvenance()) {
+        @if (hasLineage()) {
           <button class="ai-act-btn" type="button" (click)="openLineage.emit(m().message_id)">
             Lineage
           </button>
@@ -475,6 +478,13 @@ export class AgentCardComponent {
   );
   protected readonly hasProvenance = computed(
     () => this.sources().length > 0 || this.artifacts().length > 0,
+  );
+  protected readonly hasLineage = computed(
+    () =>
+      this.hasProvenance() ||
+      (this.m().label_ids?.length ?? 0) > 0 ||
+      Boolean(this.m().body["released"]) ||
+      Boolean(this.m().body["shared_from"]),
   );
   protected readonly when = computed(() => time(this.m().created_at));
   protected readonly author = computed(() => {

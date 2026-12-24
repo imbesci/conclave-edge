@@ -1289,7 +1289,7 @@
     align-items: center;
     justify-content: center;
     padding: 20px;
-    z-index: 40;
+    z-index: 60;
   }
   .dialog {
     width: 100%;
@@ -1384,6 +1384,8 @@
   .mobile-view-bar,
   .mobile-menu-btn,
   .mobile-scrim,
+  .mobile-nav-scrim,
+  .mobile-aside-scrim,
   .scope-chevron {
     display: none;
   }
@@ -1429,7 +1431,8 @@
       box-shadow: var(--shadow-float);
       border-left: 1px solid var(--line);
     }
-    .mobile-scrim {
+    .mobile-scrim,
+    .mobile-aside-scrim {
       display: block;
       position: fixed;
       inset: 0;
@@ -1494,6 +1497,14 @@
       visibility: hidden;
       pointer-events: none;
       transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1), visibility 190ms;
+    }
+    .mobile-nav-scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 46;
+      background: rgba(9, 9, 11, 0.45);
+      backdrop-filter: blur(2px);
     }
     .nav.mobile-open {
       transform: translateX(0);
@@ -1620,7 +1631,9 @@
       min-height: 42px;
     }
     conclave-skills-view .head {
-      padding: 8px 10px;
+      flex: none;
+      min-height: 0;
+      padding: 10px 12px;
       flex-wrap: wrap;
     }
     .head h1 {
@@ -1679,6 +1692,16 @@
     .ai-turn .chips,
     .ai-actions {
       padding-left: 0;
+    }
+    .ai-act-btn {
+      min-height: 32px;
+      padding: 4px 9px;
+    }
+    .turn-status-row .link-btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 2px 6px;
     }
     .card {
       padding: 9px 10px;

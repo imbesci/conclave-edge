@@ -218,6 +218,7 @@ export type Message = {
   author: string;
   kind: "chat" | "agent" | "event" | "task" | "approval";
   body: Record<string, any>;
+  label_ids?: number[];
   task_id: string | null;
   thread_root_id?: string | null;
   reply_count?: number;

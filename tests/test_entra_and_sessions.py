@@ -796,3 +796,223 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
             except subprocess.TimeoutExpired:
                 proc.kill()
             shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_mobile_overlay_zindex_skills_head_and_lineage_button(client, stack):
+    """Pass 1 Opus 5.6 UI regressions at real phone viewport (390x844):
+    - HIGH-4: `.overlay` (Lineage / Diff / Re-auth) stacks ABOVE `.drawer.artifact-drawer` (z-index 60 > 52).
+    - MEDIUM-3: `conclave-skills-view .head` does not collapse to 42px or overlap the search/filter bar.
+    - MEDIUM-4: `Lineage` button renders on restricted/released assistant turns with zero sources/artifacts.
+    - LOW: Mobile `.ai-act-btn` touch targets >= 30px and resizing > 740px auto-closes mobile nav & scrim."""
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, sess, pol = stack["core"], stack["session"], stack["policy"]
+    lbl_falcon = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["deal-falcon"], "any_of": []}).json()["label_id"]
+    # Seed a personal room for ana with: (a) a restricted no-source agent answer, (b) an artifact to open in drawer.
+    sp = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "personal", "name": "Mobile Audit Room", "created_by": "ana", "members": ["ana"]},
+    ).json()
+    sid = sp["space_id"]
+    core.post(
+        f"{sess}/v1/spaces/{sid}/messages",
+        json={
+            "author": "agent:lead",
+            "kind": "agent",
+            "label_ids": [lbl_falcon],
+            "body": {"text": "RESTRICTED-FOLLOWUP-NO-SOURCES", "released": True, "no_reshare": True},
+        },
+    ).raise_for_status()
+    art_res = client.post(
+        f"/api/spaces/{sid}/files",
+        headers={"X-Conclave-User": "ana"},
+        files={"file": ("mobile-audit.md", b"# Mobile Audit\nTesting overlay stacking.", "text/markdown")},
+    )
+    assert art_res.status_code == 201, art_res.text
+
+    edge_srv = Served(edge_app, "edge-mobile-audit")
+    import socket
+
+    with socket.socket() as s_port:
+        s_port.bind(("127.0.0.1", 0))
+        cdp_port = s_port.getsockname()[1]
+    user_dir = tempfile.mkdtemp(prefix="conclave-mobile-chrome-")
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=390,844",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        import websockets.sync.client as ws_sync
+
+        def _cdp(method: str, params: dict | None = None):
+            with ws_sync.connect(ws_url, open_timeout=5, close_timeout=2) as conn:
+                conn.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
+                while True:
+                    msg = json.loads(conn.recv(timeout=10))
+                    if msg.get("id") == 1:
+                        return msg.get("result")
+
+        _cdp("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
+        _cdp("Page.navigate", {"url": f"{edge_srv.url}/"})
+
+        # Sign in as ana in local dev mode
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'ana')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()",
+        )
+        # Open the Mobile Audit Room via mobile Spaces menu
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('.mobile-menu-btn'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "document.querySelector('.mobile-menu-btn')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Mobile Audit Room'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Mobile Audit Room'))?.click()",
+        )
+        for _ in range(40):
+            if "RESTRICTED-FOLLOWUP-NO-SOURCES" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+
+        # MEDIUM-4 & LOW touch targets: Lineage button is visible on the restricted no-source message & >= 30px tall!
+        btn_check = _cdp_eval(
+            ws_url,
+            """(() => {
+              const btns = Array.from(document.querySelectorAll('button.ai-act-btn'));
+              const lin = btns.find(b => b.textContent.trim() === 'Lineage');
+              return {
+                hasLineage: Boolean(lin),
+                minHeight: btns.length ? Math.min(...btns.map(b => b.getBoundingClientRect().height)) : 0,
+              };
+            })()""",
+        )
+        assert btn_check["hasLineage"] is True, f"MEDIUM-4 failed: Lineage button missing on restricted/released turn: {btn_check}"
+        assert btn_check["minHeight"] >= 30, f"LOW touch target height too small: {btn_check}"
+
+        # HIGH-4: Open Artifact Drawer from Room Details, then click Lineage inside the Artifact Drawer!
+        _cdp_eval(ws_url, "document.querySelector('.aside-toggle-btn')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-aside button')).some(b => b.textContent.includes('mobile-audit.md'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-aside button')).find(b => b.textContent.includes('mobile-audit.md'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.drawer.artifact-drawer button')).some(b => b.textContent.trim() === 'Lineage')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.drawer.artifact-drawer button')).find(b => b.textContent.trim() === 'Lineage')?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('.overlay .dialog'))"):
+                break
+            time.sleep(0.15)
+        stack_check = _cdp_eval(
+            ws_url,
+            """(() => {
+              const ov = document.querySelector('.overlay');
+              const dlg = document.querySelector('.overlay .dialog');
+              const dr = document.querySelector('.drawer.artifact-drawer');
+              const r = dlg.getBoundingClientRect();
+              const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return {
+                ovZ: Number(getComputedStyle(ov).zIndex),
+                drZ: Number(getComputedStyle(dr).zIndex),
+                topInsideOverlay: Boolean(topEl && ov.contains(topEl)),
+              };
+            })()""",
+        )
+        assert stack_check["ovZ"] > stack_check["drZ"], f"HIGH-4 z-index regression: {stack_check}"
+        assert stack_check["topInsideOverlay"] is True, f"HIGH-4 dialog covered by drawer: {stack_check}"
+
+        # Close Lineage + Artifact Drawer, then check MEDIUM-3 (Skills header does not overlap filter bar at 390x844)
+        _cdp_eval(ws_url, "document.querySelector('.overlay')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('.drawer.artifact-drawer button[aria-label=\"Close artifact drawer\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('.mobile-menu-btn')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('nav.nav.mobile-open'))"):
+                break
+            time.sleep(0.1)
+        # LOW: Verify nav dialog role & rotation from 390x844 -> 844x390 clears scrim and mobile-open!
+        nav_role = _cdp_eval(ws_url, "document.querySelector('nav.nav')?.getAttribute('role')")
+        assert nav_role == "dialog"
+        _cdp("Emulation.setDeviceMetricsOverride", {"width": 844, "height": 390, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.25)
+        scrim_after_rot = _cdp_eval(ws_url, "Boolean(document.querySelector('.mobile-nav-scrim'))")
+        assert scrim_after_rot is False, "LOW regression: mobile-nav-scrim remained after rotating > 740px"
+
+        # Back to 390x844 and open Skills view
+        _cdp("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": True})
+        time.sleep(0.15)
+        _cdp_eval(ws_url, "document.querySelector('.mobile-menu-btn')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Skills'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Skills'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-skills-view .head') && document.querySelector('conclave-skills-view input[aria-label=\"Search skills\"]'))"):
+                break
+            time.sleep(0.15)
+        skills_geom = _cdp_eval(
+            ws_url,
+            """(() => {
+              const h = document.querySelector('conclave-skills-view .head').getBoundingClientRect();
+              const inp = document.querySelector('conclave-skills-view input[aria-label="Search skills"]').getBoundingClientRect();
+              return { headHeight: h.height, headBottom: h.bottom, inputTop: inp.top };
+            })()""",
+        )
+        assert skills_geom["headBottom"] <= skills_geom["inputTop"] + 1, f"MEDIUM-3 Skills header overlaps filters: {skills_geom}"
+    finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
