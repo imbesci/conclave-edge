@@ -464,7 +464,7 @@ export function SpaceAside({
                       <strong className="truncate" style={{ fontSize: 12.5 }}>
                         {sc.title || sc.name}
                       </strong>
-                      {sc.version ? <Badge variant="outline">v{sc.version}</Badge> : null}
+                      {sc.version ? <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${sc.version}`}</Badge> : null}
                     </div>
                     {hl.length > 0 && (
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>

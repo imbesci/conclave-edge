@@ -61,6 +61,11 @@
   flex: 1;
   min-width: 0;
 }
+@media (min-width: 720px) {
+  .grids-search-row.at-end {
+    justify-content: flex-end;
+  }
+}
 
 .grids-input-wrap {
   position: relative;

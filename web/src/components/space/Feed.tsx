@@ -66,7 +66,9 @@ import {
   dateTime,
   formatApprovalAction,
   formatBytes,
+  findCitation,
   groupCitations,
+  type GroupedCitation,
   humanToolName,
   nameOf,
   time,
@@ -82,7 +84,7 @@ import { ResetPythonButton } from "./ResetPythonButton";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
-import { Markdown } from "../viewers/Markdown";
+import { Markdown, type SourceRef } from "../viewers/Markdown";
 
 function CategoryIcon({ tool, size = 12 }: { tool?: string | null; size?: number }) {
   const cat = toolCategory(tool);
@@ -909,6 +911,21 @@ export function AgentCard({
     () => groupCitations(sources, files),
     [sources, files],
   );
+  const openCitation = (g: GroupedCitation) =>
+    onInspectCitation?.({
+      source: g.items[0]!,
+      allSources: g.items,
+      label: g.label,
+      artifactId: g.artifactId,
+      messageId: message.message_id,
+      taskId: message.task_id,
+    });
+  const sourceRef = (id: string): SourceRef | null => {
+    if (!onInspectCitation) return null;
+    const i = findCitation(groupedCitations, id);
+    const g = groupedCitations[i];
+    return g ? { n: i + 1, label: g.label, open: () => openCitation(g) } : null;
+  };
 
   const inlineCharts = useMemo(() => {
     const out: { id: string; spec: ChartSpec }[] = [];
@@ -1011,7 +1028,7 @@ export function AgentCard({
       )}
 
       <div className="ai-body">
-        <Markdown content={text} />
+        <Markdown content={text} refs={sourceRef} />
       </div>
 
       {/* Inline charts */}
@@ -1084,24 +1101,15 @@ export function AgentCard({
           <span className="lbl" style={{ marginRight: 4 }}>
             Sources:
           </span>
-          {groupedCitations.map((g) => (
+          {groupedCitations.map((g, i) => (
             <button
               key={g.key}
               type="button"
               className="chip"
               title={`${g.label} — click to verify source against your live entitlements`}
-              onClick={() =>
-                onInspectCitation({
-                  source: g.items[0]!,
-                  allSources: g.items,
-                  label: g.label,
-                  artifactId: g.artifactId,
-                  messageId: message.message_id,
-                  taskId: message.task_id,
-                })
-              }
+              onClick={() => openCitation(g)}
             >
-              <FileSearch size={11} />
+              <span className="md-ref" aria-hidden="true">{i + 1}</span>
               <span>{g.label}</span>
               <span className="lbl">{g.badge}</span>
             </button>

@@ -59,14 +59,19 @@ const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
 const NO_MARKS: QuoteMark[] = [];
 
+/** The source an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
+export type SourceRef = { n: number; label: string; open: () => void };
+
 export function Markdown({
   content,
   streaming = false,
   marks = NO_MARKS,
+  refs,
 }: {
   content: string;
   streaming?: boolean;
   marks?: QuoteMark[];
+  refs?: (id: string) => SourceRef | null;
 }) {
   const ranges = useClaimRanges(content);
   return (
@@ -110,13 +115,22 @@ export function Markdown({
           mark: ({ children, node, ...rest }) =>
             node?.properties.dataClaim ? <ClaimMark n={Number(node.properties.dataClaim)}>{children}</ClaimMark> : <mark {...rest}>{children}</mark>,
           pre: ({ children }) => <>{children}</>,
-          code: ({ className, children }) => {
+          code: ({ className, children, node }) => {
             const match = /language-([^\s]+)/.exec(className || "");
-            const raw = String(children ?? "").replace(/\n$/, "");
-            const isBlock = Boolean(match) || raw.includes("\n");
+            const text = hastText(node);
+            const isBlock = Boolean(match) || text.includes("\n"); // a fenced block always ends in a line break
+            const ref = isBlock ? null : refs?.(text.trim());
+            if (ref) {
+              return (
+                <button type="button" className="md-ref" title={ref.label} aria-label={`Source ${ref.n}: ${ref.label}`} onClick={ref.open}>
+                  {ref.n}
+                </button>
+              );
+            }
             if (!isBlock) {
               return <code className="md-inline-code">{children}</code>;
             }
+            const raw = text.replace(/\n$/, "");
             return <CodeBlock lang={match?.[1] ?? ""} code={raw} />;
           },
         }}

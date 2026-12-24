@@ -199,6 +199,8 @@ export function groupCitations(
       const f = fileById.get(baseRef);
       label = f?.title || f?.name || src.title?.trim() || baseRef;
       artifactId = baseRef;
+    } else if (src.server === "sandbox" && /^cell-/.test(baseRef)) {
+      label = "Python step";
     }
     groups.set(key, {
       key,
@@ -214,6 +216,14 @@ export function groupCitations(
     ...g,
     badge: g.items.length > 1 ? `${g.items.length} sections` : g.badge,
   }));
+}
+
+/** Where the source an answer names by id, such as `art_1#0` or `art_1`, stands in the list; -1 when it isn't there. */
+export function findCitation(groups: GroupedCitation[], id: string): number {
+  const exact = groups.findIndex((g) => g.baseRef === id || g.items.some((s) => s.object_ref === id));
+  if (exact >= 0 || !id.includes("#")) return exact;
+  const base = id.split("#")[0];
+  return groups.findIndex((g) => g.baseRef === base);
 }
 
 export function time(iso: string): string {

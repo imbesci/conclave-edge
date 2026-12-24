@@ -197,8 +197,8 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
             <h2 className="sc-panel-title" style={{ fontSize: 15 }}>
               Saved calculators ({filtered.length})
             </h2>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
-              <div style={{ position: "relative", width: "min(230px, 100%)", maxWidth: "100%" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 1 440px", minWidth: 0 }}>
+              <div style={{ position: "relative", flex: "1 1 160px", minWidth: 0 }}>
                 <Search
                   size={13}
                   style={{
@@ -221,7 +221,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
               <select
                 aria-label="Filter by room"
                 className="sc-select"
-                style={{ width: "auto", maxWidth: "min(220px, 100%)", minWidth: 0, height: 32, fontSize: 12.5 }}
+                style={{ flex: "0 1 200px", minWidth: 0, height: 32, fontSize: 12.5 }}
                 value={spaceFilter}
                 onChange={(e) => setSpaceFilter(e.target.value)}
               >

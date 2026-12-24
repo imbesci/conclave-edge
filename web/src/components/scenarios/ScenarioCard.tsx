@@ -45,7 +45,7 @@ export function ScenarioChatCard({
               <strong style={{ fontSize: 14, overflowWrap: "anywhere" }}>
                 {artifact.title || artifact.name}
               </strong>
-              {artifact.version ? <Badge variant="outline">v{artifact.version}</Badge> : null}
+              {artifact.version ? <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge> : null}
             </div>
             {description && (
               <div className="lbl" style={{ marginTop: 2, lineHeight: 1.4 }}>

@@ -322,7 +322,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
             </div>
 
             {tab === "grids" && (
-              <div className="grids-search-row" style={{ justifyContent: "flex-end" }}>
+              <div className="grids-search-row at-end">
                 <div className="grids-input-wrap">
                   <Search size={13} />
                   <input
