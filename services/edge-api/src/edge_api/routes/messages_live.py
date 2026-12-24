@@ -8,10 +8,11 @@ import logging
 import os
 import time
 import uuid
+from typing import Annotated, Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from ..auth import auth, current_user, ws_user
@@ -30,6 +31,30 @@ async def messages(
     if thread_root_id:
         params["thread_root_id"] = thread_root_id
     return await svc.core("GET", f"/v1/spaces/{space_id}/messages", params=params)
+
+
+@router.get("/api/spaces/{space_id}/messages/page")
+async def page_messages(
+    space_id: str,
+    before: Annotated[str | None, Query(max_length=200)] = None,
+    after: Annotated[str | None, Query(max_length=200)] = None,
+    around: Annotated[str | None, Query(max_length=120)] = None,
+    thread_root_id: Annotated[str | None, Query(max_length=120)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    user: str = Depends(current_user),
+) -> dict:
+    """Cursor-paged room or thread history (before, after, or around a target message)."""
+    await _space_for(space_id, user)
+    params: dict[str, Any] = {"viewer": user, "limit": limit}
+    if before is not None:
+        params["before"] = before
+    if after is not None:
+        params["after"] = after
+    if around is not None:
+        params["around"] = around
+    if thread_root_id is not None:
+        params["thread_root_id"] = thread_root_id
+    return await svc.core("GET", f"/v1/spaces/{space_id}/messages/page", params=params)
 
 
 class Post(BaseModel):
