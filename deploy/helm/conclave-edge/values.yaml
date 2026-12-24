@@ -68,5 +68,25 @@ bridgeWebhook:
     certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
     albSubnetCidr: 10.0.0.0/16
 
+# Optional Slack & Microsoft Teams chat adapter. Off until enabled with credentials; uses its own
+# ServiceAccount (conclave-chat-adapter) which core confines strictly to /v1/chat/*.
+chatAdapter:
+  enabled: false
+  replicas: 1
+  resources: { requests: { cpu: 100m, memory: 192Mi }, limits: { memory: 384Mi } }
+  slack:
+    # Optional K8s Secret with keys "botToken" and "signingSecret".
+    secretName: ""
+  teams:
+    # Optional K8s Secret with keys "appId" and "appPassword" (and optional "tenantId").
+    secretName: ""
+    botName: Conclave
+  ingress:
+    enabled: false
+    scheme: internet-facing
+    host: chat.conclave.example.com
+    certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
+    albSubnetCidr: 10.0.0.0/16
+
 replicas: 2
 resources: { requests: { cpu: 200m, memory: 256Mi }, limits: { memory: 512Mi } }

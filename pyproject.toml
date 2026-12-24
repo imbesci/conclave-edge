@@ -13,6 +13,7 @@ members = ["services/*"]
 
 [tool.uv.sources]
 edge-api = { workspace = true }
+chat-adapter = { workspace = true }
 # Only for the integration tests, which boot a real core.
 session-svc = { path = "../conclave-core/services/session-svc", editable = true }
 policy-svc = { path = "../conclave-core/services/policy-svc", editable = true }

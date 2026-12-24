@@ -13,7 +13,7 @@ ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY services services
-RUN uv sync --frozen --no-default-groups --package edge-api --no-editable
+RUN uv sync --frozen --no-default-groups --all-packages --no-editable
 
 FROM python:3.13-slim
 RUN useradd --uid 10001 --create-home conclave
