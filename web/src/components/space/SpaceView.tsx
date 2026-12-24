@@ -33,6 +33,7 @@ import { toast } from "sonner";
 
 import {
   api,
+  ApiError,
   getCachedSpace,
   getCacheEpoch,
   live,
@@ -479,6 +480,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
     const [liveReviewTick, setLiveReviewTick] = useState(0);
     const [liveMessageTick, setLiveMessageTick] = useState(0);
+    const spaceEpochRef = useRef<number | null>(null);
+    useEffect(() => {
+      spaceEpochRef.current = space?.current_epoch ?? null;
+    }, [space?.current_epoch]);
     // Optimistic per-thread read timestamps on top of core's persisted `m.thread_read_at`.
     const [threadSeen, setThreadSeen] = useState<Record<string, string>>({});
     const threadMarkedRef = useRef<Record<string, string>>({});
@@ -896,6 +901,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setTyping([]);
       setStreams({});
       setLoadingSpace(!cached?.space);
+      spaceEpochRef.current = cached?.space?.current_epoch ?? null;
       setLoadError(undefined);
       const urlParams = new URLSearchParams(window.location.search);
       setActiveArtifact(
@@ -1039,6 +1045,33 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.event === "comment" || u.event === "review") {
           setLiveReviewTick((n) => n + 1);
+        }
+        const epochChanged =
+          (u.space_event?.kind === "epoch" &&
+            u.space_event.epoch !== spaceEpochRef.current) ||
+          Boolean(
+            u.messages?.some(
+              (m) =>
+                m.kind === "event" &&
+                spaceEpochRef.current !== null &&
+                m.epoch > spaceEpochRef.current,
+            ),
+          );
+        if (epochChanged) {
+          void api
+            .space(spaceId)
+            .then((sp) => {
+              if (lastSpaceIdRef.current !== spaceId) return;
+              setSpace(sp);
+              setCachedSpace(spaceId, { space: sp }, ep);
+            })
+            .catch((err) => {
+              if (lastSpaceIdRef.current !== spaceId) return;
+              if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+                callbacksRef.current.onSpaceMissing?.();
+              }
+            });
+          callbacksRef.current.onRefreshSpaces();
         }
       });
 
@@ -2340,6 +2373,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             me={me}
             spaceKind={space?.kind}
+            spaceEpoch={space?.current_epoch}
             rootMessage={liveThreadRoot}
             focusMessageId={focusThreadReplyId}
             replyCountHint={liveThreadRoot.reply_count ?? 0}

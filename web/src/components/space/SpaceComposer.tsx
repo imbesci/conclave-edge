@@ -170,6 +170,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
     const [attachmentNotice, setAttachmentNotice] = useState("");
+    const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+    const prevFilesIdsRef = useRef<Set<string>>(new Set());
 
     // Slash skill parameter form
     const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
@@ -210,8 +212,23 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSuggest(null);
       setStagedArtifacts([]);
       setAttachmentNotice("");
+      setHiddenFrom([]);
+      prevFilesIdsRef.current = new Set();
       setCheckAnswer(false);
     }, [space?.space_id]);
+
+    // If a staged room file is removed from the room's files list, detach it automatically.
+    useEffect(() => {
+      const cur = new Set(files.map((f) => f.artifact_id));
+      const prev = prevFilesIdsRef.current;
+      if (prev.size > 0) {
+        const removed = new Set([...prev].filter((id) => !cur.has(id)));
+        if (removed.size > 0) {
+          setStagedArtifacts((list) => list.filter((a) => !removed.has(a.artifact_id)));
+        }
+      }
+      prevFilesIdsRef.current = cur;
+    }, [files]);
 
     // Load remembered or default audience whenever room or member count resolves
     useEffect(() => {
@@ -353,12 +370,17 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSuggestIdx(0);
     };
 
+    const hiddenIds = useMemo(
+      () => new Set(hiddenFrom.map((p) => p.principal_id)),
+      [hiddenFrom],
+    );
+
     const suggestItems: SuggestItem[] = useMemo(() => {
       if (!suggest) return [];
       const q = suggest.query;
       if (suggest.kind === "mention") {
         const peopleItems: SuggestItem[] = (space?.people ?? [])
-          .filter((p: Person) => p.principal_id !== me)
+          .filter((p: Person) => p.principal_id !== me && !hiddenIds.has(p.principal_id))
           .map((p: Person) => ({
             kind: "mention" as const,
             key: `person:${p.principal_id}`,
@@ -412,7 +434,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           insert: "",
           artifact: f,
         }));
-    }, [suggest, space?.people, me, skills, files, audience]);
+    }, [suggest, space?.people, me, hiddenIds, skills, files, audience]);
 
     const applySuggest = (item: SuggestItem) => {
       if (!suggest) return;
@@ -473,10 +495,19 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       () => stagedArtifacts.map((a) => a.artifact_id).join(","),
       [stagedArtifacts],
     );
+    const peopleKey = useMemo(
+      () => (space?.people ?? []).map((p) => `${p.principal_id}:${p.display_name}`).join(","),
+      [space?.people],
+    );
+    const filesKey = useMemo(
+      () => files.map((f) => f.artifact_id).join(","),
+      [files],
+    );
 
     useEffect(() => {
       if (!space?.space_id || space.kind !== "private" || !stagedArtifactIdsKey) {
         setAttachmentNotice("");
+        setHiddenFrom([]);
         return;
       }
       let cancelled = false;
@@ -489,15 +520,28 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           artifact_ids: ids,
         })
         .then((res) => {
-          if (!cancelled) setAttachmentNotice(res.attachment_notice || "");
+          if (cancelled) return;
+          setAttachmentNotice(res.attachment_notice || "");
+          setHiddenFrom(res.hidden_from ?? []);
         })
         .catch(() => {
-          if (!cancelled) setAttachmentNotice("");
+          if (cancelled) return;
+          setAttachmentNotice("");
+          setHiddenFrom([]);
         });
       return () => {
         cancelled = true;
       };
-    }, [space?.space_id, space?.kind, stagedArtifactIdsKey, willAskAgent, effectiveRole]);
+    }, [
+      space?.space_id,
+      space?.kind,
+      space?.current_epoch,
+      peopleKey,
+      filesKey,
+      stagedArtifactIdsKey,
+      willAskAgent,
+      effectiveRole,
+    ]);
 
     const submitMessage = async () => {
       const trimmed = draft.trim();
