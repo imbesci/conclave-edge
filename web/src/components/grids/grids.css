@@ -1036,3 +1036,45 @@
     max-width: 210px;
   }
 }
+
+.room-file-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-file-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.room-file-picker-search {
+  position: relative;
+  display: block;
+}
+
+.room-file-picker-search svg {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted-text);
+  pointer-events: none;
+}
+
+.room-file-picker-search .grids-input {
+  width: 100%;
+  padding-left: 28px;
+}
+
+.room-file-picker-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}

@@ -37,14 +37,14 @@ import {
   type GridQuestion,
   type GridRow,
   type QuestionSet,
-  type RoomFileItem,
 } from "@/lib/grids";
-import { cn, formatBytes } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { BulkUploader } from "./BulkUploader";
 import { CellInspector } from "./CellInspector";
 import { emptyQuestion, SingleQuestionForm } from "./QuestionEditor";
+import { RoomFilePicker } from "./RoomFilePicker";
 import "./grids.css";
 
 const ROW_HEIGHT = 48;
@@ -167,7 +167,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
 
   // Modals
   const [addFilesOpen, setAddFilesOpen] = useState(false);
-  const [roomFiles, setRoomFiles] = useState<RoomFileItem[]>([]);
+  const [filesReload, setFilesReload] = useState(0);
   const [pickedArtifacts, setPickedArtifacts] = useState<string[]>([]);
   const [addingFiles, setAddingFiles] = useState(false);
 
@@ -533,16 +533,10 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
     }
   };
 
-  const openAddFiles = async () => {
+  const openAddFiles = () => {
     if (!grid) return;
     setPickedArtifacts([]);
     setAddFilesOpen(true);
-    try {
-      const res = await gridsApi.listRoomFiles(grid.space_id, { usable: true, limit: 200 });
-      setRoomFiles(res.files);
-    } catch {
-      /* ignore */
-    }
   };
 
   const handleConfirmAddFiles = async () => {
@@ -1646,46 +1640,18 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
                 spaceId={grid.space_id}
                 onArtifactsAdded={(ids) => {
                   setPickedArtifacts((prev) => [...new Set([...prev, ...ids])]);
-                  void gridsApi
-                    .listRoomFiles(grid.space_id, { usable: true, limit: 200 })
-                    .then((r) => setRoomFiles(r.files))
-                    .catch(() => undefined);
+                  setFilesReload((n) => n + 1);
                 }}
               />
-              <div style={{ fontSize: 13, fontWeight: 600 }}>
-                Room files not yet in this grid ({pickedArtifacts.length} selected)
-              </div>
-              <div className="bulk-queue" style={{ maxHeight: 220 }}>
-                {roomFiles
-                  .filter((f) => !existingArtifactIds.has(f.artifact_id))
-                  .map((f) => {
-                    const checked = pickedArtifacts.includes(f.artifact_id);
-                    return (
-                      <label key={f.artifact_id} className="bulk-queue-row" style={{ cursor: "pointer" }}>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setPickedArtifacts((prev) =>
-                                checked ? prev.filter((x) => x !== f.artifact_id) : [...prev, f.artifact_id],
-                              )
-                            }
-                          />
-                          <span className="bulk-queue-name" title={f.name}>
-                            {f.name}
-                          </span>
-                        </span>
-                        <span className="lbl">{formatBytes(f.size_bytes)}</span>
-                      </label>
-                    );
-                  })}
-                {roomFiles.every((f) => existingArtifactIds.has(f.artifact_id)) && (
-                  <div className="lbl" style={{ padding: 10 }}>
-                    Every usable file in {grid.space_name} is already in this grid. Upload more above.
-                  </div>
-                )}
-              </div>
+              <RoomFilePicker
+                spaceId={grid.space_id}
+                heading="Room files not yet in this grid"
+                selected={pickedArtifacts}
+                onChange={setPickedArtifacts}
+                exclude={existingArtifactIds}
+                emptyText={`Every usable file in ${grid.space_name} is already in this grid. Upload more above.`}
+                reloadKey={filesReload}
+              />
             </div>
             <div className="grids-modal-foot">
               <span className="lbl">

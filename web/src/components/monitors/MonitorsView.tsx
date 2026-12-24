@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import type { FeatureViewProps } from "@/lib/features";
 import {
   changeSourceLabel,
@@ -837,13 +838,13 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
 
   // Quick-start bar & modal
   const [quickText, setQuickText] = useState("");
-  const [quickSpace, setQuickSpace] = useState(() => memberSpaces[0]?.space_id ?? "");
+  const [quickSpace, setQuickSpace] = useState(() => pickDefaultSpace(memberSpaces));
   const [modalOpen, setModalOpen] = useState(false);
   const [modalAutoDraft, setModalAutoDraft] = useState(false);
   const [modalRequest, setModalRequest] = useState("");
 
   useEffect(() => {
-    if (!quickSpace && memberSpaces[0]) setQuickSpace(memberSpaces[0].space_id);
+    if (!quickSpace && memberSpaces[0]) setQuickSpace(pickDefaultSpace(memberSpaces));
   }, [memberSpaces, quickSpace]);
 
   const load = useCallback(async (silent = false) => {

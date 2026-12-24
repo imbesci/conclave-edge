@@ -712,24 +712,36 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setCachedSpace(sid, { space: sp }, ep);
 
           if (newerCursorRef.current === null) {
-            setMessages((prev) => {
-              let accepted = latest.messages;
-              if (prev.length > 0 && olderCursorRef.current !== null) {
-                const existingIds = new Set(prev.map((m) => m.message_id));
-                const oldestLoaded = prev[0]!;
-                accepted = latest.messages.filter(
-                  (m) => existingIds.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+            const cur = messagesRef.current;
+            const existingIds = new Set(cur.map((m) => m.message_id));
+            const touchesLoaded =
+              cur.length > 0 && latest.messages.some((m) => existingIds.has(m.message_id));
+            const shouldResetToLatest =
+              cur.length === 0 || (latest.messages.length > 0 && !touchesLoaded);
+            if (shouldResetToLatest) {
+              setMessages(latest.messages);
+              setOlderCursor(latest.older);
+              olderCursorRef.current = latest.older;
+              setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
+            } else {
+              setMessages((prev) => {
+                let accepted = latest.messages;
+                if (prev.length > 0 && olderCursorRef.current !== null) {
+                  const prevIds = new Set(prev.map((m) => m.message_id));
+                  const oldestLoaded = prev[0]!;
+                  accepted = latest.messages.filter(
+                    (m) => prevIds.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+                  );
+                }
+                const merged = mergeIncrementalMessages(prev, accepted);
+                setCachedSpace(
+                  sid,
+                  { messages: merged.slice(-60), olderCursor: olderCursorRef.current ?? latest.older },
+                  ep,
                 );
-              }
-              const merged = mergeIncrementalMessages(prev, accepted);
-              if (prev.length === 0) setOlderCursor(latest.older);
-              setCachedSpace(
-                sid,
-                { messages: merged.slice(-60), olderCursor: olderCursorRef.current ?? latest.older },
-                ep,
-              );
-              return merged;
-            });
+                return merged;
+              });
+            }
           } else {
             // Viewing older history: only refresh existing rows (e.g., reply counts) without creating a gap
             setMessages((prev) => {
@@ -939,6 +951,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
       void loadSpaceInitial(spaceId, initialFocus);
 
+      let reconnectSyncing = false;
+      let skippedReconnectSnap = false;
+      let sawLiveDuringReconnect = false;
+
       const handle = live(spaceId, (u: LiveUpdate) => {
         if (lastSpaceIdRef.current !== spaceId) return;
         const ep = getCacheEpoch();
@@ -983,12 +999,27 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.reconnected) {
-          void refreshSpaceData(spaceId);
+          reconnectSyncing = true;
+          skippedReconnectSnap = false;
+          sawLiveDuringReconnect = false;
+          void refreshSpaceData(spaceId).finally(() => {
+            reconnectSyncing = false;
+            if (sawLiveDuringReconnect && lastSpaceIdRef.current === spaceId) {
+              sawLiveDuringReconnect = false;
+              void refreshSpaceData(spaceId);
+            }
+          });
           return;
         }
         if (u.messages && u.messages.length > 0) {
           setLiveMessageTick((n) => n + 1);
-          if (newerCursorRef.current !== null) {
+          if (reconnectSyncing) {
+            if (!skippedReconnectSnap) {
+              skippedReconnectSnap = true;
+            } else {
+              sawLiveDuringReconnect = true;
+            }
+          } else if (newerCursorRef.current !== null) {
             // Viewing older history: update matching rows in place, and notify about newer messages
             setMessages((prev) => {
               const byId = new Set(prev.map((m) => m.message_id));
@@ -1007,24 +1038,32 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 : prev;
             });
           } else {
-            setMessages((prev) => {
-              let accepted = u.messages!;
-              if (prev.length > 0 && olderCursorRef.current !== null) {
-                const byId = new Set(prev.map((m) => m.message_id));
-                const oldestLoaded = prev[0]!;
-                accepted = u.messages!.filter(
-                  (m) => byId.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+            const cur = messagesRef.current;
+            const curIds = new Set(cur.map((m) => m.message_id));
+            const touchesLoaded = cur.length > 0 && u.messages.some((m) => curIds.has(m.message_id));
+            if (cur.length > 0 && u.messages.length >= 60 && !touchesLoaded) {
+              // Full disjoint batch arrived without overlap — reload paged latest to avoid a silent gap
+              void refreshSpaceData(spaceId);
+            } else {
+              setMessages((prev) => {
+                let accepted = u.messages!;
+                if (prev.length > 0 && olderCursorRef.current !== null) {
+                  const byId = new Set(prev.map((m) => m.message_id));
+                  const oldestLoaded = prev[0]!;
+                  accepted = u.messages!.filter(
+                    (m) => byId.has(m.message_id) || compareMessages(m, oldestLoaded) >= 0,
+                  );
+                }
+                const merged = mergeIncrementalMessages(prev, accepted);
+                setCachedSpace(
+                  spaceId,
+                  { messages: merged.slice(-60), olderCursor: olderCursorRef.current },
+                  ep,
                 );
-              }
-              const merged = mergeIncrementalMessages(prev, accepted);
-              setCachedSpace(
-                spaceId,
-                { messages: merged.slice(-60), olderCursor: olderCursorRef.current },
-                ep,
-              );
-              return merged;
-            });
-            scrollToBottom();
+                return merged;
+              });
+              scrollToBottom();
+            }
           }
           // Clear any finished stream drafts whose agent answer just landed
           const answeredTaskIds = new Set(

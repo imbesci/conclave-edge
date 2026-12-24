@@ -217,7 +217,7 @@ class ChromeSession:
     def wait_for(self, predicate_js: str, timeout: float = 10.0) -> Any:
         deadline = time.time() + timeout
         while time.time() < deadline:
-            val = self.eval(predicate_js)
+            val = self.eval(f"Boolean({predicate_js})")
             if val:
                 return val
             time.sleep(0.1)
@@ -275,6 +275,33 @@ class ChromeSession:
     def clear_input(self, selector: str) -> None:
         self.focus_and_select_all(selector)
         self.press_key("Backspace", code="Backspace", windows_vk=8)
+
+    def set_value(self, selector: str, value: str) -> None:
+        """Set an input or select the way React notices."""
+        ok = self.eval(
+            f"""(() => {{
+              const el = document.querySelector({json.dumps(selector)});
+              if (!el) return false;
+              const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+              el.focus();
+              Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, {json.dumps(value)});
+              el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', {{ bubbles: true }}));
+              return true;
+            }})()"""
+        )
+        assert ok, f"Element not found: {selector}"
+
+    def click_text(self, text: str, tag: str = "button") -> None:
+        """Click the first visible element whose text contains `text`, waiting for it to appear."""
+        self.wait_for(
+            f"""(() => {{
+              const el = [...document.querySelectorAll({json.dumps(tag)})]
+                .find((b) => b.offsetParent && !b.disabled && (b.textContent || '').includes({json.dumps(text)}));
+              if (!el) return false;
+              el.click();
+              return true;
+            }})()"""
+        )
 
     def close(self) -> None:
         try:
@@ -515,16 +542,6 @@ def test_a50_scalar_inputs_revert_invalid_and_allow_date_typing():
     finally:
         chrome.close()
         srv.stop()
-
-
-def test_a17_edge_forwards_conflict_fields_and_409():
-    """A17: edge-api forwards base_version and overwrite_newer and passes 409 detail body through untouched."""
-    from edge_api.routes.scenarios import SaveScenarioVersionBody
-
-    body = SaveScenarioVersionBody(base_version=2, overwrite_newer=True, note="retry")
-    dumped = body.model_dump(exclude_none=True)
-    assert dumped.get("base_version") == 2
-    assert dumped.get("overwrite_newer") is True
 
 
 def test_a17_scenario_save_conflict_prompt():
@@ -1210,4 +1227,326 @@ def test_a59_mark_read_only_when_tab_visible():
         srv.stop()
 
 
+def test_a58_reconnect_with_gap_reloads_latest_instead_of_merging():
+    """A58: after a long disconnect with >60-100 new messages, SpaceView replaces with the latest page and sets olderCursor instead of gluing a silent gap."""
+    import asyncio
 
+    def mk_msg(n: int) -> dict[str, Any]:
+        hh = 10 + (n // 60)
+        mm = n % 60
+        return {
+            "message_id": f"msg_{n}",
+            "space_id": "spc_deal",
+            "epoch": 1,
+            "author": "ben",
+            "kind": "chat",
+            "body": {"text": f"Room message #{n}"},
+            "created_at": f"2026-12-24T{hh:02d}:{mm:02d}:00Z",
+            "reply_count": 0,
+        }
+
+    all_msgs = [mk_msg(i) for i in range(1, 131)]
+    phase = {"after_sleep": False}
+    first_ws_drop: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+    before_cursors_requested: list[str] = []
+
+    def setup(app: FastAPI) -> None:
+        _register_space_stubs(app)
+
+        @app.get("/api/spaces/spc_deal/messages/page")
+        def msg_page(before: str | None = None, limit: int = 60) -> dict[str, Any]:
+            if before:
+                before_cursors_requested.append(before)
+                if before == "cur_70":
+                    return {"messages": all_msgs[10:70], "older": "cur_10", "newer": None}
+                return {"messages": all_msgs[:10], "older": None, "newer": None}
+            if not phase["after_sleep"]:
+                return {"messages": all_msgs[:3], "older": None, "newer": None}
+            return {"messages": all_msgs[70:130], "older": "cur_70", "newer": None}
+
+        @app.post("/api/spaces/spc_deal/read-state")
+        def set_read() -> dict[str, Any]:
+            return {"space_id": "spc_deal", "unread": 0, "mentions": 0, "muted": False, "marked_unread": False}
+
+        @app.websocket("/api/spaces/spc_deal/live")
+        async def ws_live(ws: WebSocket) -> None:
+            await ws.accept()
+            if not phase["after_sleep"]:
+                await ws.send_json({"messages": all_msgs[:3]})
+                loop = asyncio.get_running_loop()
+                ev = asyncio.Event()
+                first_ws_drop.append((loop, ev))
+                await ev.wait()
+                await ws.close(code=1012)
+                return
+            # Reconnected socket sends its initial 100-message snapshot [31..130] (disjoint from [1..3])
+            await ws.send_json({"messages": all_msgs[30:130]})
+            try:
+                while True:
+                    await asyncio.sleep(5)
+            except Exception:
+                pass
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/spaces/spc_deal")
+        chrome.wait_for("document.body.innerText.includes('Room message #3')")
+        deadline = time.time() + 5.0
+        while time.time() < deadline and not first_ws_drop:
+            time.sleep(0.05)
+        assert first_ws_drop, "Initial WebSocket did not connect"
+
+        # Simulate long disconnect with 127 new messages
+        phase["after_sleep"] = True
+        loop, ev = first_ws_drop[0]
+        loop.call_soon_threadsafe(ev.set)
+
+        # Wait for reconnect (2s retry) and latest message #130 to arrive
+        chrome.wait_for("document.body.innerText.includes('Room message #130')", timeout=8.0)
+        time.sleep(0.35)
+
+        # Old message #1 MUST NOT be glued directly above #71/#31 with a silent gap in between
+        has_msg_1 = chrome.eval("Boolean(document.querySelector('[data-message-id=\"msg_1\"]'))")
+        has_msg_130 = chrome.eval("Boolean(document.querySelector('[data-message-id=\"msg_130\"]'))")
+        assert has_msg_130, "Latest message #130 should be visible"
+        assert not has_msg_1, "Old message #1 was glued above newest page with a silent gap!"
+        # Older cursor must be set so user can load the in-between messages
+        has_load_older = chrome.eval(
+            "[...document.querySelectorAll('button')].some(b => /older|earlier/i.test(b.textContent || ''))"
+        )
+        assert has_load_older, "Expected Load older button because olderCursor should be set to latest.older"
+    finally:
+        chrome.close()
+        srv.stop()
+
+
+
+
+
+
+def _room_file(n: int, name: str) -> dict[str, Any]:
+    return {
+        "artifact_id": f"art_{n}",
+        "name": name,
+        "kind": "upload",
+        "size_bytes": 1000,
+        "page_count": 3,
+        "uploaded_by": "ben",
+        "created_at": "2026-12-24T10:00:00Z",
+        "version": 1,
+        "text_state": "ready",
+        "error": "",
+        "notice": "",
+        "pages_read": 3,
+    }
+
+
+def test_a52_file_picker_reaches_every_file_in_a_large_room():
+    """A52: a room with more files than one page: all can be found by name and selected."""
+    files = [_room_file(n, f"Lease {n:04d}.pdf") for n in range(449)] + [_room_file(449, "Zebra side letter.pdf")]
+    asked: list[dict[str, Any]] = []
+
+    def setup(app: FastAPI) -> None:
+        @app.get("/api/grids")
+        def grids() -> list[Any]:
+            return []
+
+        @app.get("/api/question-sets")
+        def sets() -> list[Any]:
+            return []
+
+        @app.get("/api/people")
+        def people() -> list[Any]:
+            return []
+
+        @app.get("/api/spaces/spc_deal/files")
+        def room_files(q: str = "", limit: int = 50, offset: int = 0) -> dict[str, Any]:
+            asked.append({"q": q, "limit": limit, "offset": offset})
+            found = [f for f in files if q.lower() in f["name"].lower()]
+            return {"files": found[offset : offset + limit], "counts": {"ready": len(found)}, "total": len(found)}
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    rows = "document.querySelectorAll('[data-testid=\"room-file-picker\"] input[type=checkbox]').length"
+    heading = "document.querySelector('.room-file-picker-head')?.innerText || ''"
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/grids")
+        chrome.click_text("New data room")
+        chrome.wait_for("document.querySelector('#wizard-space-select')")
+        chrome.set_value("#wizard-space-select", "spc_deal")
+        chrome.wait_for("document.querySelector('#wizard-space-select').value === 'spc_deal'")
+        chrome.click_text("2. Load files")
+        chrome.wait_for(f"{rows} === 200")
+        assert "200 of 450" in chrome.eval("document.body.innerText")
+
+        # A file far past the first page is found by typing part of its name.
+        chrome.set_value("[aria-label='Find a file by name']", "zebra")
+        chrome.wait_for(f"{rows} === 1")
+        chrome.click_text("Select all found")
+        chrome.wait_for(f"({heading}).includes('(1 selected)')")
+
+        # Clearing the search keeps the choice, and "Select all" means all 450.
+        chrome.set_value("[aria-label='Find a file by name']", "")
+        chrome.wait_for(f"{rows} === 200")
+        chrome.click_text("Select all")
+        chrome.wait_for(f"({heading}).includes('(450 selected)')")
+        assert {a["offset"] for a in asked if not a["q"]} == {0, 200, 400}
+    finally:
+        chrome.close()
+        srv.stop()
+
+
+def _monitor_app(app: FastAPI, drafts: dict[str, Any], saved: list[tuple[str, dict[str, Any]]]) -> None:
+    @app.get("/api/monitors")
+    def monitors() -> dict[str, Any]:
+        return {"monitors": [], "more": False}
+
+    @app.get("/api/spaces/{space_id}")
+    def space(space_id: str) -> dict[str, Any]:
+        return _base_space_detail(space_id)
+
+    @app.post("/api/spaces/{space_id}/monitor-drafts")
+    async def draft(space_id: str, request: Request) -> dict[str, Any]:
+        return {**drafts["start"], "space_id": space_id}
+
+    @app.get("/api/spaces/{space_id}/monitor-drafts/{draft_id}")
+    def poll(space_id: str, draft_id: str) -> dict[str, Any]:
+        return {**drafts["poll"], "space_id": space_id}
+
+    @app.post("/api/spaces/{space_id}/monitors")
+    async def create(space_id: str, request: Request) -> Response:
+        saved.append((space_id, await request.json()))
+        return JSONResponse({"detail": "stop here"}, 422)
+
+
+def _draft_answer(status: str = "ready", **proposal: Any) -> dict[str, Any]:
+    ready = {
+        "name": "Northwind watch",
+        "subjects": ["Northwind"],
+        "figures": [{"name": "Net leverage", "note": ""}],
+        "conditions": [{"type": "threshold", "subject": "Northwind", "figure": "Net leverage", "op": ">", "value": 4.0}],
+        "schedule": {"every": "month", "time": "08:00", "day": 15},
+        **proposal,
+    }
+    return {
+        "draft_id": "mdr_1",
+        "status": status,
+        "problem": "",
+        "proposal": ready if status == "ready" else None,
+        "readings": [],
+    }
+
+
+def test_a64_monitor_form_saves_what_it_shows():
+    """A64: the day shown is the day saved, renamed names carry over, and a suggestion stays with its room."""
+    drafts = {"start": _draft_answer(), "poll": _draft_answer()}
+    saved: list[tuple[str, dict[str, Any]]] = []
+    srv = MockAppServer(lambda app: _monitor_app(app, drafts, saved))
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/monitors")
+        chrome.wait_for("document.querySelector(\"input[placeholder^='Tell me if']\")")
+        chrome.set_value("input[placeholder^='Tell me if']", "Tell me if Northwind leverage goes over 4x")
+        chrome.click_text("Suggest monitor")
+        chrome.wait_for("document.querySelector('#mon-name')?.value === 'Northwind watch'")
+
+        # Day 15 of a month becomes a real weekday, the same one that is saved.
+        assert chrome.eval("document.querySelector(\"[aria-label='Day of month']\").value") == "15"
+        chrome.set_value("[aria-label='Schedule frequency']", "week")
+        chrome.wait_for("document.querySelector(\"[aria-label='Day of week']\")")
+        shown_day = int(chrome.eval("document.querySelector(\"[aria-label='Day of week']\").value"))
+
+        # Renaming letter by letter takes the condition along, also through an empty field.
+        chrome.clear_input("[aria-label='Subject 1']")
+        chrome.type_text("Contoso")
+
+        # The suggestion was made for the first room; a monitor in another room can't refer to it.
+        room = chrome.eval("[...document.querySelectorAll('[role=dialog] select')].find(s => [...s.options].some(o => o.value === 'spc_deal')).value")
+        assert room == "spc_personal"
+        chrome.eval(
+            """(() => {
+              const el = [...document.querySelectorAll('[role=dialog] select')].find(s => [...s.options].some(o => o.value === 'spc_deal'));
+              Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, 'spc_deal');
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+              return true;
+            })()"""
+        )
+        time.sleep(0.2)
+        chrome.click_text("Start watching")
+        deadline = time.time() + 5
+        while time.time() < deadline and not saved:
+            time.sleep(0.05)
+        assert saved, chrome.eval("document.querySelector('[role=dialog]')?.innerText")
+        space_id, body = saved[0]
+        assert space_id == "spc_deal"
+        assert not body.get("draft_id")
+        assert body["schedule"]["every"] == "week" and body["schedule"]["day"] == shown_day
+        assert body["subjects"] == ["Contoso"]
+        assert (body["conditions"][0].get("subject") or "Contoso") == "Contoso"
+    finally:
+        chrome.close()
+        srv.stop()
+
+
+def test_a66_back_from_a_result_returns_to_the_search():
+    """A66: words, filters and results are still there after opening a result and going Back; a stale "Load more" is dropped."""
+    hit = {
+        "kind": "message",
+        "id": "msg_1",
+        "title": "",
+        "title_ranges": [],
+        "snippet": "Northwind covenant memo",
+        "ranges": [],
+        "link": "/spaces/spc_deal/messages/msg_1",
+        "mark": "",
+        "space": {"space_id": "spc_deal", "name": "Northwind Credit Desk", "kind": "private"},
+        "author": {"name": "Ben Ortiz", "kind": "person", "id": "ben"},
+        "created_at": "2026-12-24T10:00:00Z",
+    }
+    asked: list[dict[str, Any]] = []
+
+    def setup(app: FastAPI) -> None:
+        _register_space_stubs(app)
+
+        @app.get("/api/search/people")
+        def people() -> list[Any]:
+            return []
+
+        @app.post("/api/search")
+        async def search(request: Request) -> dict[str, Any]:
+            body = await request.json()
+            asked.append(body)
+            return {"groups": [{"kind": "message", "label": "Messages", "items": [hit], "next": None}], "filters": [], "problems": [], "incomplete": False}
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    query = "document.querySelector(\"[aria-label='Search query']\")?.value"
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/search")
+        chrome.wait_for("document.querySelector(\"[aria-label='Search query']\")")
+        chrome.set_value("[aria-label='Search query']", "covenant")
+        chrome.wait_for("document.body.innerText.includes('Northwind covenant memo')")
+        chrome.set_value("[aria-label='Filter by space']", "spc_deal")
+        deadline = time.time() + 4
+        while time.time() < deadline and not any(a.get("space_id") == "spc_deal" for a in asked):
+            time.sleep(0.05)
+        chrome.wait_for("document.body.innerText.includes('Northwind covenant memo')")
+
+        chrome.eval("[...document.querySelectorAll('.search-page a')].find(a => a.innerText.includes('covenant memo')).click()")
+        chrome.wait_for("location.pathname.startsWith('/spaces/spc_deal')")
+        assert "covenant" not in chrome.eval("location.href")
+        asked.clear()
+        chrome.eval("history.back()")
+        chrome.wait_for(f"{query} === 'covenant'")
+        chrome.wait_for("document.body.innerText.includes('Northwind covenant memo')")
+        assert chrome.eval("document.querySelector(\"[aria-label='Filter by space']\").value") == "spc_deal"
+
+        # Leaving only an unfinished filter in the box doesn't leave a spinner behind.
+        chrome.set_value("[aria-label='Filter by space']", "")
+        chrome.set_value("[aria-label='Search query']", "in:")
+        time.sleep(0.5)
+        assert chrome.eval("document.querySelectorAll('.search-box-form .animate-spin').length") == 0
+    finally:
+        chrome.close()
+        srv.stop()

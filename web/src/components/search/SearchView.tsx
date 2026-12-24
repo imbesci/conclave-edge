@@ -49,6 +49,8 @@ type SearchViewProps = {
   initialQuery?: string;
   initialPersonId?: string;
   initialSpaceId?: string;
+  /** Goes up each time a new search is opened from the palette, so that one doesn't bring the old search back. */
+  openedCount?: number;
   navigate: (route: AppRoute, replace?: boolean) => void;
   onAskAgent?: (prompt: string) => void;
   onAuthExpired?: () => void;
@@ -98,12 +100,29 @@ const EXAMPLE_QUERIES = [
   { label: "Recent week", q: "after:7d" },
 ];
 
+type SearchMemory = {
+  key: string;
+  owner: string;
+  query: string;
+  kind: string;
+  spaceId: string;
+  personId: string;
+  after: string;
+  before: string;
+  sort: "best" | "newest";
+  groups: SearchGroup[];
+};
+
+/** The last search on this page, so Back from a result returns to it. In memory only: never in the address or on disk. */
+let lastSearch: SearchMemory | null = null;
+
 export function SearchView({
   me,
   spaces,
   initialQuery = "",
   initialPersonId = "",
   initialSpaceId = "",
+  openedCount = 0,
   navigate,
   onAskAgent,
   onAuthExpired,
@@ -112,13 +131,17 @@ export function SearchView({
   const seqRef = useRef(0);
   const peopleSuggestSeqRef = useRef(0);
 
-  const [query, setQuery] = useState(initialQuery);
-  const [selectedKind, setSelectedKind] = useState<string>("");
-  const [spaceId, setSpaceId] = useState<string>(initialSpaceId);
-  const [personId, setPersonId] = useState<string>(initialPersonId);
-  const [afterDate, setAfterDate] = useState<string>("");
-  const [beforeDate, setBeforeDate] = useState<string>("");
-  const [sort, setSort] = useState<"best" | "newest">("best");
+  const openedAs = JSON.stringify([openedCount, initialPersonId, initialSpaceId]);
+  const [saved] = useState<SearchMemory | null>(() =>
+    lastSearch && lastSearch.key === openedAs && lastSearch.owner === me.principal_id ? lastSearch : null,
+  );
+  const [query, setQuery] = useState(saved?.query ?? initialQuery);
+  const [selectedKind, setSelectedKind] = useState<string>(saved?.kind ?? "");
+  const [spaceId, setSpaceId] = useState<string>(saved?.spaceId ?? initialSpaceId);
+  const [personId, setPersonId] = useState<string>(saved?.personId ?? initialPersonId);
+  const [afterDate, setAfterDate] = useState<string>(saved?.after ?? "");
+  const [beforeDate, setBeforeDate] = useState<string>(saved?.before ?? "");
+  const [sort, setSort] = useState<"best" | "newest">(saved?.sort ?? "best");
 
   const [allSpaces, setAllSpaces] = useState<Space[]>(spaces);
   const [peopleOptions, setPeopleOptions] = useState<SearchPersonSuggestion[]>([]);
@@ -126,7 +149,7 @@ export function SearchView({
   const [suggestIdx, setSuggestIdx] = useState(0);
   const [suggestOpen, setSuggestOpen] = useState(false);
 
-  const [groups, setGroups] = useState<SearchGroup[]>([]);
+  const [groups, setGroups] = useState<SearchGroup[]>(saved?.groups ?? []);
   const [appliedFilters, setAppliedFilters] = useState<SearchResponse["filters"]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [incomplete, setIncomplete] = useState(false);
@@ -139,16 +162,21 @@ export function SearchView({
   const [hasSearched, setHasSearched] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
-  // Sync incoming initial props when navigated from palette or a person hit
+  // A different search opened from elsewhere mounts this page again (see its key in App).
   useEffect(() => {
-    setQuery(initialQuery);
-  }, [initialQuery]);
-  useEffect(() => {
-    setPersonId(initialPersonId);
-  }, [initialPersonId]);
-  useEffect(() => {
-    setSpaceId(initialSpaceId);
-  }, [initialSpaceId]);
+    lastSearch = {
+      key: openedAs,
+      owner: me.principal_id,
+      query,
+      kind: selectedKind,
+      spaceId,
+      personId,
+      after: afterDate,
+      before: beforeDate,
+      sort,
+      groups,
+    };
+  }, [openedAs, me.principal_id, query, selectedKind, spaceId, personId, afterDate, beforeDate, sort, groups]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -220,6 +248,8 @@ export function SearchView({
 
   // Debounced, abortable search whenever query or filters change
   useEffect(() => {
+    const seq = ++seqRef.current; // answers to an earlier search, or to its "Load more", no longer count
+    setLoadingMoreKind(null);
     if (!hasAnyCriteria) {
       setGroups([]);
       setAppliedFilters([]);
@@ -233,10 +263,10 @@ export function SearchView({
     }
     const stripped = trimmed.replace(/(?:^|\s)(?:in|from|type|before|after|on):$/i, "").trim();
     if (!stripped && !selectedKind && !spaceId && !personId && !afterDate && !beforeDate) {
+      setLoading(false);
       return;
     }
 
-    const seq = ++seqRef.current;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
@@ -306,6 +336,7 @@ export function SearchView({
   const loadMore = useCallback(
     async (group: SearchGroup) => {
       if (!group.next || loadingMoreKind) return;
+      const seq = seqRef.current;
       setLoadingMoreKind(group.kind);
       setError(null);
       try {
@@ -320,6 +351,7 @@ export function SearchView({
           limit: 20,
           cursor: group.next,
         });
+        if (seqRef.current !== seq) return;
         const nextGroup = res.groups.find((g) => g.kind === group.kind);
         setGroups((prev) =>
           prev.map((g) => {
@@ -337,6 +369,7 @@ export function SearchView({
         );
         if (res.incomplete) setIncomplete(true);
       } catch (err: any) {
+        if (seqRef.current !== seq) return;
         if (err?.status === 401) {
           setPermissionLost("auth");
           setError("Your session has expired. Sign in again to continue searching.");
@@ -345,7 +378,7 @@ export function SearchView({
           setError((err as Error).message || "Could not load more results.");
         }
       } finally {
-        setLoadingMoreKind(null);
+        if (seqRef.current === seq) setLoadingMoreKind(null);
       }
     },
     [trimmed, spaceId, personId, afterDate, beforeDate, sort, loadingMoreKind, onAuthExpired],

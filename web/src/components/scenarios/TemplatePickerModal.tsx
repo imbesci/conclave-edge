@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Space } from "@/lib/api";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import { navigateToScenario, scenariosApi, type ScenarioTemplate } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
@@ -23,7 +24,7 @@ export function TemplatePickerModal({
 }) {
   const memberSpaces = (spaces ?? []).filter((s) => s.member && !s.archived_at);
   const [targetSpaceId, setTargetSpaceId] = useState(
-    spaceId || memberSpaces[0]?.space_id || "",
+    spaceId || pickDefaultSpace(memberSpaces),
   );
   const [templates, setTemplates] = useState<ScenarioTemplate[]>([]);
   const [loading, setLoading] = useState(true);

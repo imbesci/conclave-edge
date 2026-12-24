@@ -2,6 +2,7 @@ import { Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { api, type Person, type Space } from "@/lib/api";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import {
   CHECKS_PER_MONTH,
   formatChecksEstimate,
@@ -152,7 +153,7 @@ export function MonitorFormModal({
     () => spaces.filter((s) => s.member && !s.archived_at),
     [spaces],
   );
-  const defaultSpaceId = fixedSpaceId || existing?.space_id || initialSpaceId || memberSpaces[0]?.space_id || "";
+  const defaultSpaceId = fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
 
   const [spaceId, setSpaceId] = useState(defaultSpaceId);
   const [spacePeople, setSpacePeople] = useState<Person[]>([]);
@@ -220,7 +221,7 @@ export function MonitorFormModal({
       setDailyLimit(existing.daily_limit);
       setRestartBaseline(false);
     } else {
-      setSpaceId(fixedSpaceId || initialSpaceId || memberSpaces[0]?.space_id || "");
+      setSpaceId(fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces));
       setRequestText(initialRequest);
       setName("");
       setSubjects([""]);
@@ -293,17 +294,27 @@ export function MonitorFormModal({
   };
 
   const pollTimerRef = useRef<number | undefined>(undefined);
+  const draftRunRef = useRef(0);
   const stopPolling = () => {
     if (pollTimerRef.current !== undefined) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = undefined;
     }
   };
-  useEffect(() => () => stopPolling(), [open]);
+  useEffect(
+    () => () => {
+      draftRunRef.current += 1;
+      stopPolling();
+    },
+    [open],
+  );
 
   const runDraft = async (sid: string, reqStr: string, msgId: string | null) => {
     if (!sid || (!reqStr.trim() && !msgId)) return;
     stopPolling();
+    const run = ++draftRunRef.current;
+    const stale = () => draftRunRef.current !== run;
+    setDraft(null);
     setDraftBusy(true);
     setDraftError("");
     try {
@@ -311,6 +322,7 @@ export function MonitorFormModal({
         request: reqStr.trim(),
         message_id: msgId || undefined,
       });
+      if (stale()) return;
       setDraft(started);
       if (started.status === "ready" && started.proposal) {
         setDraftBusy(false);
@@ -326,6 +338,7 @@ export function MonitorFormModal({
       const poll = async () => {
         try {
           const cur = await monitorsApi.getDraft(sid, started.draft_id);
+          if (stale()) return;
           setDraft(cur);
           if (cur.status === "ready") {
             setDraftBusy(false);
@@ -344,21 +357,44 @@ export function MonitorFormModal({
           }
           pollTimerRef.current = window.setTimeout(() => void poll(), 1200);
         } catch (err) {
+          if (stale()) return;
           setDraftBusy(false);
           setDraftError((err as Error).message || "Could not load suggestions. You can still fill in the form below.");
         }
       };
       pollTimerRef.current = window.setTimeout(() => void poll(), 900);
     } catch (err) {
+      if (stale()) return;
       setDraftBusy(false);
       setDraftError((err as Error).message || "Suggestions aren't available right now. Fill in the form below.");
     }
   };
 
+  /** A suggestion was made from what its room may read, so it can't be used in another one. */
+  const changeSpace = (sid: string) => {
+    draftRunRef.current += 1;
+    stopPolling();
+    setDraft(null);
+    setDraftBusy(false);
+    setDraftError("");
+    setSpaceId(sid);
+  };
+
+  /** Conditions name their subject and figure, so they follow while one is being renamed. */
+  const renamingRef = useRef("");
+  const followRename = (field: "subject" | "figure", typed: string, otherNames: string[]) => {
+    const from = renamingRef.current;
+    const to = typed.trim();
+    if (!to) return; // cleared to type a new name: keep pointing at the old one until there is one
+    renamingRef.current = to;
+    if (!from || from === to || otherNames.some((n) => n.trim() === from)) return;
+    setConditions((prev) => prev.map((c) => (c[field] === from ? { ...c, [field]: to } : c)));
+  };
+
   // Trigger draft automatically when opened via "Monitor this" or quick-start bar
   useEffect(() => {
     if (!open || mode !== "create" || !autoDraft) return;
-    const sid = fixedSpaceId || initialSpaceId || memberSpaces[0]?.space_id || "";
+    const sid = fixedSpaceId || initialSpaceId || pickDefaultSpace(memberSpaces);
     if (!sid) return;
     if (sourceMessageId || initialRequest.trim()) {
       void runDraft(sid, initialRequest, sourceMessageId);
@@ -370,6 +406,12 @@ export function MonitorFormModal({
 
   const cleanSubjects = subjects.map((s) => s.trim()).filter(Boolean);
   const cleanFigures = figures.map((f) => ({ name: f.name.trim(), note: f.note.trim() })).filter((f) => f.name);
+  /** The name a condition still uses though its subject or figure was removed from the form. */
+  const missingName = (c: ConditionDraftRow, field: "subject" | "figure"): string => {
+    if (field === "figure" && c.type === "new_document") return "";
+    const names = field === "subject" ? cleanSubjects : cleanFigures.map((f) => f.name);
+    return c[field] && !names.some((n) => n.toLowerCase() === c[field].toLowerCase()) ? c[field] : "";
+  };
   const docOnly = cleanFigures.length === 0 && conditions.every((c) => c.type === "new_document");
   const estimatedMonthly = docOnly ? 0 : CHECKS_PER_MONTH[every];
 
@@ -397,6 +439,13 @@ export function MonitorFormModal({
     if (conditions.length === 0) {
       setError("Add at least one condition.");
       return;
+    }
+    for (const [i, c] of conditions.entries()) {
+      const gone = missingName(c, "subject") || missingName(c, "figure");
+      if (gone) {
+        setError(`Condition ${i + 1} is about “${gone}”, which you removed or renamed above. Choose another one for it, or remove the condition.`);
+        return;
+      }
     }
     const payloadConditions: MonitorConditionInput[] = conditions.map((c) => ({
       type: c.type,
@@ -560,7 +609,7 @@ export function MonitorFormModal({
                 id="mon-space"
                 className="mon-select"
                 value={spaceId}
-                onChange={(e) => setSpaceId(e.target.value)}
+                onChange={(e) => changeSpace(e.target.value)}
               >
                 {memberSpaces.map((s) => (
                   <option key={s.space_id} value={s.space_id}>
@@ -617,9 +666,13 @@ export function MonitorFormModal({
                     maxLength={120}
                     placeholder={idx === 0 ? "Northwind Logistics" : "Harbor Utilities"}
                     style={{ flex: "1 1 200px" }}
+                    onFocus={() => {
+                      renamingRef.current = sub.trim();
+                    }}
                     onChange={(e) => {
                       userTouchedRef.current = true;
                       const val = e.target.value;
+                      followRename("subject", val, subjects.filter((_, i) => i !== idx));
                       setSubjects((prev) => prev.map((x, i) => (i === idx ? val : x)));
                     }}
                   />
@@ -675,9 +728,13 @@ export function MonitorFormModal({
                       maxLength={120}
                       placeholder="Covenant headroom"
                       style={{ flex: "1 1 170px" }}
+                      onFocus={() => {
+                        renamingRef.current = fig.name.trim();
+                      }}
                       onChange={(e) => {
                         userTouchedRef.current = true;
                         const val = e.target.value;
+                        followRename("figure", val, figures.filter((x) => x.key !== fig.key).map((x) => x.name));
                         setFigures((prev) => prev.map((x) => (x.key === fig.key ? { ...x, name: val } : x)));
                       }}
                     />
@@ -751,7 +808,7 @@ export function MonitorFormModal({
                         <option value="new_document">New document mentions it</option>
                       </select>
 
-                      {cleanSubjects.length > 1 && (
+                      {(cleanSubjects.length > 1 || missingName(c, "subject")) && (
                         <select
                           aria-label={`Condition ${idx + 1} subject`}
                           className="mon-select"
@@ -759,6 +816,9 @@ export function MonitorFormModal({
                           onChange={(e) => updateCond({ subject: e.target.value })}
                         >
                           <option value="">All subjects</option>
+                          {missingName(c, "subject") && (
+                            <option value={c.subject}>{c.subject} (no longer listed)</option>
+                          )}
                           {cleanSubjects.map((s) => (
                             <option key={s} value={s}>
                               {s}
@@ -767,7 +827,7 @@ export function MonitorFormModal({
                         </select>
                       )}
 
-                      {c.type !== "new_document" && cleanFigures.length > 1 && (
+                      {c.type !== "new_document" && (cleanFigures.length > 1 || missingName(c, "figure")) && (
                         <select
                           aria-label={`Condition ${idx + 1} figure`}
                           className="mon-select"
@@ -775,6 +835,9 @@ export function MonitorFormModal({
                           onChange={(e) => updateCond({ figure: e.target.value })}
                         >
                           <option value="">All figures</option>
+                          {missingName(c, "figure") && (
+                            <option value={c.figure}>{c.figure} (no longer listed)</option>
+                          )}
                           {cleanFigures.map((f) => (
                             <option key={f.name} value={f.name}>
                               {f.name}
@@ -886,7 +949,11 @@ export function MonitorFormModal({
                   value={every}
                   onChange={(e) => {
                     userTouchedRef.current = true;
-                    setEvery(e.target.value as ScheduleEvery);
+                    const next = e.target.value as ScheduleEvery;
+                    // Day 15 of a month isn't a day of the week, and day 0 (Sunday) isn't one of a month.
+                    if (next === "week" && day > 6) setDay(1);
+                    if (next === "month" && day < 1) setDay(1);
+                    setEvery(next);
                   }}
                 >
                   <option value="none">No timer</option>
@@ -901,8 +968,11 @@ export function MonitorFormModal({
                   <select
                     aria-label="Day of week"
                     className="mon-select"
-                    value={day % 7}
-                    onChange={(e) => setDay(Number(e.target.value))}
+                    value={Math.min(6, Math.max(0, day))}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setDay(Number(e.target.value));
+                    }}
                   >
                     {WEEKDAYS.map((d, i) => (
                       <option key={d} value={i}>
@@ -917,7 +987,10 @@ export function MonitorFormModal({
                     aria-label="Day of month"
                     className="mon-select"
                     value={Math.max(1, Math.min(28, day))}
-                    onChange={(e) => setDay(Number(e.target.value))}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setDay(Number(e.target.value));
+                    }}
                   >
                     {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
                       <option key={d} value={d}>
@@ -933,7 +1006,10 @@ export function MonitorFormModal({
                     type="time"
                     value={time}
                     style={{ width: 132 }}
-                    onChange={(e) => setTime(e.target.value || "08:00")}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setTime(e.target.value || "08:00");
+                    }}
                   />
                 )}
 
@@ -942,7 +1018,10 @@ export function MonitorFormModal({
                     aria-label="Timezone"
                     className="mon-select"
                     value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
+                    onChange={(e) => {
+                      userTouchedRef.current = true;
+                      setTimezone(e.target.value);
+                    }}
                   >
                     {tzChoices.map((tz) => (
                       <option key={tz} value={tz}>
@@ -992,7 +1071,10 @@ export function MonitorFormModal({
                   min={1}
                   max={48}
                   value={dailyLimit}
-                  onChange={(e) => setDailyLimit(Number(e.target.value))}
+                  onChange={(e) => {
+                    userTouchedRef.current = true;
+                    setDailyLimit(Number(e.target.value));
+                  }}
                   style={{ width: 70, height: 30 }}
                 />
               </label>
@@ -1008,7 +1090,10 @@ export function MonitorFormModal({
                   type="radio"
                   name="mon-tell"
                   checked={tell === "people"}
-                  onChange={() => setTell("people")}
+                  onChange={() => {
+                    userTouchedRef.current = true;
+                    setTell("people");
+                  }}
                 />
                 <span>Selected people</span>
               </label>
@@ -1017,7 +1102,10 @@ export function MonitorFormModal({
                   type="radio"
                   name="mon-tell"
                   checked={tell === "everyone"}
-                  onChange={() => setTell("everyone")}
+                  onChange={() => {
+                    userTouchedRef.current = true;
+                    setTell("everyone");
+                  }}
                 />
                 <span>Everyone in this space</span>
               </label>
@@ -1042,7 +1130,10 @@ export function MonitorFormModal({
               <input
                 type="checkbox"
                 checked={postInRoom}
-                onChange={(e) => setPostInRoom(e.target.checked)}
+                onChange={(e) => {
+                  userTouchedRef.current = true;
+                  setPostInRoom(e.target.checked);
+                }}
               />
               <span>Also post alerts in the conversation</span>
             </label>
