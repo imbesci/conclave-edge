@@ -802,3 +802,72 @@ def test_grid_excel_summary_excludes_error_cells_from_answered():
         assert str(summary.get_calculated_value("D8")) == "1"
         assert str(summary.get_calculated_value("C9")) == "2"
 
+
+def test_legacy_stored_question_with_control_chars_loads_and_exports_valid_xlsx(client, stack):
+    import duke_sheets
+    import psycopg
+
+    room = client.post(
+        "/api/spaces",
+        json={"kind": "private", "name": "Control Char Export Room"},
+        headers=as_("ana"),
+    ).json()["space_id"]
+
+    # New question with Excel-illegal control char is refused through Edge too.
+    bad = client.post(
+        f"/api/spaces/{room}/grids",
+        json={
+            "title": "Bad Unit Grid",
+            "questions": [{"title": "Size", "question": "Size?", "answer_type": "number", "unit": "$m\x07"}],
+        },
+        headers=as_("ana"),
+    )
+    assert bad.status_code == 422 and "control characters" in str(bad.json()).lower()
+
+    # Upload a file, build a valid grid, then simulate a legacy DB column containing control chars.
+    up = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("legacy.txt", b"Facility size is $125m.", "text/plain")},
+        headers=as_("ana"),
+    )
+    up.raise_for_status()
+    art_id = up.json()["artifact_id"]
+    made = client.post(
+        f"/api/spaces/{room}/grids",
+        json={
+            "title": "Legacy Control Grid",
+            "questions": [{"title": "Size", "question": "Facility size?", "answer_type": "number", "unit": "$m"}],
+            "artifact_ids": [art_id],
+        },
+        headers=as_("ana"),
+    )
+    made.raise_for_status()
+    grid_id = made.json()["grid_id"]
+    detail = client.get(f"/api/grids/{grid_id}", headers=as_("ana")).json()
+    col_id = detail["columns"][0]["column_id"]
+    row_id = client.get(f"/api/grids/{grid_id}/rows", headers=as_("ana")).json()["rows"][0]["row_id"]
+    client.post(
+        f"/api/grids/{grid_id}/cells/{row_id}/{col_id}",
+        json={"action": "correct", "stated": True, "value": "125"},
+        headers=as_("ana"),
+    ).raise_for_status()
+
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
+        conn.execute(
+            "update grid_column set title = %s, question = %s, unit = %s where column_id = %s",
+            ("Size\x01", "Facility\x0b size?", "$m\x07", col_id),
+        )
+
+    assert client.get(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
+    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_("ana"))
+    assert exp.status_code == 200, exp.text
+    wb_ox = load_workbook(io.BytesIO(exp.content), data_only=False)
+    assert wb_ox["Answers"]["B2"].value == 125
+    assert wb_ox["Answers"]["B2"].number_format == '"$"#,##0.0"m"'
+    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+        tmp.write(exp.content)
+        tmp.flush()
+        wb_ds = duke_sheets.Workbook.open(tmp.name)
+        wb_ds.calculate()
+        assert str(wb_ds.get_sheet("Summary").get_calculated_value("C7")) == "1"
+
