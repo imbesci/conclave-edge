@@ -3,12 +3,26 @@ import { Quote } from "lucide-react";
 
 import type { EvidenceRef } from "@/lib/api";
 import type { ReviewAnchor } from "@/lib/review";
+import { SpaceContext } from "@/lib/space-context";
 import { cn } from "@/lib/utils";
+import type { ArtifactDrawerHandle } from "./ArtifactDrawer";
+import type { DiffRequest } from "./DiffDrawer";
 
 import "./evidence.css";
 
 const ArtifactDrawer = lazy(() => import("./ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })));
 const CitationDrawer = lazy(() => import("./CitationDrawer").then((m) => ({ default: m.CitationDrawer })));
+const DiffDrawer = lazy(() => import("./DiffDrawer").then((m) => ({ default: m.DiffDrawer })));
+const LineageModal = lazy(() => import("./LineageModal").then((m) => ({ default: m.LineageModal })));
+
+const CLOSE_EVIDENCE_EVENT = "conclave:close-evidence";
+
+/** Close any open EvidenceProvider source panel (called when opening another drawer, dialog, or item). */
+export function closeEvidencePanel() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(CLOSE_EVIDENCE_EVENT));
+  }
+}
 
 /** Where the reader is when they open a source: the room decides access, the message or run narrows the search. */
 export type EvidenceContext = { spaceId: string; messageId?: string | null };
@@ -64,32 +78,83 @@ export function evidenceLabel(e: EvidenceRef): string {
   return fileOf(e) ? "Open file" : e.object_ref;
 }
 
-export function EvidenceProvider({ children }: { children: ReactNode }) {
+export function EvidenceProvider({
+  me = "",
+  routeKey = "",
+  children,
+}: {
+  me?: string;
+  routeKey?: string;
+  children: ReactNode;
+}) {
   const seqRef = useRef(0);
+  const artifactRef = useRef<ArtifactDrawerHandle>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
-  const open = useCallback(
-    (evidence: EvidenceRef, context: EvidenceContext) =>
-      setOpened({ evidence, context, seq: ++seqRef.current }),
-    [],
-  );
-  const close = useCallback(() => setOpened(null), []);
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [lineageReq, setLineageReq] = useState<{ artifactId?: string; messageId?: string } | null>(null);
+  const [jumpPage, setJumpPage] = useState<number | null>(null);
+
+  const open = useCallback((evidence: EvidenceRef, context: EvidenceContext) => {
+    if (artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) return;
+    setDiffReq(null);
+    setLineageReq(null);
+    setJumpPage(null);
+    setOpened({ evidence, context, seq: ++seqRef.current });
+  }, []);
+
+  const closeImmediate = useCallback(() => {
+    setDiffReq(null);
+    setLineageReq(null);
+    setJumpPage(null);
+    setOpened(null);
+  }, []);
+
+  const close = useCallback(() => {
+    if (artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) return;
+    closeImmediate();
+  }, [closeImmediate]);
+
+  // Close when navigating to another page/view or when another drawer/dialog opens.
+  const prevRouteRef = useRef(routeKey);
+  useEffect(() => {
+    if (prevRouteRef.current !== routeKey) {
+      prevRouteRef.current = routeKey;
+      closeImmediate();
+    }
+  }, [routeKey, closeImmediate]);
+
+  useEffect(() => {
+    const onPop = () => closeImmediate();
+    const onCloseEvent = () => closeImmediate();
+    window.addEventListener("popstate", onPop);
+    window.addEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
+    };
+  }, [closeImmediate]);
 
   useEffect(() => {
     if (!opened) return;
-    // Capture phase: Escape closes this panel, not whatever is open underneath it.
+    // Capture phase: Escape closes this panel (unless a modal above it such as DiffDrawer is open).
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (diffReq || lineageReq) return;
+      if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
       e.preventDefault();
       e.stopPropagation();
       close();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [opened, close]);
+  }, [opened, diffReq, lineageReq, close]);
 
   const file = opened ? fileOf(opened.evidence) : null;
   const [shown, setShown] = useState<string | null>(null);
-  useEffect(() => setShown(file), [file, opened]);
+  useEffect(() => {
+    setShown(file);
+    setJumpPage(null);
+  }, [file, opened]);
 
   const isTargetFile = shown === file || !shown;
   const initialFocusAnchor = useMemo(
@@ -114,29 +179,88 @@ export function EvidenceProvider({ children }: { children: ReactNode }) {
     [opened, file],
   );
 
+  const panelSpaceContext = useMemo(
+    () => ({ spaceId: opened?.context.spaceId ?? "", me }),
+    [opened?.context.spaceId, me],
+  );
+
   return (
     <OpenEvidence.Provider value={open}>
       {children}
       {opened && (
-        <div className="evidence-panel" role="dialog" aria-label="Source" data-testid="evidence-panel">
-          <Suspense fallback={<div className="lbl evidence-loading">Opening the source…</div>}>
-            {citation ? (
-              <CitationDrawer target={citation} onClose={close} />
-            ) : (
-              <ArtifactDrawer
-                spaceId={opened.context.spaceId}
-                artifactId={shown ?? file!}
-                initialPage={isTargetFile ? (opened.evidence.page ?? null) : null}
-                initialOrd={initialOrd}
-                initialFocusAnchor={initialFocusAnchor}
-                highlight={isTargetFile ? (opened.evidence.quote ?? null) : null}
-                escapeDisabled
-                onClose={close}
-                onSelectArtifact={setShown}
-              />
-            )}
-          </Suspense>
-        </div>
+        <SpaceContext value={panelSpaceContext}>
+          <div className="evidence-panel" role="dialog" aria-label="Source" data-testid="evidence-panel">
+            <Suspense fallback={<div className="lbl evidence-loading">Opening the source…</div>}>
+              {citation ? (
+                <CitationDrawer
+                  target={citation}
+                  onClose={closeImmediate}
+                  onOpenLineage={(messageId) => setLineageReq({ messageId })}
+                  onOpenArtifact={(artifactId, opts) =>
+                    open(
+                      {
+                        server: "room_files",
+                        object_ref: opts?.ord != null ? `${artifactId}#${opts.ord}` : artifactId,
+                        artifact_id: artifactId,
+                        page: opts?.page ?? null,
+                        ...(opts?.highlight ? { quote: opts.highlight } : {}),
+                      },
+                      opened.context,
+                    )
+                  }
+                />
+              ) : (
+                <ArtifactDrawer
+                  ref={artifactRef}
+                  spaceId={opened.context.spaceId}
+                  me={me}
+                  artifactId={shown ?? file!}
+                  initialPage={jumpPage ?? (isTargetFile ? (opened.evidence.page ?? null) : null)}
+                  initialOrd={jumpPage == null ? initialOrd : null}
+                  initialFocusAnchor={jumpPage == null ? initialFocusAnchor : null}
+                  highlight={jumpPage == null && isTargetFile ? (opened.evidence.quote ?? null) : null}
+                  escapeDisabled
+                  onClose={closeImmediate}
+                  onSelectArtifact={(id) => {
+                    setJumpPage(null);
+                    setShown(id);
+                  }}
+                  onCompareVersions={({ leftId, rightId }) =>
+                    setDiffReq({ kind: "artifacts", spaceId: opened.context.spaceId, leftId, rightId })
+                  }
+                  onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
+                  onLineage={(id) => setLineageReq({ artifactId: id })}
+                />
+              )}
+            </Suspense>
+          </div>
+          {diffReq && (
+            <div className="evidence-modal-layer">
+              <Suspense fallback={null}>
+                <DiffDrawer
+                  request={diffReq}
+                  onClose={() => setDiffReq(null)}
+                  onOpenFile={({ artifactId, page }) => {
+                    setDiffReq(null);
+                    setShown(artifactId);
+                    setJumpPage(page ?? null);
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
+          {lineageReq && (
+            <div className="evidence-modal-layer">
+              <Suspense fallback={null}>
+                <LineageModal
+                  artifactId={lineageReq.artifactId}
+                  messageId={lineageReq.messageId}
+                  onClose={() => setLineageReq(null)}
+                />
+              </Suspense>
+            </div>
+          )}
+        </SpaceContext>
       )}
     </OpenEvidence.Provider>
   );

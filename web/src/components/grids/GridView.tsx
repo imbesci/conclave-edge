@@ -41,7 +41,7 @@ import {
 } from "@/lib/grids";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
-import { useOpenEvidence } from "../viewers/EvidenceViewer";
+import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { BulkUploader } from "./BulkUploader";
 import { CellInspector } from "./CellInspector";
 import { emptyQuestion, SingleQuestionForm } from "./QuestionEditor";
@@ -184,6 +184,13 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   const [saveSetDesc, setSaveSetDesc] = useState("");
   const [saveSetShare, setSaveSetShare] = useState(false);
   const [savingSet, setSavingSet] = useState(false);
+
+  // Close any floating source panel when selecting another cell or opening a grid dialog.
+  useEffect(() => {
+    if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) {
+      closeEvidencePanel();
+    }
+  }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
 
   const loadFull = useCallback(async () => {
     try {

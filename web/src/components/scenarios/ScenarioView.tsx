@@ -40,7 +40,7 @@ import {
 } from "@/lib/scenarios";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
-import { EvidenceLink } from "../viewers/EvidenceViewer";
+import { closeEvidencePanel, EvidenceLink } from "../viewers/EvidenceViewer";
 import { ScenarioCharts } from "./ScenarioCharts";
 import { TemplatePickerModal } from "./TemplatePickerModal";
 
@@ -367,6 +367,10 @@ export function ScenarioView({
   useEffect(() => {
     void loadScenario(scenarioId);
   }, [scenarioId, loadScenario]);
+
+  useEffect(() => {
+    if (saveModalMode !== "closed" || templateModalOpen) closeEvidencePanel();
+  }, [saveModalMode, templateModalOpen]);
 
   const engine = useMemo(() => {
     if (!detail) return null;

@@ -40,7 +40,7 @@ import {
 } from "@/lib/monitors";
 import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
-import { EvidenceLink } from "../viewers/EvidenceViewer";
+import { closeEvidencePanel, EvidenceLink } from "../viewers/EvidenceViewer";
 import { MonitorChart } from "./MonitorChart";
 import { MonitorFormModal } from "./MonitorFormModal";
 
@@ -196,6 +196,10 @@ function MonitorDetailPage({
     }
     return map;
   }, [detail?.conditions]);
+
+  useEffect(() => {
+    if (editOpen || confirmDelete) closeEvidencePanel();
+  }, [editOpen, confirmDelete]);
 
   if (loading) {
     return (

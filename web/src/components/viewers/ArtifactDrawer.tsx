@@ -63,6 +63,7 @@ export type ArtifactDrawerHandle = {
 
 type ArtifactDrawerProps = {
   spaceId: string;
+  me?: string;
   artifactId: string;
   initialPage?: number | null;
   initialOrd?: number | null;
@@ -149,6 +150,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   function ArtifactDrawer(
     {
       spaceId,
+      me: meProp,
       artifactId,
       initialPage = null,
       initialOrd = null,
@@ -156,7 +158,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       initialCommentId = null,
       initialReviewId = null,
       highlight = null,
-      people = [],
+      people,
       modelPref,
       liveRefreshTick = 0,
       escapeDisabled = false,
@@ -170,8 +172,33 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     ref,
   ) {
-    const { me } = useSpace();
+    const { me: ctxMe } = useSpace();
+    const me = meProp || ctxMe;
+    const [fetchedPeople, setFetchedPeople] = useState<Person[]>([]);
     const drawerRef = useRef<HTMLElement>(null);
+
+    // When opened outside SpaceView (e.g. from Data Rooms, Monitors, Calculators), fetch the file's room members so @mentions only suggest people in this room.
+    useEffect(() => {
+      if ((people && people.length > 0) || !spaceId) {
+        setFetchedPeople([]);
+        return;
+      }
+      let alive = true;
+      setFetchedPeople([]);
+      void api
+        .space(spaceId)
+        .then((sp) => {
+          if (alive) setFetchedPeople(sp.people ?? []);
+        })
+        .catch(() => {
+          if (alive) setFetchedPeople([]);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [spaceId, people]);
+
+    const effectivePeople = people && people.length > 0 ? people : fetchedPeople;
     const officeRef = useRef<OfficeViewerHandle>(null);
     const directEditorRef = useRef<DirectEditorHandle>(null);
     const loadSeqRef = useRef(0);
@@ -1050,7 +1077,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               versions={versions}
               comments={comments}
               reviews={reviews}
-              people={people}
+              people={effectivePeople}
               textContent={textContent}
               blocks={blocks}
               chartSpec={chartSpec}

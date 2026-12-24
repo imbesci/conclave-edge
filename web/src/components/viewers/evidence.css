@@ -50,3 +50,7 @@ mark.quote-hit {
   border-radius: 3px;
   padding: 0 2px;
 }
+
+.evidence-modal-layer .overlay {
+  z-index: 100;
+}
