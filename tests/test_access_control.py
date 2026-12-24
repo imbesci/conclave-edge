@@ -213,16 +213,22 @@ def test_compliance_admin_audit_events_redacts_personal_claims(stack, client):
         )
         conn.commit()
 
-    r_au = client.get("/api/audit/events", params={"q": secret_claim}, headers=_as("elena"))
-    assert r_au.status_code == 200
-    assert r_au.json()["events"] == []
-    assert secret_claim not in r_au.text
-    assert secret_quote not in r_au.text
+    try:
+        r_au = client.get("/api/audit/events", params={"q": secret_claim}, headers=_as("elena"))
+        assert r_au.status_code == 200
+        assert r_au.json()["events"] == []
+        assert secret_claim not in r_au.text
+        assert secret_quote not in r_au.text
 
-    r_all = client.get("/api/audit/events", params={"limit": 250}, headers=_as("elena"))
-    assert r_all.status_code == 200
-    assert secret_claim not in r_all.text
-    assert secret_quote not in r_all.text
+        r_all = client.get("/api/audit/events", params={"limit": 250}, headers=_as("elena"))
+        assert r_all.status_code == 200
+        assert secret_claim not in r_all.text
+        assert secret_quote not in r_all.text
+    finally:
+        with _db_conn() as conn:
+            conn.execute("update approval set status = 'cancelled' where approval_id = %s", (appr_id,))
+            conn.execute("update task set status = 'cancelled' where task_id = %s", (tid,))
+            conn.commit()
 
 
 def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(stack, client):
@@ -233,16 +239,25 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
     session = stack["session"]
     policy = stack["policy"]
 
-    # Ensure ben is a member of div-credit (ana has deal-falcon, ben does NOT)
-    core.post(f"{session}/v1/spaces/div-credit/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
+    # Create an isolated division space (ana has deal-falcon, ben does NOT) without mutating shared div-credit
+    div_space = core.post(
+        f"{session}/v1/spaces",
+        json={
+            "kind": "division",
+            "name": f"DivAttach {t}",
+            "created_by": "ana",
+            "admission": [["credit"]],
+            "members": ["ana", "ben"],
+        },
+    ).json()["space_id"]
     lbl_falcon = core.post(
         f"{policy}/v1/labels:intern", json={"all_of": ["credit", "deal-falcon"], "any_of": []}
     ).json()["label_id"]
 
-    # (a) Restricted-label artifact in div-credit
+    # (a) Restricted-label artifact in division space
     secret_name = f"CONFIDENTIAL_FALCON_TERM_SHEET_{t}.txt"
     art_sec = core.post(
-        f"{session}/v1/spaces/div-credit/uploads",
+        f"{session}/v1/spaces/{div_space}/uploads",
         json={
             "uploaded_by": "ana",
             "uri": f"file:///tmp/{secret_name}",
@@ -257,17 +272,17 @@ def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(s
         conn.execute("update artifact set label_ids = %s where artifact_id = %s", ([lbl_falcon], art_sec))
         conn.commit()
 
-    assert client.get(f"/api/spaces/div-credit/artifacts/{art_sec}", headers=_as("ben")).status_code in (403, 404)
+    assert client.get(f"/api/spaces/{div_space}/artifacts/{art_sec}", headers=_as("ben")).status_code in (403, 404)
 
     r_send = client.post(
-        "/api/spaces/div-credit/send",
+        f"/api/spaces/{div_space}/send",
         headers=_as("ana"),
         json={"text": f"Check this {t}", "to": "people", "artifact_ids": [art_sec]},
     )
     r_send.raise_for_status()
 
-    ben_msgs = client.get("/api/spaces/div-credit/messages", headers=_as("ben")).json()
-    ana_msgs = client.get("/api/spaces/div-credit/messages", headers=_as("ana")).json()
+    ben_msgs = client.get(f"/api/spaces/{div_space}/messages", headers=_as("ben")).json()
+    ana_msgs = client.get(f"/api/spaces/{div_space}/messages", headers=_as("ana")).json()
     assert secret_name not in json.dumps(ben_msgs)
     assert secret_name in json.dumps(ana_msgs)
 
