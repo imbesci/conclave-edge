@@ -78,7 +78,7 @@ def render(plan: dict[str, Any]) -> bytes:
             for name, setting in _STYLES.get(style, {}).items():
                 setattr(cell, name, setting)
             if number_format:
-                cell.number_format = number_format
+                cell.number_format = " ".join(clean_excel_text(number_format, max_len=120).split())
         for row, col, choices in sheet["lists"]:
             rule = DataValidation(type="list", formula1=choices if "!" in choices else f'"{choices}"', allow_blank=False)
             ws.add_data_validation(rule)

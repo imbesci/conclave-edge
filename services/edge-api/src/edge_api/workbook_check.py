@@ -924,6 +924,16 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             for (r, c), f_str in formulas[sname].items():
                 cell_lbl = _coord(r, c)
                 all_refs = parsed_cache.get((sname, r, c), [])
+                # 8a. Hidden / veryHidden sheet feeding any formula on a visible sheet (direct, SUMPRODUCT, SUMIF, etc.)
+                if not sheet_hidden.get(sname):
+                    for rs in sorted({ref_sheet for ref_sheet, *_ in all_refs if sheet_hidden.get(ref_sheet)}):
+                        add(
+                            "hidden_in_total",
+                            "medium",
+                            sname,
+                            cell_lbl,
+                            f"{cell_lbl} pulls values from hidden sheet '{rs}'.",
+                        )
                 for func, args in _iter_agg_calls(f_str):
                     skip_hidden_rows = False
                     range_args = args
@@ -942,15 +952,6 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                     for arg in range_args:
                         arg_refs = _parse_refs(arg, sname, valid_sheets)
                         for rs, r1, c1, r2, c2, raw_ref in arg_refs:
-                            # 8a. Hidden sheet feeding total
-                            if sheet_hidden.get(rs):
-                                add(
-                                    "hidden_in_total",
-                                    "medium",
-                                    sname,
-                                    cell_lbl,
-                                    f"{cell_lbl} pulls values from hidden sheet '{rs}'.",
-                                )
                             # 8b. Hidden rows/columns with non-zero values feeding total
                             if not skip_hidden_rows and func in ("SUM", "SUBTOTAL"):
                                 h_rows = [

@@ -151,6 +151,29 @@ def test_workbook_check_detects_all_nine_issue_kinds_with_low_false_alarms():
     assert report.sheets == 2 and report.formulas >= 18 and not report.truncated
 
 
+def test_workbook_check_flags_hidden_sheet_references_outside_aggregates():
+    """Formulas on visible sheets referencing hidden/veryHidden sheets via direct addition, SUMPRODUCT, or SUMIF are flagged."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    ws["A1"] = 100
+    ws["B1"] = "=Secret!A1 + A1"
+    ws["B2"] = "=SUMPRODUCT(Secret!A1:A2)"
+    ws["B3"] = '=SUMIF(Secret!A1:A2, ">0")'
+    secret = wb.create_sheet("Secret")
+    secret.sheet_state = "veryHidden"
+    secret["A1"] = 500
+    secret["A2"] = 600
+    secret["B1"] = "=A1*2"  # hidden sheet referencing itself should not false-alarm
+
+    report = analyze_workbook(_xlsx_bytes(wb))
+    flagged = {(f["kind"], f["sheet"], f["cell"]) for f in report.findings}
+    assert ("hidden_in_total", "Summary", "B1") in flagged
+    assert ("hidden_in_total", "Summary", "B2") in flagged
+    assert ("hidden_in_total", "Summary", "B3") in flagged
+    assert ("hidden_in_total", "Secret", "B1") not in flagged
+
+
 def test_clean_workbook_has_zero_findings():
     wb = openpyxl.Workbook()
     ws = wb.active

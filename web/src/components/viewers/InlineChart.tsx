@@ -168,8 +168,14 @@ export function InlineChart({
   const exportCsv = () => {
     const cols = [xKey, ...chart.series.map((s) => s.key)];
     const esc = (v: unknown) => {
-      const s = String(v ?? "");
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      if (typeof v === "number") return Number.isFinite(v) ? String(v) : "";
+      let s = String(v ?? "");
+      // Neutralize spreadsheet formula triggers while keeping plain negative numbers numeric.
+      const isPlainNegative = /^-\d+(?:\.\d+)?$/.test(s);
+      if (!isPlainNegative && (/^[=+\-@]/.test(s.trimStart()) || /^[\t\r\n]/.test(s))) {
+        s = `'${s}`;
+      }
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const lines = [
       cols.map(esc).join(","),

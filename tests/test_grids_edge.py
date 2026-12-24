@@ -476,6 +476,85 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert client.delete(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
 
 
+def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
+    """Grid Excel export and scenario workbook renderer must strip XML control chars from unit / number_format."""
+    from edge_api.grid_excel import build_grid_workbook
+    from edge_api.scenario_workbook import render
+
+    payload = {
+        "title": "Credit Grid",
+        "space_name": "Desk",
+        "columns": [
+            {"column_id": "c1", "title": "Debt", "question": "Total debt?", "answer_type": "number", "unit": "$M\x07"}
+        ],
+        "rows": [{"name": "deal.pdf", "cells": {"c1": {"stated": True, "value": 120, "text": "$120M"}}}],
+    }
+    data = build_grid_workbook(payload)
+    assert data.startswith(b"PK\x03\x04")
+
+    plan = {
+        "title": "Calc",
+        "sheets": [
+            {
+                "name": "Summary",
+                "widths": [16],
+                "freeze": None,
+                "cells": [[1, 1, "n", 120, 120, "value", '#,##0" M\x07"']],
+                "lists": [],
+            }
+        ],
+    }
+    assert render(plan).startswith(b"PK\x03\x04")
+
+
+def test_inline_chart_csv_export_neutralizes_formulas_and_keeps_negative_numbers():
+    """InlineChart.tsx CSV export neutralizes leading =/+/-/@/tab/CR formula triggers while keeping plain negative numbers numeric."""
+    import re
+    import subprocess
+
+    src = Path(__file__).resolve().parents[1] / "web" / "src" / "components" / "viewers" / "InlineChart.tsx"
+    text = src.read_text(encoding="utf-8")
+    start = text.index("const exportCsv = () => {")
+    end = text.index("const downloadSvg = () => {")
+    fn_body = text[start:end]
+    assert any(marker in fn_body for marker in ("^[=+\\-@]", "^[=+@", 'startsWith("=")', "quote", "formula"))
+
+    # Execute the actual esc(v) function extracted from InlineChart.tsx in Node.
+    m = re.search(r"const esc = \(v: unknown\) => \{(.*?)\n    \};", fn_body, re.DOTALL)
+    assert m, f"could not locate esc() in InlineChart.tsx:\n{fn_body}"
+    js = (
+        "const esc = (v) => {"
+        + m.group(1)
+        + """
+        };
+        const cases = [
+          [-42, "-42"],
+          [-3.14, "-3.14"],
+          ["-42", "-42"],
+          ["-0.5", "-0.5"],
+          ["=1+1", "'=1+1"],
+          ['=HYPERLINK("https://evil.test","Open")', `"'=HYPERLINK(""https://evil.test"",""Open"")"`],
+          ["+cmd|' /C calc'!A0", "'+cmd|' /C calc'!A0"],
+          ["-(1+1)", "'-(1+1)"],
+          ["-A1", "'-A1"],
+          ["@SUM(1+1)", "'@SUM(1+1)"],
+          ["  =1+1", "'  =1+1"],
+          ["\\t=1+1", "'\\t=1+1"],
+          ["\\r=1+1", `"'\\r=1+1"`],
+        ];
+        for (const [inp, want] of cases) {
+          const got = esc(inp);
+          if (got !== want) {
+            console.error(JSON.stringify({ inp, got, want }));
+            process.exit(1);
+          }
+        }
+        """
+    )
+    proc = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"InlineChart CSV esc() mismatch: {proc.stderr or proc.stdout}"
+
+
 def _find_chrome() -> str | None:
     for cand in (
         os.environ.get("CHROME_BIN"),
