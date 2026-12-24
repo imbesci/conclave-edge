@@ -204,6 +204,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const loadSeqRef = useRef(0);
 
     const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
+    const detailRef = useRef<ArtifactDetail | undefined>(undefined);
+    detailRef.current = detail;
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | undefined>(undefined);
     const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">("preview");
@@ -324,8 +326,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }, [escapeDisabled, requestClose]);
 
     const refreshComments = useCallback(async () => {
+      const seq = loadSeqRef.current;
       try {
         const fresh = await reviewApi.listComments(spaceId, artifactId);
+        if (loadSeqRef.current !== seq) return;
         setDetail((d) => (d ? { ...d, comments: fresh } : d));
       } catch {
         /* ignore transient */
@@ -333,19 +337,27 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }, [spaceId, artifactId]);
 
     const refreshReviews = useCallback(async () => {
+      const seq = loadSeqRef.current;
       try {
         const fresh = await reviewApi.listReviews(spaceId, artifactId);
+        if (loadSeqRef.current !== seq) return;
         setReviews(fresh);
         // When a review finishes, also refresh artifact detail so versions & resolved comments update immediately
         const done = fresh[0];
         if (done && (done.status === "done" || done.status === "stale")) {
           const d = await api.artifactDetail(spaceId, artifactId);
+          if (loadSeqRef.current !== seq) return;
           setDetail(d);
         }
       } catch {
         /* ignore transient */
       }
     }, [spaceId, artifactId]);
+
+    const refreshCommentsRef = useRef(refreshComments);
+    refreshCommentsRef.current = refreshComments;
+    const refreshReviewsRef = useRef(refreshReviews);
+    refreshReviewsRef.current = refreshReviews;
 
     // Load artifact detail, Office blocks, tracked changes, and review history;
     // binary bytes load lazily only when needed so opening a 100 MB PDF directly to Extracted text stays instant.
@@ -446,8 +458,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       })();
     }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
 
+    const loadedArtifact = detail?.artifact;
     useEffect(() => {
-      const art = detail?.artifact;
+      const art = loadedArtifact;
       if (!art) return;
       const m = effectiveRenderMode(art);
       if (m === "docx" || m === "xlsx" || m === "pptx") return;
@@ -492,14 +505,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => {
         if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
       };
-    }, [detail, tab, blobUrl, textContent]);
+    }, [loadedArtifact, tab, blobUrl, textContent]);
 
     // Live refresh when WebSocket receives comment/review events
     useEffect(() => {
-      if (liveRefreshTick === 0 || !detail) return;
-      void refreshComments();
-      void refreshReviews();
-    }, [liveRefreshTick, detail, refreshComments, refreshReviews]);
+      if (liveRefreshTick === 0 || !detailRef.current) return;
+      void refreshCommentsRef.current();
+      void refreshReviewsRef.current();
+    }, [liveRefreshTick]);
 
     // Poll while an apply-comments review is running/applying
     const hasActiveReview = reviews.some((r) => ["running", "ready", "applying"].includes(r.status));
