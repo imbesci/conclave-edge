@@ -19,7 +19,7 @@ from ..auth import current_user
 from ..clients import delete_artifact, write_artifact_from_path
 from ..deps import _ART_ID_RE, _space_for, svc
 from ..file_reader import wake_reader
-from ..generated import save_generated
+from ..generated import export_workbook_response
 from ..grid_excel import build_grid_workbook
 from ..middleware import _safe_filename
 from ..uploads import (
@@ -599,30 +599,14 @@ async def export_grid_excel(
     xlsx_bytes = await asyncio.to_thread(build_grid_workbook, payload)
     base = _safe_filename(payload.get("title") or "review-grid").removesuffix(".xlsx")
     filename = f"{base or 'review-grid'}.xlsx"
-
-    saved_artifact_id = ""
-    if save and payload.get("can_save"):
-        saved = await save_generated(
-            space_id=payload["space_id"],
-            epoch=int(payload["epoch"]),
-            filename=filename,
-            data=xlsx_bytes,
-            path=f"/v1/grids/{grid_id}/exports/{payload['export_id']}/saved",
-            body={"viewer": user},
-        )
-        if isinstance(saved, dict) and saved.get("artifact_id"):
-            saved_artifact_id = str(saved["artifact_id"])
-
-    headers = {
-        "Content-Disposition": f'attachment; filename="{filename}"',
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-        "Access-Control-Expose-Headers": "Content-Disposition, X-Conclave-Artifact-Id",
-    }
-    if saved_artifact_id:
-        headers["X-Conclave-Artifact-Id"] = saved_artifact_id
-    return Response(
-        xlsx_bytes,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers=headers,
+    return await export_workbook_response(
+        filename=filename,
+        data=xlsx_bytes,
+        space_id=payload["space_id"],
+        epoch=int(payload["epoch"]),
+        save=save,
+        can_save=bool(payload.get("can_save", True)),
+        save_reason=str(payload.get("save_reason") or ""),
+        save_path=f"/v1/grids/{grid_id}/exports/{payload['export_id']}/saved",
+        save_body={"viewer": user},
     )

@@ -380,3 +380,204 @@ def test_scenarios_ui_in_headless_chrome(stack):
         except subprocess.TimeoutExpired:
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_export_download_fallback_ui_for_calculator_and_grid_desktop_and_phone(stack):
+    """In real Chrome at desktop and 390px phone width, both calculators and review grids explain why a workbook
+    can't be saved in the room before clicking and still download it with the plain sentence (late joiner & archived)."""
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, sess = stack["core"], stack["session"]
+
+    # 1. Private room with a calculator AND a review grid created before Chloe joins at epoch 2
+    priv = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "private", "name": "Late Joiner Export Desk", "created_by": "ana", "members": ["ben"]},
+    ).json()["space_id"]
+    sc_priv = core.post(
+        f"{sess}/v1/spaces/{priv}/scenarios",
+        json={"created_by": "ana", "template_id": "rate-shock", "title": "Pre-Join Credit Model"},
+    ).json()["scenario_id"]
+    art_priv = core.post(
+        f"{sess}/v1/spaces/{priv}/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": "file:///tmp/prejoin-loan.txt",
+            "name": "Meridian Loan.txt",
+            "kind": "text",
+            "size_bytes": 42,
+            "chunks": [{"ord": 0, "page": 1, "text": "Governing law is New York."}],
+        },
+    ).json()["artifact_id"]
+    grd_priv = core.post(
+        f"{sess}/v1/spaces/{priv}/grids",
+        json={
+            "created_by": "ana",
+            "title": "Pre-Join Covenant Grid",
+            "questions": [{"title": "Law", "question": "Governing law?", "answer_type": "text"}],
+            "artifact_ids": [art_priv],
+        },
+    ).json()["grid_id"]
+    core.post(f"{sess}/v1/grids/{grd_priv}/stop", json={"actor": "ana"}).raise_for_status()
+    core.post(f"{sess}/v1/spaces/{priv}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+
+    # 2. Archived personal room with a calculator AND a review grid
+    core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "personal", "name": "Ana Active Workspace", "created_by": "ana"},
+    ).raise_for_status()
+    arch = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "personal", "name": "Archived Deal Folder", "created_by": "ana"},
+    ).json()["space_id"]
+    sc_arch = core.post(
+        f"{sess}/v1/spaces/{arch}/scenarios",
+        json={"created_by": "ana", "template_id": "rate-shock", "title": "Archived Rate Model"},
+    ).json()["scenario_id"]
+    art_arch = core.post(
+        f"{sess}/v1/spaces/{arch}/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": "file:///tmp/arch-loan.txt",
+            "name": "Archived Loan.txt",
+            "kind": "text",
+            "size_bytes": 42,
+            "chunks": [{"ord": 0, "page": 1, "text": "Governing law is Delaware."}],
+        },
+    ).json()["artifact_id"]
+    grd_arch = core.post(
+        f"{sess}/v1/spaces/{arch}/grids",
+        json={
+            "created_by": "ana",
+            "title": "Archived Loan Grid",
+            "questions": [{"title": "Law", "question": "Governing law?", "answer_type": "text"}],
+            "artifact_ids": [art_arch],
+        },
+    ).json()["grid_id"]
+    core.post(f"{sess}/v1/grids/{grd_arch}/stop", json={"actor": "ana"}).raise_for_status()
+    core.patch(f"{sess}/v1/spaces/{arch}", json={"actor": "ana", "archived": True}).raise_for_status()
+
+    edge_srv = Served(edge_app, "edge-export-fallback-chrome")
+    cdp_port = _free_port()
+    user_dir = tempfile.mkdtemp(prefix="conclave-export-chrome-")
+    shot_dir_env = os.environ.get("SCENARIO_SCREENSHOT_DIR")
+    shot_dir = Path(shot_dir_env) if shot_dir_env else None
+
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "--window-size=1280,900",
+            f"{edge_srv.url}/",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json", timeout=2).json()
+                page_tab = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page_tab:
+                    ws_url = page_tab["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.2)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        _wait_for(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))")
+        _eval(
+            ws_url,
+            """(() => {
+              localStorage.setItem('conclave.user', 'ana');
+              localStorage.setItem('conclave.theme', 'light');
+              return true;
+            })()""",
+        )
+
+        checks = [
+            (
+                "calc-late",
+                f"/scenarios/{sc_priv}",
+                '[data-testid="scenario-view"]',
+                '[data-testid="scenario-export-notice"]',
+                '[data-testid="scenario-export-excel"]',
+                "Someone joined this room after this calculator was created, so the Excel file can't be saved in the room.",
+            ),
+            (
+                "grid-late",
+                f"/grids/{grd_priv}",
+                '[data-testid="grid-export-excel"]',
+                '[data-testid="grid-export-notice"]',
+                '[data-testid="grid-export-excel"]',
+                "Someone joined this room after this grid was created, so the Excel file can't be saved in the room.",
+            ),
+            (
+                "calc-archived",
+                f"/scenarios/{sc_arch}",
+                '[data-testid="scenario-view"]',
+                '[data-testid="scenario-export-notice"]',
+                '[data-testid="scenario-export-excel"]',
+                "This room is archived, so the Excel file can't be saved in the room.",
+            ),
+            (
+                "grid-archived",
+                f"/grids/{grd_arch}",
+                '[data-testid="grid-export-excel"]',
+                '[data-testid="grid-export-notice"]',
+                '[data-testid="grid-export-excel"]',
+                "This room is archived, so the Excel file can't be saved in the room.",
+            ),
+        ]
+
+        for label, path, ready_sel, notice_sel, btn_sel, expected_reason in checks:
+            _eval(ws_url, f"window.location.href = {json.dumps(f'{edge_srv.url}{path}')}")
+            _wait_for(ws_url, f"Boolean(document.querySelector({json.dumps(ready_sel)}))")
+            _wait_for(ws_url, f"Boolean(document.querySelector({json.dumps(notice_sel)}))")
+
+            # 1. Pre-click plain sentence is visible BEFORE clicking and button says "Download Excel"
+            notice_text = _eval(ws_url, f"document.querySelector({json.dumps(notice_sel)}).innerText")
+            btn_text = _eval(ws_url, f"document.querySelector({json.dumps(btn_sel)}).innerText")
+            assert expected_reason in notice_text, (label, notice_text)
+            assert "Download Excel" in btn_text, (label, btn_text)
+            if label == "calc-archived":
+                assert not _eval(
+                    ws_url,
+                    "[...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Save case')",
+                )
+
+            if shot_dir:
+                _screenshot(ws_url, shot_dir / f"{label}-desktop.png", width=1280, height=900)
+
+            # 2. Clicking Download Excel triggers download and displays toast with filename + plain reason
+            _eval(ws_url, f"document.querySelector({json.dumps(btn_sel)}).click(); true")
+            _wait_for(
+                ws_url,
+                f"document.body.innerText.includes('Downloaded ') && document.body.innerText.includes({json.dumps(expected_reason)})",
+            )
+            if shot_dir:
+                _screenshot(ws_url, shot_dir / f"{label}-toast-desktop.png", width=1280, height=900)
+
+            # 3. Check 390x844 phone width layout -> zero horizontal overflow!
+            overflow = _check_mobile_overflow_and_capture(
+                ws_url, (shot_dir / f"{label}-phone-390.png") if shot_dir else None
+            )
+            assert overflow <= 2, f"{label} horizontal overflow at 390px: {overflow}px"
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)

@@ -80,9 +80,12 @@ export type GridDetail = {
   updated_at: string;
   columns: GridColumn[];
   progress: GridProgress;
+  archived?: boolean;
   can_delete: boolean;
   can_edit: boolean;
   can_ask: boolean;
+  can_save_export?: boolean;
+  export_save_reason?: string;
   notice: string;
   limits: { files: number; questions: number };
 };
@@ -427,7 +430,10 @@ export const gridsApi = {
       body,
     ),
 
-  async exportExcel(gridId: string, save = true): Promise<{ filename: string; savedArtifactId: string | null }> {
+  async exportExcel(
+    gridId: string,
+    save = true,
+  ): Promise<{ filename: string; saved: boolean; savedArtifactId: string | null; saveReason: string }> {
     const r = await fetch(`/api/grids/${encodeURIComponent(gridId)}/export?save=${save ? "true" : "false"}`, {
       method: "POST",
       headers: authHeaders(),
@@ -437,12 +443,14 @@ export const gridsApi = {
     const match = /filename="([^"]+)"/.exec(cd);
     const filename = match?.[1] ?? "review-grid.xlsx";
     const savedArtifactId = r.headers.get("x-conclave-artifact-id");
+    const saved = r.headers.get("x-conclave-saved") === "true" || Boolean(savedArtifactId);
+    const saveReason = r.headers.get("x-conclave-save-reason") ?? "";
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
     const link = Object.assign(document.createElement("a"), { href: url, download: filename });
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return { filename, savedArtifactId };
+    return { filename, saved, savedArtifactId, saveReason };
   },
 
   // Question sets

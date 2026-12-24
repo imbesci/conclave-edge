@@ -516,11 +516,16 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
     setExporting(true);
     try {
       const res = await gridsApi.exportExcel(gridId, true);
-      toast.success(
-        res.savedArtifactId
-          ? `Downloaded ${res.filename} and saved a copy in ${grid?.space_name}`
-          : `Downloaded ${res.filename}`,
-      );
+      if (res.saved) {
+        toast.success(`Downloaded ${res.filename} and saved a copy in ${grid?.space_name}`);
+      } else {
+        toast.success(res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`);
+        if (res.saveReason) {
+          setGrid((prev) =>
+            prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev,
+          );
+        }
+      }
     } catch (err) {
       toast.error((err as Error).message || "Could not export to Excel");
     } finally {
@@ -737,6 +742,8 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   const pct = progress.files > 0 ? Math.round((progress.files_done / progress.files) * 100) : 100;
   const existingArtifactIds = new Set(rows.map((r) => r.artifact_id));
   const phoneRow = filteredRows[phoneRowIdx];
+  const exportSaveReason = grid.export_save_reason || "";
+  const canSaveExport = grid.can_save_export !== false && !exportSaveReason;
 
   return (
     <div className="grid-workspace">
@@ -884,16 +891,26 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
               )}
             </div>
           )}
-          <Button size="sm" variant="accent" disabled={exporting} onClick={() => void handleExport()}>
-            <Download size={13} /> {exporting ? "Exporting…" : "Export Excel"}
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={exporting}
+            title={exportSaveReason || "Export review grid to Excel"}
+            data-testid="grid-export-excel"
+            onClick={() => void handleExport()}
+          >
+            <Download size={13} /> {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
           </Button>
         </div>
       </header>
 
-      {grid.notice && (
-        <div className="grid-notice-banner" role="status">
-          <AlertTriangle size={14} className="shrink-0" />
-          <span>{grid.notice}</span>
+      {(grid.notice || exportSaveReason) && (
+        <div className="grid-notice-banner" role="status" data-testid="grid-export-notice">
+          <AlertTriangle size={14} className="shrink-0" style={{ marginTop: 2 }} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+            {grid.notice && <span>{grid.notice}</span>}
+            {exportSaveReason && <span>{exportSaveReason}</span>}
+          </div>
         </div>
       )}
 

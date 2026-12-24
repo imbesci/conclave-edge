@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
 from ..deps import _ART_ID_RE, _require_active_user, _space_for, svc
-from ..generated import save_generated
+from ..generated import export_workbook_response
 from ..scenario_workbook import render
 
 router = APIRouter()
@@ -125,30 +125,36 @@ async def save_scenario_version(
     return await svc.core("POST", f"/v1/scenarios/{scenario_id}/versions", json=payload)
 
 
-@router.post("/api/scenarios/{scenario_id}/export-excel", status_code=201)
+@router.post("/api/scenarios/{scenario_id}/export-excel")
 async def export_scenario_excel(
     scenario_id: str,
-    body: ExportExcelBody,
+    body: ExportExcelBody | None = None,
+    save: bool = True,
     user: str = Depends(current_user),
-) -> dict[str, Any]:
-    """Build a live-formula .xlsx workbook from core's plan and save it into the room via `save_generated`."""
+) -> Response:
+    """Build a live-formula .xlsx workbook, save it to the room when permitted, and always return it as a download."""
     if not _ART_ID_RE.match(scenario_id):
         raise HTTPException(404, "calculator not found")
+    req_body = body or ExportExcelBody()
     planned = await svc.core(
         "POST",
         f"/v1/scenarios/{scenario_id}/workbook-plan",
-        json={"viewer": user, "values": body.values},
+        json={"viewer": user, "values": req_body.values},
     )
     data = await asyncio.to_thread(render, planned["plan"])
-    return await save_generated(
-        space_id=planned["space_id"],
-        epoch=int(planned["epoch"]),
+    return await export_workbook_response(
         filename=planned["filename"],
         data=data,
-        path=f"/v1/scenarios/{scenario_id}/export-excel",
-        body={
+        space_id=planned["space_id"],
+        epoch=int(planned["epoch"]),
+        save=save,
+        can_save=bool(planned.get("can_save", True)),
+        save_reason=str(planned.get("save_reason") or ""),
+        save_path=f"/v1/scenarios/{scenario_id}/export-excel",
+        save_body={
             "saved_by": user,
-            "note": body.note,
-            "post_message": body.post_message,
+            "note": req_body.note,
+            "post_message": req_body.post_message,
+            "export_id": planned.get("export_id"),
         },
     )
