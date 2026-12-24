@@ -655,9 +655,12 @@ def _tracked(package: Package) -> list[Tracked]:
                 group = next((t for t in reversed(out) if t.key == key), None)
             else:
                 key = (part, kind, p if p is not None else outer, author, date)
-                group = out[-1] if out and out[-1].key == key else None
-                if group and kind == "text" and not author.startswith(AGENT) and not on_mark and group.runs:
-                    group = group if el.getprevious() is previous else None
+                if author.startswith(AGENT):
+                    group = next((t for t in reversed(out) if t.key == key), None)
+                else:
+                    group = out[-1] if out and out[-1].key == key else None
+                    if group and kind == "text" and not on_mark and group.runs:
+                        group = group if el.getprevious() is previous else None
             if group is None:
                 group = Tracked(part, p, place, author, date, key)
                 out.append(group)
@@ -686,18 +689,102 @@ def _unwrap(el: etree._Element) -> None:
     el.getparent().remove(el)
 
 
+def _is_comment_only_run(run: etree._Element) -> bool:
+    kids = [n for n in run if n.tag != _w("rPr")]
+    return bool(kids) and all(n.tag == _w("commentReference") for n in kids)
+
+
+def _has_live_content(p: etree._Element) -> bool:
+    """Whether ``p`` holds any run beyond comment references and formatting."""
+    for run in p.iter(_w("r")):
+        kids = [n for n in run if n.tag != _w("rPr")]
+        if kids and not all(n.tag == _w("commentReference") for n in kids):
+            return True
+    return False
+
+
+def _drop_comment_markers(container: etree._Element, cids: set[str]) -> bool:
+    """Remove start, end, and reference markers for ``cids`` inside ``container`` (and runs left empty)."""
+    if not cids:
+        return False
+    changed = False
+    for tag in ("commentRangeStart", "commentRangeEnd", "commentReference"):
+        for el in list(container.iter(_w(tag))):
+            if el.get(_w("id")) not in cids:
+                continue
+            outer = el.getparent()
+            if outer is None:
+                continue
+            outer.remove(el)
+            changed = True
+            if outer.tag == _w("r") and not [n for n in outer if n.tag != _w("rPr")]:
+                parent = outer.getparent()
+                if parent is not None:
+                    parent.remove(outer)
+    return changed
+
+
+def _scan_comments(root: etree._Element) -> tuple[set[str], set[str], set[str], set[str]]:
+    """``(starts, ends, refs, ids whose range wraps at least one live run)`` in ``root``."""
+    starts: set[str] = set()
+    ends: set[str] = set()
+    refs: set[str] = set()
+    with_content: set[str] = set()
+    active: set[str] = set()
+    for el in root.iter():
+        tag = el.tag
+        if tag == _w("commentRangeStart"):
+            cid = el.get(_w("id"))
+            if cid is not None:
+                starts.add(cid)
+                active.add(cid)
+        elif tag == _w("commentRangeEnd"):
+            cid = el.get(_w("id"))
+            if cid is not None:
+                ends.add(cid)
+                active.discard(cid)
+        elif tag == _w("commentReference"):
+            cid = el.get(_w("id"))
+            if cid is not None:
+                refs.add(cid)
+        elif active and tag == _w("r") and not _is_comment_only_run(el) and any(n.tag != _w("rPr") for n in el):
+            with_content |= active
+    return starts, ends, refs, with_content
+
+
 def _merge_into_next(p: etree._Element) -> None:
     """What Word does when a paragraph mark goes: its content joins the paragraph below."""
+    if p.getparent() is None:
+        return
     below = next((n for n in p.itersiblings() if n.tag in (_w("p"), _w("tbl"))), None)
-    content = [n for n in p if n.tag != _w("pPr")]
-    if below is None or below.tag != _w("p"):
-        if any(True for _ in p.iter(_w("r"))) or _must_stay(p):
+    if not _has_live_content(p):
+        # Drop any comment whose whole range lived inside this now-empty paragraph so it never leaks onto a neighbour.
+        local_starts = {el.get(_w("id")) for el in p.iter(_w("commentRangeStart")) if el.get(_w("id")) is not None}
+        local_ends = {el.get(_w("id")) for el in p.iter(_w("commentRangeEnd")) if el.get(_w("id")) is not None}
+        _drop_comment_markers(p, local_starts & local_ends)
+        if _must_stay(p):
             return
-    else:
-        ppr = below.find(_w("pPr"))
-        at = 0 if ppr is None else below.index(ppr) + 1
-        for n, node in enumerate(content):
-            below.insert(at + n, node)
+        leftover = [n for n in p if n.tag != _w("pPr")]
+        if leftover:
+            if below is not None and below.tag == _w("p"):
+                ppr = below.find(_w("pPr"))
+                at = 0 if ppr is None else below.index(ppr) + 1
+                for n, node in enumerate(leftover):
+                    below.insert(at + n, node)
+            else:
+                above = next((n for n in p.itersiblings(preceding=True) if n.tag == _w("p")), None)
+                if above is not None:
+                    for node in leftover:
+                        above.append(node)
+        p.getparent().remove(p)
+        return
+    if below is None or below.tag != _w("p"):
+        return
+    content = [n for n in p if n.tag != _w("pPr")]
+    ppr = below.find(_w("pPr"))
+    at = 0 if ppr is None else below.index(ppr) + 1
+    for n, node in enumerate(content):
+        below.insert(at + n, node)
     p.getparent().remove(p)
 
 
@@ -729,11 +816,11 @@ def _settle(root: etree._Element, t: Tracked, accept: bool) -> None:
                 if table.tag == _w("tbl") and not any(True for _ in _rows(table, "tr")):
                     table.getparent().remove(table)
             continue
-        p = next(el.iterancestors(_w("p")))
+        p = next(el.iterancestors(_w("p")), None)
         outer.remove(el)
-        if not len(outer):
+        if not len(outer) and outer.getparent() is not None:
             outer.getparent().remove(outer)
-        if not stays:
+        if not stays and p is not None:
             _merge_into_next(p)
     for el in t.formats:
         if accept:
@@ -757,9 +844,49 @@ def _drop_move_marks(root: etree._Element, name: str) -> None:
                 el.getparent().remove(el)
 
 
+def _cleanup_comments(package: Package, had_content: dict[str, set[str]]) -> None:
+    """Remove comment markers whose target disappeared or became unbalanced, and prune unreferenced Word comments."""
+    comments_part = package.related(MAIN, f"{_RID}/comments")
+    comments_root = package.xml(comments_part) if comments_part else None
+    known_ids = {
+        c.get(_w("id")) for c in comments_root if c.tag == _w("comment") and c.get(_w("id")) is not None
+    } if comments_root is not None else set()
+
+    surviving_refs: set[str] = set()
+    for part, _where in _parts(package):
+        root = package.xml(part)
+        starts, ends, refs, now_content = _scan_comments(root)
+        all_ids = starts | ends | refs
+        if not all_ids:
+            continue
+        balanced = starts & ends & refs
+        if comments_root is not None:
+            balanced &= known_ids
+        else:
+            balanced = set()
+        emptied = had_content.get(part, set()) - now_content
+        dead = (all_ids - balanced) | emptied
+        if _drop_comment_markers(root, dead):
+            package.touch(part)
+        surviving_refs |= balanced - dead
+
+    if comments_root is not None and comments_part is not None:
+        removed = False
+        for c in list(comments_root):
+            if c.tag == _w("comment") and c.get(_w("id")) not in surviving_refs:
+                comments_root.remove(c)
+                removed = True
+        if not any(c.tag == _w("comment") for c in comments_root):
+            for n in list(package.names):
+                if n == comments_part or re.fullmatch(r"word/(comments|commentsExtended|commentsIds|commentsExtensible)\d*\.xml", n):
+                    package.drop(n)
+        elif removed:
+            package.touch(comments_part)
+
+
 def settle_changes(data: bytes, *, accept: Callable[[str], bool | None], remove_comments: bool = False) -> tuple[bytes, dict]:
     """Accept (True), reject (False) or leave (None) each change by its id. ``(new file, {accepted, rejected, left})``."""
-    package, root = _open(data)
+    package, _root = _open(data)
     _writable(package)
     counts = {"accepted": 0, "rejected": 0, "left": 0}
     decided: list[tuple[Tracked, bool]] = []
@@ -768,22 +895,34 @@ def settle_changes(data: bytes, *, accept: Callable[[str], bool | None], remove_
         counts["left" if choice is None else "accepted" if choice else "rejected"] += 1
         if choice is not None:
             decided.append((t, choice))
+    had_content = {part: _scan_comments(package.xml(part))[3] for part, _where in _parts(package)} if decided else {}
     for t, choice in reversed(decided):  # inner changes come after the ones around them
         _settle(package.xml(t.part), t, choice)
         package.touch(t.part)
     if remove_comments:
-        _remove_comments(package, root)
+        _remove_comments(package)
+    elif decided:
+        _cleanup_comments(package, had_content)
     return package.save(), counts
 
 
-def _remove_comments(package: Package, root: etree._Element) -> None:
-    for tag in ("commentRangeStart", "commentRangeEnd", "commentReference"):
-        for el in list(root.iter(_w(tag))):
-            outer = el.getparent()
-            outer.remove(el)
-            if outer.tag == _w("r") and not [n for n in outer if n.tag != _w("rPr")]:
-                outer.getparent().remove(outer)
-    package.touch(MAIN)
+def _remove_comments(package: Package) -> None:
+    for part, _where in _parts(package):
+        root = package.xml(part)
+        changed = False
+        for tag in ("commentRangeStart", "commentRangeEnd", "commentReference"):
+            for el in list(root.iter(_w(tag))):
+                outer = el.getparent()
+                if outer is None:
+                    continue
+                outer.remove(el)
+                changed = True
+                if outer.tag == _w("r") and not [n for n in outer if n.tag != _w("rPr")]:
+                    parent = outer.getparent()
+                    if parent is not None:
+                        parent.remove(outer)
+        if changed:
+            package.touch(part)
     for n in list(package.names):
         if re.fullmatch(r"word/(comments|commentsExtended|commentsIds|commentsExtensible)\d*\.xml", n):
             package.drop(n)
