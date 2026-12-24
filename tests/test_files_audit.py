@@ -10,6 +10,7 @@ import zipfile
 
 import openpyxl
 import pytest
+from edge_api import xlsx_review as xr
 from edge_api.uploads import parse_upload
 from edge_api.workbook_check import analyze_workbook
 from openpyxl.utils import get_column_letter
@@ -623,6 +624,64 @@ def test_a33_sparse_sheets_stay_fast_and_low_memory(sheet_count: int):
     assert report.findings == []
     assert peak < 25 * 1024 * 1024, f"Peak memory too high for {sheet_count} sparse sheets: {peak / 1024 / 1024:.1f} MB"
     assert elapsed < 2.0, f"Elapsed time too high for {sheet_count} sparse sheets: {elapsed:.2f}s"
+
+
+# ---------------------------------------------------------------------------
+# A31: xlsx_review stores numbers as numbers and refuses non-numbers in number/date cells
+# ---------------------------------------------------------------------------
+
+
+def test_a31_number_over_placeholder_text_is_stored_as_number_unless_text_format_or_id():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Model"
+    ws["A1"] = "TBD"  # placeholder text in General cell -> editing to number stores numeric
+    ws["A2"] = "n/a"  # placeholder text -> editing to formatted number stores numeric
+    ws["A3"] = "00123"  # numeric-looking text ID -> editing keeps text
+    ws["A4"] = "TBD"
+    ws["A4"].number_format = "@"  # explicit Text format -> editing keeps text
+    ws["A5"] = "=SUM(A1:A2)"
+
+    new, out = xr.apply_edits(
+        _wb_bytes(wb),
+        [
+            {"comment_id": "c1", "ref": "Model!A1", "old": "TBD", "new": "42.5"},
+            {"comment_id": "c2", "ref": "Model!A2", "old": "n/a", "new": "$1,250"},
+            {"comment_id": "c3", "ref": "Model!A3", "old": "00123", "new": "00456"},
+            {"comment_id": "c4", "ref": "Model!A4", "old": "TBD", "new": "99"},
+        ],
+    )
+    assert [o["status"] for o in out] == ["applied"] * 4, out
+    after = openpyxl.load_workbook(io.BytesIO(new))["Model"]
+    assert after["A1"].value == 42.5 and isinstance(after["A1"].value, float)
+    assert after["A2"].value == 1250 and isinstance(after["A2"].value, (int, float))
+    assert after["A3"].value == "00456" and isinstance(after["A3"].value, str)
+    assert after["A4"].value == "99" and isinstance(after["A4"].value, str)
+
+
+def test_a31_refuses_unit_numbers_text_and_slash_dates_in_number_and_date_cells():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Model"
+    ws["B2"] = 25.0
+    ws["B3"] = 40.0
+    ws["E2"] = dt.date(2026, 4, 30)
+    data = _wb_bytes(wb)
+
+    cases = [
+        ({"comment_id": "c1", "ref": "Model!B2", "old": "25", "new": "$4.2m"}, "number"),
+        ({"comment_id": "c2", "ref": "Model!B2", "old": "25", "new": "250 bps"}, "number"),
+        ({"comment_id": "c3", "ref": "Model!B3", "old": "40", "new": "TBD"}, "number"),
+        ({"comment_id": "c4", "ref": "Model!E2", "old": "2026-04-30", "new": "15/05/2026"}, "date"),
+        ({"comment_id": "c5", "ref": "Model!E2", "old": "2026-04-30", "new": "05/15/2026"}, "date"),
+        ({"comment_id": "c6", "ref": "Model!E2", "old": "2026-04-30", "new": "next quarter"}, "date"),
+    ]
+    for edit, expected_word in cases:
+        same, (res,) = xr.apply_edits(data, [edit])
+        assert res["status"] == "refused", (edit, res)
+        assert expected_word in res["reason"].lower(), res
+        assert same is data
+
 
 
 
