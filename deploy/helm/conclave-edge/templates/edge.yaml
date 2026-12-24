@@ -19,12 +19,14 @@ spec:
       labels: { app.kubernetes.io/name: conclave-edge-api, app.kubernetes.io/part-of: conclave }
     spec:
       serviceAccountName: conclave-edge-api
+      terminationGracePeriodSeconds: 45
       securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: app
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports: [{ name: http, containerPort: 8080 }]
+          lifecycle: { preStop: { sleep: { seconds: 15 } } } # until the load balancer has stopped sending here
           env:
             - { name: AWS_REGION, value: {{ .Values.aws.region | quote }} }
             - { name: CONCLAVE_EDGE_AUTH, value: {{ .Values.authMode | default "alb" | quote }} }

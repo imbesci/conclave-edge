@@ -113,7 +113,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: core }
-      ports: [{ port: 80 }]
+      ports: [{ port: 80 }, { port: 8080 }] # core listens on 8080; its Service on 80
     - ports: [{ port: 443 }]      # Slack API, Bot Framework JWKS/OAuth/Connector
     - ports: [{ port: 4318 }]     # OTel collector
     - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]

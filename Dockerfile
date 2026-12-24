@@ -20,7 +20,7 @@ RUN useradd --uid 10001 --create-home conclave
 COPY --from=build --chown=conclave /app/.venv /app/.venv
 COPY --from=web --chown=conclave /web/dist/browser /app/web
 WORKDIR /app
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 CONCLAVE_WEB_DIR=/app/web CONCLAVE_EDGE_AUTH=alb
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 HOST=0.0.0.0 CONCLAVE_WEB_DIR=/app/web CONCLAVE_EDGE_AUTH=alb
 USER 10001
 EXPOSE 8080
 CMD ["edge-api"]
