@@ -1,0 +1,567 @@
+/* Co-review: anchored comments, apply-comments, tracked changes, direct editors, threads, and audience toggle */
+
+/* ---------- Selection comment bar inside viewers ---------- */
+.review-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-bg);
+  font-size: 12.5px;
+}
+
+.review-select-bar .review-anchor-pill {
+  max-width: 280px;
+}
+
+.review-anchor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-anchor-pill.is-clickable {
+  cursor: pointer;
+}
+
+.review-anchor-pill.is-clickable:hover {
+  border-color: var(--brand-accent);
+  color: var(--brand-accent);
+}
+
+/* ---------- Comment highlights in viewers ---------- */
+.review-mark {
+  background: var(--highlight-bg, rgba(250, 204, 21, 0.28));
+  border-bottom: 2px solid var(--brand-accent);
+  border-radius: 2px;
+  padding: 0 2px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.review-mark.is-active {
+  background: var(--accent-bg);
+  outline: 2px solid var(--brand-accent);
+}
+
+.review-commented-cell {
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-accent);
+  cursor: pointer;
+}
+
+.review-commented-row {
+  background: var(--accent-bg);
+}
+
+/* ---------- Comments panel ---------- */
+.review-comments-wrap {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-apply-box {
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--accent-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-status-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-status-card.is-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.review-change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-change-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.review-del {
+  text-decoration: line-through;
+  color: var(--alert-ink);
+  background: rgba(225, 29, 72, 0.1);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.review-ins {
+  color: var(--ok);
+  background: rgba(5, 150, 105, 0.12);
+  padding: 0 3px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.review-comment-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 120ms ease;
+}
+
+.review-comment-card.is-selected {
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 1px var(--brand-accent);
+}
+
+.review-comment-card.is-resolved {
+  opacity: 0.72;
+}
+
+.review-quote-box {
+  border-left: 2px solid var(--brand-accent);
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--muted-text);
+  background: var(--panel);
+  border-radius: 0 4px 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.review-replies {
+  margin-top: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-reply-item {
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-comment-form {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.review-textarea {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--text);
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.review-input {
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--text);
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.review-mention-pop {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+/* ---------- Tracked changes panel ---------- */
+.tracked-wrap {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tracked-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.tracked-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tracked-card.is-accept {
+  border-color: var(--ok);
+}
+
+.tracked-card.is-reject {
+  border-color: var(--alert-ink);
+}
+
+.tracked-sentence {
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Direct editors ---------- */
+.editor-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 460px;
+}
+
+.editor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.editor-fmt-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.editor-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.editor-fmt-btn:hover {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.editor-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-split.is-single {
+  grid-template-columns: 1fr;
+}
+
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.editor-pane + .editor-pane {
+  border-left: 1px solid var(--line);
+}
+
+.editor-code-area {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  border: 0;
+  padding: 12px 14px;
+  background: var(--card);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: none;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.chart-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.chart-editor-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.chart-editor-table th,
+.chart-editor-table td {
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+}
+
+.chart-editor-table input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+/* ---------- PDF comment overlay & page bar ---------- */
+.pdf-review-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.pdf-stage {
+  position: relative;
+  flex: 1;
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-region-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  cursor: crosshair;
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.pdf-region-box {
+  position: absolute;
+  border: 2px solid var(--brand-accent);
+  background: rgba(37, 99, 235, 0.14);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.pdf-region-pin {
+  position: absolute;
+  border: 2px solid var(--brand-accent);
+  background: rgba(250, 204, 21, 0.22);
+  border-radius: 3px;
+  cursor: pointer;
+  z-index: 6;
+}
+
+/* ---------- Audience segmented control (People vs Agent) ---------- */
+.audience-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 11px 11px 0 0;
+}
+
+.audience-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  gap: 2px;
+}
+
+.audience-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.audience-btn:hover {
+  color: var(--text);
+}
+
+.audience-btn.is-on {
+  background: var(--accent-bg);
+  color: var(--brand-accent);
+  font-weight: 600;
+}
+
+.audience-btn.is-people.is-on {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--line-strong);
+}
+
+.audience-hint {
+  font-size: 11.5px;
+  color: var(--muted-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Thread summary bar on parent messages ---------- */
+.thread-summary-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.thread-summary-bar:hover {
+  border-color: var(--brand-accent);
+  background: var(--accent-bg);
+}
+
+.msg-focus-ring {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 3px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+}
+
+.composer-verify-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .editor-split {
+    grid-template-columns: 1fr;
+  }
+  .editor-pane + .editor-pane {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .audience-hint {
+    white-space: normal;
+  }
+}

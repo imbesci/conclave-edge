@@ -8,7 +8,8 @@ import { Badge, Button } from "../ui/primitives";
 export type DiffRequest =
   | { kind: "files"; spaceId: string; leftId: string; rightId: string }
   | { kind: "artifacts"; spaceId: string; leftId: string; rightId: string }
-  | { kind: "playbook_runs"; playbookId: string; leftRunId: string; rightRunId: string };
+  | { kind: "playbook_runs"; playbookId: string; leftRunId: string; rightRunId: string }
+  | { kind: "inline"; result: DiffResult };
 
 export type DiffFileJump = {
   artifactId: string;
@@ -75,6 +76,12 @@ export function DiffDrawer({
 
   useEffect(() => {
     let cancelled = false;
+    if (request.kind === "inline") {
+      setLoading(false);
+      setError(undefined);
+      setDiff(request.result);
+      return;
+    }
     setLoading(true);
     setError(undefined);
     setDiff(undefined);

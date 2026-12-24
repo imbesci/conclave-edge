@@ -3,11 +3,12 @@ import {
   Bot,
   Code2,
   FileSearch,
-  MessageSquare,
   Paperclip,
+  Send,
   ShieldCheck,
   Sparkles,
   Square,
+  Users,
   Wand2,
   X,
 } from "lucide-react";
@@ -29,6 +30,12 @@ import type {
   SpaceDetail,
   ThreadModelPref,
 } from "@/lib/api";
+import {
+  loadRoomAudience,
+  previewAudience,
+  saveRoomAudience,
+  type AudienceMode,
+} from "@/lib/review";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { ModelPickerPopover } from "./ModelPickerPopover";
@@ -105,6 +112,7 @@ type SpaceComposerProps = {
   onTypingChange?: (typing: boolean) => void;
   onSend: (payload: {
     text: string;
+    to: AudienceMode;
     asAgent: boolean;
     role: AgentRole;
     files: File[];
@@ -146,7 +154,13 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const typingTimerRef = useRef<number | undefined>(undefined);
     const typingOnRef = useRef(false);
 
+    const isPersonal = space?.kind === "personal";
+    const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
+
     const [draft, setDraft] = useState("");
+    const [audience, setAudience] = useState<AudienceMode>(() =>
+      loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
+    );
     const [role, setRole] = useState<AgentRole>("lead");
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
@@ -167,7 +181,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     } | null>(null);
     const [suggestIdx, setSuggestIdx] = useState(0);
 
-    const isPersonal = space?.kind === "personal";
+    const chooseAudience = useCallback(
+      (next: AudienceMode) => {
+        if (isPersonal) return;
+        setAudience(next);
+        if (space?.space_id) saveRoomAudience(me, space.space_id, next);
+      },
+      [isPersonal, me, space?.space_id],
+    );
 
     useEffect(() => {
       setDraft("");
@@ -183,6 +204,26 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSuggest(null);
       setStagedArtifacts([]);
     }, [space?.space_id]);
+
+    // Load remembered or default audience whenever room or member count resolves
+    useEffect(() => {
+      if (!space?.space_id) return;
+      setAudience(loadRoomAudience(me, space.space_id, space.kind, memberCount));
+    }, [me, space?.space_id, space?.kind, memberCount]);
+
+    // Global keyboard shortcut (⌘⇧M / Ctrl+Shift+M) to toggle Message people <-> Ask the agent
+    useEffect(() => {
+      if (isPersonal) return;
+      const onKey = (e: KeyboardEvent) => {
+        if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "m") {
+          e.preventDefault();
+          chooseAudience(audience === "people" ? "agent" : "people");
+          textareaRef.current?.focus();
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, [isPersonal, audience, chooseAudience]);
 
     const autoGrow = useCallback(() => {
       const el = textareaRef.current;
@@ -244,25 +285,27 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
     const stageArtifactForSandbox = useCallback((artifact: Artifact) => {
       setStagedArtifacts((prev) =>
-        prev.some((a) => a.artifact_id === artifact.artifact_id)
-          ? prev
-          : [...prev, artifact],
+        prev.some((a) => a.artifact_id === artifact.artifact_id) ? prev : [...prev, artifact],
       );
       textareaRef.current?.focus();
     }, []);
 
-    const setPromptAndFocus = useCallback((prompt: string, nextRole?: AgentRole) => {
-      setDraft(prompt);
-      if (nextRole) setRole(nextRole);
-      setSuggest(null);
-      window.setTimeout(() => {
-        const el = textareaRef.current;
-        if (el) {
-          el.focus();
-          el.setSelectionRange(prompt.length, prompt.length);
-        }
-      }, 0);
-    }, []);
+    const setPromptAndFocus = useCallback(
+      (prompt: string, nextRole?: AgentRole) => {
+        setDraft(prompt);
+        if (nextRole) setRole(nextRole);
+        if (!isPersonal) chooseAudience("agent");
+        setSuggest(null);
+        window.setTimeout(() => {
+          const el = textareaRef.current;
+          if (el) {
+            el.focus();
+            el.setSelectionRange(prompt.length, prompt.length);
+          }
+        }, 0);
+      },
+      [isPersonal, chooseAudience],
+    );
 
     const dismissEscape = useCallback((): boolean => {
       if (suggest) {
@@ -297,8 +340,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       const sigil = m[1]!;
       const query = (m[2] ?? "").toLowerCase();
       const start = cursor - query.length - 1;
-      const kind: SuggestKind =
-        sigil === "@" ? "mention" : sigil === "/" ? "skill" : "file";
+      const kind: SuggestKind = sigil === "@" ? "mention" : sigil === "/" ? "skill" : "file";
       setSuggest({ kind, start, query });
       setSuggestIdx(0);
     };
@@ -307,13 +349,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       if (!suggest) return [];
       const q = suggest.query;
       if (suggest.kind === "mention") {
-        const roleItems: SuggestItem[] = ROLES.map((r) => ({
-          kind: "mention" as const,
-          key: `role:${r.id}`,
-          label: r.label,
-          detail: r.hint,
-          insert: `${r.label} `,
-        }));
         const peopleItems: SuggestItem[] = (space?.people ?? [])
           .filter((p: Person) => p.principal_id !== me)
           .map((p: Person) => ({
@@ -323,24 +358,31 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             detail: p.display_name,
             insert: `@${p.principal_id} `,
           }));
-        return [...roleItems, ...peopleItems]
-          .filter(
-            (i) =>
-              !q ||
-              i.label.toLowerCase().includes(q) ||
-              i.detail.toLowerCase().includes(q),
-          )
+        const roleItems: SuggestItem[] = [
+          {
+            kind: "mention" as const,
+            key: "role:agent",
+            label: "@agent",
+            detail: "Ask the agent to answer",
+            insert: "@agent ",
+          },
+          ...ROLES.map((r) => ({
+            kind: "mention" as const,
+            key: `role:${r.id}`,
+            label: r.label,
+            detail: r.hint,
+            insert: `${r.label} `,
+          })),
+        ];
+        const ordered = audience === "people" ? [...peopleItems, ...roleItems] : [...roleItems, ...peopleItems];
+        return ordered
+          .filter((i) => !q || i.label.toLowerCase().includes(q) || i.detail.toLowerCase().includes(q))
           .slice(0, 8);
       }
       if (suggest.kind === "skill") {
         return skills
           .filter((s) => s.enabled)
-          .filter(
-            (s) =>
-              !q ||
-              s.slug.toLowerCase().includes(q) ||
-              s.name.toLowerCase().includes(q),
-          )
+          .filter((s) => !q || s.slug.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))
           .slice(0, 8)
           .map((s) => ({
             kind: "skill" as const,
@@ -352,12 +394,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           }));
       }
       return files
-        .filter(
-          (f) =>
-            !q ||
-            f.name.toLowerCase().includes(q) ||
-            (f.title || "").toLowerCase().includes(q),
-        )
+        .filter((f) => !q || f.name.toLowerCase().includes(q) || (f.title || "").toLowerCase().includes(q))
         .slice(0, 8)
         .map((f) => ({
           kind: "file" as const,
@@ -367,7 +404,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           insert: "",
           artifact: f,
         }));
-    }, [suggest, space?.people, me, skills, files]);
+    }, [suggest, space?.people, me, skills, files, audience]);
 
     const applySuggest = (item: SuggestItem) => {
       if (!suggest) return;
@@ -417,19 +454,21 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       }, 0);
     };
 
-    const effectiveRole = useMemo<AgentRole>(() => {
-      const m = /(?:^|\s)@(lead|analyst|researcher|reviewer)\b/i.exec(draft);
-      if (m) return m[1]!.toLowerCase() as AgentRole;
-      return role;
-    }, [draft, role]);
+    const effectiveAudience = useMemo(
+      () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
+      [draft, isPersonal, audience, role, space?.kind, space?.people],
+    );
 
-    const submitMessage = async (forceMode?: "agent" | "chat") => {
+    const willAskAgent = effectiveAudience.to === "agent";
+    const effectiveRole: AgentRole = effectiveAudience.role ?? role;
+
+    const submitMessage = async () => {
       const trimmed = draft.trim();
       if (!trimmed && stagedFiles.length === 0) return;
       if (sending || uploading || steering) return;
 
-      // Unified steering: when an agent run is in flight and user submits text (not explicitly regular chat), steer or queue follow-up!
-      if (activeTaskId && forceMode !== "chat" && trimmed && stagedFiles.length === 0) {
+      // Unified steering: when an agent run is in flight and user is talking to the agent, steer or queue follow-up
+      if (activeTaskId && willAskAgent && trimmed && stagedFiles.length === 0) {
         setSteering(true);
         try {
           const ok = await onSteer(trimmed, steerMode);
@@ -444,7 +483,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       }
 
       // Check for leading /slug skill match
-      if (trimmed.startsWith("/") && forceMode !== "chat") {
+      if (trimmed.startsWith("/") && willAskAgent) {
         const slugMatch = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(trimmed);
         if (slugMatch) {
           const matched = skills.find(
@@ -476,14 +515,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         }
       }
 
-      // Primary Enter/Submit defaults to agent across BOTH personal and shared spaces;
-      // explicit "Send as regular message" button passes forceMode === "chat".
-      const asAgent = forceMode !== "chat";
-
       signalTyping(false);
+      const selectedTo: AudienceMode = isPersonal ? "agent" : audience;
       const ok = await onSend({
         text: trimmed,
-        asAgent,
+        to: selectedTo,
+        asAgent: willAskAgent,
         role: effectiveRole,
         files: stagedFiles,
         existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
@@ -550,13 +587,32 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
     const activeRoleMeta = ROLES.find((r) => r.id === effectiveRole) ?? ROLES[0]!;
     const hasInput = Boolean(draft.trim() || stagedFiles.length > 0);
-    const placeholder = activeTaskId
-      ? steerMode === "follow_up"
-        ? "Queue a follow-up for after the current step finishes…"
-        : "Steer the live agent without stopping it…"
-      : isPersonal
-        ? "Ask the agent anything, type / for a skill, or # to attach a file…"
-        : `Ask ${activeRoleMeta.label} (${activeRoleMeta.short}), / for a skill, or click 'Send as regular message'…`;
+    const placeholder =
+      activeTaskId && willAskAgent
+        ? steerMode === "follow_up"
+          ? "Queue a follow-up for after the current step finishes…"
+          : "Steer the live agent without stopping it…"
+        : isPersonal
+          ? "Ask the agent anything, type / for a skill, or # to attach a file…"
+          : willAskAgent
+            ? `Ask ${activeRoleMeta.label} (${activeRoleMeta.short}), type / for a skill, or # to attach a file…`
+            : "Message teammates in this room (type @ to notify someone, or @agent to ask the agent)…";
+
+    const audienceStatus = useMemo(() => {
+      if (effectiveAudience.triggeredByMention) {
+        return `Mentioning @${effectiveAudience.role} will ask the agent to answer`;
+      }
+      if (willAskAgent) {
+        return `Asking ${activeRoleMeta.label} — the agent will answer in this room`;
+      }
+      if (effectiveAudience.mentions.length > 0) {
+        return `Messaging teammates (will notify ${effectiveAudience.mentions.map((m) => `@${m}`).join(", ")}) — the agent won't answer`;
+      }
+      return "Messaging teammates — the agent won't answer";
+    }, [effectiveAudience, willAskAgent, activeRoleMeta.label]);
+
+    const shortcutLabel =
+      typeof navigator !== "undefined" && /Mac/i.test(navigator.platform) ? "⇧⌘M" : "Ctrl+Shift+M";
 
     return (
       <div className="composer-wrap" data-testid="conclave-composer">
@@ -569,11 +625,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 <strong>/{activeSkill.slug}</strong>
                 <span className="lbl">{activeSkill.name}</span>
               </div>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setActiveSkill(null)}
-              >
+              <button type="button" className="link-btn" onClick={() => setActiveSkill(null)}>
                 Cancel
               </button>
             </div>
@@ -622,12 +674,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               </label>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <Button
-                type="submit"
-                size="sm"
-                variant="accent"
-                disabled={runningSkill}
-              >
+              <Button type="submit" size="sm" variant="accent" disabled={runningSkill}>
                 <Sparkles size={13} />
                 {runningSkill ? "Starting…" : `Run /${activeSkill.slug}`}
               </Button>
@@ -665,8 +712,45 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             void submitMessage();
           }}
         >
-          {/* Compact steering indicator bar inside main composer when run is active */}
-          {activeTaskId && (
+          {/* Clear two-way People vs Agent choice in shared rooms */}
+          {!isPersonal && space && (
+            <div className="audience-bar" data-testid="composer-audience-bar">
+              <div
+                className="audience-switch"
+                role="radiogroup"
+                aria-label="Choose who receives this message"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!willAskAgent}
+                  className={cn("audience-btn is-people", !willAskAgent && "is-on")}
+                  title={`Message teammates without starting the agent (${shortcutLabel})`}
+                  onClick={() => chooseAudience("people")}
+                >
+                  <Users size={12} />
+                  <span>Message people</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={willAskAgent}
+                  className={cn("audience-btn", willAskAgent && "is-on")}
+                  title={`Ask the agent to answer in this room (${shortcutLabel})`}
+                  onClick={() => chooseAudience("agent")}
+                >
+                  <Bot size={12} />
+                  <span>Ask the agent</span>
+                </button>
+              </div>
+              <span className="audience-hint" data-testid="composer-audience-hint">
+                {audienceStatus} · <kbd style={{ fontSize: 10.5 }}>{shortcutLabel}</kbd>
+              </span>
+            </div>
+          )}
+
+          {/* Compact steering indicator bar when run is active and talking to agent */}
+          {activeTaskId && willAskAgent && (
             <div className="steer-composer-bar" style={{ justifyContent: "space-between", gap: 8 }}>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <span className="dot running" />
@@ -711,9 +795,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     type="button"
                     aria-label="Remove staged file"
                     title={`Remove ${f.name}`}
-                    onClick={() =>
-                      setStagedFiles((prev) => prev.filter((_, i) => i !== idx))
-                    }
+                    onClick={() => setStagedFiles((prev) => prev.filter((_, i) => i !== idx))}
                   >
                     <X size={11} />
                   </button>
@@ -725,14 +807,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   <span className="truncate" style={{ maxWidth: 180 }}>
                     {a.title || a.name}
                   </span>
-                  <span className="lbl">sandbox</span>
+                  <span className="lbl">file</span>
                   <button
                     type="button"
                     aria-label={`Detach ${a.name}`}
                     onClick={() =>
-                      setStagedArtifacts((prev) =>
-                        prev.filter((x) => x.artifact_id !== a.artifact_id),
-                      )
+                      setStagedArtifacts((prev) => prev.filter((x) => x.artifact_id !== a.artifact_id))
                     }
                   >
                     <X size={11} />
@@ -748,7 +828,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             rows={1}
             value={draft}
             placeholder={placeholder}
-            aria-label="Message or agent instruction"
+            aria-label={willAskAgent ? "Ask the agent" : "Message teammates"}
             onChange={(e) => {
               const val = e.target.value;
               setDraft(val);
@@ -779,40 +859,38 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               <button
                 type="button"
                 className="icon-tool-btn attach-btn"
-                title="Attach files to this space"
+                title="Attach files to this room"
                 aria-label="Attach files"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip size={15} />
               </button>
 
-              {/* Agentic Role Selector Pill Group */}
-              <div
-                className="role-pills"
-                role="radiogroup"
-                aria-label="Agent specialist mode"
-              >
-                {ROLES.map((r) => {
-                  const Icon = r.icon;
-                  const active = effectiveRole === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      title={`${r.label} — ${r.hint}`}
-                      className={cn("role-pill", active && "is-on")}
-                      onClick={() => setRole(r.id)}
-                    >
-                      <Icon size={12} />
-                      <span>{r.short}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Agent role selector pills */}
+              {willAskAgent && (
+                <div className="role-pills" role="radiogroup" aria-label="Agent specialist mode">
+                  {ROLES.map((r) => {
+                    const Icon = r.icon;
+                    const active = effectiveRole === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        title={`${r.label} — ${r.hint}`}
+                        className={cn("role-pill", active && "is-on")}
+                        onClick={() => setRole(r.id)}
+                      >
+                        <Icon size={12} />
+                        <span>{r.short}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-              {skills.filter((s) => s.enabled).length > 0 && (
+              {willAskAgent && skills.filter((s) => s.enabled).length > 0 && (
                 <button
                   type="button"
                   className="icon-tool-btn wand-btn"
@@ -823,9 +901,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     if (trimmed === "/") {
                       if (draft !== "/") setDraft("/");
                       setSuggest((prev) =>
-                        prev?.kind === "skill"
-                          ? null
-                          : { kind: "skill", start: 0, query: "" },
+                        prev?.kind === "skill" ? null : { kind: "skill", start: 0, query: "" },
                       );
                       setSuggestIdx(0);
                       textareaRef.current?.focus();
@@ -857,27 +933,19 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             </div>
 
             <div className="composer-right-tools">
-              <ModelPickerPopover
-                me={me}
-                catalog={modelsCatalog}
-                pref={modelPref}
-                onChange={onModelPrefChange}
-              />
+              {willAskAgent && (
+                <ModelPickerPopover
+                  me={me}
+                  catalog={modelsCatalog}
+                  pref={modelPref}
+                  onChange={onModelPrefChange}
+                />
+              )}
+
+              {/* Room left for the verification track's "Check this answer" control */}
+              <div className="composer-verify-slot" data-slot="composer-verify" />
 
               <div className="composer-submit-group">
-                {!isPersonal && (
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={!hasInput || sending || uploading}
-                    title="Post a regular message to teammates without starting an agent"
-                    onClick={() => void submitMessage("chat")}
-                  >
-                    <MessageSquare size={12} />
-                    Send as regular message
-                  </button>
-                )}
-
                 {activeTaskId && !hasInput && onCancelActive ? (
                   <button
                     type="button"
@@ -908,22 +976,31 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       className="send-btn"
                       disabled={!hasInput || sending || uploading || steering}
                       title={
-                        activeTaskId
-                          ? steerMode === "follow_up"
-                            ? "Queue follow-up for running agent"
-                            : "Steer live agent"
-                          : `Run ${activeRoleMeta.label} agent`
+                        !willAskAgent
+                          ? "Send message to teammates"
+                          : activeTaskId
+                            ? steerMode === "follow_up"
+                              ? "Queue follow-up for running agent"
+                              : "Steer live agent"
+                            : `Ask ${activeRoleMeta.label}`
                       }
                       aria-label={
-                        activeTaskId
-                          ? steerMode === "follow_up"
-                            ? "Queue follow-up"
-                            : "Steer agent"
-                          : "Send message"
+                        !willAskAgent
+                          ? "Send to people"
+                          : activeTaskId
+                            ? steerMode === "follow_up"
+                              ? "Queue follow-up"
+                              : "Steer agent"
+                            : "Ask agent"
                       }
                     >
                       {sending || uploading || steering ? (
                         <span className="dot running" style={{ background: "#fff" }} />
+                      ) : !willAskAgent ? (
+                        <>
+                          <Send size={12} />
+                          <span>Send</span>
+                        </>
                       ) : activeTaskId ? (
                         <>
                           <span>{steerMode === "follow_up" ? "Queue" : "Steer"}</span>
@@ -932,7 +1009,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       ) : (
                         <>
                           <Bot size={13} />
-                          <span>Run</span>
+                          <span>Ask agent</span>
                           <ArrowUp size={13} />
                         </>
                       )}

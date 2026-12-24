@@ -1962,16 +1962,16 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         assert "Claude Opus 4.6" in alpha_pill, f"Thread Alpha lost model selection: {alpha_pill!r}"
         assert "Max" in alpha_think, f"Thread Alpha lost thinking selection: {alpha_think!r}"
 
-        # Shared space: Enter defaults to agent, side button is "Send as regular message", and drag-drop stages removable file!
+        # Shared space: two-way "Message people" / "Ask the agent" choice, and drag-drop stages removable file!
         _cdp_eval(
             ws_url,
             "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Equities Division'))?.click()",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Send as regular message'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Message people'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Send as regular message'))")
+        assert _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Message people'))")
 
         # Drag-and-drop stages file in input bar without uploading yet, and clicking × removes it before agent consumes it!
         arts_before = len(client.get("/api/spaces/div-eq/artifacts", headers=h_chloe).json())
@@ -1996,20 +1996,25 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         time.sleep(0.15)
         assert not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Remove staged file\"]'))")
 
-        # Regular message button posts plain chat without launching an agent run!
+        # Selecting "Message people" posts plain chat without launching an agent run!
         runs_before_chat = len(stack["agents_seen"]["runs"])
-        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Hey team, checking in")
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).find(b => b.textContent.includes('Send as regular message'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).find(b => b.textContent.includes('Message people'))?.click()",
         )
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Hey team, checking in")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
         for _ in range(30):
             if "Hey team, checking in" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
                 break
             time.sleep(0.15)
-        assert len(stack["agents_seen"]["runs"]) == runs_before_chat, "Regular message should not invoke the agent"
+        assert len(stack["agents_seen"]["runs"]) == runs_before_chat, "Message to people should not invoke the agent"
 
-        # Submitting via primary Send/Enter in a shared space defaults to the agent!
+        # Switching to "Ask the agent" launches an agent run!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).find(b => b.textContent.includes('Ask the agent'))?.click()",
+        )
         _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Summarize equities exposure")
         _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
         for _ in range(30):

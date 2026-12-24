@@ -51,6 +51,7 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
+import { reviewApi, type AudienceMode } from "@/lib/review";
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
@@ -212,6 +213,8 @@ function mergeIncrementalMessages(
       changed = true;
     } else if (
       existing.reply_count !== m.reply_count ||
+      existing.last_reply_at !== m.last_reply_at ||
+      existing.last_reply_by !== m.last_reply_by ||
       existing.created_at !== m.created_at ||
       existing.body !== m.body
     ) {
@@ -307,6 +310,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     {
       spaceId,
       initialArtifactId,
+      focusMessageId,
       me,
       allSpaces,
       modelsCatalog,
@@ -364,10 +368,24 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [activeArtifact, setActiveArtifact] = useState<{
       id: string;
       page?: number | null;
+      commentId?: string | null;
+      reviewId?: string | null;
     } | null>(null);
     const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
     const [shareMessage, setShareMessage] = useState<Message | null>(null);
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
+    const [focusReplyId, setFocusReplyId] = useState<string | null>(null);
+    const [focusedFeedMessageId, setFocusedFeedMessageId] = useState<string | null>(null);
+    const [liveReviewTick, setLiveReviewTick] = useState(0);
+    const [liveMessageTick, setLiveMessageTick] = useState(0);
+    const [threadSeen, setThreadSeen] = useState<Record<string, string>>(() => {
+      try {
+        const raw = localStorage.getItem(`conclave.threadSeen.${me}`);
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    });
     const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
     const [divergePrompt, setDivergePrompt] = useState("");
     const [divergeName, setDivergeName] = useState("");
@@ -485,6 +503,34 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       [],
     );
 
+    const markThreadSeen = useCallback(
+      (rootId: string, stamp?: string | null) => {
+        const ts = stamp || new Date().toISOString();
+        setThreadSeen((prev) => {
+          if (prev[rootId] && prev[rootId]! >= ts) return prev;
+          const next = { ...prev, [rootId]: ts };
+          try {
+            localStorage.setItem(`conclave.threadSeen.${me}`, JSON.stringify(next));
+          } catch {
+            /* ignore */
+          }
+          return next;
+        });
+      },
+      [me],
+    );
+
+    const isThreadUnread = useCallback(
+      (m: Message) => {
+        if (!m.reply_count || !m.last_reply_at) return false;
+        if (threadRoot?.message_id === m.message_id) return false;
+        if (m.last_reply_by === me) return false;
+        const seen = threadSeen[m.message_id];
+        return !seen || m.last_reply_at > seen;
+      },
+      [me, threadRoot?.message_id, threadSeen],
+    );
+
     // Hydrate + load + subscribe to live WebSocket when spaceId changes
     useEffect(() => {
       lastSpaceIdRef.current = spaceId;
@@ -501,10 +547,21 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setStreams({});
       setLoadingSpace(!cached?.space);
       setLoadError(undefined);
-      setActiveArtifact(initialArtifactId ? { id: initialArtifactId } : null);
+      const urlParams = new URLSearchParams(window.location.search);
+      setActiveArtifact(
+        initialArtifactId
+          ? {
+              id: initialArtifactId,
+              commentId: urlParams.get("comment"),
+              reviewId: urlParams.get("review"),
+            }
+          : null,
+      );
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
+      setFocusReplyId(null);
+      setFocusedFeedMessageId(null);
       setDivergeMessage(null);
       setDivergePrompt("");
       setDivergeName("");
@@ -544,6 +601,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.messages && u.messages.length > 0) {
+          setLiveMessageTick((n) => n + 1);
           setMessages((prev) => {
             const merged = mergeIncrementalMessages(prev, u.messages!);
             setCachedSpace(spaceId, { messages: merged }, ep);
@@ -596,6 +654,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
           scrollToBottom();
         }
+        if (u.event === "comment" || u.event === "review") {
+          setLiveReviewTick((n) => n + 1);
+        }
       });
 
       liveRef.current = handle;
@@ -607,12 +668,64 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     // Sync artifact drawer when URL changes (e.g., browser Back/Forward)
     useEffect(() => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const commentId = urlParams.get("comment");
+      const reviewId = urlParams.get("review");
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
-        if (prev?.id === initialArtifactId) return prev;
-        return { id: initialArtifactId };
+        if (prev?.id === initialArtifactId && prev.commentId === commentId && prev.reviewId === reviewId) {
+          return prev;
+        }
+        return { id: initialArtifactId, commentId, reviewId };
       });
     }, [initialArtifactId]);
+
+    // Deep-link handling for `/spaces/:id/messages/:messageId` (and `?thread=...`)
+    useEffect(() => {
+      if (!focusMessageId) return;
+      let cancelled = false;
+      const urlParams = new URLSearchParams(window.location.search);
+      const wantThread = Boolean(urlParams.get("thread"));
+
+      void (async () => {
+        try {
+          let target = messages.find((m) => m.message_id === focusMessageId);
+          if (!target) {
+            target = await reviewApi.getMessage(spaceId, focusMessageId);
+          }
+          if (cancelled || !target) return;
+          if (target.thread_root_id) {
+            let root = messages.find((m) => m.message_id === target!.thread_root_id);
+            if (!root) {
+              root = await reviewApi.getMessage(spaceId, target.thread_root_id);
+            }
+            if (cancelled || !root) return;
+            setThreadRoot(root);
+            setFocusReplyId(target.message_id);
+            markThreadSeen(root.message_id, target.created_at);
+          } else {
+            setFocusedFeedMessageId(target.message_id);
+            requestAnimationFrame(() => {
+              document.getElementById(`msg-${target!.message_id}`)?.scrollIntoView({
+                behavior: "smooth",
+                block: "center",
+              });
+            });
+            if (wantThread) {
+              setThreadRoot(target);
+              setFocusReplyId(null);
+              markThreadSeen(target.message_id, target.last_reply_at);
+            }
+          }
+        } catch {
+          if (!cancelled) toast.error("That message isn't available in this room.");
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [spaceId, focusMessageId]);
 
     // Clear mobile context drawer on orientation/width expansion
     useEffect(() => {
@@ -718,6 +831,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const handleSend = async (payload: {
       text: string;
+      to: AudienceMode;
       asAgent: boolean;
       role: AgentRole;
       files: File[];
@@ -740,21 +854,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         const allArtifactIds = [...payload.existingArtifactIds, ...uploadedIds];
 
         if (payload.text) {
-          if (payload.asAgent) {
-            await api.startRun(
-              spaceId,
-              payload.text,
-              undefined,
-              allArtifactIds.length ? allArtifactIds : undefined,
-              payload.role !== "lead" ? payload.role : undefined,
-              {
-                model_id: modelPref.modelId,
-                thinking_level: modelPref.thinkingLevel,
-              },
-            );
-          } else {
-            await api.post(spaceId, payload.text);
-          }
+          await reviewApi.sendMessage(spaceId, {
+            text: payload.text,
+            to: payload.to,
+            role: payload.role,
+            artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
+            model_id: modelPref.modelId,
+            thinking_level: modelPref.thinkingLevel,
+          });
         }
         void refreshSpaceData(spaceId);
         onRefreshSpaces();
@@ -1104,8 +1211,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setCitationTarget(null);
       setShareMessage(null);
       setMobileAsideOpen(false);
+      setFocusReplyId(null);
       setThreadRoot(m);
+      markThreadSeen(m.message_id, m.last_reply_at);
     };
+
+    const mainTyping = useMemo(() => typing.filter((p) => !p.thread_root_id), [typing]);
+    const threadTyping = useMemo(
+      () =>
+        liveThreadRoot
+          ? typing.filter((p) => p.thread_root_id === liveThreadRoot.message_id)
+          : [],
+      [typing, liveThreadRoot],
+    );
 
     const kindIcon =
       space?.kind === "personal" ? (
@@ -1339,6 +1457,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   taskStatuses={taskStatusMap}
                   modelsCatalog={modelsCatalog}
                   pinnedMemory={pinnedByMessageId.get(m.message_id)}
+                  focused={focusedFeedMessageId === m.message_id}
+                  threadUnread={isThreadUnread(m)}
                   onInspectCitation={openCitation}
                   onOpenArtifact={(id) => openArtifact(id)}
                   onOpenThread={openThread}
@@ -1370,10 +1490,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 />
               ))}
 
-              {typing.length > 0 && (
+              {mainTyping.length > 0 && (
                 <div className="lbl" style={{ padding: "4px 6px" }}>
-                  {typing.map((p) => p.display_name).join(", ")}{" "}
-                  {typing.length === 1 ? "is" : "are"} typing…
+                  {mainTyping.map((p) => p.display_name).join(", ")}{" "}
+                  {mainTyping.length === 1 ? "is" : "are"} typing…
                 </div>
               )}
             </div>
@@ -1434,6 +1554,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
+            initialCommentId={activeArtifact.commentId}
+            initialReviewId={activeArtifact.reviewId}
+            people={space?.people ?? []}
+            modelPref={modelPref}
+            liveRefreshTick={liveReviewTick}
             escapeDisabled={Boolean(
               diffReq ||
                 lineageReq ||
@@ -1448,6 +1573,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onCompareVersions={({ leftId, rightId }) =>
               setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
             }
+            onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
             onRevised={() => {
               void refreshSpaceData(spaceId);
               onRefreshSpaces();
@@ -1474,15 +1600,24 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <SpaceThreadDrawer
             key={liveThreadRoot.message_id}
             spaceId={spaceId}
+            me={me}
             spaceKind={space?.kind}
             rootMessage={liveThreadRoot}
             replyCountHint={liveThreadRoot.reply_count ?? 0}
+            liveMessageTick={liveMessageTick}
+            focusReplyId={focusReplyId}
             people={space?.people ?? []}
             files={files}
+            typingInThread={threadTyping}
             modelPref={modelPref}
             streams={threadStreams}
-            onClose={() => setThreadRoot(null)}
+            onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
+            onClose={() => {
+              setThreadRoot(null);
+              setFocusReplyId(null);
+            }}
             onReplied={() => void refreshSpaceData(spaceId)}
+            onThreadSeen={markThreadSeen}
             onOpenArtifact={(id) => openArtifact(id)}
             onInspectCitation={openCitation}
             onOpenTask={onOpenTask}

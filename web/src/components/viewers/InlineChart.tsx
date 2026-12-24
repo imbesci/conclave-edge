@@ -1,4 +1,4 @@
-import { BarChart3, Maximize2, Table2 } from "lucide-react";
+import { BarChart3, MapPin, Maximize2, MessageSquarePlus, Table2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import {
   Area,
@@ -20,8 +20,9 @@ import {
   ZAxis,
 } from "recharts";
 
-import type { ChartSpec } from "@/lib/api";
+import type { ArtifactComment, ChartSpec } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
+import type { ChartAnchor } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
 export { parseChartSpec };
@@ -61,6 +62,10 @@ type InlineChartProps = {
   compact?: boolean;
   showExpand?: boolean;
   onExpand?: () => void;
+  comments?: ArtifactComment[];
+  activeCommentId?: string | null;
+  onRequestComment?: (anchor: ChartAnchor) => void;
+  onClickCommentMark?: (commentId: string) => void;
 };
 
 export function InlineChart({
@@ -68,11 +73,33 @@ export function InlineChart({
   compact = false,
   showExpand = false,
   onExpand,
+  comments,
+  activeCommentId,
+  onRequestComment,
+  onClickCommentMark,
 }: InlineChartProps) {
   const chart = useMemo(() => parseChartSpec(spec), [spec]);
   const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
   const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const [pickedAnchor, setPickedAnchor] = useState<ChartAnchor | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const openChartComments = useMemo(
+    () => (comments ?? []).filter((c) => c.status === "open" && !c.deleted_at && c.anchor?.kind === "chart"),
+    [comments],
+  );
+
+  const pickPoint = (seriesLabel?: string, pointLabel?: string | number) => {
+    if (!onRequestComment) return;
+    if (!seriesLabel && (pointLabel === undefined || pointLabel === "")) return;
+    const quote = [seriesLabel, pointLabel].filter((v) => v !== undefined && v !== "").join(", ");
+    setPickedAnchor({
+      kind: "chart",
+      ...(seriesLabel ? { series: seriesLabel } : {}),
+      ...(pointLabel !== undefined && pointLabel !== "" ? { point: pointLabel } : {}),
+      ...(quote ? { quote } : {}),
+    });
+  };
 
   const seriesWithColors = useMemo(
     () =>
@@ -199,6 +226,8 @@ export function InlineChart({
               innerRadius={compact ? 50 : 68}
               outerRadius={compact ? 84 : 112}
               paddingAngle={2}
+              onClick={(entry: any) => pickPoint(seriesWithColors[0]?.label, entry?.name)}
+              style={onRequestComment ? { cursor: "pointer" } : undefined}
             >
               {pieData.map((entry, idx) => (
                 <Cell key={idx} fill={entry.color} />
@@ -231,7 +260,14 @@ export function InlineChart({
               ]}
             />
             <Bar dataKey="base" stackId="wf" fill="transparent" isAnimationActive={false} />
-            <Bar dataKey="value" stackId="wf" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+            <Bar
+              dataKey="value"
+              stackId="wf"
+              radius={[4, 4, 0, 0]}
+              isAnimationActive={false}
+              onClick={(entry: any) => pickPoint(seriesWithColors[0]?.label, entry?.label)}
+              style={onRequestComment ? { cursor: "pointer" } : undefined}
+            >
               {waterfallData.map((entry, idx) => (
                 <Cell key={idx} fill={entry.fill} />
               ))}
@@ -275,6 +311,8 @@ export function InlineChart({
               data={pts}
               fill={visibleSeries[0]?.color ?? PALETTE[0]}
               isAnimationActive={false}
+              onClick={(entry: any) => pickPoint(visibleSeries[0]?.label ?? yKey, entry?.label ?? entry?.x)}
+              style={onRequestComment ? { cursor: "pointer" } : undefined}
             />
           </ScatterChart>
         </ResponsiveContainer>
@@ -284,7 +322,13 @@ export function InlineChart({
     if (chart.type === "line") {
       return (
         <ResponsiveContainer width="100%" height={height}>
-          <LineChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+          <LineChart
+            data={chart.data}
+            margin={{ top: 10, right: 16, left: 6, bottom: 8 }}
+            onClick={(st: any) => {
+              if (st?.activeLabel !== undefined) pickPoint(visibleSeries[0]?.label, st.activeLabel);
+            }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
             <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
             <YAxis
@@ -316,7 +360,13 @@ export function InlineChart({
     if (chart.type === "area") {
       return (
         <ResponsiveContainer width="100%" height={height}>
-          <AreaChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+          <AreaChart
+            data={chart.data}
+            margin={{ top: 10, right: 16, left: 6, bottom: 8 }}
+            onClick={(st: any) => {
+              if (st?.activeLabel !== undefined) pickPoint(visibleSeries[0]?.label, st.activeLabel);
+            }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
             <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
             <YAxis
@@ -369,6 +419,8 @@ export function InlineChart({
               stackId={stacked ? "stack" : undefined}
               radius={stacked ? undefined : [4, 4, 0, 0]}
               isAnimationActive={false}
+              onClick={(entry: any) => pickPoint(s.label, entry?.payload?.[xKey] ?? entry?.[xKey])}
+              style={onRequestComment ? { cursor: "pointer" } : undefined}
             />
           ))}
         </BarChart>
@@ -438,6 +490,53 @@ export function InlineChart({
         </div>
       )}
 
+      {onRequestComment && pickedAnchor && (
+        <div className="review-select-bar" style={{ borderRadius: 8, marginTop: 6, border: "1px solid var(--line)" }}>
+          <span className="review-anchor-pill">
+            <MapPin size={11} />
+            {pickedAnchor.quote || pickedAnchor.series || String(pickedAnchor.point ?? "")}
+          </span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={() => {
+                onRequestComment(pickedAnchor);
+                setPickedAnchor(null);
+              }}
+            >
+              <MessageSquarePlus size={12} />
+              Comment
+            </button>
+            <button type="button" className="btn small" onClick={() => setPickedAnchor(null)}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openChartComments.length > 0 && onClickCommentMark && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {openChartComments.map((c) => (
+            <button
+              key={c.comment_id}
+              type="button"
+              className="review-anchor-pill is-clickable"
+              style={
+                activeCommentId === c.comment_id
+                  ? { borderColor: "var(--brand-accent)", background: "var(--accent-bg)", color: "var(--brand-accent)" }
+                  : undefined
+              }
+              title={`${c.author_name || c.author}: ${c.body}`}
+              onClick={() => onClickCommentMark(c.comment_id)}
+            >
+              <MapPin size={10} />
+              {[c.anchor.series, c.anchor.point].filter((v) => v !== undefined && v !== "").join(", ") || "Chart"}
+            </button>
+          ))}
+        </div>
+      )}
+
       {viewMode === "table" ? (
         <div className="md-table-wrap" style={{ margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>
           <table className="md-table">
@@ -452,18 +551,28 @@ export function InlineChart({
               </tr>
             </thead>
             <tbody>
-              {chart.data.map((row, idx) => (
-                <tr key={idx}>
-                  <td>{String(row[xKey] ?? "")}</td>
-                  {chart.series.map((s) => (
-                    <td key={s.key} className="num">
-                      {row[s.key] !== undefined && row[s.key] !== null
-                        ? fmtExact(Number(row[s.key]), prefix, suffix)
-                        : "—"}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {chart.data.map((row, idx) => {
+                const ptLabel = String(row[xKey] ?? "");
+                const rowHasComment = openChartComments.some((c) => String(c.anchor?.point ?? "") === ptLabel);
+                return (
+                  <tr key={idx} className={cn(rowHasComment && "review-commented-row")}>
+                    <td>{ptLabel}</td>
+                    {chart.series.map((s) => (
+                      <td
+                        key={s.key}
+                        className="num"
+                        style={onRequestComment ? { cursor: "pointer" } : undefined}
+                        title={onRequestComment ? `Click to comment on ${s.label}, ${ptLabel}` : undefined}
+                        onClick={() => pickPoint(s.label, ptLabel)}
+                      >
+                        {row[s.key] !== undefined && row[s.key] !== null
+                          ? fmtExact(Number(row[s.key]), prefix, suffix)
+                          : "—"}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

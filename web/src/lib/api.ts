@@ -242,6 +242,9 @@ export type Message = {
   task_id: string | null;
   thread_root_id?: string | null;
   reply_count?: number;
+  last_reply_at?: string | null;
+  last_reply_by?: string | null;
+  reply_authors?: string[];
   created_at: string;
 };
 export type ApprovalStage = {
@@ -320,6 +323,8 @@ export type ArtifactVersion = {
 export type ArtifactComment = {
   comment_id: string;
   artifact_id: string;
+  series_id?: string;
+  version?: number;
   space_id: string;
   epoch: number;
   author: string;
@@ -327,9 +332,15 @@ export type ArtifactComment = {
   anchor: Record<string, any>;
   body: string;
   status: "open" | "resolved";
+  parent_comment_id?: string | null;
+  mentions?: string[];
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  settled_by_artifact_id?: string | null;
   resolved_by?: string | null;
   resolved_at?: string | null;
   created_at: string;
+  replies?: ArtifactComment[];
 };
 export type ArtifactDetail = {
   artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
@@ -663,6 +674,7 @@ export type InboxData = {
 export type PresenceViewer = {
   principal_id: string;
   display_name: string;
+  thread_root_id?: string | null;
 };
 export type RoomMemory = {
   memory_id: string;
@@ -1690,11 +1702,13 @@ export const api = {
     filename: string,
     note = "",
     postMessage = true,
+    onlyIfLatest = false,
   ): Promise<Artifact> {
     const fd = new FormData();
     fd.append("file", file, filename);
     fd.append("note", note);
     fd.append("post_message", String(postMessage));
+    fd.append("only_if_latest", String(onlyIfLatest));
     const headers = authHeaders();
     const r = await fetch(
       `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}/versions`,
@@ -1702,13 +1716,18 @@ export const api = {
     );
     if (!r.ok) {
       let message = r.statusText;
+      let rawDetail: any;
       try {
         const d = await r.json();
-        message = typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
+        rawDetail = d.detail;
+        message =
+          typeof d.detail === "string"
+            ? d.detail
+            : (d.detail?.reason ?? JSON.stringify(d.detail));
       } catch {
         /* keep statusText */
       }
-      throw new ApiError(r.status, message);
+      throw new ApiError(r.status, message, rawDetail);
     }
     return (await r.json()) as Artifact;
   },
@@ -1771,6 +1790,7 @@ export type LiveUpdate = {
   presence?: PresenceViewer[];
   typing?: PresenceViewer[];
   stream?: StreamEvent;
+  event?: string;
   reconnected?: boolean;
   closedCode?: number;
 };
@@ -1778,7 +1798,7 @@ export type LiveUpdate = {
 export type LiveHandle = {
   close: () => void;
   reconnect: () => void;
-  sendTyping: (typing: boolean) => void;
+  sendTyping: (typing: boolean, threadRootId?: string | null) => void;
 };
 
 /** New messages, files, pinned memories, approvals, presence, typing, and live token/activity stream frames. */
@@ -1849,10 +1869,16 @@ export function live(
       }
       open();
     },
-    sendTyping: (typing: boolean) => {
+    sendTyping: (typing: boolean, threadRootId?: string | null) => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         try {
-          ws.send(JSON.stringify({ type: "typing", typing }));
+          ws.send(
+            JSON.stringify({
+              type: "typing",
+              typing,
+              ...(threadRootId ? { thread_root_id: threadRootId } : {}),
+            }),
+          );
         } catch {
           /* ignore send failure on closing socket */
         }
