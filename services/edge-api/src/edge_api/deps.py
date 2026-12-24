@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -76,8 +77,17 @@ async def _launch_room_run(
     """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
     await _space_for(space_id, user)
     if thread_root_id:
-        msgs = await svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 200})
-        if not any(m["message_id"] == thread_root_id for m in msgs):
+        try:
+            root_msg = await svc.core(
+                "GET",
+                f"/v1/spaces/{space_id}/messages/{quote(thread_root_id, safe='')}",
+                params={"viewer": user},
+            )
+        except Upstream as exc:
+            if exc.status in (403, 404):
+                raise HTTPException(404, "unknown thread") from exc
+            raise
+        if root_msg.get("thread_root_id") is not None:
             raise HTTPException(404, "unknown thread")
     attached: list[dict] = []
     for aid in artifact_ids or []:
