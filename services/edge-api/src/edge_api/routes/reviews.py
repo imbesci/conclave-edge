@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from .. import docx_review, pptx_review, xlsx_review
 from ..auth import current_user
-from ..clients import Upstream, delete_artifact
+from ..clients import delete_artifact
 from ..deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
@@ -631,28 +631,10 @@ async def send_message(
             "run": run,
         }
 
-    # Message to people: never launches an agent run.
-    msg_body: dict = {"text": body.text}
+    # Message to people: never launches an agent run. Core resolves artifact_ids and enforces labels/epoch.
+    msg_payload: dict = {"author": user, "kind": "chat", "body": {"text": body.text}}
     if body.artifact_ids:
-        attached: list[dict] = []
-        for aid in body.artifact_ids:
-            try:
-                art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
-            except Upstream as exc:
-                raise HTTPException(404, "unknown attached file") from exc
-            if art["space_id"] != space_id:
-                raise HTTPException(404, "unknown attached file")
-            attached.append(
-                {
-                    "artifact_id": art["artifact_id"],
-                    "name": art["name"],
-                    "title": art.get("title") or art["name"],
-                    "kind": art["kind"],
-                    "size_bytes": art.get("size_bytes"),
-                }
-            )
-        msg_body["attachments"] = attached
-    msg_payload: dict = {"author": user, "kind": "chat", "body": msg_body}
+        msg_payload["artifact_ids"] = list(body.artifact_ids)
     if body.thread_root_id:
         msg_payload["thread_root_id"] = body.thread_root_id
     created = await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)

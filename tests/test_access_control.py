@@ -223,3 +223,81 @@ def test_compliance_admin_audit_events_redacts_personal_claims(stack, client):
     assert r_all.status_code == 200
     assert secret_claim not in r_all.text
     assert secret_quote not in r_all.text
+
+
+def test_send_to_people_attachments_do_not_leak_restricted_or_prejoin_metadata(stack, client):
+    import json
+
+    t = _tag()
+    core = stack["core"]
+    session = stack["session"]
+    policy = stack["policy"]
+
+    # Ensure ben is a member of div-credit (ana has deal-falcon, ben does NOT)
+    core.post(f"{session}/v1/spaces/div-credit/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
+    lbl_falcon = core.post(
+        f"{policy}/v1/labels:intern", json={"all_of": ["credit", "deal-falcon"], "any_of": []}
+    ).json()["label_id"]
+
+    # (a) Restricted-label artifact in div-credit
+    secret_name = f"CONFIDENTIAL_FALCON_TERM_SHEET_{t}.txt"
+    art_sec = core.post(
+        f"{session}/v1/spaces/div-credit/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": f"file:///tmp/{secret_name}",
+            "name": secret_name,
+            "kind": "text",
+            "size_bytes": 1234,
+            "chunks": [{"ord": 0, "text": "Deal Falcon terms"}],
+            "post_message": False,
+        },
+    ).json()["artifact_id"]
+    with _db_conn() as conn:
+        conn.execute("update artifact set label_ids = %s where artifact_id = %s", ([lbl_falcon], art_sec))
+        conn.commit()
+
+    assert client.get(f"/api/spaces/div-credit/artifacts/{art_sec}", headers=_as("ben")).status_code in (403, 404)
+
+    r_send = client.post(
+        "/api/spaces/div-credit/send",
+        headers=_as("ana"),
+        json={"text": f"Check this {t}", "to": "people", "artifact_ids": [art_sec]},
+    )
+    r_send.raise_for_status()
+
+    ben_msgs = client.get("/api/spaces/div-credit/messages", headers=_as("ben")).json()
+    ana_msgs = client.get("/api/spaces/div-credit/messages", headers=_as("ana")).json()
+    assert secret_name not in json.dumps(ben_msgs)
+    assert secret_name in json.dumps(ana_msgs)
+
+    # (b) Pre-join artifact in a private room
+    room = core.post(
+        f"{session}/v1/spaces",
+        json={"kind": "private", "name": f"PrivAttach {t}", "created_by": "ana", "members": ["ana"]},
+    ).json()["space_id"]
+    prejoin_name = f"PREJOIN_SECRET_MODEL_{t}.txt"
+    art_pj = core.post(
+        f"{session}/v1/spaces/{room}/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": f"file:///tmp/{prejoin_name}",
+            "name": prejoin_name,
+            "kind": "text",
+            "size_bytes": 4567,
+            "chunks": [{"ord": 0, "text": "Pre-join valuation"}],
+        },
+    ).json()["artifact_id"]
+    core.post(f"{session}/v1/spaces/{room}/members", json={"principal_id": "ben", "added_by": "ana"}).raise_for_status()
+    assert client.get(f"/api/spaces/{room}/artifacts/{art_pj}", headers=_as("ben")).status_code in (403, 404)
+
+    client.post(
+        f"/api/spaces/{room}/send",
+        headers=_as("ana"),
+        json={"text": f"Attached {t}", "to": "people", "artifact_ids": [art_pj]},
+    ).raise_for_status()
+
+    ben_priv_msgs = client.get(f"/api/spaces/{room}/messages", headers=_as("ben")).json()
+    ana_priv_msgs = client.get(f"/api/spaces/{room}/messages", headers=_as("ana")).json()
+    assert prejoin_name not in json.dumps(ben_priv_msgs)
+    assert prejoin_name in json.dumps(ana_priv_msgs)

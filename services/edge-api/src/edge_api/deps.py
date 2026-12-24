@@ -154,14 +154,14 @@ async def _launch_room_run(
         msg_body["thinking_level"] = thinking_level
     if extra_msg_body:
         msg_body.update(extra_msg_body)
-    if attached:
-        msg_body["attachments"] = attached
     msg_payload: dict = {
         "author": user,
         "kind": "task",
         "body": msg_body,
         "task_id": run["task_id"],
     }
+    if attached:
+        msg_payload["artifact_ids"] = [a["artifact_id"] for a in attached]
     if thread_root_id:
         msg_payload["thread_root_id"] = thread_root_id
     await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
