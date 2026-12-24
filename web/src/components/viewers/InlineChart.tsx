@@ -23,7 +23,7 @@ import {
 import type { ArtifactComment, ChartSpec } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import type { ChartAnchor } from "@/lib/review";
-import { cn } from "@/lib/utils";
+import { cn, exactNumber } from "@/lib/utils";
 
 export { parseChartSpec };
 
@@ -50,11 +50,7 @@ function fmtCompact(v: number, prefix = "", suffix = ""): string {
 
 function fmtExact(v: number, prefix = "", suffix = ""): string {
   const sign = v < 0 ? "−" : "";
-  const abs = Math.abs(v);
-  const formatted = Number.isInteger(abs)
-    ? abs.toLocaleString()
-    : abs.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  return `${sign}${prefix}${formatted}${suffix}`;
+  return `${sign}${prefix}${exactNumber(Math.abs(v))}${suffix}`;
 }
 
 type InlineChartProps = {
