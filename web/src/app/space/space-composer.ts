@@ -13,15 +13,34 @@ import {
 
 import {
   api,
+  formatModelShortName,
+  getCachedModels,
+  loadThreadModelPref,
+  saveThreadModelPref,
+  THINKING_LABELS,
   type Artifact,
+  type ModelOption,
+  type ModelsCatalog,
   type Person,
   type PresenceViewer,
   type Skill,
   type TaskSteer,
+  type ThinkingLevel,
   type UploadedFile,
 } from "../api";
 import { HlmBadgeDirective, HlmButtonDirective } from "../hlm";
-import { IconComponent } from "../ui";
+import { formatBytes, IconComponent } from "../ui";
+import { ModelPickerPopoverComponent } from "./model-picker-popover";
+
+const LEVEL_ORDER: readonly ThinkingLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
 
 type AutocompleteItem = {
   id: string;
@@ -37,8 +56,11 @@ type AutocompleteItem = {
 @Component({
   selector: "conclave-composer",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HlmBadgeDirective, HlmButtonDirective, IconComponent],
-  host: { style: "display: contents" },
+  imports: [HlmBadgeDirective, HlmButtonDirective, IconComponent, ModelPickerPopoverComponent],
+  host: {
+    style: "display: contents",
+    "(document:click)": "onDocClick($event)",
+  },
   template: `
     <div class="composer">
       @if (otherTypers().length) {
@@ -93,8 +115,17 @@ type AutocompleteItem = {
           </div>
         </form>
       }
-      @if (pendingFiles().length || uploading()) {
+      @if (stagedLocalFiles().length || pendingFiles().length || uploading()) {
         <div class="chips" style="margin-bottom: 8px">
+          @for (sf of stagedLocalFiles(); track sf.id) {
+            <span class="chip" style="background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent-ink)">
+              <conclave-icon name="file" [size]="13" color="var(--accent-ink)" />
+              <span>{{ sf.file.name }}</span>
+              <span class="lbl">· {{ formatFileSize(sf.file.size) }}</span>
+              <button type="button" class="link-btn" style="margin-left: 2px; color: var(--soft)"
+                aria-label="Remove staged file" (click)="removeStagedLocalFile(sf.id)">×</button>
+            </span>
+          }
           @for (pf of pendingFiles(); track pf.artifact_id) {
             <span class="chip" style="background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent-ink)">
               <conclave-icon name="file" [size]="13" color="var(--accent-ink)" />
@@ -148,7 +179,7 @@ type AutocompleteItem = {
             </div>
           }
         }
-        <form (submit)="send($event, spaceKind() === 'personal')">
+        <form (submit)="send($event, true)">
           <input #fileInput type="file" multiple accept=".pdf,.xlsx,.docx,.pptx,.csv,.md,.txt,.json" style="display: none"
             (change)="onFilePicked($event)" />
           <button hlmBtn variant="ghost" size="icon" type="button" class="composer-attach-btn"
@@ -169,24 +200,38 @@ type AutocompleteItem = {
             (input)="onDraftInput($event)"
             (click)="syncCaret($event)"
             (keyup)="syncCaret($event)"
-            (keydown)="onComposerKeydown($event, spaceKind() === 'personal')"
+            (keydown)="onComposerKeydown($event, true)"
             (blur)="onComposerBlur()"
             (paste)="onComposerPaste($event)"
             [placeholder]="composerPlaceholder()"></textarea>
           <div class="composer-submit-group">
-            @if (steerMode()) {
-              @if (spaceKind() !== "personal") {
-                <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="sendAsChat($event)">
-                  Chat
+            @if (spaceKind() !== "personal") {
+              <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn"
+                title="Send as a regular message without invoking the agent"
+                [disabled]="sending()" (click)="sendAsChat($event)">
+                <span class="lead-full">Send as regular message</span><span class="lead-short">Message</span>
+              </button>
+            }
+            @if (activeSteerTaskId()) {
+              @if (steerMode() && draft().trim().length > 0) {
+                @if (activeSteerCanStop()) {
+                  <button hlmBtn variant="destructive" size="sm" type="button" class="composer-stop-btn"
+                    title="Stop running agent" aria-label="Stop running agent"
+                    [disabled]="stopping()" (click)="stopActiveRun()">
+                    <span class="stop-sq" aria-hidden="true"></span>
+                  </button>
+                }
+                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Steer" }}</button>
+              } @else if (activeSteerCanStop() && !hasFilesStaged()) {
+                <button hlmBtn variant="destructive" size="sm" type="button" class="composer-stop-btn"
+                  aria-label="Stop running agent" [disabled]="stopping()" (click)="stopActiveRun()">
+                  <span class="stop-sq" aria-hidden="true"></span>
+                  <span>{{ stopping() ? "Stopping…" : "Stop" }}</span>
                 </button>
+              } @else {
+                <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : (steerMode() ? "Steer" : "Send") }}</button>
               }
-              <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Steer" }}</button>
             } @else {
-              @if (spaceKind() !== "personal") {
-                <button hlmBtn variant="outline" size="sm" type="button" class="composer-lead-btn" [disabled]="sending()" (click)="send($event, true)">
-                  <span class="lead-full">Ask &#64;lead</span><span class="lead-short">&#64;lead</span>
-                </button>
-              }
               <button hlmBtn variant="default" size="sm" type="submit" [disabled]="sending()">{{ sending() ? "…" : "Send" }}</button>
             }
           </div>
@@ -198,10 +243,62 @@ type AutocompleteItem = {
           <span>Steering running agent · message queues greyed out until read</span>
         </div>
       }
+      <div class="composer-meta-row" (click)="$event.stopPropagation()">
+        <div class="composer-controls">
+          @if (modelsCatalog(); as cat) {
+            <div class="model-anchor">
+              <button type="button" class="model-pill" [class.is-custom]="!!selectedModelId()"
+                aria-haspopup="listbox" [attr.aria-expanded]="modelMenuOpen()"
+                aria-label="Choose model for this thread"
+                (click)="toggleModelMenu()">
+                <conclave-icon name="spark" [size]="11" [color]="selectedModelId() ? 'var(--brand-accent)' : 'var(--muted-text)'" />
+                <span class="model-pill-label">{{ activeModelLabel() }}</span>
+                @if (!selectedModelId()) {
+                  <span class="model-pill-tag">Default</span>
+                }
+                <conclave-icon name="chevron-down" [size]="11" />
+              </button>
+              @if (modelMenuOpen()) {
+                @defer (on immediate) {
+                  <conclave-model-popover
+                    [me]="me()"
+                    [catalog]="cat"
+                    [selectedModelId]="selectedModelId()"
+                    (picked)="pickModel($event)" />
+                }
+              }
+            </div>
+
+            @if (supportedThinkingLevels().length > 1) {
+              <div class="model-anchor">
+                <button type="button" class="model-pill" [class.is-custom]="!!selectedThinking()"
+                  aria-haspopup="listbox" [attr.aria-expanded]="thinkMenuOpen()"
+                  aria-label="Configure thinking level for this thread"
+                  (click)="toggleThinkMenu()">
+                  <span class="model-pill-k">Thinking</span>
+                  <span class="model-pill-label">{{ activeThinkingLabel() }}</span>
+                  <conclave-icon name="chevron-down" [size]="11" />
+                </button>
+                @if (thinkMenuOpen()) {
+                  @defer (on immediate) {
+                    <conclave-model-popover
+                      mode="thinking"
+                      [me]="me()"
+                      [catalog]="cat"
+                      [thinkingLevels]="supportedThinkingLevels()"
+                      [selectedThinking]="selectedThinking()"
+                      (pickedThinking)="pickThinking($event)" />
+                  }
+                }
+              </div>
+            }
+          }
+        </div>
+        <span class="lbl composer-hint"><code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to {{ steerMode() ? "steer" : "send" }}</span>
+      </div>
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      <p class="lbl composer-hint">Signed in as {{ myName() }} · Type <code>&#64;</code> mention · <code>/</code> skill · <code>#</code> file · Enter to {{ steerMode() ? "steer" : "send" }}</p>
     </div>
   `,
 })
@@ -219,6 +316,7 @@ export class SpaceComposerComponent {
   readonly externalError = input<string | undefined>(undefined);
   readonly activeSteerTaskId = input<string | null>(null);
   readonly activeSteerRole = input<string | null>(null);
+  readonly activeSteerCanStop = input<boolean>(false);
 
   readonly typingChange = output<boolean>();
   readonly openSkills = output<void>();
@@ -226,18 +324,27 @@ export class SpaceComposerComponent {
   readonly uploaded = output<void>();
   readonly errorCleared = output<void>();
   readonly steered = output<{ taskId: string; steer: TaskSteer }>();
+  readonly stopped = output<string>();
 
+  protected readonly formatFileSize = formatBytes;
+  protected readonly stagedLocalFiles = signal<{ id: string; file: File }[]>([]);
+  protected readonly stopping = signal(false);
+  protected readonly hasFilesStaged = computed(
+    () => this.pendingFiles().length > 0 || this.stagedLocalFiles().length > 0,
+  );
   protected readonly steerMode = computed(
     () =>
       Boolean(this.activeSteerTaskId()) &&
-      this.pendingFiles().length === 0 &&
+      !this.hasFilesStaged() &&
       !this.selectedSkill(),
   );
   protected readonly composerPlaceholder = computed(() => {
     if (this.steerMode()) {
       return "Steer the running agent (queues until next step)…";
     }
-    return this.spaceKind() === "personal" ? "Ask your agent…" : "Message room…";
+    return this.spaceKind() === "personal"
+      ? "Ask your agent…"
+      : "Ask the agent (Enter) or send a regular message…";
   });
 
   protected readonly draft = signal("");
@@ -252,6 +359,47 @@ export class SpaceComposerComponent {
   protected readonly cursorPos = signal(0);
   protected readonly acDismissed = signal(false);
   protected readonly acIndex = signal(0);
+
+  protected readonly modelsCatalog = signal<ModelsCatalog | undefined>(getCachedModels());
+  protected readonly selectedModelId = signal<string | null>(null);
+  protected readonly selectedThinking = signal<ThinkingLevel | null>(null);
+  protected readonly modelMenuOpen = signal(false);
+  protected readonly thinkMenuOpen = signal(false);
+
+  protected readonly effectiveModelOption = computed<ModelOption | undefined>(() => {
+    const cat = this.modelsCatalog();
+    if (!cat) return undefined;
+    const id = this.selectedModelId() || cat.default_model;
+    const found = cat.models.find((m) => m.id === id);
+    if (found) return found;
+    if (cat.allow_custom && id) {
+      return {
+        id,
+        name: formatModelShortName(id, cat),
+        group: "Custom",
+        reasoning: true,
+        thinking_levels: ["off", "minimal", "low", "medium", "high"],
+      };
+    }
+    return cat.models[0];
+  });
+
+  protected readonly activeModelLabel = computed(() => {
+    const cat = this.modelsCatalog();
+    if (!cat) return "Model";
+    const id = this.selectedModelId() || cat.default_model;
+    return formatModelShortName(id, cat);
+  });
+
+  protected readonly supportedThinkingLevels = computed<ThinkingLevel[]>(() => {
+    const opt = this.effectiveModelOption();
+    return opt?.thinking_levels ?? ["off"];
+  });
+
+  protected readonly activeThinkingLabel = computed(() => {
+    const lvl = this.selectedThinking();
+    return lvl ? THINKING_LABELS[lvl] : "Auto";
+  });
 
   private readonly composerEl = viewChild<ElementRef<HTMLTextAreaElement>>("composerEl");
 
@@ -341,9 +489,37 @@ export class SpaceComposerComponent {
   });
 
   constructor() {
+    effect((onCleanup) => {
+      this.me();
+      let cancelled = false;
+      void api
+        .models()
+        .then((cat) => {
+          if (!cancelled) this.modelsCatalog.set(cat);
+        })
+        .catch(() => undefined);
+      onCleanup(() => {
+        cancelled = true;
+      });
+    });
+    effect(() => {
+      const sid = this.spaceId();
+      const principal = this.me();
+      const cat = this.modelsCatalog();
+      untracked(() => {
+        this.modelMenuOpen.set(false);
+        this.thinkMenuOpen.set(false);
+        if (cat) {
+          const pref = loadThreadModelPref(principal, sid, cat.provider);
+          this.selectedModelId.set(pref.modelId);
+          this.selectedThinking.set(pref.thinkingLevel);
+        }
+      });
+    });
     effect(() => {
       this.spaceId();
       untracked(() => {
+        this.stagedLocalFiles.set([]);
         this.pendingFiles.set([]);
         this.draft.set("");
         this.cursorPos.set(0);
@@ -393,30 +569,74 @@ export class SpaceComposerComponent {
     setTimeout(() => this.composerEl()?.nativeElement.focus());
   }
 
-  /** Called by parent SpaceView on drag-drop onto the room. */
-  async uploadFiles(files: File[], postDirectly: boolean) {
-    const sid = this.spaceId();
+  /** Stage dropped, picked, or pasted files in the input bar so the user can review/remove before upload. */
+  stageFiles(files: File[]) {
     this.localError.set(undefined);
     this.errorCleared.emit();
-    const skipped = Math.max(0, files.length - 5);
-    this.uploading.set(true);
+    const currentCount = this.stagedLocalFiles().length + this.pendingFiles().length;
+    const room = Math.max(0, 5 - currentCount);
+    const accepted = files.slice(0, room);
+    const skipped = files.length - accepted.length;
+    if (accepted.length) {
+      const additions = accepted.map((file, idx) => ({
+        id: `loc_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
+        file,
+      }));
+      this.stagedLocalFiles.update((list) => [...list, ...additions]);
+    }
+    if (skipped > 0) {
+      this.localError.set(
+        `You can attach up to 5 files per message (${skipped} extra ${skipped === 1 ? "file was" : "files were"} skipped).`,
+      );
+    }
+    setTimeout(() => this.composerEl()?.nativeElement.focus());
+  }
+
+  protected removeStagedLocalFile(localId: string) {
+    this.stagedLocalFiles.update((list) => list.filter((f) => f.id !== localId));
+  }
+
+  protected async stopActiveRun() {
+    const tid = this.activeSteerTaskId();
+    if (!tid || this.stopping()) return;
+    this.stopping.set(true);
+    this.localError.set(undefined);
+    this.errorCleared.emit();
     try {
-      for (const f of files.slice(0, 5)) {
-        const uploaded = await api.uploadFile(sid, f, { postMessage: postDirectly });
-        if (!postDirectly && this.spaceId() === sid) {
-          this.pendingFiles.update((list) => [...list, uploaded]);
-        }
-      }
-      if (this.spaceId() === sid) {
-        this.uploaded.emit();
-        if (skipped > 0) {
-          this.localError.set(
-            `Uploaded the first 5 files (${skipped} extra ${skipped === 1 ? "file was" : "files were"} skipped).`,
-          );
-        }
-      }
+      await api.cancelRun(tid);
+      this.stopped.emit(tid);
     } catch (err) {
-      if (this.spaceId() === sid) this.localError.set((err as Error).message);
+      this.localError.set((err as Error).message);
+    } finally {
+      this.stopping.set(false);
+    }
+  }
+
+  private async uploadStagedLocalFiles(
+    sid: string,
+    postDirectly: boolean,
+    caption?: string,
+  ): Promise<UploadedFile[]> {
+    const queued = this.stagedLocalFiles();
+    if (!queued.length) return [];
+    this.uploading.set(true);
+    const uploaded: UploadedFile[] = [];
+    try {
+      for (let i = 0; i < queued.length; i++) {
+        const item = queued[i]!;
+        const res = await api.uploadFile(sid, item.file, {
+          postMessage: postDirectly,
+          caption: postDirectly && i === 0 && caption ? caption : undefined,
+        });
+        uploaded.push(res);
+        if (this.spaceId() === sid) {
+          this.stagedLocalFiles.update((list) => list.filter((x) => x.id !== item.id));
+        }
+      }
+      if (this.spaceId() === sid && uploaded.length) {
+        this.uploaded.emit();
+      }
+      return uploaded;
     } finally {
       this.uploading.set(false);
     }
@@ -427,6 +647,11 @@ export class SpaceComposerComponent {
   }
 
   dismissEscape(): boolean {
+    if (this.modelMenuOpen() || this.thinkMenuOpen()) {
+      this.modelMenuOpen.set(false);
+      this.thinkMenuOpen.set(false);
+      return true;
+    }
     if (this.acOpen()) {
       this.acDismissed.set(true);
       return true;
@@ -436,6 +661,81 @@ export class SpaceComposerComponent {
       return true;
     }
     return false;
+  }
+
+  protected onDocClick(_e: Event) {
+    if (this.modelMenuOpen()) this.modelMenuOpen.set(false);
+    if (this.thinkMenuOpen()) this.thinkMenuOpen.set(false);
+  }
+
+  protected toggleModelMenu() {
+    this.thinkMenuOpen.set(false);
+    this.modelMenuOpen.update((v) => !v);
+  }
+
+  protected toggleThinkMenu() {
+    this.modelMenuOpen.set(false);
+    this.thinkMenuOpen.update((v) => !v);
+  }
+
+  private persistModelPref() {
+    const cat = this.modelsCatalog();
+    if (!cat) return;
+    saveThreadModelPref(this.me(), this.spaceId(), {
+      provider: cat.provider,
+      modelId: this.selectedModelId(),
+      thinkingLevel: this.selectedThinking(),
+    });
+  }
+
+  private clampSelectedThinkingForModel() {
+    const cur = this.selectedThinking();
+    if (!cur) return;
+    const levels = this.supportedThinkingLevels();
+    if (levels.length <= 1) {
+      this.selectedThinking.set(null);
+      return;
+    }
+    if (levels.includes(cur)) return;
+    const targetIdx = LEVEL_ORDER.indexOf(cur);
+    let best = levels[0]!;
+    let bestDist = Infinity;
+    for (const lvl of levels) {
+      const dist = Math.abs(LEVEL_ORDER.indexOf(lvl) - targetIdx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = lvl;
+      }
+    }
+    this.selectedThinking.set(best);
+  }
+
+  protected pickModel(modelId: string | null) {
+    this.selectedModelId.set(modelId);
+    this.modelMenuOpen.set(false);
+    this.clampSelectedThinkingForModel();
+    this.persistModelPref();
+  }
+
+  protected pickThinking(level: ThinkingLevel | null) {
+    this.selectedThinking.set(level);
+    this.thinkMenuOpen.set(false);
+    this.persistModelPref();
+  }
+
+  private currentRunModelOpts(): {
+    model_id?: string;
+    thinking_level?: ThinkingLevel;
+  } {
+    const model_id = this.selectedModelId() || undefined;
+    const levels = this.supportedThinkingLevels();
+    const rawThink = this.selectedThinking();
+    const thinking_level =
+      rawThink && levels.length > 1 ? rawThink : undefined;
+    return {
+      ...(model_id ? { model_id } : {}),
+      ...(thinking_level ? { thinking_level } : {}),
+    };
   }
 
   protected onDraftInput(e: Event) {
@@ -593,11 +893,15 @@ export class SpaceComposerComponent {
     const attIds = this.pendingFiles().map((f) => f.artifact_id);
     const sentSet = new Set(attIds);
     try {
+      const newlyUploaded = await this.uploadStagedLocalFiles(sid, false);
+      if (this.spaceId() !== sid) return;
+      const allAttIds = [...attIds, ...newlyUploaded.map((u) => u.artifact_id)];
       await api.runSkill(sk.skill_id, {
         space_id: sid,
         values: this.skillValues(),
         extra_note: this.skillExtraNote(),
-        artifact_ids: attIds,
+        artifact_ids: allAttIds,
+        ...this.currentRunModelOpts(),
       });
       if (this.spaceId() === sid) {
         this.selectedSkill.set(undefined);
@@ -619,7 +923,7 @@ export class SpaceComposerComponent {
     const files = Array.from(e.clipboardData?.files ?? []);
     if (files.length) {
       e.preventDefault();
-      void this.uploadFiles(files, false);
+      this.stageFiles(files);
     }
   }
 
@@ -627,7 +931,7 @@ export class SpaceComposerComponent {
     const inp = e.target as HTMLInputElement;
     const files = Array.from(inp.files ?? []);
     inp.value = "";
-    if (files.length) void this.uploadFiles(files, false);
+    if (files.length) this.stageFiles(files);
   }
 
   protected removePendingFile(artifactId: string) {
@@ -643,9 +947,10 @@ export class SpaceComposerComponent {
     if (this.sending()) return;
     const sid = this.spaceId();
     const text = this.draft().trim();
-    const staged = this.pendingFiles();
-    if (!text && !staged.length) return;
-    // Unified steering: when an agent run is active in this space, send from the main chat bar as a steer!
+    const stagedExisting = this.pendingFiles();
+    const stagedLocal = this.stagedLocalFiles();
+    if (!text && !stagedExisting.length && !stagedLocal.length) return;
+    // Unified steering: when an agent run is active in this space, Enter/Steer queues a steer message!
     const steerTarget = !forceChat && this.steerMode() ? this.activeSteerTaskId() : null;
     if (steerTarget && text && !text.startsWith("/")) {
       this.sending.set(true);
@@ -672,14 +977,34 @@ export class SpaceComposerComponent {
       }
       return;
     }
-    // Pass2-M17: Guard sending BEFORE awaiting resolveSkill and lock target room id `sid`
-    // so double-Enter never runs a skill twice and switching rooms mid-resolve never posts to the new room!
+    // Pass2-M17: Guard sending BEFORE awaiting uploads/resolveSkill and lock target room id `sid`.
     this.sending.set(true);
     this.localError.set(undefined);
     this.errorCleared.emit();
-    const attIds = staged.map((f) => f.artifact_id);
-    const sentSet = new Set(attIds);
+    const existingIds = stagedExisting.map((f) => f.artifact_id);
+    const sentExistingSet = new Set(existingIds);
     try {
+      if (forceChat) {
+        if (stagedLocal.length) {
+          await this.uploadStagedLocalFiles(sid, true, text || undefined);
+          if (this.spaceId() !== sid) return;
+        } else if (text) {
+          await api.post(sid, text);
+        }
+        this.activityChanged.emit();
+        if (this.spaceId() === sid) {
+          this.draft.set("");
+          this.typingChange.emit(false);
+        }
+        return;
+      }
+      const newlyUploaded = await this.uploadStagedLocalFiles(sid, false);
+      if (this.spaceId() !== sid) return;
+      const attIds = [...existingIds, ...newlyUploaded.map((u) => u.artifact_id)];
+      const allStagedNames = [
+        ...stagedExisting.map((f) => f.name),
+        ...newlyUploaded.map((f) => f.name),
+      ];
       const slashMatch = /^\/([a-z0-9][a-z0-9-]{1,47})(?:\s+([\s\S]*))?$/i.exec(text);
       if (slashMatch) {
         const slug = slashMatch[1]!.toLowerCase();
@@ -704,6 +1029,10 @@ export class SpaceComposerComponent {
           }
           const missingReq = reqParams.some((p) => !(vals[p.name] || "").trim());
           if (missingReq) {
+            // Preserve newly uploaded files as pendingFiles so they stay attached when the skill form submits.
+            if (newlyUploaded.length) {
+              this.pendingFiles.update((list) => [...list, ...newlyUploaded]);
+            }
             this.draft.set("");
             this.selectedSkill.set(sk);
             this.skillValues.set(vals);
@@ -715,13 +1044,14 @@ export class SpaceComposerComponent {
             values: vals,
             extra_note: reqParams.length === 1 ? "" : rest,
             artifact_ids: attIds,
+            ...this.currentRunModelOpts(),
           });
           this.activityChanged.emit();
           if (this.spaceId() === sid) {
             this.draft.set("");
             this.typingChange.emit(false);
-            if (sentSet.size > 0) {
-              this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+            if (sentExistingSet.size > 0) {
+              this.pendingFiles.update((list) => list.filter((f) => !sentExistingSet.has(f.artifact_id)));
             }
           }
           return;
@@ -732,7 +1062,7 @@ export class SpaceComposerComponent {
         roleMention && roleMention[1]!.toLowerCase() !== "conclave"
           ? roleMention[1]!.toLowerCase()
           : "lead";
-      const effectiveText = text || `Analyze ${staged.map((f) => f.name).join(", ")}`;
+      const effectiveText = text || `Analyze ${allStagedNames.join(", ")}`;
       if (ask || roleMention || attIds.length > 0) {
         await api.startRun(
           sid,
@@ -740,6 +1070,7 @@ export class SpaceComposerComponent {
           undefined,
           attIds,
           targetRole,
+          this.currentRunModelOpts(),
         );
         this.activityChanged.emit();
       } else {
@@ -749,9 +1080,9 @@ export class SpaceComposerComponent {
       if (this.spaceId() === sid) {
         this.draft.set("");
         this.typingChange.emit(false);
-        // Only remove the files that were actually sent, preserving any uploaded mid-request (L3).
-        if (sentSet.size > 0) {
-          this.pendingFiles.update((list) => list.filter((f) => !sentSet.has(f.artifact_id)));
+        // Only remove the files that were actually sent, preserving any added mid-request (L3).
+        if (sentExistingSet.size > 0) {
+          this.pendingFiles.update((list) => list.filter((f) => !sentExistingSet.has(f.artifact_id)));
         }
       }
     } catch (err) {

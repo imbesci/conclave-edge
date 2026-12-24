@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -13,6 +13,7 @@ from .clients import Services, Upstream
 svc = Services()
 
 ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
+ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 
 class RunIn(BaseModel):
@@ -20,6 +21,8 @@ class RunIn(BaseModel):
     role: str = "lead"
     thread_root_id: str | None = None
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    model_id: str | None = Field(default=None, max_length=200)
+    thinking_level: ThinkingLevel | None = None
 
 
 class DecisionIn(BaseModel):
@@ -66,6 +69,8 @@ async def _launch_room_run(
     role: str = "lead",
     thread_root_id: str | None = None,
     artifact_ids: list[str] | None = None,
+    model_id: str | None = None,
+    thinking_level: ThinkingLevel | None = None,
     extra_msg_body: dict | None = None,
 ) -> dict:
     """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
@@ -100,13 +105,22 @@ async def _launch_room_run(
             for a in attached
         )
         effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
+    clean_model = (model_id or "").strip() or None
     run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": role}
     if thread_root_id:
         run_payload["thread_root_id"] = thread_root_id
     if attached:
         run_payload["source_artifact_ids"] = [a["artifact_id"] for a in attached]
+    if clean_model:
+        run_payload["model_id"] = clean_model
+    if thinking_level:
+        run_payload["thinking_level"] = thinking_level
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
     msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
+    if clean_model:
+        msg_body["model_id"] = clean_model
+    if thinking_level:
+        msg_body["thinking_level"] = thinking_level
     if extra_msg_body:
         msg_body.update(extra_msg_body)
     if attached:

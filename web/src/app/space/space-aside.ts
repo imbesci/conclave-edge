@@ -17,7 +17,6 @@ import {
   type RoomMemory,
   type SpaceDetail,
 } from "../api";
-import { phaseOf, runState } from "../feed";
 import { HlmBadgeDirective } from "../hlm";
 import { AvatarComponent, formatApprovalAction, IconComponent, nameOf } from "../ui";
 
@@ -26,16 +25,15 @@ import { AvatarComponent, formatApprovalAction, IconComponent, nameOf } from "..
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <button class="row row-btn" type="button" (click)="m().task_id && open.emit(m().task_id!)">
-      <span class="dot" [class]="phase()"></span>
+      <span class="dot" [class]="status() || 'idle'"></span>
       <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m().body["prompt"] }}</span>
     </button>
   `,
 })
 export class TaskRowComponent {
   readonly m = input.required<Message>();
+  readonly status = input<string | undefined>(undefined);
   readonly open = output<string>();
-  private readonly run = runState(() => this.m().task_id, false);
-  protected readonly phase = computed(() => phaseOf(this.run()));
 }
 
 @Component({
@@ -112,7 +110,7 @@ export class TaskRowComponent {
 
     <h2>Room tasks</h2>
     @for (m of tasks(); track m.message_id) {
-      <conclave-task-row [m]="m" (open)="openTask.emit($event)" />
+      <conclave-task-row [m]="m" [status]="m.task_id ? taskStatuses()[m.task_id] : undefined" (open)="openTask.emit($event)" />
     } @empty {
       <div class="empty">No tasks yet.</div>
     }
@@ -217,6 +215,7 @@ export class AsideComponent {
   readonly messages = input.required<Message[]>();
   readonly files = input.required<Artifact[]>();
   readonly memories = input<RoomMemory[]>([]);
+  readonly taskStatuses = input<Record<string, string>>({});
   readonly filesLoaded = input<boolean>(true);
   readonly memoriesLoaded = input<boolean>(true);
   readonly peopleLoaded = input<boolean>(true);

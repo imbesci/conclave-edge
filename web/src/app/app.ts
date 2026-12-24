@@ -33,6 +33,8 @@ import {
 import { ComplianceViewComponent } from "./compliance-view";
 import { HlmBadgeDirective, HlmButtonDirective, HlmInputDirective } from "./hlm";
 import { InboxViewComponent } from "./inbox-view";
+import { NewRoomComponent } from "./new-room";
+import { parseRoute, routePath, type AdminTab, type AppRoute } from "./router";
 import { SkillsViewComponent } from "./skills-view";
 import { SpaceViewComponent } from "./space-view";
 import { TaskDetailComponent } from "./task-detail";
@@ -135,166 +137,12 @@ export class SignInComponent {
 }
 
 @Component({
-  selector: "conclave-new-room",
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvatarComponent],
-  host: { class: "main page-pad" },
-  template: `
-    <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; max-width: 1020px; width: 100%">
-      <form class="card" aria-label="Start a private room" style="flex: 2 1 min(460px, 100%); min-width: 0; display: flex; flex-direction: column; gap: 16px"
-        (submit)="$event.preventDefault(); make()">
-        <div>
-          <h1 style="margin: 0; font-size: 22px; font-weight: 600">Start a private room</h1>
-          <p style="margin: 6px 0 0; font-size: 14px; color: var(--soft)">
-            Agents in a private room use only data every member can access.
-          </p>
-        </div>
-        <label class="field">
-          Room name
-          <input [value]="name()" (input)="name.set($any($event.target).value)" placeholder="e.g. Q4 credit review" autofocus />
-        </label>
-        <div>
-          <label class="field">
-            Invite people
-            <input [value]="q()" (input)="q.set($any($event.target).value)" placeholder="Add a name or id" />
-          </label>
-          <div class="pick" style="margin-top: 10px">
-            @for (p of people(); track p.principal_id) {
-              @let chk = checks()[p.principal_id];
-              <label class="person-row" [class.blocked]="chk && !chk.allowed">
-                <input type="checkbox" [disabled]="chk && !chk.allowed" [checked]="picked().includes(p.principal_id)"
-                  (change)="toggle(p.principal_id, $any($event.target).checked)" />
-                <conclave-avatar [pid]="p.principal_id" [name]="p.display_name" />
-                <span style="flex: 1">{{ p.display_name }}</span>
-                @if (chk) {
-                  <span style="font-size: 13px; font-weight: 500" [style.color]="chk.allowed ? 'var(--ok-ink)' : 'var(--alert-ink)'">
-                    {{ chk.allowed ? "Can join" : "Can't join" }}
-                  </span>
-                }
-              </label>
-            }
-          </div>
-          @if (blockedPeople().length) {
-            <div class="alert-box" role="alert" style="margin-top: 10px">
-              An information barrier prevents {{ blockedPeople().join(", ") }} from sharing this room. Compliance can approve a wall-crossing for a specific purpose.
-            </div>
-          }
-        </div>
-
-        <div class="scope" style="margin: 0">
-          <b>No preview of what agents will use</b>
-          <p>
-            Conclave never shows how adding or removing someone changes the room's data, so nobody can probe a colleague's access by trial invites.
-          </p>
-        </div>
-
-        @if (error()) {
-          <p class="error">{{ error() }}</p>
-        }
-        <div style="display: flex; gap: 8px">
-          <button class="btn primary" type="submit" [disabled]="!name().trim()">Create room</button>
-          <button class="btn" type="button" (click)="closed.emit()">Cancel</button>
-        </div>
-      </form>
-
-      <section class="card" aria-label="Division spaces you can join" style="flex: 1 1 min(280px, 100%); min-width: 0">
-        <h2 style="margin: 0; font-size: 16px; font-weight: 600">Division spaces</h2>
-        <p style="margin: 6px 0 14px; font-size: 13px; color: var(--soft); line-height: 1.5">
-          Their data is set by an admission policy, so it doesn't change as people come and go. You only see spaces you're invited to or can join.
-        </p>
-        <div style="display: flex; flex-direction: column; gap: 8px">
-          @for (sp of divisions(); track sp.space_id) {
-            <div class="person-row">
-              <span style="flex: 1"># {{ sp.name }}</span>
-              @if (sp.member) {
-                <button class="btn small" type="button" (click)="openDivision.emit(sp.space_id)">Open</button>
-              } @else {
-                <button class="btn small" type="button" (click)="joinDivision.emit(sp.space_id)">Join</button>
-              }
-            </div>
-          } @empty {
-            <div class="empty">No division spaces available.</div>
-          }
-        </div>
-      </section>
-    </div>
-  `,
-})
-export class NewRoomComponent {
-  readonly me = input.required<string>();
-  readonly divisions = input<Space[]>([]);
-  readonly closed = output<void>();
-  readonly made = output<string>();
-  readonly openDivision = output<string>();
-  readonly joinDivision = output<string>();
-
-  protected readonly name = signal("");
-  protected readonly q = signal("");
-  protected readonly people = signal<Person[]>([]);
-  protected readonly checks = signal<
-    Record<string, { allowed: boolean; reason: string | null }>
-  >({});
-  protected readonly picked = signal<string[]>([]);
-  protected readonly error = signal<string | undefined>(undefined);
-  protected readonly blockedPeople = computed(() =>
-    this.people()
-      .filter((p) => this.checks()[p.principal_id]?.allowed === false)
-      .map((p) => p.display_name),
-  );
-
-  constructor() {
-    effect((onCleanup) => {
-      const q = this.q();
-      const me = this.me();
-      let cancelled = false;
-      const t = setTimeout(async () => {
-        // Never auto-probe barrier status on directory search (M3); check only when explicitly selected.
-        const list = (await api.people(q)).filter((x) => x.principal_id !== me);
-        if (!cancelled) this.people.set(list);
-      }, 150);
-      onCleanup(() => {
-        cancelled = true;
-        clearTimeout(t);
-      });
-    });
-  }
-
-  protected async toggle(id: string, on: boolean) {
-    if (!on) {
-      this.picked.update((s) => s.filter((x) => x !== id));
-      return;
-    }
-    const chk = await api
-      .checkInvite(id)
-      .catch(() => ({ allowed: true, reason: null }));
-    this.checks.update((m) => ({ ...m, [id]: chk }));
-    if (chk.allowed) {
-      this.picked.update((s) => (s.includes(id) ? s : [...s, id]));
-    }
-  }
-
-  protected async make() {
-    if (!this.name().trim()) return;
-    this.error.set(undefined);
-    try {
-      const r = await api.newRoom(this.name().trim(), this.picked());
-      this.made.emit(r.space_id);
-    } catch (e) {
-      this.error.set(
-        e instanceof ApiError && e.status === 403
-          ? "An information barrier prevents one of the people you picked from joining."
-          : (e as Error).message,
-      );
-    }
-  }
-}
-
-@Component({
   selector: "conclave-root",
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "(window:keydown.escape)": "mobileNavOpen() && mobileNavOpen.set(false)",
     "(window:resize)": "onWindowResize()",
+    "(window:popstate)": "onPopState()",
   },
   imports: [
     AdminViewComponent,
@@ -426,10 +274,7 @@ export class NewRoomComponent {
             }
           }
           @if (workingPersonal().length) {
-            <div class="nav-subsec">
-              <span class="dot running" style="width: 6px; height: 6px"></span>
-              Working ({{ workingPersonal().length }})
-            </div>
+            <div class="nav-subsec">Working ({{ workingPersonal().length }})</div>
             @for (p of workingPersonal(); track p.space_id) {
               <div class="session-item" [class.is-active]="view() === 'space' && current() === p.space_id">
                 @if (renamingSpaceId() === p.space_id) {
@@ -479,7 +324,7 @@ export class NewRoomComponent {
             }
           }
 
-          <div class="sec">Private rooms</div>
+          <div class="sec">Spaces</div>
           @for (s of filteredRooms(); track s.space_id) {
             <button class="ri" type="button" [attr.aria-current]="view() === 'space' && current() === s.space_id ? 'page' : null"
               (pointerenter)="scheduleSpacePrefetch(s.space_id)" (pointerleave)="cancelPrefetch()" (focus)="scheduleSpacePrefetch(s.space_id)"
@@ -492,7 +337,7 @@ export class NewRoomComponent {
             </button>
           }
           <button class="ri add" type="button" [attr.aria-current]="view() === 'new-room' ? 'page' : null" (click)="openNewRoom()">
-            <conclave-icon name="plus" [size]="13" />Start a room
+            <conclave-icon name="plus" [size]="13" />Start a space
           </button>
 
           <div class="sec">Division spaces</div>
@@ -608,7 +453,8 @@ export class NewRoomComponent {
           }
         } @else if (view() === "admin") {
           @defer (on immediate) {
-            <conclave-admin [roles]="me.roles ?? []" [spaces]="spaces()" (openSpace)="selectSpace($event)" (spacesChanged)="refreshSpaces()" />
+            <conclave-admin [roles]="me.roles ?? []" [spaces]="spaces()" [activeTab]="adminTab()"
+              (tabChange)="onAdminTabChange($event)" (openSpace)="selectSpace($event)" (spacesChanged)="refreshSpaces()" />
           } @loading (after 80ms; minimum 150ms) {
             <main class="main page-pad">
               <div style="max-width: 1020px; width: 100%; display: flex; flex-direction: column; gap: 12px">
@@ -626,8 +472,10 @@ export class NewRoomComponent {
             </main>
           }
         } @else if (view() === "new-room") {
-          <conclave-new-room [me]="me.principal_id" [divisions]="allDivisions()" (closed)="closeNewRoom()"
-            (made)="opened($event)" (openDivision)="selectSpace($event)" (joinDivision)="join($event)" />
+          @defer (on immediate) {
+            <conclave-new-room [me]="me.principal_id" [divisions]="allDivisions()" (closed)="closeNewRoom()"
+              (made)="opened($event)" (openDivision)="selectSpace($event)" (joinDivision)="join($event)" />
+          }
         } @else if (view() === "task" && activeTaskId(); as tid) {
           @defer (on immediate) {
             <conclave-task-detail [taskId]="tid" [me]="me.principal_id" (back)="closeTask()" />
@@ -648,9 +496,10 @@ export class NewRoomComponent {
             </main>
           }
         } @else if (current(); as id) {
-          <conclave-space [spaceId]="id" [me]="me.principal_id" [allSpaces]="spaces()" [pendingCount]="pendingCount()"
+          <conclave-space [spaceId]="id" [initialArtifactId]="routeArtifactId()" [me]="me.principal_id" [allSpaces]="spaces()" [pendingCount]="pendingCount()"
             (openNav)="mobileNavOpen.set(true)"
             (left)="backToPersonal()" (authExpired)="handleAuthExpired()" (openTask)="openTask($event)" (openSpace)="selectSpace($event)"
+            (artifactChange)="onSpaceArtifactChange($event)"
             (startRoom)="openNewRoom()" (openSkills)="openSkills()" (activityChanged)="refreshSpaces()" />
         } @else {
           <main class="main"><div class="welcome">Pick a space.</div></main>
@@ -686,6 +535,9 @@ export class AppComponent {
   >("space");
   protected readonly hasAdminRole = computed(() => Boolean((this.me()?.roles ?? []).length || this.me()?.is_compliance));
   protected readonly activeTaskId = signal<string | undefined>(undefined);
+  protected readonly adminTab = signal<AdminTab>("approvals");
+  protected readonly routeArtifactId = signal<string | undefined>(undefined);
+  private lastCommittedUrl = typeof window !== "undefined" ? window.location.pathname : "/";
   protected readonly mobileNavOpen = signal(false);
   protected readonly navWidth = signal(this.loadNavWidth());
   protected readonly navResizing = signal(false);
@@ -742,7 +594,7 @@ export class AppComponent {
       case "admin":
         return "Admin config";
       case "new-room":
-        return "Start a room";
+        return "Start a space";
       case "task":
         return "Task detail";
       default:
@@ -872,6 +724,27 @@ export class AppComponent {
 
   constructor() {
     void this.start();
+    effect(() => {
+      const v = this.view();
+      const sp = this.spaces().find((s) => s.space_id === this.current());
+      const title =
+        v === "space" && sp
+          ? `${sp.name} · Conclave`
+          : v === "task"
+            ? "Task details · Conclave"
+            : v === "inbox"
+              ? "Inbox · Conclave"
+              : v === "skills"
+                ? "Skills & prompts · Conclave"
+                : v === "compliance"
+                  ? "Compliance · Conclave"
+                  : v === "admin"
+                    ? "Admin · Conclave"
+                    : v === "new-room"
+                      ? "Start a space · Conclave"
+                      : "Conclave";
+      document.title = title;
+    });
     effect((onCleanup) => {
       if (!this.me()) return;
       const poll = () => {
@@ -960,8 +833,10 @@ export class AppComponent {
         this.spaces.set([]);
         this.archivedPersonal.set([]);
         this.activeTaskId.set(undefined);
+        this.routeArtifactId.set(undefined);
         this.renamingSpaceId.set(undefined);
         this.navError.set(undefined);
+        this.commitRoute({ view: "root" }, true);
         await this.start();
         return;
       }
@@ -1000,13 +875,9 @@ export class AppComponent {
       this.hasBearerToken.set(Boolean(bearerToken()));
       this.showArchived.set(false);
       this.archivedPersonal.set([]);
-      this.view.set("space");
       const s = await this.refresh();
-      const firstId = this.current() ?? s.find((x) => x.kind === "personal")?.space_id;
-      if (!this.current() && firstId) {
-        this.current.set(firstId);
-        this.markSpaceSeen(firstId);
-      }
+      const initialRoute = parseRoute(window.location.pathname);
+      this.applyRoute(initialRoute, s, true);
     } catch (err) {
       const cfg = await api.authConfig().catch(() => ({ mode: "dev" as const }));
       this.authMode.set(cfg.mode);
@@ -1145,10 +1016,156 @@ export class AppComponent {
       if (this.current() === p.space_id) {
         const next = s.find((x) => x.kind === "personal")?.space_id;
         this.current.set(next);
-        if (next) this.markSpaceSeen(next);
+        this.routeArtifactId.set(undefined);
+        if (next) {
+          this.markSpaceSeen(next);
+          this.commitRoute({ view: "space", spaceId: next }, true);
+        }
       }
     } catch (err) {
       this.navError.set((err as Error).message);
+    }
+  }
+
+  private commitRoute(route: AppRoute, replace = false) {
+    const nextPath = routePath(route);
+    this.lastCommittedUrl = nextPath;
+    if (window.location.pathname === nextPath) {
+      if (replace && !window.history.state?.fromApp) {
+        window.history.replaceState({ fromApp: true }, "", nextPath);
+      }
+      return;
+    }
+    if (replace) {
+      window.history.replaceState({ fromApp: true }, "", nextPath);
+    } else {
+      window.history.pushState({ fromApp: true }, "", nextPath);
+    }
+  }
+
+  private applyRoute(route: AppRoute, spacesList?: Space[], replaceInitial = false) {
+    const list = spacesList ?? this.spaces();
+    const fallbackPersonal =
+      this.current() && list.some((s) => s.space_id === this.current() && s.member)
+        ? this.current()
+        : list.find((s) => s.kind === "personal")?.space_id ??
+          list.find((s) => s.member)?.space_id;
+    this.mobileNavOpen.set(false);
+    this.navError.set(undefined);
+
+    if (route.view === "task") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.activeTaskId.set(route.taskId);
+      this.view.set("task");
+      this.commitRoute(route, replaceInitial);
+      return;
+    }
+    if (route.view === "inbox") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.view.set("inbox");
+      this.commitRoute(route, replaceInitial);
+      return;
+    }
+    if (route.view === "skills") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.view.set("skills");
+      this.commitRoute(route, replaceInitial);
+      return;
+    }
+    if (route.view === "compliance") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.view.set("compliance");
+      this.commitRoute(route, replaceInitial);
+      return;
+    }
+    if (route.view === "admin") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      if (this.hasAdminRole()) {
+        this.adminTab.set(route.tab);
+        this.view.set("admin");
+        this.commitRoute(route, replaceInitial);
+        return;
+      }
+      if (fallbackPersonal) {
+        this.current.set(fallbackPersonal);
+        this.markSpaceSeen(fallbackPersonal);
+        this.view.set("space");
+        this.commitRoute({ view: "space", spaceId: fallbackPersonal }, true);
+      }
+      return;
+    }
+    if (route.view === "new-room") {
+      if (!this.current() && fallbackPersonal) this.current.set(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.view.set("new-room");
+      this.commitRoute(route, replaceInitial);
+      return;
+    }
+    if (route.view === "space") {
+      const memberSpace = list.find((s) => s.space_id === route.spaceId && s.member);
+      const targetId = memberSpace ? route.spaceId : fallbackPersonal;
+      if (targetId) {
+        this.current.set(targetId);
+        this.markSpaceSeen(targetId);
+        const artId = memberSpace ? route.artifactId : undefined;
+        this.routeArtifactId.set(artId);
+        this.view.set("space");
+        this.commitRoute(
+          { view: "space", spaceId: targetId, artifactId: artId },
+          replaceInitial || !memberSpace,
+        );
+      } else {
+        this.view.set("space");
+      }
+      return;
+    }
+    // Root "/": replace with user's personal workspace so browser Back never loops on "/".
+    if (fallbackPersonal) {
+      this.current.set(fallbackPersonal);
+      this.markSpaceSeen(fallbackPersonal);
+      this.routeArtifactId.set(undefined);
+      this.view.set("space");
+      this.commitRoute({ view: "space", spaceId: fallbackPersonal }, true);
+    } else {
+      this.view.set("space");
+    }
+  }
+
+  protected onPopState() {
+    if (!this.me()) return;
+    const nextPath = window.location.pathname;
+    if (nextPath === this.lastCommittedUrl) return;
+    const parsed = parseRoute(nextPath);
+    const sameSpaceSameArtifact =
+      this.view() === "space" &&
+      parsed.view === "space" &&
+      parsed.spaceId === this.current() &&
+      parsed.artifactId === this.routeArtifactId();
+    if (!sameSpaceSameArtifact && !this.canLeaveActiveView()) {
+      window.history.pushState({ fromApp: true }, "", this.lastCommittedUrl);
+      return;
+    }
+    this.lastCommittedUrl = nextPath;
+    this.applyRoute(parsed);
+  }
+
+  protected onSpaceArtifactChange(artifactId: string | undefined) {
+    const sid = this.current();
+    if (!sid || this.view() !== "space") return;
+    if (this.routeArtifactId() === artifactId) return;
+    this.routeArtifactId.set(artifactId);
+    this.commitRoute({ view: "space", spaceId: sid, artifactId });
+  }
+
+  protected onAdminTabChange(tab: AdminTab) {
+    this.adminTab.set(tab);
+    if (this.view() === "admin") {
+      this.commitRoute({ view: "admin", tab });
     }
   }
 
@@ -1168,7 +1185,7 @@ export class AppComponent {
   }
 
   protected selectSpace(id: string) {
-    if (this.view() === "space" && this.current() === id) {
+    if (this.view() === "space" && this.current() === id && !this.routeArtifactId()) {
       this.markSpaceSeen(id);
       this.mobileNavOpen.set(false);
       return;
@@ -1180,9 +1197,11 @@ export class AppComponent {
     }
     this.navError.set(undefined);
     this.current.set(id);
+    this.routeArtifactId.set(undefined);
     this.markSpaceSeen(id);
     this.view.set("space");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "space", spaceId: id });
   }
 
   protected openInbox() {
@@ -1191,8 +1210,10 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.view.set("inbox");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "inbox" });
   }
 
   protected openSkills() {
@@ -1201,8 +1222,10 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.view.set("skills");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "skills" });
   }
 
   protected openCompliance() {
@@ -1211,8 +1234,10 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.view.set("compliance");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "compliance" });
   }
 
   protected openAdmin() {
@@ -1221,8 +1246,10 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.view.set("admin");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "admin", tab: this.adminTab() });
   }
 
   protected refreshSpaces() {
@@ -1238,24 +1265,40 @@ export class AppComponent {
       return;
     }
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.view.set("new-room");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "new-room" });
   }
 
   protected closeNewRoom() {
-    this.view.set("space");
+    if (window.history.state?.fromApp && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    const id = this.current() ?? this.personalSessions()[0]?.space_id;
+    if (id) this.selectSpace(id);
+    else this.view.set("space");
   }
 
   protected openTask(taskId: string) {
     if (!this.canLeaveActiveView()) return;
+    this.routeArtifactId.set(undefined);
     this.activeTaskId.set(taskId);
     this.view.set("task");
     this.mobileNavOpen.set(false);
+    this.commitRoute({ view: "task", taskId });
   }
 
   protected closeTask() {
+    if (window.history.state?.fromApp && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
     this.activeTaskId.set(undefined);
-    this.view.set("space");
+    const id = this.current() ?? this.personalSessions()[0]?.space_id;
+    if (id) this.selectSpace(id);
+    else this.view.set("space");
   }
 
   protected async join(id: string) {
@@ -1265,8 +1308,10 @@ export class AppComponent {
       await api.join(id);
       await this.refresh();
       this.current.set(id);
+      this.routeArtifactId.set(undefined);
       this.view.set("space");
       this.mobileNavOpen.set(false);
+      this.commitRoute({ view: "space", spaceId: id });
     } catch (err) {
       this.navError.set((err as Error).message);
     }
@@ -1282,8 +1327,10 @@ export class AppComponent {
     const pid = s.find((x) => x.kind === "personal")?.space_id ?? "";
     this.navError.set(undefined);
     this.current.set(pid);
+    this.routeArtifactId.set(undefined);
     this.view.set("space");
     this.mobileNavOpen.set(false);
+    if (pid) this.commitRoute({ view: "space", spaceId: pid }, true);
   }
 
   protected switchUser() {
@@ -1293,8 +1340,11 @@ export class AppComponent {
     setBearerToken(null);
     this.hasBearerToken.set(false);
     this.current.set(undefined);
+    this.routeArtifactId.set(undefined);
+    this.activeTaskId.set(undefined);
     this.spaces.set([]);
     this.archivedPersonal.set([]);
+    this.commitRoute({ view: "root" }, true);
     this.me.set(null);
   }
 
@@ -1304,8 +1354,11 @@ export class AppComponent {
     setBearerToken(null);
     this.hasBearerToken.set(false);
     this.current.set(undefined);
+    this.routeArtifactId.set(undefined);
+    this.activeTaskId.set(undefined);
     this.spaces.set([]);
     this.archivedPersonal.set([]);
+    this.commitRoute({ view: "root" }, true);
     this.me.set(null);
   }
 }

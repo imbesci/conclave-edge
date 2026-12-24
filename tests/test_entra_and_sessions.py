@@ -1588,15 +1588,21 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
                 break
             time.sleep(0.15)
         assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer .steer-composer-bar'))")
+        # Empty composer while agent is running shows Stop button; typing switches to Steer + Stop!
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))")
         _cdp_eval(
             ws_url,
             """(() => {
               const ta = document.querySelector('conclave-composer textarea#msg');
               ta.value = 'Also remove row borders';
               ta.dispatchEvent(new Event('input', { bubbles: true }));
-              document.querySelector('conclave-composer form button[type="submit"]')?.click();
             })()""",
         )
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer form button[type=\"submit\"]'))"):
+                break
+            time.sleep(0.05)
+        _cdp_eval(ws_url, "document.querySelector('conclave-composer form button[type=\"submit\"]')?.click()")
         for _ in range(30):
             if _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.unread'))"):
                 break
@@ -1614,17 +1620,42 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             time.sleep(0.15)
         assert _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.applied'))")
 
-        # 7. Open Task Details and verify NO replay/VM subtext!
+        # 7. Open Task Details -> verify URL routes to /tasks/{t_run}, browser Back returns to /spaces/{active_sid}, and NO replay/VM subtext!
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
         _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-stream-card button')).find(b => b.textContent.trim() === 'Details')?.click()")
         for _ in range(30):
             if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-detail h1'))"):
                 break
             time.sleep(0.15)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}"
         td_text = _cdp_eval(ws_url, "document.querySelector('conclave-task-detail')?.innerText || ''") or ""
         assert "Safe to replay after a crash" not in td_text
         assert "Not replayed after a crash" not in td_text
         assert "Its own VM" not in td_text
         assert "Each step survives a worker restart" not in td_text
+
+        # Browser Back from Task Details -> cleanly returns to Active Run Session space!
+        _cdp_eval(ws_url, "window.history.back()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))")
+
+        # Browser Forward returns back to /tasks/{t_run}, and clicking in-app Back returns to /spaces/{active_sid}!
+        _cdp_eval(ws_url, "window.history.forward()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-detail h1'))"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}"
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-task-detail button')).find(b => b.textContent.includes('Back'))?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
 
         # 2, 3, 6. Switch to My workspace (clears blue dot!), check grouped 1-chip citation, human approval wording, and artifact width slider!
         _cdp_eval(
@@ -1635,6 +1666,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.answer-chips button.chip')).some(b => b.textContent.includes('Portfolio_Tracker.csv'))"):
                 break
             time.sleep(0.15)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}"
         chips = _cdp_eval(
             ws_url,
             "Array.from(document.querySelectorAll('.answer-chips button.chip')).map(b => b.textContent.trim())",
@@ -1678,6 +1710,308 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         w = _cdp_eval(ws_url, "Math.round(document.querySelector('aside.artifact-drawer').getBoundingClientRect().width)")
         assert abs(w - 840) <= 4, f"Expected artifact drawer width ~840px after slider move, got {w}px"
         assert _cdp_eval(ws_url, "localStorage.getItem('conclave.artifactWidth')") == "840"
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}/artifacts/{art_id}"
+
+        # Browser Back closes the artifact drawer and restores /spaces/{idle_sid}!
+        _cdp_eval(ws_url, "window.history.back()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}" and not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer'))"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}"
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer'))")
+
+        # 8. Working section label has NO redundant blue dot inside .nav-subsec!
+        working_subsec_dot = _cdp_eval(
+            ws_url,
+            "Boolean(Array.from(document.querySelectorAll('.nav-subsec')).find(el => el.textContent.includes('Working'))?.querySelector('.dot'))",
+        )
+        assert working_subsec_dot is False, "Redundant blue dot should be removed from Working section label"
+
+        # 9. Sidebar renames "Private rooms" to "Spaces".
+        sec_headers = _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav .sec')).map(el => el.textContent.trim())")
+        assert "Spaces" in sec_headers and "Private rooms" not in sec_headers, f"Unexpected sidebar sections: {sec_headers}"
+
+        # 10. Switch back to Active Run Session -> with empty composer, Send button becomes Stop button and cancels the run!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Active Run Session'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))"), (
+            "Expected Send button to become Stop button while agent is in flight"
+        )
+        cancelled_before = len(stack["agents_seen"]["cancelled"])
+        _cdp_eval(ws_url, "document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]')?.click()")
+        for _ in range(30):
+            if len(stack["agents_seen"]["cancelled"]) > cancelled_before:
+                break
+            time.sleep(0.15)
+        assert t_run in stack["agents_seen"]["cancelled"], "Clicking composer Stop button did not cancel the active run"
+    finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_thread_model_and_thinking_switcher_e2e(client, stack):
+    """Per-thread model switcher & thinking level configuration (API + real headless Chrome E2E):
+    - Non-admin users can read GET /api/models (200) and pass model_id/thinking_level to runs (422 on invalid level).
+    - Choosing a model + thinking level persists per thread independently across sessions & rooms.
+    - Selecting a non-reasoning model hides the thinking pill cleanly and omits thinking_level.
+    - Custom OpenRouter IDs work and forward exact model_id + thinking_level to agents /v1/runs."""
+    from edge_api.app import app as edge_app
+
+    # 1. API checks as non-admin user `chloe`.
+    h_chloe = {"X-Conclave-User": "chloe"}
+    r_models = client.get("/api/models", headers=h_chloe)
+    assert r_models.status_code == 200
+    cat = r_models.json()
+    assert cat["provider"] == "openrouter"
+    assert cat["allow_custom"] is True
+    assert any(m["id"] == "anthropic/claude-opus-4.6" and "max" in m["thinking_levels"] for m in cat["models"])
+
+    sp_api = client.post("/api/personal/sessions", headers=h_chloe, json={"name": "Model API Check"}).json()["space_id"]
+    bad_think = client.post(
+        f"/api/spaces/{sp_api}/runs",
+        headers=h_chloe,
+        json={"prompt": "Hi", "thinking_level": "ultra-bogus"},
+    )
+    assert bad_think.status_code == 422
+
+    runs_before = len(stack["agents_seen"]["runs"])
+    ok_run = client.post(
+        f"/api/spaces/{sp_api}/runs",
+        headers=h_chloe,
+        json={"prompt": "Analyze rates", "model_id": "openai/gpt-5.4", "thinking_level": "xhigh"},
+    )
+    assert ok_run.status_code == 201
+    assert len(stack["agents_seen"]["runs"]) == runs_before + 1
+    sent = stack["agents_seen"]["runs"][-1]
+    assert sent["model_id"] == "openai/gpt-5.4"
+    assert sent["thinking_level"] == "xhigh"
+
+    # 2. Headless Chrome E2E: per-thread persistence, custom OpenRouter ID, and thinking clamping.
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    sp_a = client.post("/api/personal/sessions", headers=h_chloe, json={"name": "Thread Alpha"}).json()["space_id"]
+    sp_b = client.post("/api/personal/sessions", headers=h_chloe, json={"name": "Thread Beta"}).json()["space_id"]
+    assert sp_a and sp_b
+
+    edge_srv = Served(edge_app, "edge-model-switcher-e2e")
+    user_dir = tempfile.mkdtemp(prefix="conclave-chrome-models-")
+    with socket.socket() as s_port:
+        s_port.bind(("127.0.0.1", 0))
+        debug_port = s_port.getsockname()[1]
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1280,900",
+            f"--remote-debugging-port={debug_port}",
+            f"--user-data-dir={user_dir}",
+            edge_srv.url,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(50):
+            try:
+                pages = httpx.get(f"http://127.0.0.1:{debug_port}/json/list", timeout=1).json()
+                page = next((p for p in pages if p.get("type") == "page"), None)
+                if page and page.get("webSocketDebuggerUrl"):
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.1)
+                continue
+            time.sleep(0.1)
+        assert ws_url, "Chrome DevTools endpoint failed to start"
+
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'chloe')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'chloe')?.click()",
+        )
+
+        # Open Thread Alpha
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.session-item button.ri')).some(b => b.textContent.includes('Thread Alpha'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Thread Alpha'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('button[aria-label=\"Choose model for this thread\"]'))"):
+                break
+            time.sleep(0.15)
+
+        # Pick Claude Opus 4.6 and Thinking = Max on Thread Alpha
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).some(b => b.textContent.includes('Claude Opus 4.6'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).find(b => b.textContent.includes('Claude Opus 4.6'))?.click()",
+        )
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Configure thinking level for this thread\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.think-popover button.model-opt')).some(b => b.textContent.includes('Max'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.think-popover button.model-opt')).find(b => b.textContent.includes('Max'))?.click()",
+        )
+
+        # Send a prompt on Thread Alpha and verify forwarded model_id + thinking_level + rendered turn badge!
+        runs_cnt = len(stack["agents_seen"]["runs"])
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const ta = document.querySelector('conclave-composer textarea#msg');
+              ta.value = 'Deep credit stress test';
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('conclave-composer form button[type="submit"]')?.click();
+            })()""",
+        )
+        for _ in range(40):
+            if len(stack["agents_seen"]["runs"]) > runs_cnt:
+                break
+            time.sleep(0.15)
+        assert len(stack["agents_seen"]["runs"]) == runs_cnt + 1
+        alpha_run = stack["agents_seen"]["runs"][-1]
+        assert alpha_run["model_id"] == "anthropic/claude-opus-4.6"
+        assert alpha_run["thinking_level"] == "max"
+
+        for _ in range(30):
+            if _cdp_eval(ws_url, "(document.querySelector('.turn-model-meta')?.textContent || '').includes('Claude Opus 4.6')"):
+                break
+            time.sleep(0.15)
+        meta_txt = _cdp_eval(ws_url, "document.querySelector('.turn-model-meta')?.textContent?.trim() || ''")
+        assert "Claude Opus 4.6" in meta_txt and "Max" in meta_txt, f"Unexpected turn model meta: {meta_txt!r}"
+
+        # Switch to Thread Beta -> must still be Default / Auto (independent per-thread setting!)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Thread Beta'))?.click()",
+        )
+        time.sleep(0.25)
+        beta_pill = _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.textContent?.trim() || ''")
+        assert "Default" in beta_pill, f"Thread Beta should still be Default, got: {beta_pill!r}"
+
+        # On Thread Beta, select non-reasoning GPT-4.1 -> Thinking button must hide cleanly!
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.click()")
+        for _ in range(25):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).some(b => b.textContent.includes('GPT-4.1'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).find(b => b.textContent.includes('GPT-4.1'))?.click()",
+        )
+        time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('button[aria-label=\"Configure thinking level for this thread\"]'))") is False
+
+        # Switch back to Thread Alpha -> must STILL remember Claude Opus 4.6 + Max!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Thread Alpha'))?.click()",
+        )
+        time.sleep(0.25)
+        alpha_pill = _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.textContent?.trim() || ''")
+        alpha_think = _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Configure thinking level for this thread\"]')?.textContent?.trim() || ''")
+        assert "Claude Opus 4.6" in alpha_pill, f"Thread Alpha lost model selection: {alpha_pill!r}"
+        assert "Max" in alpha_think, f"Thread Alpha lost thinking selection: {alpha_think!r}"
+
+        # Shared space: Enter defaults to agent, side button is "Send as regular message", and drag-drop stages removable file!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Equities Division'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-composer button')).some(b => b.textContent.includes('Send as regular message'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-composer button')).some(b => b.textContent.includes('Send as regular message'))")
+
+        # Drag-and-drop stages file in input bar without uploading yet, and clicking × removes it before agent consumes it!
+        arts_before = len(client.get("/api/spaces/div-eq/artifacts", headers=h_chloe).json())
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const dt = new DataTransfer();
+              dt.items.add(new File(['hello world'], 'staged-check.txt', { type: 'text/plain' }));
+              const ev = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+              document.querySelector('main.drop-host')?.dispatchEvent(ev);
+            })()""",
+        )
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]'))"):
+                break
+            time.sleep(0.1)
+        assert _cdp_eval(ws_url, "(document.querySelector('conclave-composer .chips')?.textContent || '').includes('staged-check.txt')")
+        assert len(client.get("/api/spaces/div-eq/artifacts", headers=h_chloe).json()) == arts_before, (
+            "Dropped file should NOT upload until user clicks Send"
+        )
+        _cdp_eval(ws_url, "document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]')?.click()")
+        time.sleep(0.15)
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]'))")
+
+        # Regular message button posts plain chat without launching an agent run!
+        runs_before_chat = len(stack["agents_seen"]["runs"])
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const ta = document.querySelector('conclave-composer textarea#msg');
+              ta.value = 'Hey team, checking in';
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+              Array.from(document.querySelectorAll('conclave-composer button')).find(b => b.textContent.includes('Send as regular message'))?.click();
+            })()""",
+        )
+        for _ in range(30):
+            if "Hey team, checking in" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        assert len(stack["agents_seen"]["runs"]) == runs_before_chat, "Regular message should not invoke the agent"
+
+        # Submitting via primary Send/Enter in a shared space defaults to the agent!
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const ta = document.querySelector('conclave-composer textarea#msg');
+              ta.value = 'Summarize equities exposure';
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('conclave-composer form button[type="submit"]')?.click();
+            })()""",
+        )
+        for _ in range(30):
+            if len(stack["agents_seen"]["runs"]) > runs_before_chat:
+                break
+            time.sleep(0.15)
+        assert len(stack["agents_seen"]["runs"]) == runs_before_chat + 1
+        assert stack["agents_seen"]["runs"][-1]["prompt"] == "Summarize equities exposure"
     finally:
         edge_srv.server.should_exit = True
         proc.terminate()

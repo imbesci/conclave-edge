@@ -659,6 +659,125 @@ export type DiffResult = {
   hunks: DiffHunk[];
 };
 
+export type ThinkingLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
+export type ModelOption = {
+  id: string;
+  name: string;
+  group: string;
+  reasoning: boolean;
+  thinking_levels: ThinkingLevel[];
+};
+
+export type ModelsCatalog = {
+  provider: "openrouter" | "bedrock" | "scripted";
+  default_model: string;
+  specialist_model: string;
+  allow_custom: boolean;
+  models: ModelOption[];
+};
+
+export type ThreadModelPref = {
+  provider: "openrouter" | "bedrock" | "scripted";
+  modelId: string | null;
+  thinkingLevel: ThinkingLevel | null;
+};
+
+export const THINKING_LABELS: Record<ThinkingLevel, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+  max: "Max",
+};
+
+export function formatModelShortName(
+  modelId: string,
+  catalog?: ModelsCatalog,
+): string {
+  const found = catalog?.models.find((m) => m.id === modelId);
+  if (found) return found.name;
+  const slash = modelId.indexOf("/");
+  const leaf = slash >= 0 ? modelId.slice(slash + 1) : modelId;
+  return leaf.length > 32 ? `${leaf.slice(0, 31)}…` : leaf;
+}
+
+export function loadThreadModelPref(
+  me: string,
+  spaceId: string,
+  provider: "openrouter" | "bedrock" | "scripted",
+): ThreadModelPref {
+  try {
+    const raw = localStorage.getItem(`conclave.threadModel.${me}.${spaceId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ThreadModelPref>;
+      if (parsed && parsed.provider === provider) {
+        return {
+          provider,
+          modelId: typeof parsed.modelId === "string" && parsed.modelId.trim() ? parsed.modelId.trim() : null,
+          thinkingLevel:
+            typeof parsed.thinkingLevel === "string" && parsed.thinkingLevel in THINKING_LABELS
+              ? (parsed.thinkingLevel as ThinkingLevel)
+              : null,
+        };
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return { provider, modelId: null, thinkingLevel: null };
+}
+
+export function saveThreadModelPref(
+  me: string,
+  spaceId: string,
+  pref: ThreadModelPref,
+): void {
+  try {
+    const key = `conclave.threadModel.${me}.${spaceId}`;
+    if (!pref.modelId && !pref.thinkingLevel) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(pref));
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function loadRecentCustomModels(me: string): string[] {
+  try {
+    const raw = localStorage.getItem(`conclave.customModels.${me}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && x.includes("/")).slice(0, 6)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberCustomModel(me: string, modelId: string): string[] {
+  const id = modelId.trim();
+  const next = [id, ...loadRecentCustomModels(me).filter((x) => x !== id)].slice(0, 6);
+  try {
+    localStorage.setItem(`conclave.customModels.${me}`, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  return next;
+}
+
 const KEY = "conclave.user";
 const BEARER_KEY = "conclave.bearer";
 export const signedInAs = () => localStorage.getItem(KEY);
@@ -689,11 +808,21 @@ export function getCacheEpoch(): number {
 }
 
 // ---- In-memory SWR cache & dwell-prefetch store (strictly scoped to signed-in principal & cacheEpoch) ----
+export type SpaceTaskSummary = {
+  task_id: string;
+  status: string;
+  agent_role?: string;
+  requested_by?: string;
+  created_at?: string;
+};
+
 export type SpaceCacheEntry = {
   space?: SpaceDetail;
   messages?: Message[];
   files?: Artifact[];
   memories?: RoomMemory[];
+  tasks?: SpaceTaskSummary[];
+  presence?: PresenceViewer[];
   bindings?: ChannelBinding[];
   skills?: Skill[];
   fetchedAt: number;
@@ -724,6 +853,8 @@ let complianceCache:
   | { crossings: WallCrossing[]; releases: ReleaseRequest[]; fetchedAt: number }
   | undefined;
 let adminCache: AdminCacheEntry | undefined;
+let modelsCache: { data: ModelsCatalog; fetchedAt: number } | undefined;
+const MODELS_FRESH_MS = 30_000;
 
 export function clearClientCaches(): void {
   cacheEpoch++;
@@ -734,6 +865,15 @@ export function clearClientCaches(): void {
   skillsCache = undefined;
   complianceCache = undefined;
   adminCache = undefined;
+  modelsCache = undefined;
+}
+
+export function getCachedModels(): ModelsCatalog | undefined {
+  return modelsCache?.data;
+}
+
+export function invalidateModelsCache(): void {
+  modelsCache = undefined;
 }
 
 export function setCacheOwner(principalId: string | null): void {
@@ -833,6 +973,7 @@ export function prefetchSpace(spaceId: string): void {
   const job = Promise.allSettled([
     api.space(spaceId).then((s) => setCachedSpace(spaceId, { space: s }, ep)),
     api.messages(spaceId).then((m) => setCachedSpace(spaceId, { messages: m }, ep)),
+    api.spaceTasks(spaceId).then((t) => setCachedSpace(spaceId, { tasks: t }, ep)),
     api.artifacts(spaceId).then((f) => setCachedSpace(spaceId, { files: f }, ep)),
     api.memories(spaceId).then((mem) => setCachedSpace(spaceId, { memories: mem }, ep)),
   ]).then(() => undefined);
@@ -1023,13 +1164,27 @@ export const api = {
     thread_root_id?: string,
     artifact_ids?: string[],
     role?: string,
+    opts?: { model_id?: string | null; thinking_level?: ThinkingLevel | null },
   ) =>
     req<{ task_id: string }>("POST", `/api/spaces/${id}/runs`, {
       prompt,
       ...(role ? { role } : {}),
       ...(thread_root_id ? { thread_root_id } : {}),
       ...(artifact_ids?.length ? { artifact_ids } : {}),
+      ...(opts?.model_id ? { model_id: opts.model_id } : {}),
+      ...(opts?.thinking_level ? { thinking_level: opts.thinking_level } : {}),
     }),
+  async models(force = false): Promise<ModelsCatalog> {
+    if (!force && modelsCache && Date.now() - modelsCache.fetchedAt < MODELS_FRESH_MS) {
+      return modelsCache.data;
+    }
+    const ep = cacheEpoch;
+    const data = await req<ModelsCatalog>("GET", "/api/models");
+    if (ep === cacheEpoch) {
+      modelsCache = { data, fetchedAt: Date.now() };
+    }
+    return data;
+  },
   async uploadFile(
     spaceId: string,
     file: File,
@@ -1062,6 +1217,8 @@ export const api = {
       "GET",
       `/api/spaces/${spaceId}/files/${artifactId}/preview${page && page >= 1 ? `?page=${encodeURIComponent(String(page))}` : ""}`,
     ),
+  spaceTasks: (spaceId: string) =>
+    req<SpaceTaskSummary[]>("GET", `/api/spaces/${encodeURIComponent(spaceId)}/tasks`),
   run: (taskId: string) => req<RunState>("GET", `/api/runs/${taskId}`),
   taskDetails: (taskId: string) =>
     req<TaskDetails>("GET", `/api/runs/${taskId}/details`),
@@ -1143,8 +1300,11 @@ export const api = {
       error?: string;
     }>("GET", "/api/audit/verify"),
   platformConfig: () => req<PlatformConfig>("GET", "/api/config/platform"),
-  updatePlatformConfig: (body: Record<string, any>) =>
-    req<PlatformConfig>("POST", "/api/config/platform", body),
+  updatePlatformConfig: async (body: Record<string, any>) => {
+    const res = await req<PlatformConfig>("POST", "/api/config/platform", body);
+    invalidateModelsCache();
+    return res;
+  },
   providerSecrets: () =>
     req<Record<string, ProviderSecretStatus>>("GET", "/api/admin/provider-secrets"),
   setProviderSecret: (
@@ -1294,6 +1454,8 @@ export const api = {
       extra_note?: string;
       thread_root_id?: string;
       artifact_ids?: string[];
+      model_id?: string | null;
+      thinking_level?: ThinkingLevel | null;
     },
   ) =>
     req<{ task_id: string; workflow_id: string; epoch: number; skill_slug: string; skill_name: string }>(

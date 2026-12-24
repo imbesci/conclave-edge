@@ -103,18 +103,6 @@ async def live(ws: WebSocket, space_id: str) -> None:
     stop_flag = asyncio.Event()
     client_id = uuid.uuid4().hex[:16]
 
-    # Register viewer presence before initial snapshot so the room immediately reflects online viewers.
-    try:
-        pr_res = await svc.core(
-            "POST",
-            f"/v1/spaces/{space_id}/presence",
-            json={"principal_id": user, "online": True, "client_id": client_id},
-        )
-        if isinstance(pr_res, dict) and isinstance(pr_res.get("viewers"), list):
-            last_presence = pr_res["viewers"]
-    except (Upstream, httpx.HTTPError, OSError):
-        pass
-
     async def send_safe(payload: dict) -> bool:
         async with send_lock:
             try:
@@ -124,8 +112,21 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 stop_flag.set()
                 return False
 
+    async def _register_presence() -> list[dict]:
+        try:
+            pr_res = await svc.core(
+                "POST",
+                f"/v1/spaces/{space_id}/presence",
+                json={"principal_id": user, "online": True, "client_id": client_id},
+            )
+            if isinstance(pr_res, dict) and isinstance(pr_res.get("viewers"), list):
+                return pr_res["viewers"]
+        except (Upstream, httpx.HTTPError, OSError):
+            pass
+        return []
+
     async def sync_snapshot(*, force_files: bool = False, initial: bool = False) -> bool:
-        nonlocal approvals, files_sig, memories_sig
+        nonlocal approvals, files_sig, memories_sig, last_presence
         # B2: Match HTTP JWT expiry leeway (`entra_clock_skew`) so WS never closes 4401 while /api/me still returns 200!
         if ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew:
             stop_flag.set()
@@ -135,12 +136,23 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 pass
             return False
         try:
-            msgs = await svc.core(
-                "GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}
-            )
-            mine = await svc.core("GET", "/v1/approvals", params={"principal_id": user})
-            arts = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user})
-            mems = await svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user})
+            if initial:
+                pr_viewers, msgs, mine, arts, mems = await asyncio.gather(
+                    _register_presence(),
+                    svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}),
+                    svc.core("GET", "/v1/approvals", params={"principal_id": user}),
+                    svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user}),
+                    svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user}),
+                )
+                if pr_viewers:
+                    last_presence = pr_viewers
+            else:
+                msgs, mine, arts, mems = await asyncio.gather(
+                    svc.core("GET", f"/v1/spaces/{space_id}/messages", params={"viewer": user, "limit": 100}),
+                    svc.core("GET", "/v1/approvals", params={"principal_id": user}),
+                    svc.core("GET", f"/v1/spaces/{space_id}/artifacts", params={"viewer": user}),
+                    svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user}),
+                )
         except Upstream as exc:
             if exc.status in (403, 404):
                 stop_flag.set()

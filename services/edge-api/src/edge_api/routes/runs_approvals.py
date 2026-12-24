@@ -12,6 +12,30 @@ from ..deps import DecisionIn, RunIn, _launch_room_run, _space_for, _task_for, s
 router = APIRouter()
 
 
+@router.get("/api/models")
+async def list_models(user: str = Depends(current_user)) -> dict:
+    """Return active provider's curated models and supported thinking levels for all signed-in users."""
+    _ = user
+    try:
+        return await svc.agents_call("GET", "/v1/models")
+    except Upstream:
+        return {
+            "provider": "scripted",
+            "default_model": "planner",
+            "specialist_model": "planner",
+            "allow_custom": False,
+            "models": [
+                {
+                    "id": "planner",
+                    "name": "Offline Demo Planner",
+                    "group": "Demo",
+                    "reasoning": False,
+                    "thinking_levels": ["off"],
+                }
+            ],
+        }
+
+
 @router.post("/api/spaces/{space_id}/runs", status_code=201)
 async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user)) -> dict:
     return await _launch_room_run(
@@ -22,6 +46,8 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
         role=body.role,
         thread_root_id=body.thread_root_id,
         artifact_ids=body.artifact_ids,
+        model_id=body.model_id,
+        thinking_level=body.thinking_level,
     )
 
 
@@ -34,8 +60,14 @@ async def space_tasks(space_id: str, user: str = Depends(current_user)) -> list[
 @router.get("/api/runs/{task_id}")
 async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
     task = await _task_for(task_id, user)
+    # Skip slow Temporal workflow queries when core already knows the task reached a terminal status.
+    terminal = task["status"] in ("done", "failed", "cancelled")
     try:
-        state = await svc.agents_call("GET", f"/v1/runs/{task_id}")
+        state = await svc.agents_call(
+            "GET",
+            f"/v1/runs/{task_id}",
+            params={"workflow": "0"} if terminal else None,
+        )
     except Upstream:
         state = None
     return {

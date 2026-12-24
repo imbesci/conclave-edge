@@ -133,6 +133,8 @@ if (WEB / "index.html").is_file():
             raise HTTPException(400, "invalid path")
         # HIGH 2: Always apply strict SPA CSP headers whether requested as `/`, `/index.html`, `/INDEX.HTML`, or any client route!
         norm = path.strip("/").lower()
+        if norm == "api" or norm.startswith("api/"):
+            raise HTTPException(404, "not found")
         if not norm or norm == "index.html":
             return FileResponse(WEB / "index.html", headers=_SPA_INDEX_HEADERS)
         web_root = WEB.resolve()

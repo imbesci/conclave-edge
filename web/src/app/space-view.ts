@@ -14,9 +14,11 @@ import {
 import {
   api,
   ApiError,
+  getCachedModels,
   getCachedSpace,
   getCacheEpoch,
   invalidateSpaceCache,
+  loadThreadModelPref,
   setCachedSpace,
   type Approval,
   type Artifact,
@@ -29,6 +31,7 @@ import {
   type Skill,
   type Space,
   type SpaceDetail,
+  type SpaceTaskSummary,
   type StreamDraft,
   type StreamEvent,
   type StreamSteer,
@@ -108,8 +111,8 @@ const SCOPE: Record<string, [string, string]> = {
           <div class="drop-overlay" aria-live="polite">
             <div class="drop-box">
               <conclave-icon name="upload" color="var(--brand-accent)" [size]="28" />
-              <b>Drop files to share with {{ s.kind === "personal" ? "your workspace" : s.name }}</b>
-              <span class="lbl">PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, Markdown, TXT, or JSON · up to 15 MB</span>
+              <b>Drop files to attach to your message</b>
+              <span class="lbl">Review or remove in the input bar before sending · PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), CSV, Markdown, TXT, or JSON</span>
             </div>
           </div>
         }
@@ -252,7 +255,8 @@ const SCOPE: Record<string, [string, string]> = {
           } @else {
           @for (m of messages(); track m.message_id) {
             <conclave-message [m]="m" [people]="s.people" [me]="me()" [approvals]="approvals()" [files]="files()"
-              [spaceKind]="s.kind" (openTask)="openTask.emit($event)" (share)="openShare($event)"
+              [spaceKind]="s.kind" [knownStatus]="m.task_id ? taskStatusMap()[m.task_id] : undefined"
+              (openTask)="openTask.emit($event)" (share)="openShare($event)"
               (pin)="pinMessage($event)" (compareRuns)="openPlaybookDiff($event)"
               (openThread)="openThread($event)" (openLineage)="lineageMsgId.set($event)"
               (inspectCitation)="openCitation($event)" (previewFile)="openFilePreview($event)"
@@ -304,11 +308,13 @@ const SCOPE: Record<string, [string, string]> = {
           [externalError]="error()"
           [activeSteerTaskId]="activeSteerTask()?.taskId ?? null"
           [activeSteerRole]="activeSteerTask()?.role ?? null"
+          [activeSteerCanStop]="activeSteerTask()?.canStop ?? false"
           (typingChange)="notifyTyping($event)"
           (openSkills)="openSkills.emit()"
           (activityChanged)="activityChanged.emit()"
           (uploaded)="load()"
           (steered)="onComposerSteered($event)"
+          (stopped)="onComposerStopped($event)"
           (errorCleared)="error.set(undefined)" />
       </main>
 
@@ -390,15 +396,20 @@ const SCOPE: Record<string, [string, string]> = {
         @if (mobileAsideOpen()) {
           <div class="mobile-aside-scrim" (click)="mobileAsideOpen.set(false)" aria-hidden="true"></div>
         }
-        <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
-          [filesLoaded]="filesLoaded()" [memoriesLoaded]="memoriesLoaded()" [peopleLoaded]="peopleLoaded()"
-          [presence]="presence()" [approvals]="approvals()" [me]="me()"
-          [mobileOpen]="mobileAsideOpen()" (closeMobile)="mobileAsideOpen.set(false)"
-          (leaveRoom)="mobileAsideOpen.set(false); leave()"
-          (openTask)="mobileAsideOpen.set(false); openTask.emit($event)"
-          (preview)="mobileAsideOpen.set(false); openFilePreview($event)"
-          (addMemory)="createManualMemory($event)" (unpinMemory)="removeMemory($event)"
-          (compareFiles)="mobileAsideOpen.set(false); openFilesDiff($event)" />
+        @defer (on immediate) {
+          <conclave-aside [space]="s" [messages]="messages()" [files]="files()" [memories]="memories()"
+            [taskStatuses]="taskStatusMap()"
+            [filesLoaded]="filesLoaded()" [memoriesLoaded]="memoriesLoaded()" [peopleLoaded]="peopleLoaded()"
+            [presence]="presence()" [approvals]="approvals()" [me]="me()"
+            [mobileOpen]="mobileAsideOpen()" (closeMobile)="mobileAsideOpen.set(false)"
+            (leaveRoom)="mobileAsideOpen.set(false); leave()"
+            (openTask)="mobileAsideOpen.set(false); openTask.emit($event)"
+            (preview)="mobileAsideOpen.set(false); openFilePreview($event)"
+            (addMemory)="createManualMemory($event)" (unpinMemory)="removeMemory($event)"
+            (compareFiles)="mobileAsideOpen.set(false); openFilesDiff($event)" />
+        } @loading (after 80ms; minimum 120ms) {
+          <aside class="aside" aria-hidden="true"><div class="skel-row skel"></div><div class="skel-row skel"></div></aside>
+        }
       }
 
       @if (inviting()) {
@@ -458,6 +469,7 @@ const SCOPE: Record<string, [string, string]> = {
 })
 export class SpaceViewComponent {
   readonly spaceId = input.required<string>();
+  readonly initialArtifactId = input<string | undefined>(undefined);
   readonly me = input.required<string>();
   readonly allSpaces = input<Space[]>([]);
   readonly pendingCount = input<number>(0);
@@ -469,6 +481,7 @@ export class SpaceViewComponent {
   readonly startRoom = output<void>();
   readonly openSkills = output<void>();
   readonly activityChanged = output<void>();
+  readonly artifactChange = output<string | undefined>();
 
   protected readonly scopeExpanded = signal(false);
   protected readonly space = signal<SpaceDetail | undefined>(undefined);
@@ -502,11 +515,30 @@ export class SpaceViewComponent {
   protected readonly approvals = signal<Approval[]>([]);
   protected readonly files = signal<Artifact[]>([]);
   protected readonly memories = signal<RoomMemory[]>([]);
+  protected readonly spaceTasks = signal<SpaceTaskSummary[]>([]);
   protected readonly skills = signal<Skill[]>([]);
   protected readonly presence = signal<PresenceViewer[]>([]);
   protected readonly typers = signal<PresenceViewer[]>([]);
   protected readonly bindings = signal<ChannelBinding[]>([]);
   protected readonly onlineSet = computed(() => new Set(this.presence().map((v) => v.principal_id)));
+  /** Frame-0 task statuses from one fast /tasks query + delivered agent replies + live updates (eliminates N+1 flashing blue dots). */
+  protected readonly taskStatusMap = computed<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    for (const t of this.spaceTasks()) {
+      out[t.task_id] = t.status;
+    }
+    for (const m of this.messages()) {
+      if (m.kind === "agent" && m.task_id && !out[m.task_id]) {
+        out[m.task_id] = "done";
+      }
+    }
+    for (const [tid, snap] of Object.entries(this.activeRuns())) {
+      if (snap.phase && snap.phase !== "idle") {
+        out[tid] = snap.phase;
+      }
+    }
+    return out;
+  });
   protected readonly activeBindings = computed(() =>
     this.bindings().filter((b) => b.enabled),
   );
@@ -537,7 +569,7 @@ export class SpaceViewComponent {
         (d.text.length > 0 || d.thinking.length > 0 || d.activities.length > 0),
     );
   });
-  protected readonly activeSteerTask = computed<{ taskId: string; role: string } | null>(() => {
+  protected readonly activeSteerTask = computed<{ taskId: string; role: string; canStop: boolean } | null>(() => {
     const done = new Set(["done", "failed", "cancelled"]);
     const deliveredTasks = new Set(
       this.messages()
@@ -545,22 +577,25 @@ export class SpaceViewComponent {
         .map((m) => m.task_id!),
     );
     const msgs = this.messages();
+    const personal = this.viewSpace()?.kind === "personal";
+    const me = this.me();
     for (let i = msgs.length - 1; i >= 0; i--) {
       const m = msgs[i]!;
       if (m.kind !== "task" || !m.task_id) continue;
       if (deliveredTasks.has(m.task_id)) continue;
+      const canStop = personal || m.author === me || m.author.startsWith("svc:");
       const run = this.activeRuns()[m.task_id];
       if (run && !done.has(run.phase)) {
-        return { taskId: run.taskId, role: run.role };
+        return { taskId: run.taskId, role: run.role, canStop };
       }
       if (!run && this.streamMap()[m.task_id]) {
-        return { taskId: m.task_id, role: this.streamMap()[m.task_id]!.role || "lead" };
+        return { taskId: m.task_id, role: this.streamMap()[m.task_id]!.role || "lead", canStop };
       }
     }
     const liveDrafts = this.activeStreams();
     if (liveDrafts.length) {
       const last = liveDrafts[liveDrafts.length - 1]!;
-      return { taskId: last.task_id, role: last.role || "lead" };
+      return { taskId: last.task_id, role: last.role || "lead", canStop: personal };
     }
     return null;
   });
@@ -624,7 +659,7 @@ export class SpaceViewComponent {
     () =>
       ({
         personal: "Personal session",
-        private: "Private room",
+        private: "Space",
         division: "Division space",
       })[this.viewSpace()?.kind ?? "personal"],
   );
@@ -642,6 +677,7 @@ export class SpaceViewComponent {
         this.messages.set(cached?.messages ?? []);
         this.files.set(cached?.files ?? []);
         this.memories.set(cached?.memories ?? []);
+        this.spaceTasks.set(cached?.tasks ?? []);
         this.bindings.set(cached?.bindings ?? []);
         if (cached?.skills) this.skills.set(cached.skills);
         this.messagesLoaded.set(Boolean(cached?.messages));
@@ -656,7 +692,15 @@ export class SpaceViewComponent {
         this.last4401At = 0;
         window.clearTimeout(this.reconnect4401Timer);
         this.reconnect4401Timer = undefined;
-        this.presence.set([]);
+        // Frame-0 presence: restore cached viewers or show self immediately while WS pushes fresh roster (~5ms).
+        const selfId = this.me();
+        const selfName = cached?.space ? nameOf(cached.space.people, selfId) : selfId;
+        const seededPresence = cached?.presence?.length
+          ? cached.presence.some((v) => v.principal_id === selfId)
+            ? cached.presence
+            : [{ principal_id: selfId, display_name: selfName }, ...cached.presence]
+          : [{ principal_id: selfId, display_name: selfName }];
+        this.presence.set(seededPresence);
         this.typers.set([]);
         this.streamMap.set({});
         this.activeRuns.set({});
@@ -664,7 +708,7 @@ export class SpaceViewComponent {
         this.error.set(undefined);
         this.diffRequest.set(undefined);
         this.inspecting.set(undefined);
-        this.previewingFileId.set(undefined);
+        this.previewingFileId.set(this.initialArtifactId());
         this.lineageMsgId.set(undefined);
         this.lineageArtifactId.set(undefined);
         this.sharing.set(undefined);
@@ -747,7 +791,10 @@ export class SpaceViewComponent {
           this.memoriesLoaded.set(true);
           setCachedSpace(id, { memories: u.memories }, this.wsEpoch);
         }
-        if (u.presence) this.presence.set(u.presence);
+        if (u.presence) {
+          this.presence.set(u.presence);
+          setCachedSpace(id, { presence: u.presence }, this.wsEpoch);
+        }
         if (u.typing) this.typers.set(u.typing);
         if (!u.messages) return;
         this.messagesLoaded.set(true);
@@ -812,6 +859,20 @@ export class SpaceViewComponent {
       });
     });
     effect(() => {
+      const routeArt = this.initialArtifactId();
+      untracked(() => {
+        if (routeArt === this.previewingFileId()) return;
+        if (routeArt) {
+          this.diffRequest.set(undefined);
+          this.inspecting.set(undefined);
+          this.sharing.set(undefined);
+          this.threadRoot.set(undefined);
+        }
+        this.previewingFileId.set(routeArt);
+        this.previewTargetPage.set(undefined);
+      });
+    });
+    effect(() => {
       this.messages().length;
       const streams = this.activeStreams();
       const steersLen = this.activeSteerBubbles().length;
@@ -870,6 +931,15 @@ export class SpaceViewComponent {
             : "Couldn't load room details. Check your connection and retry.",
         );
       });
+
+    void api
+      .spaceTasks(sid)
+      .then((tasks) => {
+        if (ep !== getCacheEpoch()) return;
+        setCachedSpace(sid, { tasks }, ep);
+        if (this.spaceId() === sid) this.spaceTasks.set(tasks);
+      })
+      .catch(() => undefined);
 
     void api
       .messages(sid)
@@ -950,6 +1020,15 @@ export class SpaceViewComponent {
     this.wsMessages.clear();
     this.liveHandle?.reconnect();
     void api
+      .spaceTasks(sid)
+      .then((tasks) => {
+        if (ep !== getCacheEpoch()) return;
+        setCachedSpace(sid, { tasks }, ep);
+        if (this.spaceId() === sid) this.spaceTasks.set(tasks);
+      })
+      .catch(() => undefined);
+
+    void api
       .messages(sid)
       .then((msgs) => {
         if (ep !== getCacheEpoch() || this.spaceId() !== sid) return;
@@ -991,21 +1070,23 @@ export class SpaceViewComponent {
   async load() {
     const sid = this.spaceId();
     const ep = getCacheEpoch();
-    const [s, f, m, b] = await Promise.all([
+    const [s, f, m, b, t] = await Promise.all([
       api.space(sid),
       api.artifacts(sid),
       api.memories(sid).catch(() => [] as RoomMemory[]),
       api.channelBindings(sid).catch(() => [] as ChannelBinding[]),
+      api.spaceTasks(sid).catch(() => [] as SpaceTaskSummary[]),
     ]);
     if (ep !== getCacheEpoch()) return;
     const effB = s.kind === "personal" ? [] : b;
-    setCachedSpace(sid, { space: s, files: f, memories: m, bindings: effB }, ep);
+    setCachedSpace(sid, { space: s, files: f, memories: m, bindings: effB, tasks: t }, ep);
     if (this.spaceId() !== sid) return;
     this.loadError.set(undefined);
     this.space.set(s);
     this.files.set(f);
     this.memories.set(m);
     this.bindings.set(effB);
+    this.spaceTasks.set(t);
     this.peopleLoaded.set(true);
     this.filesLoaded.set(true);
     this.memoriesLoaded.set(true);
@@ -1080,9 +1161,12 @@ export class SpaceViewComponent {
       this.lineageMsgId() ||
       this.lineageArtifactId() ||
       this.inspecting() ||
-      this.previewingFileId() ||
-      this.composer()?.isAutocompleteOpen()
+      this.previewingFileId()
     ) {
+      return;
+    }
+    if (this.composer()?.dismissEscape()) {
+      e.preventDefault();
       return;
     }
     if (this.inviting()) {
@@ -1166,6 +1250,26 @@ export class SpaceViewComponent {
         return next;
       });
     }
+  }
+
+  protected onComposerStopped(taskId: string) {
+    this.activeRuns.update((cur) => ({
+      ...cur,
+      [taskId]: {
+        taskId,
+        phase: "cancelled",
+        role: cur[taskId]?.role || "lead",
+        steps: cur[taskId]?.steps ?? [],
+        steers: cur[taskId]?.steers ?? [],
+      },
+    }));
+    this.streamMap.update((cur) => {
+      if (!(taskId in cur)) return cur;
+      const next = { ...cur };
+      delete next[taskId];
+      return next;
+    });
+    this.activityChanged.emit();
   }
 
   protected onComposerSteered(ev: { taskId: string; steer: TaskSteer }) {
@@ -1357,7 +1461,7 @@ export class SpaceViewComponent {
     this.dragActive.set(false);
     const files = Array.from(e.dataTransfer?.files ?? []);
     if (files.length) {
-      void this.composer()?.uploadFiles(files, true);
+      this.composer()?.stageFiles(files);
     }
   }
 
@@ -1386,21 +1490,29 @@ export class SpaceViewComponent {
     this.threadRoot.set(undefined);
     this.previewingFileId.set(artifactId);
     this.previewTargetPage.set(page);
+    this.artifactChange.emit(artifactId);
   }
 
   protected closeFilePreview() {
+    const had = this.previewingFileId();
     this.previewingFileId.set(undefined);
     this.previewTargetPage.set(undefined);
+    if (had) this.artifactChange.emit(undefined);
   }
 
   protected async rerunQuestion(prompt: string) {
-    await api.startRun(this.spaceId(), prompt);
+    const cat = getCachedModels();
+    const pref = cat ? loadThreadModelPref(this.me(), this.spaceId(), cat.provider) : undefined;
+    await api.startRun(this.spaceId(), prompt, undefined, undefined, undefined, {
+      model_id: pref?.modelId,
+      thinking_level: pref?.thinkingLevel,
+    });
   }
 
   protected openCitation(target: CitationTarget) {
     if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
     this.diffRequest.set(undefined);
-    this.previewingFileId.set(undefined);
+    this.closeFilePreview();
     this.sharing.set(undefined);
     this.threadRoot.set(undefined);
     this.inspecting.set(target);
@@ -1418,7 +1530,7 @@ export class SpaceViewComponent {
 
   protected openShare(m: Message) {
     if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
-    this.previewingFileId.set(undefined);
+    this.closeFilePreview();
     this.inspecting.set(undefined);
     this.threadRoot.set(undefined);
     this.sharing.set(m);
@@ -1426,7 +1538,7 @@ export class SpaceViewComponent {
 
   protected openThread(m: Message) {
     if (this.artifactDrawer()?.confirmDiscardIfDirty() === false) return;
-    this.previewingFileId.set(undefined);
+    this.closeFilePreview();
     this.inspecting.set(undefined);
     this.sharing.set(undefined);
     this.threadRoot.set(m);

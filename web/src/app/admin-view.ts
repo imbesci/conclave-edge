@@ -33,6 +33,7 @@ import {
 import { CitationDrawerComponent, type CitationTarget } from "./citation-drawer";
 import { DiffDrawerComponent, type DiffRequest } from "./diff-drawer";
 import { LineageModalComponent } from "./lineage-modal";
+import type { AdminTab } from "./router";
 import { IconComponent } from "./ui";
 
 @Component({
@@ -62,22 +63,22 @@ import { IconComponent } from "./ui";
           </div>
         </div>
         <div class="tab-strip">
-          <button class="btn small" type="button" [class.primary]="tab() === 'approvals'" (click)="tab.set('approvals')">
+          <button class="btn small" type="button" [class.primary]="tab() === 'approvals'" (click)="selectTab('approvals')">
             Approval rules ({{ policies().length }})
           </button>
-          <button class="btn small" type="button" [class.primary]="tab() === 'playbooks'" (click)="tab.set('playbooks')">
+          <button class="btn small" type="button" [class.primary]="tab() === 'playbooks'" (click)="selectTab('playbooks')">
             Playbooks ({{ playbooks().length }})
           </button>
-          <button class="btn small" type="button" [class.primary]="tab() === 'bridges'" (click)="tab.set('bridges')">
+          <button class="btn small" type="button" [class.primary]="tab() === 'bridges'" (click)="selectTab('bridges')">
             Channel bridges ({{ bindings().length }})
           </button>
           @if (divisions().length) {
-            <button class="btn small" type="button" [class.primary]="tab() === 'divisions'" (click)="tab.set('divisions')">
+            <button class="btn small" type="button" [class.primary]="tab() === 'divisions'" (click)="selectTab('divisions')">
               Divisions ({{ divisions().length }})
             </button>
           }
           @if (isPlatform() || isCompliance()) {
-            <button class="btn small" type="button" [class.primary]="tab() === 'platform'" (click)="tab.set('platform')">
+            <button class="btn small" type="button" [class.primary]="tab() === 'platform'" (click)="selectTab('platform')">
               Platform &amp; kill-switches
             </button>
           }
@@ -175,6 +176,8 @@ import { IconComponent } from "./ui";
 export class AdminViewComponent {
   readonly roles = input<RoleGrant[]>([]);
   readonly spaces = input<Space[]>([]);
+  readonly activeTab = input<AdminTab>("approvals");
+  readonly tabChange = output<AdminTab>();
   readonly openSpace = output<string>();
   readonly spacesChanged = output<void>();
 
@@ -246,6 +249,16 @@ export class AdminViewComponent {
 
   constructor() {
     effect(() => {
+      const requested = this.activeTab();
+      untracked(() => {
+        if (requested === "platform" && !(this.isPlatform() || this.isCompliance())) {
+          this.tab.set("approvals");
+        } else if (this.tab() !== requested) {
+          this.tab.set(requested);
+        }
+      });
+    });
+    effect(() => {
       this.roles();
       untracked(() => {
         if (this.tab() === "platform" && !(this.isPlatform() || this.isCompliance())) {
@@ -254,6 +267,12 @@ export class AdminViewComponent {
         void this.loadAll();
       });
     });
+  }
+
+  protected selectTab(t: AdminTab) {
+    if (this.tab() === t) return;
+    this.tab.set(t);
+    this.tabChange.emit(t);
   }
 
   protected onSecretUpdated(ev: { provider: string; status: ProviderSecretStatus }) {

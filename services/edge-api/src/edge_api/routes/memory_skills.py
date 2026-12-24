@@ -8,7 +8,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..deps import _MEM_ID_RE, _SKILL_ID_RE, ArtifactId, _launch_room_run, _space_for, svc
+from ..deps import (
+    _MEM_ID_RE,
+    _SKILL_ID_RE,
+    ArtifactId,
+    ThinkingLevel,
+    _launch_room_run,
+    _space_for,
+    svc,
+)
 
 router = APIRouter()
 
@@ -101,6 +109,8 @@ class SkillRunBody(BaseModel):
     extra_note: str = Field(default="", max_length=4000)
     thread_root_id: str | None = None
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    model_id: str | None = Field(default=None, max_length=200)
+    thinking_level: ThinkingLevel | None = None
 
 
 @router.get("/api/skills")
@@ -197,6 +207,8 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         role=role,
         thread_root_id=body.thread_root_id,
         artifact_ids=body.artifact_ids,
+        model_id=body.model_id,
+        thinking_level=body.thinking_level,
         extra_msg_body={
             "rendered_prompt": rendered_text,
             "rendered_sha256": rendered_sha,

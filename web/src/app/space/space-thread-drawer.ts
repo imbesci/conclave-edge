@@ -8,7 +8,15 @@ import {
   untracked,
 } from "@angular/core";
 
-import { api, type Approval, type Artifact, type Message, type Person } from "../api";
+import {
+  api,
+  getCachedModels,
+  loadThreadModelPref,
+  type Approval,
+  type Artifact,
+  type Message,
+  type Person,
+} from "../api";
 import type { CitationTarget } from "../citation-drawer";
 import { MessageComponent } from "../feed";
 
@@ -101,7 +109,12 @@ export class SpaceThreadDrawerComponent {
     if (!text) return;
     const mention = /^@(conclave|lead)\b\s*/i;
     if (mention.test(text)) {
-      await api.startRun(sid, text.replace(mention, ""), rootId);
+      const cat = getCachedModels();
+      const pref = cat ? loadThreadModelPref(this.me(), sid, cat.provider) : undefined;
+      await api.startRun(sid, text.replace(mention, ""), rootId, undefined, undefined, {
+        model_id: pref?.modelId,
+        thinking_level: pref?.thinkingLevel,
+      });
     } else {
       await api.post(sid, text, rootId);
     }

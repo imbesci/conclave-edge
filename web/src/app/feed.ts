@@ -11,6 +11,9 @@ import {
 
 import {
   api,
+  formatModelShortName,
+  getCachedModels,
+  THINKING_LABELS,
   type Approval,
   type Artifact,
   type Message,
@@ -21,6 +24,7 @@ import {
   type StreamDraft,
   type TaskSteer,
   type TaskStep,
+  type ThinkingLevel,
 } from "./api";
 import { parseChartSpec } from "./chart-spec";
 import type { CitationTarget } from "./citation-drawer";
@@ -106,12 +110,18 @@ const FINISHED = ["done", "failed", "cancelled"];
 export const phaseOf = (run: RunState | undefined) =>
   run?.workflow?.phase ?? run?.status ?? "running";
 
-/** A task's state, polled every 2 seconds until it finishes (or once, when `live` is false). */
-export function runState(taskId: () => string | null, live = true) {
+/** A task's state, polled every 2 seconds until it finishes (or fetched once after a brief defer when already terminal). */
+export function runState(
+  taskId: () => string | null,
+  live: boolean | (() => boolean) = true,
+  deferMs: number | (() => number) = 0,
+) {
   const state = signal<RunState | undefined>(undefined);
   effect((onCleanup) => {
     const id = taskId();
     if (!id) return;
+    const isLive = typeof live === "function" ? live() : live;
+    const delay = typeof deferMs === "function" ? deferMs() : deferMs;
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -119,13 +129,19 @@ export function runState(taskId: () => string | null, live = true) {
         const s = await api.run(id);
         if (stop) return;
         state.set(s);
-        if (live && !FINISHED.includes(phaseOf(s)))
+        if (isLive && !FINISHED.includes(phaseOf(s)))
           timer = setTimeout(tick, 2000);
       } catch {
-        if (!stop && live) timer = setTimeout(tick, 5000);
+        if (!stop && isLive) timer = setTimeout(tick, 5000);
       }
     };
-    void tick();
+    if (delay > 0) {
+      timer = setTimeout(() => {
+        if (!stop) void tick();
+      }, delay);
+    } else {
+      void tick();
+    }
     onCleanup(() => {
       stop = true;
       clearTimeout(timer);
@@ -157,6 +173,9 @@ export type TaskRunSnapshot = {
           }
           <div class="user-bubble-text">{{ m().body["prompt"] }}</div>
         </div>
+        @if (runConfigMeta(); as cfgMeta) {
+          <div class="turn-model-meta">{{ cfgMeta }}</div>
+        }
         @if (!finished()) {
           <div class="turn-status-row">
             <span class="status">
@@ -256,6 +275,9 @@ export type TaskRunSnapshot = {
             @if (m().body["skill_slug"]) {
               <span hlmBadge variant="accent">/{{ m().body["skill_slug"] }}</span>
             }
+            @if (runConfigMeta(); as cfgMeta) {
+              <span class="turn-model-meta">{{ cfgMeta }}</span>
+            }
             @if (!finished() || phase() === "failed" || phase() === "cancelled") {
               <span class="status">
                 <span class="dot" [class]="phase()"></span>
@@ -324,13 +346,27 @@ export class TaskCardComponent {
   readonly m = input.required<Message>();
   readonly people = input.required<Person[]>();
   readonly me = input.required<string>();
+  readonly knownStatus = input<string | undefined>(undefined);
   readonly openTask = output<string>();
   readonly runUpdated = output<TaskRunSnapshot>();
 
   protected readonly phaseText = PHASE_TEXT;
   protected readonly formatTool = humanToolName;
-  private readonly run = runState(() => this.m().task_id);
-  protected readonly phase = computed(() => phaseOf(this.run()));
+  private readonly isKnownFinished = computed(() =>
+    FINISHED.includes(this.knownStatus() ?? ""),
+  );
+  // Active tasks poll immediately; already-finished turns defer a single lightweight Postgres step check
+  // so chat switching never fires an N+1 burst that starves presence or messages.
+  private readonly run = runState(
+    () => this.m().task_id,
+    () => !this.isKnownFinished(),
+    () => (this.isKnownFinished() ? 180 : 0),
+  );
+  protected readonly phase = computed(() => {
+    const r = this.run();
+    if (r) return phaseOf(r);
+    return this.knownStatus() ?? "idle";
+  });
   protected readonly steps = computed(() => this.run()?.workflow?.steps ?? []);
   protected readonly failedStepCount = computed(
     () => this.steps().filter((s) => s.status === "failed").length,
@@ -348,11 +384,24 @@ export class TaskCardComponent {
       this.run()?.workflow?.phase === "asleep" &&
       (this.run()?.workflow?.pendingApprovals ?? 0) > 0,
   );
-  protected readonly finished = computed(() => FINISHED.includes(this.phase()));
+  protected readonly finished = computed(
+    () => this.phase() === "idle" || FINISHED.includes(this.phase()),
+  );
   protected readonly author = computed(() =>
     nameOf(this.people(), this.m().author),
   );
   protected readonly when = computed(() => time(this.m().created_at));
+  protected readonly runConfigMeta = computed(() => {
+    const b = this.m().body;
+    const mid = typeof b["model_id"] === "string" ? b["model_id"].trim() : "";
+    const th = typeof b["thinking_level"] === "string" ? b["thinking_level"].trim() : "";
+    const parts: string[] = [];
+    if (mid) parts.push(formatModelShortName(mid, getCachedModels()));
+    if (th && th in THINKING_LABELS) {
+      parts.push(`Thinking: ${THINKING_LABELS[th as ThinkingLevel]}`);
+    }
+    return parts.join(" · ");
+  });
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly expandedStepIds = signal<Set<string>>(new Set());
 
@@ -950,7 +999,7 @@ export class LiveStreamCardComponent {
         }
       }
       @case ("task") {
-        <conclave-task-card [m]="m()" [people]="people()" [me]="me()"
+        <conclave-task-card [m]="m()" [people]="people()" [me]="me()" [knownStatus]="knownStatus()"
           (openTask)="openTask.emit($event)" (runUpdated)="runUpdated.emit($event)" />
         @if (attachments().length) {
           <div class="chips" style="margin: -8px 0 4px 4px">
@@ -1008,6 +1057,7 @@ export class MessageComponent {
   readonly approvals = input.required<Approval[]>();
   readonly files = input.required<Artifact[]>();
   readonly spaceKind = input<"personal" | "private" | "division">("private");
+  readonly knownStatus = input<string | undefined>(undefined);
   readonly inThread = input(false);
   readonly openTask = output<string>();
   readonly share = output<Message>();

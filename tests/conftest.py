@@ -51,6 +51,45 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
     }
     headers = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}
 
+    @app.get("/v1/models")
+    def list_models() -> dict:
+        return {
+            "provider": "openrouter",
+            "default_model": "anthropic/claude-sonnet-4.5",
+            "specialist_model": "anthropic/claude-sonnet-4.5",
+            "allow_custom": True,
+            "models": [
+                {
+                    "id": "anthropic/claude-opus-4.6",
+                    "name": "Claude Opus 4.6",
+                    "group": "Anthropic",
+                    "reasoning": True,
+                    "thinking_levels": ["off", "low", "medium", "high", "max"],
+                },
+                {
+                    "id": "anthropic/claude-sonnet-4.5",
+                    "name": "Claude Sonnet 4.5",
+                    "group": "Anthropic",
+                    "reasoning": True,
+                    "thinking_levels": ["off", "minimal", "low", "medium", "high"],
+                },
+                {
+                    "id": "openai/gpt-5.4",
+                    "name": "GPT-5.4",
+                    "group": "OpenAI",
+                    "reasoning": True,
+                    "thinking_levels": ["off", "low", "medium", "high", "xhigh"],
+                },
+                {
+                    "id": "openai/gpt-4.1",
+                    "name": "GPT-4.1",
+                    "group": "OpenAI",
+                    "reasoning": False,
+                    "thinking_levels": ["off"],
+                },
+            ],
+        }
+
     @app.post("/v1/runs", status_code=201)
     def runs(body: dict) -> dict:
         r = httpx.post(
