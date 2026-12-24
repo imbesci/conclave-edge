@@ -28,6 +28,7 @@ MAX_OOXML_UNCOMPRESSED = 30 * 1024 * 1024
 MAX_OOXML_ENTRIES = 500
 MAX_XML_ELEMENTS = 400_000
 MAX_XML_DEPTH = 64
+MAX_JSON_DEPTH = 64
 MAX_XML_NS_LEN = 512
 MAX_XML_TAG_LEN = 256
 MAX_XML_UNIQUE_NAMES = 2_000
@@ -757,6 +758,23 @@ def _parse_csv(data: bytes) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     return 1, {"columns": headers, "rows": len(rows), "truncated": truncated}, chunks
 
 
+def _check_json_depth(value: Any) -> None:
+    """Reject deep nesting ourselves: the interpreter's recursion limit differs by Python version, and indenting
+    deeply nested JSON turns a few kilobytes into hundreds of megabytes."""
+    level = [value]
+    for _ in range(MAX_JSON_DEPTH):
+        level = [
+            child
+            for node in level
+            if isinstance(node, (dict, list))
+            for child in (node.values() if isinstance(node, dict) else node)
+            if isinstance(child, (dict, list))
+        ]
+        if not level:
+            return
+    raise ValueError(f"nested more than {MAX_JSON_DEPTH} levels deep")
+
+
 def _parse_text(data: bytes, kind: str) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     if b"\x00" in data:
         raise ValueError("text file contains binary null bytes")
@@ -764,6 +782,7 @@ def _parse_text(data: bytes, kind: str) -> tuple[int, dict[str, Any], list[dict[
     if kind == "json":
         try:
             parsed = json.loads(text)
+            _check_json_depth(parsed)
             text = json.dumps(parsed, indent=2)
         except (json.JSONDecodeError, RecursionError, ValueError) as exc:
             raise ValueError(f"invalid JSON file: {exc}") from exc
