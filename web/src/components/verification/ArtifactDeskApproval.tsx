@@ -10,6 +10,11 @@ import "./verification.css";
 
 /** Desk-approval control mounted in the artifact drawer toolbar for the current file version. */
 export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
+  // A fresh control per version, so the sign-off of one version is never shown on another.
+  return <VersionDeskApproval key={artifact.artifact_id} artifact={artifact} />;
+}
+
+function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   const [data, setData] = useState<DeskApprovalList | null>(null);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -26,8 +31,6 @@ export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
   }, [artifact.artifact_id]);
 
   useEffect(() => {
-    setOpen(false);
-    setNote("");
     void load();
   }, [load]);
 

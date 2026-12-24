@@ -222,6 +222,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
     const [trackedLoading, setTrackedLoading] = useState(false);
     const [reviews, setReviews] = useState<ArtifactReview[]>([]);
+    const reviewsRef = useRef<ArtifactReview[]>([]);
     const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
     const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
     const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
@@ -352,13 +353,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         const fresh = await reviewApi.listReviews(spaceId, artifactId);
         if (loadSeqRef.current !== seq) return;
         setReviews(fresh);
-        // When a review finishes, also refresh artifact detail so versions & resolved comments update immediately
+        // When a review has just finished, also refresh artifact detail so versions & resolved comments update immediately
         const done = fresh[0];
-        if (done && (done.status === "done" || done.status === "stale")) {
+        const before = reviewsRef.current.find((r) => r.review_id === done?.review_id);
+        if (done && done.status !== before?.status && (done.status === "done" || done.status === "stale")) {
           const d = await api.artifactDetail(spaceId, artifactId);
           if (loadSeqRef.current !== seq) return;
           setDetail(d);
         }
+        reviewsRef.current = fresh;
       } catch {
         /* ignore transient */
       }
@@ -426,7 +429,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           void reviewApi
             .listReviews(spaceId, artifactId)
             .then((rv) => {
-              if (loadSeqRef.current === seq) setReviews(rv);
+              if (loadSeqRef.current !== seq) return;
+              reviewsRef.current = rv;
+              setReviews(rv);
             })
             .catch(() => undefined);
 
@@ -528,16 +533,20 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       void refreshReviewsRef.current();
     }, [liveRefreshTick]);
 
-    // Poll while an apply-comments review is running/applying
-    const hasActiveReview = reviews.some((r) => ["running", "ready", "applying"].includes(r.status));
+    // Poll while an apply-comments review is running/applying. A ready one waits for a person, so look only now and then.
+    const pollMs = reviews.some((r) => r.status === "running" || r.status === "applying")
+      ? 2000
+      : reviews.some((r) => r.status === "ready")
+        ? 20_000
+        : 0;
     useEffect(() => {
-      if (!hasActiveReview) return;
+      if (!pollMs) return;
       const timer = window.setInterval(() => {
         void refreshReviews();
         void refreshComments();
-      }, 2000);
+      }, pollMs);
       return () => window.clearInterval(timer);
-    }, [hasActiveReview, refreshReviews, refreshComments]);
+    }, [pollMs, refreshReviews, refreshComments]);
 
     const artifact = detail?.artifact;
     const versions = detail?.versions ?? [];

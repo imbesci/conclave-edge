@@ -8,7 +8,7 @@ import {
   Inbox,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
@@ -36,6 +36,17 @@ type InboxViewProps = {
   onNotificationsChanged?: () => void;
 };
 
+/** How long the buttons rest after the list moved, so a click meant for one request can't land on another. */
+const SETTLE_MS = 1000;
+
+/** The fresh list in the order already on screen, with requests that are new to it at the end. */
+export function keepOrder<T extends { approval_id: string }>(shown: T[], fresh: T[]): T[] {
+  const byId = new Map(fresh.map((a) => [a.approval_id, a]));
+  const kept = shown.flatMap((a) => byId.get(a.approval_id) ?? []);
+  const known = new Set(shown.map((a) => a.approval_id));
+  return [...kept, ...fresh.filter((a) => !known.has(a.approval_id))];
+}
+
 export function InboxView({
   focusApprovalId,
   onOpenSpace,
@@ -51,22 +62,57 @@ export function InboxView({
   const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [settledNotice, setSettledNotice] = useState<string | null>(null);
 
-  const load = async () => {
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [newCount, setNewCount] = useState(0);
+  const [settling, setSettling] = useState(false);
+  const shownRef = useRef<InboxData | undefined>(data);
+  const loadSeqRef = useRef(0);
+  const busyRef = useRef(false);
+  const settleTimerRef = useRef<number | undefined>(undefined);
+
+  const load = useCallback(async () => {
     const ep = getCacheEpoch();
+    const seq = ++loadSeqRef.current;
+    busyRef.current = true;
     try {
       const d = await api.inbox();
-      setData(d);
+      if (loadSeqRef.current !== seq) return;
+      const before = shownRef.current;
+      const next = before ? { ...d, approvals: keepOrder(before.approvals, d.approvals) } : d;
+      const ids = (list: InboxData) => list.approvals.map((a) => a.approval_id).join();
+      if (before && ids(before) !== ids(next)) {
+        const known = new Set(before.approvals.map((a) => a.approval_id));
+        const added = next.approvals.filter((a) => !known.has(a.approval_id)).length;
+        if (added && known.size) setNewCount((n) => n + added);
+        setSettling(true);
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = window.setTimeout(() => setSettling(false), SETTLE_MS);
+      }
+      shownRef.current = next;
+      setData(next);
       setCachedInbox(d, ep);
+      setLoadFailed(false);
+    } catch {
+      if (loadSeqRef.current === seq) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        busyRef.current = false;
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(timer);
-  }, []);
+    const timer = window.setInterval(() => {
+      if (!busyRef.current) void load();
+    }, 4000);
+    return () => {
+      loadSeqRef.current += 1;
+      window.clearInterval(timer);
+      window.clearTimeout(settleTimerRef.current);
+    };
+  }, [load]);
 
   const onNotificationsChangedRef = useRef(onNotificationsChanged);
   onNotificationsChangedRef.current = onNotificationsChanged;
@@ -202,7 +248,27 @@ export function InboxView({
 
         {loading && !data && <div className="lbl">Loading inbox…</div>}
 
-        {!loading && totalCount === 0 && (
+        {loadFailed && (
+          <div
+            className="alert-box"
+            role="alert"
+            style={{
+              marginBottom: 14,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+            }}
+          >
+            <span>{data ? "Could not refresh the inbox. This list may be out of date." : "Could not load the inbox."}</span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {!loading && data && totalCount === 0 && (
           <div className="empty-card">
             <Inbox size={24} className="text-muted-foreground" />
             <strong>All caught up</strong>
@@ -218,11 +284,32 @@ export function InboxView({
             <h2 className="inbox-sec-title">
               Pending Approvals <Badge variant="warning">{approvals.length}</Badge>
             </h2>
+            {newCount > 0 && (
+              <div
+                className="safe-note"
+                role="status"
+                style={{
+                  marginBottom: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <span>
+                  {newCount === 1 ? "1 new request" : `${newCount} new requests`}, added at the end of the list.
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setNewCount(0)}>
+                  Dismiss
+                </Button>
+              </div>
+            )}
             <div className="inbox-stack">
               {approvals.map((a) => (
                 <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <ApprovalCard
                     approval={a}
+                    paused={settling}
                     onDecided={() => {
                       void load();
                       onApprovalsChanged?.();

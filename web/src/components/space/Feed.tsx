@@ -31,6 +31,7 @@ import { toast } from "sonner";
 
 import {
   api,
+  ApiError,
   formatModelShortName,
   THINKING_LABELS,
   type Approval,
@@ -335,14 +336,29 @@ export function TaskRun({
   );
 }
 
+/** What became of an approval, for someone whose own answer came too late. */
+function settledWords(a: Approval): string {
+  const by = [...(a.stages ?? [])].reverse().find((s) => s.decided_by)?.decided_by;
+  if (a.status === "expired") return "This request has expired.";
+  if (a.status === "cancelled") return "This request is no longer needed.";
+  return `This was already ${a.status}${by ? ` by ${by}` : ""}.`;
+}
+
 /* ---------- Approval Card (multi-stage + preview modal) ---------- */
 export function ApprovalCard({
   approval,
   compact = false,
+  canDecide = true,
+  paused = false,
   onDecided,
 }: {
+  /** An empty status means it isn't known: the card then shows neither a status nor buttons. */
   approval: Approval;
   compact?: boolean;
+  /** Off when this person can't decide it now. */
+  canDecide?: boolean;
+  /** On for a moment after the list around the card moved, so a click meant for another card does nothing. */
+  paused?: boolean;
   onDecided?: (updated: Approval) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -366,6 +382,7 @@ export function ApprovalCard({
     approval.summary?.subject ||
     "";
   const isPending = localStatus === "pending";
+  const showDecision = isPending && canDecide;
   const stages = approval.stages ?? [];
 
   const decide = async (allow: boolean) => {
@@ -373,13 +390,28 @@ export function ApprovalCard({
     setBusy(true);
     try {
       const updated = await api.decide(approval.approval_id, allow, reason);
+      // Core answers with the approval as it stands, also when someone else settled it first.
+      const recorded = allow
+        ? updated.status === "approved" ||
+          (updated.status === "pending" && (updated.current_stage ?? 0) > (approval.current_stage ?? 0))
+        : updated.status === "declined" || updated.status === "denied";
       setLocalStatus(updated.status);
-      setLocalReason(updated.decision_reason ?? (reason.trim() || null));
+      setLocalReason(updated.decision_reason ?? (recorded ? reason.trim() || null : null));
       setReason("");
-      toast.success(allow ? "Approval recorded" : "Action declined");
+      if (recorded) toast.success(allow ? "Approval recorded" : "Action declined");
+      else toast.error(`${updated.status === "pending" ? "This is still waiting." : settledWords(updated)} Your decision was not recorded.`);
       onDecided?.(updated);
     } catch (err) {
       toast.error((err as Error).message || "Could not record decision");
+      if (err instanceof ApiError && err.status === 409) {
+        // Decided, expired or stopped meanwhile: show what it is now.
+        const now = await api.approval(approval.approval_id).catch(() => null);
+        if (now) {
+          setLocalStatus(now.status);
+          setLocalReason(now.decision_reason);
+          if (now.status !== "pending") onDecided?.(now);
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -391,19 +423,21 @@ export function ApprovalCard({
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <ShieldCheck size={15} style={{ color: "var(--warn-ink)" }} />
           <strong style={{ fontSize: 13.5 }}>{title}</strong>
-          <Badge
-            variant={
-              localStatus === "approved"
-                ? "success"
-                : localStatus === "denied" ||
-                    localStatus === "declined" ||
-                    localStatus === "expired"
-                  ? "destructive"
-                  : "warning"
-            }
-          >
-            {localStatus}
-          </Badge>
+          {localStatus && (
+            <Badge
+              variant={
+                localStatus === "approved"
+                  ? "success"
+                  : localStatus === "denied" ||
+                      localStatus === "declined" ||
+                      localStatus === "expired"
+                    ? "destructive"
+                    : "warning"
+              }
+            >
+              {localStatus}
+            </Badge>
+          )}
           {approval.expires_at && isPending && (
             <Badge variant="outline">
               <Clock size={10} /> Expires {dateTime(approval.expires_at)}
@@ -437,7 +471,7 @@ export function ApprovalCard({
         onBlockingChange={(blocked) => setSendCheckBlocked(blocked)}
       />
 
-      {localReason && !isPending && (
+      {localReason && localStatus && !isPending && (
         <div className="lbl" style={{ marginTop: 6 }}>
           Decision rationale: <em>{localReason}</em>
         </div>
@@ -467,7 +501,7 @@ export function ApprovalCard({
         </div>
       )}
 
-      {isPending && (
+      {showDecision && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
           <input
             type="text"
@@ -482,7 +516,7 @@ export function ApprovalCard({
             <Button
               size="sm"
               variant="accent"
-              disabled={busy || sendCheckBlocked}
+              disabled={busy || paused || sendCheckBlocked}
               title={sendCheckBlocked ? "Must pass source verification before approving" : undefined}
               onClick={() => void decide(true)}
             >
@@ -492,7 +526,7 @@ export function ApprovalCard({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || paused}
               onClick={() => void decide(false)}
             >
               <X size={13} />
@@ -544,12 +578,12 @@ export function ApprovalCard({
             >
               {JSON.stringify(approval.summary, null, 2)}
             </pre>
-            {isPending && (
+            {showDecision && (
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={busy}
+                  disabled={busy || paused}
                   onClick={() => {
                     setPreviewOpen(false);
                     void decide(false);
@@ -560,7 +594,7 @@ export function ApprovalCard({
                 <Button
                   size="sm"
                   variant="accent"
-                  disabled={busy || sendCheckBlocked}
+                  disabled={busy || paused || sendCheckBlocked}
                   title={sendCheckBlocked ? "Must pass source verification before approving" : undefined}
                   onClick={() => {
                     setPreviewOpen(false);
@@ -575,6 +609,79 @@ export function ApprovalCard({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The card of an approval in the feed. The message only says what was asked, never what became of it, and the live
+ * list holds only what this person can decide now. Anything else is looked up, and shows no status until it is known.
+ */
+function FeedApproval({
+  message,
+  approvals,
+  taskStatus,
+  compact,
+  onDecided,
+}: {
+  message: Message;
+  approvals: Approval[];
+  taskStatus?: string;
+  compact?: boolean;
+  onDecided?: (updated: Approval) => void;
+}) {
+  const body = message.body ?? {};
+  const approvalId = typeof body.approval_id === "string" ? body.approval_id : "";
+  const live = approvals.find((a) => a.approval_id === approvalId);
+  const isLive = Boolean(live);
+  const [known, setKnown] = useState<Approval | null>(null);
+  const settledRef = useRef(false);
+
+  // Looked up again whenever the room's list or the run moves on, until it is settled or out of this person's sight.
+  useEffect(() => {
+    if (!approvalId || isLive || settledRef.current) return;
+    let alive = true;
+    api
+      .approval(approvalId)
+      .then((a) => {
+        if (!alive) return;
+        settledRef.current = a.status !== "pending";
+        setKnown(a);
+      })
+      .catch((err) => {
+        if (alive && err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          settledRef.current = true;
+          setKnown(null);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [approvalId, isLive, approvals, taskStatus]);
+
+  const approval: Approval = live ?? {
+    approval_id: approvalId || message.message_id,
+    task_id: message.task_id ?? "",
+    space_id: typeof body.space_id === "string" ? body.space_id : undefined,
+    approver: String(body.approver ?? ""),
+    tool: String(body.tool ?? ""),
+    summary: (body.summary as Record<string, any>) ?? body,
+    status: known?.status ?? String(body.status ?? ""),
+    stages: known?.stages ?? body.stages,
+    current_stage: known?.current_stage ?? body.current_stage,
+    expires_at: known?.expires_at ?? body.expires_at ?? null,
+    decision_reason: known?.decision_reason ?? body.decision_reason ?? null,
+  };
+  return (
+    <ApprovalCard
+      approval={approval}
+      compact={compact}
+      canDecide={isLive}
+      onDecided={(updated) => {
+        settledRef.current = updated.status !== "pending";
+        setKnown(updated);
+        onDecided?.(updated);
+      }}
+    />
   );
 }
 
@@ -1128,24 +1235,11 @@ export function MessageRow({
   }
 
   if (message.kind === "approval") {
-    const approvalId = message.body?.approval_id as string | undefined;
-    const liveApproval = approvals.find((a) => a.approval_id === approvalId);
-    const effectiveApproval: Approval = liveApproval ?? {
-      approval_id: approvalId ?? message.message_id,
-      task_id: message.task_id ?? "",
-      space_id: typeof message.body?.space_id === "string" ? message.body.space_id : undefined,
-      approver: String(message.body?.approver ?? ""),
-      tool: String(message.body?.tool ?? ""),
-      status: String(message.body?.status ?? "pending"),
-      summary: (message.body?.summary as Record<string, any>) ?? message.body ?? {},
-      stages: message.body?.stages,
-      current_stage: message.body?.current_stage,
-      expires_at: message.body?.expires_at ?? null,
-      decision_reason: message.body?.decision_reason ?? null,
-    };
     return (
-      <ApprovalCard
-        approval={effectiveApproval}
+      <FeedApproval
+        message={message}
+        approvals={approvals}
+        taskStatus={message.task_id ? taskStatuses[message.task_id] : undefined}
         compact={inThread}
         onDecided={onApprovalDecided}
       />

@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -85,19 +85,44 @@ export function ComplianceView({ me }: { me: Person }) {
     me.is_compliance || me.roles?.some((r) => r.role === "compliance_admin"),
   );
 
+  /** Lists that loaded at least once: until then an empty one means nothing. */
+  const [loaded, setLoaded] = useState({
+    crossings: Boolean(cached),
+    releases: Boolean(cached),
+    exports: false,
+    walls: false,
+  });
+  const [failed, setFailed] = useState<string[]>([]);
+  const loadSeqRef = useRef(0);
+
   const load = async () => {
     const ep = getCacheEpoch();
-    const [wc, rel, aud, bc] = await Promise.all([
-      api.wallCrossings().catch(() => []),
-      api.releases().catch(() => []),
-      isCompliance ? api.auditExports().catch(() => []) : Promise.resolve([]),
-      isCompliance ? api.barrierConflicts().catch(() => []) : Promise.resolve([]),
+    const seq = ++loadSeqRef.current;
+    const [wc, rel, aud, bc] = await Promise.allSettled([
+      api.wallCrossings(),
+      api.releases(),
+      isCompliance ? api.auditExports() : Promise.resolve([]),
+      isCompliance ? api.barrierConflicts() : Promise.resolve([]),
     ]);
-    setCrossings(wc);
-    setReleases(rel);
-    setExportsList(aud);
-    setWalls(bc);
-    setCachedCompliance(wc, rel, ep);
+    if (loadSeqRef.current !== seq) return;
+    // A list that could not be loaded keeps what it last showed, and the page says so.
+    if (wc.status === "fulfilled") setCrossings(wc.value);
+    if (rel.status === "fulfilled") setReleases(rel.value);
+    if (aud.status === "fulfilled") setExportsList(aud.value);
+    if (bc.status === "fulfilled") setWalls(bc.value);
+    setLoaded((was) => ({
+      crossings: was.crossings || wc.status === "fulfilled",
+      releases: was.releases || rel.status === "fulfilled",
+      exports: was.exports || aud.status === "fulfilled",
+      walls: was.walls || bc.status === "fulfilled",
+    }));
+    setFailed([
+      ...(wc.status === "rejected" ? ["wall-crossings"] : []),
+      ...(rel.status === "rejected" ? ["redacted releases"] : []),
+      ...(aud.status === "rejected" ? ["audit batches"] : []),
+      ...(bc.status === "rejected" ? ["ethical walls"] : []),
+    ]);
+    if (wc.status === "fulfilled" && rel.status === "fulfilled") setCachedCompliance(wc.value, rel.value, ep);
   };
 
   const loadExplorer = async (sub: ExplorerSubTab = explorerSub) => {
@@ -268,21 +293,43 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         </header>
 
+        {failed.length > 0 && (
+          <div
+            className="alert-box"
+            role="alert"
+            style={{
+              marginBottom: 14,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+            }}
+          >
+            <span>
+              Could not load {failed.join(", ")}. Requests may be waiting that you can&apos;t see here.
+            </span>
+            <Button size="sm" variant="outline" onClick={() => void load()}>
+              <RefreshCw size={12} /> Retry
+            </Button>
+          </div>
+        )}
+
         {/* KPI strip */}
         <div className="kpi-grid-3">
           <div className="kpi-card">
             <span className="lbl">Pending wall-crossings</span>
-            <strong className="kpi-num">{pendingCrossings}</strong>
-            <span className="lbl">{crossings.length} total records</span>
+            <strong className="kpi-num">{loaded.crossings ? pendingCrossings : "?"}</strong>
+            <span className="lbl">{loaded.crossings ? `${crossings.length} total records` : "Not loaded"}</span>
           </div>
           <div className="kpi-card">
             <span className="lbl">Pending redacted releases</span>
-            <strong className="kpi-num">{pendingReleases}</strong>
-            <span className="lbl">{releases.length} total requests</span>
+            <strong className="kpi-num">{loaded.releases ? pendingReleases : "?"}</strong>
+            <span className="lbl">{loaded.releases ? `${releases.length} total requests` : "Not loaded"}</span>
           </div>
           <div className="kpi-card">
             <span className="lbl">WORM audit batches</span>
-            <strong className="kpi-num">{exportsList.length}</strong>
+            <strong className="kpi-num">{loaded.exports ? exportsList.length : "?"}</strong>
             <span className="lbl">SHA-256 hash-chained</span>
           </div>
         </div>
@@ -304,14 +351,14 @@ export function ComplianceView({ me }: { me: Person }) {
               className={cn(tab === "crossings" && "on")}
               onClick={() => setTab("crossings")}
             >
-              Wall-crossings ({crossings.length})
+              Wall-crossings ({loaded.crossings ? crossings.length : "?"})
             </button>
             <button
               type="button"
               className={cn(tab === "releases" && "on")}
               onClick={() => setTab("releases")}
             >
-              Redacted releases ({releases.length})
+              Redacted releases ({loaded.releases ? releases.length : "?"})
             </button>
             {isCompliance && (
               <>
@@ -320,7 +367,7 @@ export function ComplianceView({ me }: { me: Person }) {
                   className={cn(tab === "audit" && "on")}
                   onClick={() => setTab("audit")}
                 >
-                  WORM audit ({exportsList.length})
+                  WORM audit ({loaded.exports ? exportsList.length : "?"})
                 </button>
                 <button
                   type="button"
@@ -334,7 +381,7 @@ export function ComplianceView({ me }: { me: Person }) {
                   className={cn(tab === "walls" && "on")}
                   onClick={() => setTab("walls")}
                 >
-                  Ethical walls ({walls.length})
+                  Ethical walls ({loaded.walls ? walls.length : "?"})
                 </button>
               </>
             )}
@@ -358,7 +405,9 @@ export function ComplianceView({ me }: { me: Person }) {
 
         {tab === "crossings" && (
           <div className="inbox-stack">
-            {visibleCrossings.length === 0 ? (
+            {!loaded.crossings ? (
+              <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
+            ) : visibleCrossings.length === 0 ? (
               <div className="empty-card">
                 <ShieldAlert size={22} className="text-muted-foreground" />
                 <strong>No wall-crossing requests</strong>
@@ -429,7 +478,9 @@ export function ComplianceView({ me }: { me: Person }) {
 
         {tab === "releases" && (
           <div className="inbox-stack">
-            {visibleReleases.length === 0 ? (
+            {!loaded.releases ? (
+              <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
+            ) : visibleReleases.length === 0 ? (
               <div className="empty-card">
                 <Shield size={22} className="text-muted-foreground" />
                 <strong>No redacted release requests</strong>

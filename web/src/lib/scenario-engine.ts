@@ -731,6 +731,8 @@ export function placesOf(x: number): number {
   return Math.min(6, text.split(".")[1]?.length ?? 0);
 }
 
+const CURRENCY_UNIT = /^([A-Z]{0,3}[$€£¥₹])\s*(.*)$/;
+
 export function withUnit(value: number, places: number, format: Format | InputType, unit = ""): string {
   const x = roundHalfAway(value, places);
   const sign = x < 0 ? "-" : "";
@@ -740,7 +742,7 @@ export function withUnit(value: number, places: number, format: Format | InputTy
   if (format === "percent") return `${sign}${body}%`;
   if (format === "bps") return `${sign}${body} bps`;
   if (format === "multiple") return `${sign}${body}x`;
-  const symbol = /^([A-Z]{0,3}[$€£¥₹])\s*(.*)$/.exec(unit);
+  const symbol = CURRENCY_UNIT.exec(unit);
   if (symbol) return `${sign}${symbol[1]}${body}${symbol[2]}`;
   return unit ? `${sign}${body} ${unit}` : `${sign}${body}`;
 }
@@ -782,6 +784,57 @@ export function toneOf(out: ScenarioOutput, v: Value | null): "" | "good" | "bad
   return "";
 }
 
+// 1234.5, 1,234.5, 1 234.5 and 12,34,567. A comma anywhere else could mean a decimal point, so it isn't guessed at.
+const PLAIN_NUMBER = /^(\d+|\d{1,3}(,\d{3})+|\d{1,3}(\s\d{3})+|\d{1,2}(,\d{2})*,\d{3})?(\.\d*)?$/;
+const SUFFIX_FOR: Partial<Record<InputType, string>> = { percent: "%", bps: "bps", multiple: "x" };
+
+/** The number someone typed, in the input's own unit, or what is wrong with it. */
+function readNumber(i: ScenarioInput, text: string): number | string {
+  let t = text.replace(/−/g, "-");
+  let sign = 1;
+  const minus = () => {
+    if (t.startsWith("-")) {
+      sign = -sign;
+      t = t.slice(1).trim();
+    }
+  };
+  const bracketed = /^\((.*)\)$/.exec(t);
+  if (bracketed) {
+    sign = -1;
+    t = bracketed[1]!.trim();
+  } else minus();
+  const money = CURRENCY_UNIT.exec(i.unit ?? "");
+  const drop = (part: string) => {
+    if (!part) return;
+    const low = t.toLowerCase();
+    if (low.startsWith(part.toLowerCase())) t = t.slice(part.length).trim();
+    else if (low.endsWith(part.toLowerCase())) t = t.slice(0, -part.length).trim();
+  };
+  drop((money ? money[2]! : (i.unit ?? "")).trim());
+  if (money) {
+    drop(money[1]!);
+    drop(money[1]!.slice(-1));
+  } else if (i.type === "currency") t = t.replace(/^[$€£¥₹]\s*|\s*[$€£¥₹]$/, "");
+  if (!bracketed && sign === 1) minus(); // $-5
+  let scale = 1;
+  const suffix = /\s*(%|bps?|x)$/i.exec(t);
+  if (suffix) {
+    const kind = suffix[1]!.toLowerCase().replace(/^bp$/, "bps");
+    if (kind === "bps" && i.type === "percent") scale = 0.01;
+    else if (kind === "%" && i.type === "bps") scale = 100;
+    else if (kind !== SUFFIX_FOR[i.type]) return `This value is not in ${kind}. Enter a number.`;
+    t = t.slice(0, suffix.index);
+  }
+  if (!/\d/.test(t)) return "Enter a number.";
+  if (!PLAIN_NUMBER.test(t)) {
+    return /^[\d.,\s]+$/.test(t)
+      ? "Write thousands with commas and decimals with a point, such as 1,234.5."
+      : "Enter a number.";
+  }
+  const n = sign * Number(t.replace(/[,\s]/g, ""));
+  return scale === 1 ? n : Number((n * scale).toPrecision(12));
+}
+
 /** What someone typed or picked for an input, checked. Gives the value, or the reason it can't be used. */
 export function readValue(i: ScenarioInput, raw: string | boolean): { value: number | string | boolean } | { problem: string } {
   if (typeof raw === "boolean") return { value: raw };
@@ -794,9 +847,9 @@ export function readValue(i: ScenarioInput, raw: string | boolean): { value: num
     if (day < MIN_DAY || day > MAX_DAY) return { problem: "Enter a date between 1900 and 2199." };
     value = text;
   } else {
-    const plain = text.replace(/[,\s$€£¥₹%x]|bps$/gi, "").replace(/^\((.*)\)$/, "-$1").replace(/−/g, "-");
-    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(plain)) return { problem: "Enter a number." };
-    value = Number(plain);
+    const typed = readNumber(i, text);
+    if (typeof typed === "string") return { problem: typed };
+    value = typed;
     if (Math.abs(value) >= 1e15) return { problem: "That number is too large." };
   }
   if ((i.min !== undefined && value < i.min) || (i.max !== undefined && value > i.max)) {

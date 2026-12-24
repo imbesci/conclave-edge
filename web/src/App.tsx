@@ -59,6 +59,7 @@ import {
   parseNotificationLink,
   type RoomUnread,
 } from "@/lib/notifications";
+import { clearDrafts } from "@/lib/drafts";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
@@ -171,6 +172,11 @@ export function App() {
 
   const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
   const [authChecked, setAuthChecked] = useState(false);
+  /** How people sign in here isn't known, because asking failed. Never guess it. */
+  const [unreachable, setUnreachable] = useState(false);
+  const [signInCount, setSignInCount] = useState(0);
+  /** Goes up when the person may change. An answer asked for before that is thrown away. */
+  const sessionRef = useRef(0);
   const [me, setMe] = useState<Person | null>(null);
   const [authError, setAuthError] = useState<string | undefined>(undefined);
   const [reauthOverlay, setReauthOverlay] = useState(false);
@@ -356,16 +362,20 @@ export function App() {
 
   const refreshSpaces = useCallback(
     async (archived = showArchived) => {
+      const session = sessionRef.current;
       try {
         const [spList, apprList] = await Promise.all([
           api.spaces(archived),
-          api.approvals().catch(() => []),
+          api.approvals().catch(() => null),
         ]);
-        setSpaces(spList);
-        setPendingApprovals(apprList.filter((a) => a.status === "pending").length);
+        if (sessionRef.current !== session) return null;
+        // The same list again must not redraw the whole app every few seconds.
+        setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
+        // A failed load says nothing about how many are waiting: keep the last count.
+        if (apprList) setPendingApprovals(apprList.filter((a) => a.status === "pending").length);
         return spList;
       } catch (err: any) {
-        if (err?.status === 401) {
+        if (sessionRef.current === session && err?.status === 401) {
           setReauthOverlay(true);
         }
         return null;
@@ -404,11 +414,41 @@ export function App() {
     navigate,
   });
 
+  /** Nothing of the previous person stays behind in this tab. */
+  const forgetPerson = useCallback(() => {
+    sessionRef.current += 1;
+    clearClientCaches();
+    clearDrafts();
+    setSpaces([]);
+    setPendingApprovals(0);
+    setModelsCatalog(undefined);
+    setSearchDraft({ q: "", opened: 0 });
+    setPendingPrompt(null);
+    setNavFilter("");
+    setShowArchived(false);
+    setRecentSpaceIds([]);
+    setRenamingId(null);
+    setCmdOpen(false);
+    lastSpaceIdRef.current = null;
+  }, []);
+
   const bootstrapSession = useCallback(
     async (isReauthAttempt = false) => {
+      let session = ++sessionRef.current;
+      const current = () => sessionRef.current === session;
       try {
-        const cfg = await api.authConfig().catch(() => ({ mode: "dev" as const }));
+        const cfg = await api.authConfig().catch(() => null);
+        if (!current()) return;
+        if (!cfg) {
+          if (isReauthAttempt) setAuthError("Can't reach Conclave. Try again.");
+          else setUnreachable(true);
+          setAuthChecked(true);
+          return;
+        }
+        setUnreachable(false);
         setAuthMode(cfg.mode);
+        // A picked name only means something in local development.
+        if (cfg.mode !== "dev" && signedInAs()) signInAs(null);
 
         // In dev/entra mode, if no credential is stored yet and not ALB, show SignIn immediately
         if (cfg.mode === "dev" && !signedInAs() && !bearerToken()) {
@@ -423,15 +463,14 @@ export function App() {
         }
 
         const person = await api.me();
+        if (!current()) return;
         const prevPid = me?.principal_id ?? null;
         const switchedPrincipal = Boolean(prevPid && prevPid !== person.principal_id);
 
         if (switchedPrincipal) {
           // B1 invariant: wipe ALL previous-user state on principal switch
-          clearClientCaches();
-          setSpaces([]);
-          setPendingApprovals(0);
-          setModelsCatalog(undefined);
+          forgetPerson();
+          session = sessionRef.current;
         }
 
         setCacheOwner(person.principal_id);
@@ -446,17 +485,21 @@ export function App() {
           api.spaces(showArchived),
           api.models(true).catch(() => undefined),
         ]);
+        if (!current()) return;
         setSpaces(spList);
         setModelsCatalog(models);
         void api
           .approvals()
-          .then((a) => setPendingApprovals(a.filter((x) => x.status === "pending").length))
+          .then((a) => {
+            if (current()) setPendingApprovals(a.filter((x) => x.status === "pending").length);
+          })
           .catch(() => undefined);
 
         if (isReauthAttempt && !switchedPrincipal) {
           // Same user signed back in: preserve mounted space + Office editor and reconnect live WS!
           spaceViewRef.current?.reconnectLive();
           unread.reconnectLive();
+          setSignInCount((n) => n + 1);
           return;
         }
 
@@ -485,6 +528,7 @@ export function App() {
           setRoute(curRoute);
         }
       } catch (err: any) {
+        if (!current()) return;
         setAuthChecked(true);
         if (isReauthAttempt) {
           setAuthError((err as Error).message || "Sign-in failed.");
@@ -498,7 +542,7 @@ export function App() {
         }
       }
     },
-    [me?.principal_id, showArchived],
+    [me?.principal_id, showArchived, forgetPerson],
   );
 
   // Initial auth bootstrap
@@ -618,10 +662,8 @@ export function App() {
     ]);
     signInAs(null);
     setBearerToken(null);
-    clearClientCaches();
+    forgetPerson();
     setMe(null);
-    setSpaces([]);
-    setPendingApprovals(0);
     setReauthOverlay(false);
     setAuthError(undefined);
     routeRef.current = { view: "root" };
@@ -730,6 +772,28 @@ export function App() {
       <div className="signin">
         <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Loader2 size={15} className="animate-spin" /> Connecting to Conclave…
+        </div>
+      </div>
+    );
+  }
+
+  if (!me && unreachable) {
+    return (
+      <div className="signin" data-testid="conclave-unreachable">
+        <div className="signin-card" role="alert">
+          <strong style={{ fontSize: 16 }}>Can&apos;t reach Conclave</strong>
+          <p className="lbl" style={{ margin: "6px 0 14px" }}>
+            Check your connection, then try again.
+          </p>
+          <Button
+            variant="accent"
+            onClick={() => {
+              setAuthChecked(false);
+              void bootstrapSession(false);
+            }}
+          >
+            Retry
+          </Button>
         </div>
       </div>
     );
@@ -1377,7 +1441,15 @@ export function App() {
             )}
             {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
             {route.view === "grid" && (
-              <GridView key={route.gridId} gridId={route.gridId} me={me} spaces={spaces} navigate={navigate} />
+              <GridView
+                key={route.gridId}
+                gridId={route.gridId}
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+                signInCount={signInCount}
+                onAuthExpired={handleAuthExpired}
+              />
             )}
             {route.view === "monitors" && (
               <MonitorsView monitorId={route.monitorId} me={me} spaces={spaces} navigate={navigate} />

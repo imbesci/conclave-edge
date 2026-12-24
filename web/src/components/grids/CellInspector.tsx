@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api";
 import {
   ANSWER_TYPE_LABELS,
   gridsApi,
@@ -44,6 +45,11 @@ const HISTORY_KIND_LABELS: Record<string, string> = {
   withdrawal: "Reverted to agent answer",
 };
 
+const ANSWER_CHANGED = "This answer has changed. Look at it again first.";
+
+const sameAnswers = (a: GridCellDetail, b: GridCellDetail) =>
+  a.answer?.answer_id === b.answer?.answer_id && a.agent_answer?.answer_id === b.agent_answer?.answer_id;
+
 export function CellInspector({
   gridId,
   spaceId,
@@ -73,6 +79,14 @@ export function CellInspector({
   const activeCellKeyRef = useRef(cellKey);
   activeCellKeyRef.current = cellKey;
   const loadSeqRef = useRef(0);
+  /** What the panel shows, to notice when an answer is replaced under the reader's eyes. */
+  const shownRef = useRef<GridCellDetail | null>(null);
+  const [justChanged, setJustChanged] = useState(false);
+  useEffect(() => {
+    if (!justChanged) return;
+    const timer = window.setTimeout(() => setJustChanged(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [justChanged, detail]);
   const lastSigRef = useRef<string | undefined>(cellSignature);
 
   const load = useCallback(
@@ -87,6 +101,8 @@ export function CellInspector({
         const d = await gridsApi.getCell(gridId, rowId, columnId);
         if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
         if (d.row.row_id !== rowId || d.column.column_id !== columnId) return;
+        if (shownRef.current && !sameAnswers(shownRef.current, d)) setJustChanged(true);
+        shownRef.current = d;
         setDetail(d);
         setError(null);
         setLoading(false);
@@ -103,6 +119,8 @@ export function CellInspector({
     activeCellKeyRef.current = `${gridId}:${rowId}:${columnId}`;
     loadSeqRef.current += 1;
     lastSigRef.current = cellSignature;
+    shownRef.current = null;
+    setJustChanged(false);
     setDetail(null);
     setError(null);
     setEditing(false);
@@ -148,6 +166,15 @@ export function CellInspector({
     const targetColId = currentDetail.column.column_id;
     setSaving(true);
     try {
+      if (action !== "correct") {
+        // Confirming puts the person's name to an answer: only to the one they were shown.
+        const now = await gridsApi.getCell(gridId, targetRowId, targetColId);
+        if (!sameAnswers(currentDetail, now)) {
+          toast.error(ANSWER_CHANGED);
+          if (activeCellKeyRef.current === reqKey) await load(true);
+          return;
+        }
+      }
       const payload =
         action === "correct"
           ? {
@@ -162,7 +189,12 @@ export function CellInspector({
                   : editValue,
               reason: editReason.trim(),
             }
-          : { action, reason: "" };
+          : {
+              action,
+              reason: "",
+              answer_id: currentDetail.answer?.answer_id,
+              agent_answer_id: currentDetail.agent_answer?.answer_id,
+            };
       const res = await gridsApi.changeCell(gridId, targetRowId, targetColId, payload);
       onRowsUpdated(res.rows);
       toast.success(
@@ -174,10 +206,12 @@ export function CellInspector({
       );
       if (activeCellKeyRef.current === reqKey) {
         setEditing(false);
+        shownRef.current = null; // their own change is no surprise
         await load(true);
       }
     } catch (err) {
       toast.error((err as Error).message || "Could not save change");
+      if (err instanceof ApiError && err.status === 409 && activeCellKeyRef.current === reqKey) await load(true);
     } finally {
       if (activeCellKeyRef.current === reqKey) {
         setSaving(false);
@@ -453,12 +487,12 @@ export function CellInspector({
                   <Edit3 size={12} /> Correct
                 </Button>
                 {d.agent_answer && !isConfirmed && !isCorrected && (
-                  <Button size="sm" variant="outline" disabled={saving} onClick={() => void submitChange("confirm")}>
+                  <Button size="sm" variant="outline" disabled={saving || justChanged} onClick={() => void submitChange("confirm")}>
                     <CheckCircle2 size={12} /> Confirm
                   </Button>
                 )}
                 {(isCorrected || isConfirmed) && (
-                  <Button size="sm" variant="ghost" disabled={saving} onClick={() => void submitChange("withdraw")}>
+                  <Button size="sm" variant="ghost" disabled={saving || justChanged} onClick={() => void submitChange("withdraw")}>
                     <RotateCcw size={12} /> Use agent&apos;s answer
                   </Button>
                 )}

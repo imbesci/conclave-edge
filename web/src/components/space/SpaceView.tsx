@@ -232,6 +232,28 @@ function reduceStreamEvent(
   return prev;
 }
 
+/**
+ * The run that text in the room's own box goes to: one answering in the room on screen, or else one this person
+ * started. Never a thread's run, and never a colleague's that nothing on screen shows.
+ */
+export function activeRoomRun(
+  streams: Pick<StreamDraft, "task_id" | "thread_root_id">[],
+  tasks: SpaceTaskSummary[],
+  me: string,
+): string | null {
+  const byId = new Map(tasks.map((t) => [t.task_id, t]));
+  const shown = streams.filter((d) => !d.thread_root_id && !byId.get(d.task_id)?.thread_root_id);
+  const mine = shown.find((d) => byId.get(d.task_id)?.requested_by === me);
+  if (mine ?? shown[0]) return (mine ?? shown[0])!.task_id;
+  const running = tasks.find(
+    (t) =>
+      !t.thread_root_id &&
+      t.requested_by === me &&
+      !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
+  );
+  return running?.task_id ?? null;
+}
+
 function compareMessages(a: Message, b: Message): number {
   const ta = Date.parse(a.created_at);
   const tb = Date.parse(b.created_at);
@@ -605,6 +627,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setCachedSpace(sid, { skills: sk }, ep);
         }),
       ]);
+    }, []);
+
+    const refreshTasks = useCallback((sid: string) => {
+      const ep = getCacheEpoch();
+      void api
+        .spaceTasks(sid)
+        .then((t) => {
+          if (lastSpaceIdRef.current !== sid) return;
+          setTasks(t);
+          setCachedSpace(sid, { tasks: t }, ep);
+        })
+        .catch(() => undefined);
     }, []);
 
     const loadSpaceInitial = useCallback(
@@ -1005,6 +1039,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.reconnected) {
+          // A run may have ended while the connection was down. The ones still going are sent again.
+          setStreams({});
           reconnectSyncing = true;
           skippedReconnectSnap = false;
           sawLiveDuringReconnect = false;
@@ -1085,9 +1121,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               }
               return changed ? next : prev;
             });
-            void api.spaceTasks(spaceId).then((t) => {
-              if (lastSpaceIdRef.current === spaceId) setTasks(t);
-            });
+            refreshTasks(spaceId);
             callbacksRef.current.onRefreshSpaces();
           }
         }
@@ -1112,6 +1146,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.stream) {
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
+          // A run that is stopped posts no answer: this is the only word of its end.
+          if (u.stream.kind === "clear") refreshTasks(spaceId);
           if (newerCursorRef.current === null) scrollToBottom();
         }
         if (u.event === "comment" || u.event === "review") {
@@ -1429,13 +1465,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
       return map;
     }, [memories]);
-    const activeTaskId = useMemo(() => {
-      if (mainStreams.length > 0) return mainStreams[0]!.task_id;
-      const running = tasks.find(
-        (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
-      );
-      return running?.task_id ?? null;
-    }, [mainStreams, tasks]);
+    const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
 
     const sentFilesRef = useRef(new WeakMap<File, { spaceId: string; post: boolean; artifactId: string }>());
     const handleSend = async (payload: {
@@ -1480,11 +1510,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             check_answer: payload.checkAnswer,
           });
         }
-        if (newerCursorRef.current !== null) {
-          await jumpToLatest();
-        } else {
-          void refreshSpaceData(spaceId);
-          scrollToBottom(true);
+        if (lastSpaceIdRef.current === spaceId) {
+          if (newerCursorRef.current !== null) {
+            await jumpToLatest();
+          } else {
+            void refreshSpaceData(spaceId);
+            scrollToBottom(true);
+          }
         }
         onRefreshSpaces();
         for (const f of payload.files) sentFilesRef.current.delete(f);
@@ -1517,11 +1549,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           thinking_level: modelPref.thinkingLevel,
         });
         toast.success(`Started /${payload.skill.slug}`);
-        if (newerCursorRef.current !== null) {
-          await jumpToLatest();
-        } else {
-          void refreshSpaceData(spaceId);
-          scrollToBottom(true);
+        if (lastSpaceIdRef.current === spaceId) {
+          if (newerCursorRef.current !== null) {
+            await jumpToLatest();
+          } else {
+            void refreshSpaceData(spaceId);
+            scrollToBottom(true);
+          }
         }
         onRefreshSpaces();
         return true;
@@ -1536,8 +1570,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const handleSteer = async (
       text: string,
       mode: "steer" | "follow_up" = "steer",
-    ): Promise<boolean> => {
-      if (!activeTaskId) return false;
+    ): Promise<boolean | "ended"> => {
+      if (!activeTaskId) return "ended";
       try {
         const res = await api.steerRun(
           activeTaskId,
@@ -1545,7 +1579,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           mode === "follow_up" ? "follow_up" : undefined,
         );
         const steerObj = res.steer;
-        if (steerObj) {
+        if (steerObj && lastSpaceIdRef.current === spaceId) {
           setStreams((prev) =>
             reduceStreamEvent(prev, {
               type: "stream",
@@ -1565,6 +1599,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         );
         return true;
       } catch (err) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+          // The run is over. Forget it here too, and let the text go out as a question of its own.
+          const endedId = activeTaskId;
+          if (lastSpaceIdRef.current === spaceId) {
+            setStreams((prev) => reduceStreamEvent(prev, { type: "stream", kind: "clear", task_id: endedId, space_id: spaceId }));
+            setTasks((prev) => prev.filter((t) => t.task_id !== endedId));
+            refreshTasks(spaceId);
+          }
+          return "ended";
+        }
         toast.error((err as Error).message || "Could not steer run");
         return false;
       }
@@ -2387,6 +2431,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <SpaceComposer
             ref={composerRef}
             me={me}
+            roomId={spaceId}
             space={space}
             skills={skills}
             files={files}

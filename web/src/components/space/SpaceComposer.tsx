@@ -31,6 +31,7 @@ import type {
   SpaceDetail,
   ThreadModelPref,
 } from "@/lib/api";
+import { onDraftSent, readDraft, removeSent, roomDraftKey, saveDraft, type Draft } from "@/lib/drafts";
 import {
   loadRoomAudience,
   previewAudience,
@@ -103,6 +104,8 @@ const ROLES: {
 
 type SpaceComposerProps = {
   me: string;
+  /** The room on screen. Known before `space`, which arrives when the room has loaded. */
+  roomId: string;
   space?: SpaceDetail;
   skills: Skill[];
   files: Artifact[];
@@ -122,7 +125,8 @@ type SpaceComposerProps = {
     existingArtifactIds: string[];
     checkAnswer?: boolean;
   }) => Promise<boolean>;
-  onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean>;
+  /** "ended" when that run is over: the text then goes out as a new question. */
+  onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean | "ended">;
   onCancelActive?: () => void;
   onRunSkill: (payload: {
     skill: Skill;
@@ -136,6 +140,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
   function SpaceComposer(
     {
       me,
+      roomId,
       space,
       skills,
       files,
@@ -161,14 +166,19 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const isPersonal = space?.kind === "personal";
     const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
 
-    const [draft, setDraft] = useState("");
+    const draftKey = roomDraftKey(me, roomId);
+    const [draft, setDraft] = useState(() => readDraft(draftKey).text);
     const [audience, setAudience] = useState<AudienceMode>(() =>
       loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
     );
     const [role, setRole] = useState<AgentRole>("lead");
     const [checkAnswer, setCheckAnswer] = useState(false);
-    const [stagedFiles, setStagedFiles] = useState<File[]>([]);
-    const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
+    const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
+    const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
+    /** The room that what is in the box belongs to. */
+    const draftKeyRef = useRef(draftKey);
+    /** A question handed over from search while the room was still loading. */
+    const askAgentRef = useRef(false);
     const [attachmentNotice, setAttachmentNotice] = useState("");
     const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
     const prevFilesIdsRef = useRef<Set<string>>(new Set());
@@ -198,24 +208,41 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       [isPersonal, me, space?.space_id],
     );
 
+    // Keep what is typed per room. Runs before the switch below, so it is still saved under the room it was typed in.
     useEffect(() => {
-      setDraft("");
-      setStagedFiles([]);
-    }, [me]);
+      saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
+    }, [draft, stagedFiles, stagedArtifacts]);
 
+    // Only a change of room (or person) changes the box. The room finishing to load does not.
     useEffect(() => {
-      setDraft("");
-      setStagedFiles([]);
+      if (draftKeyRef.current === draftKey) return;
+      draftKeyRef.current = draftKey;
+      const kept = readDraft(draftKey);
+      setDraft(kept.text);
+      setStagedFiles(kept.files);
+      setStagedArtifacts(kept.artifacts);
+      askAgentRef.current = false;
       setActiveSkill(null);
       setSkillValues({});
       setSkillNote("");
       setSuggest(null);
-      setStagedArtifacts([]);
       setAttachmentNotice("");
       setHiddenFrom([]);
       prevFilesIdsRef.current = new Set();
       setCheckAnswer(false);
-    }, [space?.space_id]);
+    }, [draftKey]);
+
+    useEffect(
+      () =>
+        onDraftSent((key) => {
+          if (key !== draftKeyRef.current) return;
+          const left = readDraft(key);
+          setDraft(left.text);
+          setStagedFiles(left.files);
+          setStagedArtifacts(left.artifacts);
+        }),
+      [],
+    );
 
     // If a staged room file is removed from the room's files list, detach it automatically.
     useEffect(() => {
@@ -233,6 +260,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     // Load remembered or default audience whenever room or member count resolves
     useEffect(() => {
       if (!space?.space_id) return;
+      if (askAgentRef.current && space.kind !== "personal") {
+        askAgentRef.current = false;
+        setAudience("agent");
+        saveRoomAudience(me, space.space_id, "agent");
+        return;
+      }
       setAudience(loadRoomAudience(me, space.space_id, space.kind, memberCount));
     }, [me, space?.space_id, space?.kind, memberCount]);
 
@@ -320,6 +353,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         setDraft(prompt);
         if (nextRole) setRole(nextRole);
         if (!isPersonal) chooseAudience("agent");
+        askAgentRef.current = !space;
         setSuggest(null);
         window.setTimeout(() => {
           const el = textareaRef.current;
@@ -329,7 +363,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           }
         }, 0);
       },
-      [isPersonal, chooseAudience],
+      [isPersonal, chooseAudience, space],
     );
 
     const dismissEscape = useCallback((): boolean => {
@@ -546,21 +580,23 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const submitMessage = async () => {
       const trimmed = draft.trim();
       if (!trimmed && stagedFiles.length === 0) return;
-      if (sending || uploading || steering) return;
+      if (!space || sending || uploading || steering) return;
+      const key = draftKeyRef.current;
+      const sent: Draft = { text: draft, files: stagedFiles, artifacts: stagedArtifacts };
 
       // Unified steering: when an agent run is in flight and user is talking to the agent, steer or queue follow-up
       if (activeTaskId && willAskAgent && trimmed && stagedFiles.length === 0) {
         setSteering(true);
         try {
           const ok = await onSteer(trimmed, steerMode);
-          if (ok) {
-            setDraft("");
+          if (ok === true) {
+            removeSent(key, { ...sent, artifacts: [] });
             signalTyping(false);
           }
+          if (ok !== "ended") return;
         } finally {
           setSteering(false);
         }
-        return;
       }
 
       // Check for leading /slug skill match
@@ -587,8 +623,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
             });
             if (ok) {
-              setDraft("");
-              setStagedArtifacts([]);
+              removeSent(key, sent);
               signalTyping(false);
             }
             return;
@@ -607,10 +642,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
         checkAnswer: willAskAgent && checkAnswer,
       });
-      if (ok) {
-        setDraft("");
-        setStagedFiles([]);
-        setStagedArtifacts([]);
+      if (ok) removeSent(key, sent);
+      if (ok && draftKeyRef.current === key) {
         setSuggest(null);
         setCheckAnswer(false);
       }
@@ -619,6 +652,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const submitActiveSkill = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!activeSkill || runningSkill) return;
+      const key = draftKeyRef.current;
+      const sent: Draft = { text: "", files: [], artifacts: stagedArtifacts };
       setRunningSkill(true);
       try {
         const ok = await onRunSkill({
@@ -627,11 +662,11 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           extraNote: skillNote.trim(),
           existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
         });
-        if (ok) {
+        if (ok) removeSent(key, sent);
+        if (ok && draftKeyRef.current === key) {
           setActiveSkill(null);
           setSkillValues({});
           setSkillNote("");
-          setStagedArtifacts([]);
         }
       } finally {
         setRunningSkill(false);
@@ -1078,7 +1113,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     <button
                       type="submit"
                       className="send-btn"
-                      disabled={!hasInput || sending || uploading || steering}
+                      disabled={!hasInput || !space || sending || uploading || steering}
                       title={
                         !willAskAgent
                           ? "Send message to teammates"
