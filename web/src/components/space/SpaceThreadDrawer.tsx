@@ -135,6 +135,10 @@ export function SpaceThreadDrawer({
   const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
   const [focusedReplyId, setFocusedReplyId] = useState<string | null>(effectiveFocusId);
   const focusScrolledRef = useRef<string | null>(null);
+  /** Opened at an old reply of a long thread: the list ends before the newest replies. */
+  const [showingOlder, setShowingOlder] = useState(false);
+  /** The linked reply the reader has moved on from, to the newest ones. */
+  const newestForRef = useRef<string | null>(null);
 
   // @mention autocomplete inside thread composer
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
@@ -203,6 +207,8 @@ export function SpaceThreadDrawer({
     setRootExpanded(false);
     setHiddenFrom([]);
     setThreadNotice("");
+    setShowingOlder(false);
+    newestForRef.current = null;
     loadedRepliesRef.current = false;
     latestReplyStampRef.current = rootMessage.last_reply_at;
     setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
@@ -229,7 +235,12 @@ export function SpaceThreadDrawer({
     try {
       let list = await api.messages(spaceId, rootMessage.message_id);
       if (fetchSeqRef.current !== seq) return;
-      if (effectiveFocusId && !list.some((m) => m.message_id === effectiveFocusId)) {
+      let older = false;
+      if (
+        effectiveFocusId &&
+        newestForRef.current !== effectiveFocusId &&
+        !list.some((m) => m.message_id === effectiveFocusId)
+      ) {
         try {
           const around = await searchApi.messagesPage(spaceId, {
             around: effectiveFocusId,
@@ -238,12 +249,14 @@ export function SpaceThreadDrawer({
           });
           if (fetchSeqRef.current !== seq) return;
           list = around.messages;
+          older = around.newer !== null;
         } catch {
           /* keep default thread replies */
         }
       }
       const filtered = list.filter((m) => m.message_id !== rootMessage.message_id);
       setReplies(filtered);
+      setShowingOlder(older);
       setLoadError(null);
       setLoading(false);
       const latest = filtered[filtered.length - 1]?.created_at ?? rootMessage.last_reply_at;
@@ -272,6 +285,14 @@ export function SpaceThreadDrawer({
       }
     }
   }, [spaceId, rootMessage.message_id, rootMessage.last_reply_at, effectiveFocusId, onThreadSeen]);
+
+  const showNewest = useCallback(async () => {
+    newestForRef.current = effectiveFocusId;
+    focusScrolledRef.current = effectiveFocusId;
+    setFocusedReplyId(null);
+    await fetchReplies();
+    scrollToBottom();
+  }, [effectiveFocusId, fetchReplies, scrollToBottom]);
 
   const hasActiveRun = pendingTaskIds.length > 0 || streams.length > 0;
 
@@ -476,9 +497,8 @@ export function SpaceThreadDrawer({
           prev.includes(res.run.task_id) ? prev : [...prev, res.run.task_id],
         );
       }
-      await fetchReplies();
+      await showNewest();
       onReplied();
-      scrollToBottom();
     } catch (err) {
       toast.error((err as Error).message || "Could not send reply");
     } finally {
@@ -645,6 +665,12 @@ export function SpaceThreadDrawer({
             />
           </div>
         ))}
+
+        {showingOlder && (
+          <button type="button" className="link-btn" style={{ alignSelf: "center", padding: "6px 0" }} onClick={() => void showNewest()}>
+            There are newer replies · Show the newest
+          </button>
+        )}
 
         {streams.map((draft) => (
           <LiveStreamCard

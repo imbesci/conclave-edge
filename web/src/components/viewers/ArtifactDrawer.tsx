@@ -42,7 +42,7 @@ import {
 } from "@/lib/review";
 import { useSpace } from "@/lib/space-context";
 import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
-import { cn, dateTime, formatBytes } from "@/lib/utils";
+import { cn, dateTime, formatBytes, typingInField } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
 import { DirectEditor, type DirectEditorHandle } from "../review/DirectEditor";
 import { PdfReviewViewer } from "../review/PdfReviewViewer";
@@ -327,6 +327,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         if (e.key !== "Escape") return;
         if (document.querySelector('[data-testid="conclave-command-palette"]')) return;
         if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
+        if (typingInField(e.target)) return;
         e.preventDefault();
         requestClose();
       };
@@ -384,10 +385,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setDirectEditorAlive(false);
       setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
       setSelectedCommentId(initialCommentId ?? null);
-      setBlobUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
+      setBlobUrl(null);
       if (initialCommentId || initialReviewId) {
         setTab("comments");
       } else if (initialFocusAnchor) {
@@ -491,32 +489,37 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       if (isBinaryPreview ? blobUrl : textContent) return;
 
       const seq = loadSeqRef.current;
-      let createdBlobUrl: string | null = null;
+      let wanted = true;
+      const current = () => wanted && loadSeqRef.current === seq;
       setContentLoading(true);
       void (async () => {
         try {
           const { bytes, contentType } = await api.artifactBytes(art.artifact_id);
-          if (loadSeqRef.current !== seq) return;
+          if (!current()) return;
           if (isBinaryPreview) {
             const mime = m === "pdf" ? "application/pdf" : art.mime_type || contentType || "image/png";
-            createdBlobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-            setBlobUrl(createdBlobUrl);
+            setBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
           } else {
             setTextContent(new TextDecoder("utf-8").decode(bytes));
           }
         } catch (err) {
-          if (loadSeqRef.current === seq) {
-            toast.error((err as Error).message || "Could not load file preview.");
-          }
+          if (current()) toast.error((err as Error).message || "Could not load file preview.");
         } finally {
-          if (loadSeqRef.current === seq) setContentLoading(false);
+          if (current()) setContentLoading(false);
         }
       })();
 
       return () => {
-        if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
+        wanted = false;
+        setContentLoading(false);
       };
     }, [loadedArtifact, tab, blobUrl, textContent]);
+
+    // The address stays good for as long as the file is shown: turning a PDF page opens it again.
+    useEffect(() => {
+      if (!blobUrl) return;
+      return () => URL.revokeObjectURL(blobUrl);
+    }, [blobUrl]);
 
     // Live refresh when WebSocket receives comment/review events
     useEffect(() => {

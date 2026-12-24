@@ -7,6 +7,22 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+/** True when a key was pressed in a text field that has something typed in it: Escape must not throw that away. */
+export function typingInField(target: EventTarget | null): boolean {
+  if (target instanceof HTMLTextAreaElement) return target.value.trim() !== "";
+  if (target instanceof HTMLInputElement) {
+    return !["checkbox", "radio", "button", "submit", "range"].includes(target.type) && target.value.trim() !== "";
+  }
+  return target instanceof HTMLElement && target.isContentEditable && (target.textContent ?? "").trim() !== "";
+}
+
+/** A figure as it was stored, without the noise of binary fractions (0.1 + 0.2). */
+export function exactNumber(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  if (Number.isInteger(value)) return Math.abs(value) >= 1000 ? value.toLocaleString("en-US") : String(value);
+  return value.toLocaleString("en-US", { maximumSignificantDigits: 12 });
+}
+
 export const AVATAR_CLASSES = [
   "av-violet",
   "av-emerald",

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import type { Message } from "@/lib/api";
-import { claimRanges, type ClaimRange } from "@/lib/claim-marks";
+import { claimRanges, type ClaimRange } from "@/lib/text-marks";
 import { useSpace } from "@/lib/space-context";
 import {
   useAnswerVerification,

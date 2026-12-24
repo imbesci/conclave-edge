@@ -2,7 +2,7 @@ import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { hastText, rehypeClaimMarks } from "@/lib/claim-marks";
+import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/text-marks";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { cn } from "@/lib/utils";
 import { InlineChart } from "./InlineChart";
@@ -57,13 +57,23 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
 const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
-export function Markdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
+const NO_MARKS: QuoteMark[] = [];
+
+export function Markdown({
+  content,
+  streaming = false,
+  marks = NO_MARKS,
+}: {
+  content: string;
+  streaming?: boolean;
+  marks?: QuoteMark[];
+}) {
   const ranges = useClaimRanges(content);
   return (
     <div className={cn("md-root", streaming && "md-streaming")}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeClaimMarks, { source: content, ranges }]]}
+        rehypePlugins={[[rehypeClaimMarks, { source: content, ranges }], [rehypeQuoteMarks, { marks }]]}
         components={{
           h1: ({ children }) => <h2 className="md-h1">{children}</h2>,
           h2: ({ children }) => <h3 className="md-h2">{children}</h3>,
@@ -97,7 +107,8 @@ export function Markdown({ content, streaming = false }: { content: string; stre
               {children}
             </td>
           ),
-          mark: ({ children, node }) => <ClaimMark n={Number(node?.properties.dataClaim)}>{children}</ClaimMark>,
+          mark: ({ children, node, ...rest }) =>
+            node?.properties.dataClaim ? <ClaimMark n={Number(node.properties.dataClaim)}>{children}</ClaimMark> : <mark {...rest}>{children}</mark>,
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children }) => {
             const match = /language-([^\s]+)/.exec(className || "");

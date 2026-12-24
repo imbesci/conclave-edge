@@ -1543,3 +1543,190 @@ def test_a66_back_from_a_result_returns_to_the_search():
     finally:
         chrome.close()
         srv.stop()
+
+
+def _two_page_pdf() -> bytes:
+    """Two landscape pages of 400 x 200 points; the first has a black box over its lower right quarter."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R /Resources << >> >>",
+        b"<< /Length 23 >>\nstream\n200 0 200 100 re f    \nendstream",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 6 0 R /Resources << >> >>",
+        b"<< /Length 1 >>\nstream\n \nendstream",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, body)
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+
+
+def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
+    """A70: a region is a place on the page itself. A57: Escape doesn't close the document while a comment is being typed."""
+    posted: list[dict[str, Any]] = []
+    artifact = {
+        "artifact_id": "art_pdf",
+        "space_id": "spc_deal",
+        "epoch": 1,
+        "label_ids": [],
+        "kind": "pdf",
+        "name": "terms.pdf",
+        "size_bytes": 900,
+        "version": 1,
+        "created_by": "ana",
+        "created_at": "2026-12-24T10:00:00Z",
+    }
+
+    def setup(app: FastAPI) -> None:
+        _register_space_stubs(app)
+
+        @app.get("/api/spaces/spc_deal/messages/page")
+        def msg_page() -> dict[str, Any]:
+            return {"messages": [], "older": None, "newer": None}
+
+        @app.get("/api/spaces/spc_deal/messages")
+        def msgs() -> list[Any]:
+            return []
+
+        @app.get("/api/spaces/spc_deal/artifacts/art_pdf")
+        def detail() -> dict[str, Any]:
+            return {"artifact": artifact, "versions": [], "chunks": [], "comments": []}
+
+        @app.get("/api/spaces/spc_deal/artifacts/art_pdf/comments")
+        def comments() -> list[Any]:
+            return []
+
+        @app.post("/api/spaces/spc_deal/artifacts/art_pdf/comments")
+        async def add(request: Request) -> dict[str, Any]:
+            body = await request.json()
+            posted.append(body)
+            return {
+                "comment_id": "cmt_1",
+                "artifact_id": "art_pdf",
+                "author": "ana",
+                "author_name": "Ana Reyes",
+                "status": "open",
+                "created_at": "2026-12-24T10:05:00Z",
+                **body,
+            }
+
+        @app.get("/api/spaces/spc_deal/artifacts/art_pdf/reviews")
+        def reviews() -> list[Any]:
+            return []
+
+        @app.get("/api/artifacts/art_pdf/content")
+        def content() -> Response:
+            return Response(_two_page_pdf(), media_type="application/pdf")
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    canvas = "document.querySelector('.pdf-page canvas')"
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/spaces/spc_deal/artifacts/art_pdf")
+        # Turning a page opens the same address again: it must still work.
+        frame = "document.querySelector('iframe.artifact-pdf-frame')"
+        chrome.wait_for(frame)
+        chrome.set_value(".pdf-review-bar input", "2")
+        chrome.wait_for(f"{frame}?.src.endsWith('#page=2')")
+        assert chrome.eval(f"fetch({frame}.src.split('#')[0]).then(r => r.ok, () => false)") is True
+        chrome.set_value(".pdf-review-bar input", "1")
+        chrome.click_text("Mark region")
+        chrome.wait_for(f"{canvas}?.width > 100 && document.querySelector('.pdf-region-overlay')")
+
+        # The page is drawn in its own shape, with the black box where the file has it.
+        def dark(x: float, y: float) -> bool:
+            return chrome.eval(
+                f"""(() => {{ const c = {canvas}; const p = c.getContext('2d')
+                    .getImageData(Math.floor(c.width * {x}), Math.floor(c.height * {y}), 1, 1).data;
+                  return p[3] > 200 && p[0] < 40; }})()"""
+            )
+
+        chrome.wait_for(f"Math.abs({canvas}.width / {canvas}.height - 2) < 0.02")
+        deadline = time.time() + 5
+        while time.time() < deadline and not dark(0.75, 0.75):
+            time.sleep(0.1)
+        assert dark(0.75, 0.75) and not dark(0.25, 0.25)
+
+        box = chrome.eval("(() => { const r = document.querySelector('.pdf-page').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+
+        def at(x: float, y: float) -> dict[str, Any]:
+            return {"x": box[0] + box[2] * x, "y": box[1] + box[3] * y, "button": "left", "pointerType": "mouse"}
+
+        chrome.cdp("Input.dispatchMouseEvent", {"type": "mousePressed", "clickCount": 1, "buttons": 1, **at(0.5, 0.5)})
+        chrome.cdp("Input.dispatchMouseEvent", {"type": "mouseMoved", "buttons": 1, **at(0.7, 0.7)})
+        chrome.cdp("Input.dispatchMouseEvent", {"type": "mouseReleased", "clickCount": 1, "buttons": 0, **at(0.9, 0.9)})
+
+        box_js = "[...document.querySelectorAll('textarea')].find(t => t.offsetParent && t.closest('.aside, .artifact-drawer, [role=dialog], aside'))"
+        chrome.wait_for(box_js)
+        chrome.eval(f"{box_js}.focus()")
+        chrome.type_text("Check this figure")
+        chrome.press_key("Escape", code="Escape", windows_vk=27)
+        time.sleep(0.2)
+        assert chrome.eval(f"{box_js}?.value") == "Check this figure"
+        chrome.eval(f"{box_js}.form.requestSubmit()")
+        deadline = time.time() + 5
+        while time.time() < deadline and not posted:
+            time.sleep(0.05)
+        assert posted and posted[0]["body"] == "Check this figure"
+        anchor = posted[0]["anchor"]
+        assert anchor["kind"] == "page" and anchor["page"] == 1
+        for key, want in {"x": 0.5, "y": 0.5, "w": 0.4, "h": 0.4}.items():
+            assert abs(anchor[key] - want) < 0.02, anchor
+    finally:
+        chrome.close()
+        srv.stop()
+
+
+def test_a51_saving_a_case_leaves_the_calculator_as_it_is():
+    """A51: after "Save case" the page keeps the case that was just saved, without loading again or going back to Base case."""
+    v1 = _sample_scenario_detail()
+    v2 = json.loads(json.dumps(v1))
+    v2.update({"scenario_id": "scn_2", "version": 2, "latest_scenario_id": "scn_2"})
+    v2["document"]["cases"] = [{"name": "Stress", "values": {"leverage": 7}, "note": ""}]
+    asked: list[str] = []
+
+    def setup(app: FastAPI) -> None:
+        @app.get("/api/scenarios/{sid}")
+        def get_one(sid: str) -> dict[str, Any]:
+            asked.append(sid)
+            return v2 if sid == "scn_2" else v1
+
+        @app.get("/api/spaces/spc_deal/scenarios")
+        def list_scn() -> list[Any]:
+            asked.append("list")
+            return []
+
+        @app.post("/api/scenarios/scn_1/versions")
+        def save() -> dict[str, Any]:
+            return v2
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/scenarios/scn_1")
+        chrome.wait_for("document.querySelector('[data-testid=scenario-view]')")
+        lever = "input[aria-label*='Max Leverage'][inputmode='decimal'], #inp-leverage, #sc-inp-leverage"
+        chrome.wait_for("document.body.innerText.includes('Max Leverage')")
+        field = chrome.eval("[...document.querySelectorAll('input[inputmode=decimal]')].map(e => e.id || e.getAttribute('aria-label'))[0]")
+        assert field, lever
+        sel = f"[id={json.dumps(field)}], [aria-label={json.dumps(field)}]"
+        chrome.focus_and_select_all(sel)
+        chrome.type_text("7")
+        chrome.wait_for("document.body.innerText.includes('14')")
+        chrome.click_text("Save case")
+        chrome.wait_for("document.querySelector('[role=dialog] input')")
+        chrome.set_value("[role=dialog] input", "Stress")
+        asked.clear()
+        chrome.eval("document.querySelector('[role=dialog] input').focus()")
+        chrome.eval("[...document.querySelectorAll('[role=dialog] button')].find(b => /^save/i.test(b.innerText.trim())).click()")
+        chrome.wait_for("location.pathname === '/scenarios/scn_2'")
+        time.sleep(0.4)
+        assert asked == ["list"], asked
+        assert chrome.eval(f"document.querySelector({json.dumps(sel)}).value") == "7"
+    finally:
+        chrome.close()
+        srv.stop()

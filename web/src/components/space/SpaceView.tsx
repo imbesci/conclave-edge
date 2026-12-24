@@ -61,7 +61,7 @@ import {
 import type { RoomUnread } from "@/lib/notifications";
 import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
-import { cn } from "@/lib/utils";
+import { cn, typingInField } from "@/lib/utils";
 import "../search/search.css";
 import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
@@ -953,6 +953,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
       void loadSpaceInitial(spaceId, initialFocus);
 
+      let firstBatchSeen = false;
+      const liveIds = new Set<string>();
       let reconnectSyncing = false;
       let skippedReconnectSnap = false;
       let sawLiveDuringReconnect = false;
@@ -1015,6 +1017,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.messages && u.messages.length > 0) {
           setLiveMessageTick((n) => n + 1);
+          // The first batch is what the room already held. Later ones also repeat messages that only got a reply.
+          const arrived = firstBatchSeen ? u.messages.filter((m) => !liveIds.has(m.message_id)) : [];
+          firstBatchSeen = true;
+          for (const m of u.messages) liveIds.add(m.message_id);
           if (reconnectSyncing) {
             if (!skippedReconnectSnap) {
               skippedReconnectSnap = true;
@@ -1022,18 +1028,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               sawLiveDuringReconnect = true;
             }
           } else if (newerCursorRef.current !== null) {
-            // Viewing older history: update matching rows in place, and notify about newer messages
+            // Viewing older history: update matching rows in place, and say how many messages arrived meanwhile
+            if (arrived.length > 0) setPendingLiveCount((c) => c + arrived.length);
             setMessages((prev) => {
               const byId = new Set(prev.map((m) => m.message_id));
-              const lastVisible = prev[prev.length - 1];
-              const unseenNew = lastVisible
-                ? u.messages!.filter(
-                    (m) => !byId.has(m.message_id) && compareMessages(m, lastVisible) > 0,
-                  )
-                : [];
-              if (unseenNew.length > 0) {
-                setPendingLiveCount((c) => c + unseenNew.length);
-              }
               const overlapping = u.messages!.filter((m) => byId.has(m.message_id));
               return overlapping.length > 0
                 ? mergeIncrementalMessages(prev, overlapping)
@@ -1292,10 +1290,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setThreadRoot(null);
       setAsideOpen(true);
       if (window.innerWidth <= 960) setMobileAsideOpen(true);
-      if (memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId)) {
-        setFocusNotice("That pinned note is not available.");
-      }
-    }, [focusNoteId, memoriesLoaded, memories]);
+    }, [spaceId, focusNoteId]);
+
+    // Kept apart from the jump above: a change to the notes must not close what the reader has opened since.
+    const focusNoteMissing =
+      Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
+    useEffect(() => {
+      if (focusNoteMissing) setFocusNotice("That pinned note is not available.");
+    }, [spaceId, focusNoteId, focusNoteMissing]);
 
     // Sync artifact drawer when URL changes (e.g., search result jump, notification click, or Back/Forward)
     useEffect(() => {
@@ -1346,7 +1348,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     // Unified single top-layer Escape cascade (ignore inside Office editor canvas)
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || e.defaultPrevented) return;
         if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
         if (diffReq || lineageReq || inviteOpen) return;
         if (divergeMessage) {
@@ -1367,6 +1369,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (threadRoot) {
+          // A half-written reply is not thrown away by one key.
+          if (e.target instanceof Element && e.target.closest(".thread-drawer") && typingInField(e.target)) return;
           e.preventDefault();
           setThreadRoot(null);
           return;
@@ -1431,6 +1435,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       return running?.task_id ?? null;
     }, [mainStreams, tasks]);
 
+    const sentFilesRef = useRef(new WeakMap<File, { spaceId: string; post: boolean; artifactId: string }>());
     const handleSend = async (payload: {
       text: string;
       to: AudienceMode;
@@ -1445,10 +1450,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         const uploadedIds: string[] = [];
         if (payload.files.length > 0) {
           setUploading(true);
+          const post = !payload.asAgent && !payload.text;
           for (const f of payload.files) {
-            const up = await api.uploadFile(spaceId, f, {
-              postMessage: !payload.asAgent && !payload.text,
-            });
+            // Sent before, but the message then failed: use that copy instead of adding the file twice.
+            const before = sentFilesRef.current.get(f);
+            if (before && before.spaceId === spaceId && before.post === post) {
+              uploadedIds.push(before.artifactId);
+              continue;
+            }
+            const up = await api.uploadFile(spaceId, f, { postMessage: post });
+            sentFilesRef.current.set(f, { spaceId, post, artifactId: up.artifact_id });
             uploadedIds.push(up.artifact_id);
           }
           setUploading(false);
@@ -1474,6 +1485,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           scrollToBottom(true);
         }
         onRefreshSpaces();
+        for (const f of payload.files) sentFilesRef.current.delete(f);
         return true;
       } catch (err) {
         toast.error((err as Error).message || "Could not send message");

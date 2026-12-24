@@ -1,6 +1,8 @@
-/** Marks unsupported claims in a rendered answer at the exact place the check found them in its source text. */
+/** Marks in rendered markdown: unsupported claims, at the place the check found them in the source text, and passages that
+ * somebody quoted. They are part of what React renders, so they never get lost when the page is drawn again. */
 import type { ExtraProps } from "react-markdown";
 
+import { findQuote } from "./quote";
 import type { FlaggedClaim } from "./verification";
 
 type Element = NonNullable<ExtraProps["node"]>;
@@ -74,6 +76,78 @@ export function rehypeClaimMarks({ source, ranges }: { source: string; ranges: C
   };
   return (tree: Root) => {
     if (ranges.length) walk(tree);
+  };
+}
+
+export type QuoteMark = { id: string; quote: string; title?: string; active?: boolean; cited?: boolean };
+
+const INLINE = new Set(["a", "b", "code", "del", "em", "i", "mark", "s", "span", "strong", "sub", "sup"]);
+
+/** Marks each quote once, also where it runs through bold words, links or several paragraphs. */
+export function rehypeQuoteMarks({ marks }: { marks: QuoteMark[] }) {
+  return (tree: Root) => {
+    if (!marks.length) return;
+    const nodes: { node: Text; at: number }[] = [];
+    let shown = "";
+    const read = (parent: Root | Element) => {
+      for (const child of parent.children as ElementContent[]) {
+        if (child.type === "text") {
+          nodes.push({ node: child, at: shown.length });
+          shown += child.value;
+        } else if (child.type === "element") {
+          if (child.tagName === "pre") continue; // code blocks draw their own text
+          const block = !INLINE.has(child.tagName);
+          if (block || child.tagName === "br") shown += "\n";
+          if (child.tagName === "code") shown += hastText(child);
+          else read(child);
+          if (block) shown += "\n";
+        }
+      }
+    };
+    read(tree);
+    const spans: { from: number; to: number; mark: QuoteMark }[] = [];
+    for (const mark of marks) {
+      const hit = findQuote(shown, mark.quote);
+      if (hit && !spans.some((s) => hit[0] < s.to && s.from < hit[1])) spans.push({ from: hit[0], to: hit[1], mark });
+    }
+    if (!spans.length) return;
+    spans.sort((a, b) => a.from - b.from);
+    const cut = new Map<Text, ElementContent[]>();
+    for (const { node, at } of nodes) {
+      const near = spans.filter((s) => s.from < at + node.value.length && s.to > at);
+      if (!near.length) continue;
+      const parts: ElementContent[] = [];
+      let pos = 0;
+      const plain = (to: number) => {
+        if (to > pos) parts.push({ type: "text", value: node.value.slice(pos, to) });
+      };
+      for (const { from, to, mark } of near) {
+        const [a, b] = [Math.max(0, from - at), Math.min(node.value.length, to - at)];
+        if (!node.value.slice(a, b).trim()) continue;
+        plain(a);
+        parts.push({
+          type: "element",
+          tagName: "mark",
+          properties: {
+            className: mark.active || mark.cited ? ["review-mark", "is-active"] : ["review-mark"],
+            title: mark.title,
+            ...(mark.cited ? { dataCiteHit: "true" } : { dataReviewCmt: mark.id }),
+          },
+          children: [{ type: "text", value: node.value.slice(a, b) }],
+        });
+        pos = b;
+      }
+      plain(node.value.length);
+      cut.set(node, parts);
+    }
+    const put = (parent: Root | Element) => {
+      parent.children = (parent.children as ElementContent[]).flatMap((child) => {
+        if (child.type === "text") return cut.get(child) ?? [child];
+        if (child.type === "element") put(child);
+        return [child];
+      });
+    };
+    put(tree);
   };
 }
 

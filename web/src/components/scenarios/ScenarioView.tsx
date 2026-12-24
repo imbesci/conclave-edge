@@ -543,22 +543,42 @@ export function ScenarioView({
   const [copiedLink, setCopiedLink] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
 
+  // The calculator on screen, and the newest one asked for: a slow answer for one the reader has left is dropped.
+  const shownIdRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
+
+  const roomListSeq = useRef(0);
+  const refreshRoomList = useCallback((spaceId: string) => {
+    const seq = ++roomListSeq.current;
+    void scenariosApi
+      .listForSpace(spaceId)
+      .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
+      .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
+  }, []);
+
   const loadScenario = useCallback(async (id: string) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setErrorKind("none");
     setErrorMsg("");
+    setSaveModalMode("closed");
+    setVersionConflict(null);
+    setTemplateModalOpen(false);
+    setCopiedLink(false);
     try {
       const data = await scenariosApi.get(id);
+      if (loadSeq.current !== seq) return;
+      shownIdRef.current = data.scenario_id;
       setDetail(data);
       const base: Values = {};
       for (const inp of data.document.inputs) base[inp.name] = inp.default;
       setValues(base);
       setActiveCaseName("Base case");
-      void scenariosApi
-        .listForSpace(data.space_id)
-        .then(setRoomScenarios)
-        .catch(() => setRoomScenarios([]));
+      setDetailTab("working");
+      refreshRoomList(data.space_id);
     } catch (err) {
+      if (loadSeq.current !== seq) return;
+      shownIdRef.current = null;
       setDetail(null);
       if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
         setErrorKind("access");
@@ -568,11 +588,17 @@ export function ScenarioView({
         setErrorMsg((err as Error).message || "Could not load this calculator.");
       }
     } finally {
-      setLoading(false);
+      if (loadSeq.current === seq) setLoading(false);
     }
-  }, []);
+  }, [refreshRoomList]);
 
   useEffect(() => {
+    if (shownIdRef.current === scenarioId) {
+      // Just saved here, or back before another one had loaded: it is already on screen, with the reader's case and tab.
+      loadSeq.current++;
+      setLoading(false);
+      return;
+    }
     void loadScenario(scenarioId);
   }, [scenarioId, loadScenario]);
 
@@ -660,14 +686,22 @@ export function ScenarioView({
     overwriteNewer = false,
   ) => {
     setSaving(true);
+    const before = shownIdRef.current;
     try {
       const created = await scenariosApi.saveVersion(pending.scenarioId, {
         ...pending.payload,
         ...(overwriteNewer ? { overwrite_newer: true } : {}),
       });
       setVersionConflict(null);
+      // Another calculator was opened while this was saving: stay there.
+      if (shownIdRef.current !== before) {
+        toast.success(`Saved as v${created.version}`);
+        return;
+      }
       setSaveModalMode("closed");
+      shownIdRef.current = created.scenario_id;
       setDetail(created);
+      refreshRoomList(created.space_id);
       if (pending.kind === "case") {
         toast.success(`Saved "${pending.caseName}" as v${created.version}`);
         setActiveCaseName(pending.caseName || "Base case");

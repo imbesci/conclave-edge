@@ -52,7 +52,13 @@ import {
   type Space,
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
-import { formatBadgeCount, parseNotificationLink, type RoomUnread } from "@/lib/notifications";
+import {
+  disableBrowserPush,
+  dropPushOfOthers,
+  formatBadgeCount,
+  parseNotificationLink,
+  type RoomUnread,
+} from "@/lib/notifications";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
@@ -429,6 +435,7 @@ export function App() {
         }
 
         setCacheOwner(person.principal_id);
+        void dropPushOfOthers(person.principal_id);
         setMe(person);
         setAuthError(undefined);
         setReauthOverlay(false);
@@ -601,9 +608,14 @@ export function App() {
     }
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     if (!confirmDiscardUnsaved()) return;
     closeEvidencePanel({ force: true });
+    // While still signed in: the next person at this browser must not see this person's notifications.
+    await Promise.race([
+      disableBrowserPush().catch(() => undefined),
+      new Promise((done) => window.setTimeout(done, 2000)),
+    ]);
     signInAs(null);
     setBearerToken(null);
     clearClientCaches();
@@ -1233,7 +1245,7 @@ export function App() {
             style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 3 }}
             title="Switch user / Sign out"
             aria-label="Sign out"
-            onClick={handleSignOut}
+            onClick={() => void handleSignOut()}
           >
             <LogOut size={12} />
             Switch
@@ -1390,7 +1402,7 @@ export function App() {
               <ScenariosView me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "scenario" && (
-              <ScenarioView key={route.scenarioId} scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
+              <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "compliance" && <ComplianceView me={me} />}
             {route.view === "admin" && hasAdminRole && (

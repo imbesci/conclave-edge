@@ -14,7 +14,7 @@ import {
   Sun,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { FeatureViewProps } from "@/lib/features";
@@ -63,6 +63,7 @@ function NotificationIcon({ item }: { item: NotificationItem }) {
 }
 
 export function NotificationsView({
+  me,
   tab,
   settings,
   navigate,
@@ -74,6 +75,8 @@ export function NotificationsView({
   const activeTab: NotificationTab = tab ?? (settings ? "settings" : "list");
 
   const [items, setItems] = useState<NotificationItem[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [category, setCategory] = useState("");
@@ -86,11 +89,18 @@ export function NotificationsView({
     navigate({ view: "notifications", tab: next, settings: next === "settings" });
   };
 
+  const listSeq = useRef(0);
+  const filterKey = `${unreadOnly}|${category}`;
+  const shownFilter = useRef<string | null>(null);
+
   const loadList = useCallback(
     async (opts?: { append?: boolean; cursor?: string }) => {
       const append = Boolean(opts?.append);
+      // An answer for a filter that is no longer chosen must not land in the list.
+      const seq = ++listSeq.current;
+      const sameList = shownFilter.current === filterKey;
       if (append) setLoadingMore(true);
-      else setLoading(true);
+      else if (!sameList) setLoading(true);
       setError(null);
       try {
         const page = await notificationsApi.list({
@@ -99,20 +109,37 @@ export function NotificationsView({
           before: opts?.cursor,
           limit: 40,
         });
-        setItems((prev) => (append ? [...prev, ...page.items] : page.items));
-        setNextCursor(page.next);
+        if (listSeq.current !== seq) return;
+        shownFilter.current = filterKey;
+        if (append) {
+          setItems((prev) => {
+            const have = new Set(prev.map((x) => x.notification_id));
+            return [...prev, ...page.items.filter((x) => !have.has(x.notification_id))];
+          });
+          setNextCursor(page.next);
+          return;
+        }
+        // Something new arrived: refresh the top and keep the older pages that were already loaded.
+        const last = page.items[page.items.length - 1];
+        const at = sameList && last ? itemsRef.current.findIndex((x) => x.notification_id === last.notification_id) : -1;
+        const older = at >= 0 ? itemsRef.current.slice(at + 1) : [];
+        setItems([...page.items, ...older]);
+        if (older.length === 0) setNextCursor(page.next);
       } catch (err: any) {
+        if (listSeq.current !== seq) return;
         if (err?.status === 403 || err?.status === 404) {
           setError("You do not have access to view notifications.");
         } else {
           setError((err as Error).message || "Could not load notifications.");
         }
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (listSeq.current === seq) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [unreadOnly, category],
+    [unreadOnly, category, filterKey],
   );
 
   useEffect(() => {
@@ -241,7 +268,7 @@ export function NotificationsView({
           />
         )}
 
-        {activeTab === "settings" && <NotificationSettingsPanel />}
+        {activeTab === "settings" && <NotificationSettingsPanel me={me.principal_id} />}
 
         {activeTab === "list" && (
           <div>

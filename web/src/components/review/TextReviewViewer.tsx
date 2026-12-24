@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactComment } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
 import type { CellAnchor, ReviewAnchor, TextAnchor } from "@/lib/review";
+import type { QuoteMark } from "@/lib/text-marks";
 import { cn } from "@/lib/utils";
 import { Markdown } from "../viewers/Markdown";
 
@@ -54,8 +55,11 @@ function parseCsvRows(text: string): string[][] {
     row.push(field);
     rows.push(row);
   }
-  return rows.filter((r) => r.some((c) => c.trim().length > 0));
+  return rows;
 }
+
+const isBlank = (row: string[]) => !row.some((c) => c.trim());
+const CSV_ROWS_SHOWN = 500;
 
 type TextReviewViewerProps = {
   mode: "markdown" | "text" | "json" | "csv";
@@ -93,70 +97,19 @@ export function TextReviewViewer({
     setSelectionAnchor(null);
   }, [content, mode]);
 
-  // Highlight text quotes inside rendered Markdown DOM & scroll to focused comment or cited quote
-  useEffect(() => {
-    if (mode !== "markdown" || !containerRef.current) return;
-    const root = containerRef.current;
-    // Remove any previous highlight spans cleanly
-    for (const el of Array.from(root.querySelectorAll("mark[data-review-cmt], mark[data-cite-hit]"))) {
-      const parent = el.parentNode;
-      if (parent) {
-        parent.replaceChild(document.createTextNode(el.textContent ?? ""), el);
-        parent.normalize();
-      }
-    }
-    const quoteComments = openComments.filter((c) => typeof c.anchor?.quote === "string" && c.anchor.quote.trim().length >= 2);
-    for (const c of quoteComments) {
-      const quote = String(c.anchor.quote).trim();
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let node: Node | null;
-      while ((node = walker.nextNode())) {
-        const textNode = node as Text;
-        if (textNode.parentElement?.closest("mark[data-review-cmt], mark[data-cite-hit], pre, code")) continue;
-        const hit = findQuote(textNode.data, quote);
-        if (hit) {
-          const [start, end] = hit;
-          const after = textNode.splitText(end);
-          const mid = textNode.splitText(start);
-          const mark = document.createElement("mark");
-          mark.className = cn("review-mark", selectedCommentId === c.comment_id && "is-active");
-          mark.setAttribute("data-review-cmt", c.comment_id);
-          mark.title = `${c.author_name || c.author}: ${c.body}`;
-          mark.textContent = mid.data;
-          mark.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            onClickCommentMark(c.comment_id);
-          });
-          mid.parentNode?.replaceChild(mark, mid);
-          void after;
-          break;
-        }
-      }
-    }
-    const cited = highlight?.trim();
-    if (cited && cited.length >= 2) {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let node: Node | null;
-      while ((node = walker.nextNode())) {
-        const textNode = node as Text;
-        if (textNode.parentElement?.closest("mark[data-review-cmt], mark[data-cite-hit]")) continue;
-        const hit = findQuote(textNode.data, cited);
-        if (hit) {
-          const [start, end] = hit;
-          const after = textNode.splitText(end);
-          const mid = textNode.splitText(start);
-          const mark = document.createElement("mark");
-          mark.className = "review-mark is-active";
-          mark.setAttribute("data-cite-hit", "true");
-          mark.textContent = mid.data;
-          mid.parentNode?.replaceChild(mark, mid);
-          mark.scrollIntoView({ behavior: "smooth", block: "center" });
-          void after;
-          break;
-        }
-      }
-    }
-  }, [mode, content, openComments, selectedCommentId, highlight, onClickCommentMark]);
+  const markdownMarks = useMemo<QuoteMark[]>(() => {
+    if (mode !== "markdown") return [];
+    const out: QuoteMark[] = openComments
+      .filter((c) => typeof c.anchor?.quote === "string" && c.anchor.quote.trim())
+      .map((c) => ({
+        id: c.comment_id,
+        quote: String(c.anchor.quote),
+        title: `${c.author_name || c.author}: ${c.body}`,
+        active: c.comment_id === selectedCommentId,
+      }));
+    if (highlight?.trim()) out.push({ id: "cited", quote: highlight, cited: true });
+    return out;
+  }, [mode, openComments, selectedCommentId, highlight]);
 
   // Scroll to focused comment mark, CSV cell, or cited passage
   useEffect(() => {
@@ -176,7 +129,7 @@ export function TextReviewViewer({
         return;
       }
     }
-    if (highlight && (mode === "text" || mode === "json")) {
+    if (highlight && mode !== "csv") {
       const el = containerRef.current.querySelector('[data-cite-hit="true"]');
       el?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -244,10 +197,11 @@ export function TextReviewViewer({
 
   const csvData = useMemo(() => {
     if (mode !== "csv" || !content) return null;
-    const rows = parseCsvRows(content);
-    if (!rows.length) return null;
-    const header = rows[0]!;
-    const body = rows.slice(1).map((r, i) => ({ rowNo: i + 2, cells: r }));
+    const rows = parseCsvRows(content.replace(/^\uFEFF/, "")).map((cells, i) => ({ rowNo: i + 1, cells }));
+    const filled = rows.filter((r) => !isBlank(r.cells)); // blank lines aren't shown, but they count, as in Excel
+    if (!filled.length) return null;
+    const header = filled[0]!;
+    const body = filled.slice(1);
     if (csvSortCol !== null) {
       const col = csvSortCol;
       const dir = csvSortDir === "asc" ? 1 : -1;
@@ -264,6 +218,9 @@ export function TextReviewViewer({
     }
     return { header, body };
   }, [mode, content, csvSortCol, csvSortDir]);
+
+  const focusRow = focusAnchor?.kind === "cell" ? Number(/\d+/.exec(String(focusAnchor.range ?? ""))?.[0] ?? 0) : 0;
+  const csvRowsShown = Math.max(CSV_ROWS_SHOWN, (csvData?.body.findIndex((r) => r.rowNo === focusRow) ?? -1) + 21);
 
   const csvCommentByCell = useMemo(() => {
     const map = new Map<string, ArtifactComment>();
@@ -307,13 +264,17 @@ export function TextReviewViewer({
 
       <div
         ref={containerRef}
+        onClick={(e) => {
+          const id = mode === "markdown" && (e.target as HTMLElement).closest("[data-review-cmt]")?.getAttribute("data-review-cmt");
+          if (id) onClickCommentMark(id);
+        }}
         onMouseUp={handleTextSelection}
         onKeyUp={handleTextSelection}
         style={{ flex: 1, overflow: "auto" }}
       >
         {mode === "markdown" && (
           <div style={{ padding: "14px 18px" }}>
-            <Markdown content={content} />
+            <Markdown content={content} marks={markdownMarks} />
           </div>
         )}
 
@@ -350,7 +311,7 @@ export function TextReviewViewer({
               <thead>
                 <tr>
                   <th className="lbl" style={{ width: 32 }}>#</th>
-                  {csvData.header.map((col, idx) => (
+                  {csvData.header.cells.map((col, idx) => (
                     <th key={idx}>
                       <button
                         type="button"
@@ -379,10 +340,10 @@ export function TextReviewViewer({
                 </tr>
               </thead>
               <tbody>
-                {csvData.body.slice(0, 500).map((row) => (
+                {csvData.body.slice(0, csvRowsShown).map((row) => (
                   <tr key={row.rowNo}>
                     <td className="lbl">{row.rowNo}</td>
-                    {csvData.header.map((_, ci) => {
+                    {csvData.header.cells.map((_, ci) => {
                       const ref = `${colLetter(ci)}${row.rowNo}`;
                       const val = row.cells[ci] ?? "";
                       const cmt = csvCommentByCell.get(ref);
@@ -414,9 +375,9 @@ export function TextReviewViewer({
                 ))}
               </tbody>
             </table>
-            {csvData.body.length > 500 && (
+            {csvData.body.length > csvRowsShown && (
               <div className="lbl" style={{ marginTop: 8 }}>
-                Showing first 500 of {csvData.body.length} rows. Download CSV for full data.
+                Showing the first {csvRowsShown.toLocaleString()} of {csvData.body.length.toLocaleString()} rows. Download CSV for full data.
               </div>
             )}
           </div>

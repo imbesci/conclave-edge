@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -26,6 +26,8 @@ type UploadItem = {
   status: QueueStatus;
   detail: string;
   artifactId?: string;
+  /** Files inside a zip that weren't added, and why. */
+  leftOut?: { name: string; reason: string }[];
 };
 
 type BulkUploaderProps = {
@@ -148,6 +150,7 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
           updateItem(z.id, {
             status: res.uploaded.length || res.already_here.length ? "done" : "error",
             detail: bits.join(" · ") || "No supported files in zip",
+            leftOut: res.skipped,
           });
         } catch (err) {
           updateItem(z.id, { status: "error", detail: (err as Error).message || "Could not expand zip" });
@@ -278,7 +281,8 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
           </div>
           <div className="bulk-queue">
             {items.map((it) => (
-              <div key={it.id} className="bulk-queue-row">
+              <Fragment key={it.id}>
+              <div className="bulk-queue-row">
                 <span className="bulk-queue-name" title={it.file.name}>
                   {it.file.name}
                 </span>
@@ -304,6 +308,21 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
                   </span>
                 </div>
               </div>
+              {it.leftOut && it.leftOut.length > 0 && (
+                <details className="bulk-left-out">
+                  <summary>
+                    {it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added
+                  </summary>
+                  <ul>
+                    {it.leftOut.map((f, i) => (
+                      <li key={`${f.name}-${i}`}>
+                        <b>{f.name}</b>: {f.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              </Fragment>
             ))}
           </div>
         </div>

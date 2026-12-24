@@ -36,7 +36,7 @@ export function SandboxedArtifactFrame({
   const [view, setView] = useState<"preview" | "source">("preview");
   const [copied, setCopied] = useState(false);
   const [picked, setPicked] = useState<ElementAnchor | null>(null);
-  const [frameLoaded, setFrameLoaded] = useState(false);
+  const [loads, setLoads] = useState(0); // the frame starts afresh on every load, and needs its marks again
 
   const bridge = useMemo(
     () => (interactive ? { nonce: randomToken(), token: randomToken() } : undefined),
@@ -77,23 +77,23 @@ export function SandboxedArtifactFrame({
 
   // Sync comment marks into the iframe
   useEffect(() => {
-    if (!bridge || !frameLoaded || view !== "preview") return;
+    if (!bridge || !loads || view !== "preview") return;
     iframeRef.current?.contentWindow?.postMessage(
       { channel: "conclave-review", token: bridge.token, type: "marks", items: elementMarks },
       "*",
     );
-  }, [bridge, frameLoaded, view, elementMarks]);
+  }, [bridge, loads, view, elementMarks]);
 
   // Focus/scroll to an element when a comment is clicked
   useEffect(() => {
-    if (!bridge || !frameLoaded || view !== "preview") return;
+    if (!bridge || !loads || view !== "preview") return;
     if (focusAnchor?.kind === "element" && typeof focusAnchor.path === "string" && PATH_RE.test(focusAnchor.path)) {
       iframeRef.current?.contentWindow?.postMessage(
         { channel: "conclave-review", token: bridge.token, type: "focus", path: focusAnchor.path },
         "*",
       );
     }
-  }, [bridge, frameLoaded, view, focusAnchor]);
+  }, [bridge, loads, view, focusAnchor]);
 
   const copy = () => {
     void navigator.clipboard?.writeText(content).then(() => {
@@ -162,7 +162,7 @@ export function SandboxedArtifactFrame({
           referrerPolicy="no-referrer"
           title={title || (mode === "svg" ? "Sandboxed SVG preview" : "Sandboxed HTML preview")}
           srcDoc={srcDoc}
-          onLoad={() => setFrameLoaded(true)}
+          onLoad={() => setLoads((n) => n + 1)}
         />
       )}
     </div>

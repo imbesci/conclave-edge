@@ -66,6 +66,8 @@ export function MessageVerification({ message }: { message: Message }) {
 
   const [loadingClaims, setLoadingClaims] = useState(false);
   const [startingCheck, setStartingCheck] = useState(false);
+  // Set when this person pressed "Check this answer", so an answer without figures gets a reply instead of silence.
+  const [askedToCheck, setAskedToCheck] = useState(false);
 
   // Desk-approval inline form
   const [approveOpen, setApproveOpen] = useState(false);
@@ -99,6 +101,7 @@ export function MessageVerification({ message }: { message: Message }) {
   const reports = state.reports ?? [];
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = state.can_approve && !myApproval;
+  const nothingToCheck = askedToCheck && state.status === "done" && state.total === 0;
 
   // Keep answers with nothing to check quiet unless someone signed off or reported a citation.
   const hasAnythingToShow =
@@ -107,6 +110,7 @@ export function MessageVerification({ message }: { message: Message }) {
     isFailed ||
     isStale ||
     canManualCheck ||
+    nothingToCheck ||
     approvals.length > 0 ||
     reports.length > 0 ||
     canSignOff;
@@ -133,6 +137,7 @@ export function MessageVerification({ message }: { message: Message }) {
     setStartingCheck(true);
     try {
       await startCheck();
+      setAskedToCheck(true);
     } catch (err) {
       toast.error((err as Error).message || "Could not start answer check");
     } finally {
@@ -215,6 +220,12 @@ export function MessageVerification({ message }: { message: Message }) {
             <span>{scoreLabel(state.passed, state.total)}</span>
             {panelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           </button>
+        )}
+
+        {nothingToCheck && (
+          <span className="lbl" role="status">
+            There are no figures in this answer to check.
+          </span>
         )}
 
         {isWorking && (

@@ -38,6 +38,7 @@ import {
   type GridRow,
   type QuestionSet,
 } from "@/lib/grids";
+import { valueFilter } from "@/lib/grid-filter";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
@@ -64,38 +65,6 @@ function confidenceTooltip(cell: GridCellBrief): string {
   if (cell.confidence === "medium") return "Medium confidence — check the quoted passage to be sure";
   if (cell.confidence === "low") return "Low confidence — open the source to verify";
   return "";
-}
-
-function matchesValueFilter(cell: GridCellBrief | undefined, col: GridColumn, expr: string): boolean {
-  const q = expr.trim();
-  if (!q) return true;
-  if (!cell) return false;
-  const low = q.toLowerCase();
-  if (low === "not stated" || low === "none") return cell.stated === false;
-
-  // Support simple numeric / date comparisons: > 5, >= 5, < 2028-01-01, <= 4.5
-  const cmp = /^([<>]=?)\s*(.+)$/.exec(q);
-  if (cmp && cell.stated && cell.value !== undefined && cell.value !== null) {
-    const op = cmp[1]!;
-    const rhsRaw = cmp[2]!.trim();
-    if (col.answer_type === "number" && typeof cell.value === "number") {
-      const rhs = Number(rhsRaw.replace(/[$,%x]/gi, ""));
-      if (Number.isFinite(rhs)) {
-        if (op === ">") return cell.value > rhs;
-        if (op === ">=") return cell.value >= rhs;
-        if (op === "<") return cell.value < rhs;
-        if (op === "<=") return cell.value <= rhs;
-      }
-    }
-    if (col.answer_type === "date" && typeof cell.value === "string") {
-      if (op === ">") return cell.value > rhsRaw;
-      if (op === ">=") return cell.value >= rhsRaw;
-      if (op === "<") return cell.value < rhsRaw;
-      if (op === "<=") return cell.value <= rhsRaw;
-    }
-  }
-  const hay = `${cell.text ?? ""} ${cell.flag_reason ?? ""}`.toLowerCase();
-  return hay.includes(low);
 }
 
 function compareCells(
@@ -155,6 +124,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   // Rename grid inline
   const [renaming, setRenaming] = useState(false);
   const [renameVal, setRenameVal] = useState("");
+  const renameDoneRef = useRef(false);
 
   // Virtualization scroll state
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -320,9 +290,14 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
 
   const columns = grid?.columns ?? [];
 
+  const filterCol = filterColId ? columns.find((c) => c.column_id === filterColId) : undefined;
+  const valueTest = useMemo(
+    () => (filterCol ? valueFilter(filterVal, filterCol) : null),
+    [filterCol, filterVal],
+  );
+
   const filteredRows = useMemo(() => {
     const fq = fileQuery.trim().toLowerCase();
-    const filterCol = filterColId ? columns.find((c) => c.column_id === filterColId) : undefined;
     let list = rows.filter((r) => {
       if (fq && !r.name.toLowerCase().includes(fq)) return false;
       const cells = Object.values(r.cells);
@@ -344,9 +319,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
       ) {
         return false;
       }
-      if (filterCol && filterVal.trim()) {
-        if (!matchesValueFilter(r.cells[filterCol.column_id], filterCol, filterVal)) return false;
-      }
+      if (filterCol && valueTest && !valueTest.test(r.cells[filterCol.column_id])) return false;
       return true;
     });
 
@@ -363,7 +336,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
       }
     }
     return list;
-  }, [rows, columns, fileQuery, quickFilter, filterColId, filterVal, sort]);
+  }, [rows, columns, fileQuery, quickFilter, filterCol, valueTest, sort]);
 
   // Keep phone row index in bounds
   useEffect(() => {
@@ -458,6 +431,8 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
 
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (renameDoneRef.current) return; // Enter and Escape also blur the field
+    renameDoneRef.current = true;
     const trimmed = renameVal.trim();
     setRenaming(false);
     if (!grid || !trimmed || trimmed === grid.title) return;
@@ -781,6 +756,13 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
                 maxLength={160}
                 onChange={(e) => setRenameVal(e.target.value)}
                 onBlur={(e) => void handleRename(e)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") return;
+                  e.preventDefault();
+                  renameDoneRef.current = true;
+                  setRenaming(false);
+                }}
+                aria-label="Grid name"
               />
             </form>
           ) : (
@@ -791,6 +773,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
               onClick={() => {
                 if (!grid.can_edit) return;
                 setRenameVal(grid.title);
+                renameDoneRef.current = false;
                 setRenaming(true);
               }}
             >
@@ -982,9 +965,22 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
                   style={{ height: 28, width: 120, fontSize: 12 }}
                   value={filterVal}
                   onChange={(e) => setFilterVal(e.target.value)}
-                  placeholder="e.g. > 5, Yes"
+                  placeholder={
+                    filterCol?.answer_type === "date"
+                      ? "e.g. > 1 Jun 2028"
+                      : filterCol?.answer_type === "number"
+                        ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}`
+                        : "e.g. Yes"
+                  }
                   aria-label="Filter value"
+                  aria-invalid={Boolean(valueTest?.problem)}
+                  aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
                 />
+              )}
+              {valueTest?.problem && (
+                <span id="grid-filter-problem" className="lbl" role="status" style={{ color: "var(--warn-ink)" }}>
+                  {valueTest.problem}
+                </span>
               )}
             </div>
           )}

@@ -1,10 +1,11 @@
-import { Crop, MapPin, MessageSquarePlus } from "lucide-react";
+import { Crop, FileText, MapPin, MessageSquarePlus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
 import type { PageAnchor, ReviewAnchor } from "@/lib/review";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
+import { PdfPage } from "./PdfPage";
 
 type PdfReviewViewerProps = {
   blobUrl: string;
@@ -17,6 +18,7 @@ type PdfReviewViewerProps = {
   onClickCommentMark: (commentId: string) => void;
 };
 
+/** A PDF to read, in the browser's own viewer, and page by page as a picture to mark a region on or look at one. */
 export function PdfReviewViewer({
   blobUrl,
   name,
@@ -29,7 +31,9 @@ export function PdfReviewViewer({
 }: PdfReviewViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<number>(initialPage && initialPage >= 1 ? initialPage : 1);
+  const [pageView, setPageView] = useState(false); // regions are places on the page, which the browser's viewer can't show
   const [regionMode, setRegionMode] = useState(false);
+  const [foundPages, setFoundPages] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
 
   useEffect(() => {
@@ -39,6 +43,7 @@ export function PdfReviewViewer({
   useEffect(() => {
     if (focusAnchor?.kind === "page" && typeof focusAnchor.page === "number" && focusAnchor.page >= 1) {
       setPage(focusAnchor.page);
+      if (focusAnchor.w) setPageView(true);
     }
   }, [focusAnchor]);
 
@@ -90,7 +95,8 @@ export function PdfReviewViewer({
     };
   };
 
-  const maxPage = pageCount && pageCount > 0 ? pageCount : 1000;
+  const pages = pageCount && pageCount > 0 ? pageCount : foundPages;
+  const maxPage = pages ?? 1000;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -110,7 +116,7 @@ export function PdfReviewViewer({
                 if (Number.isFinite(n) && n >= 1) setPage(Math.min(maxPage, Math.floor(n)));
               }}
             />
-            {pageCount ? <span>of {pageCount}</span> : null}
+            {pages ? <span>of {pages}</span> : null}
           </label>
           {commentedPages.length > 0 && (
             <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
@@ -138,13 +144,28 @@ export function PdfReviewViewer({
             size="sm"
             variant={regionMode ? "accent" : "outline"}
             onClick={() => {
+              setPageView(true);
               setRegionMode((r) => !r);
               setDrag(null);
             }}
           >
             <Crop size={12} />
-            {regionMode ? "Drag on page…" : "Mark region"}
+            {regionMode ? `Drag on page ${page}…` : "Mark region"}
           </Button>
+          {pageView && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setPageView(false);
+                setRegionMode(false);
+                setDrag(null);
+              }}
+            >
+              <FileText size={12} />
+              Back to document
+            </Button>
+          )}
           <Button
             size="sm"
             variant="default"
@@ -156,68 +177,74 @@ export function PdfReviewViewer({
         </div>
       </div>
 
-      <div ref={stageRef} className="pdf-stage">
-        <iframe
-          key={`${blobUrl}#page=${page}`}
-          className="pdf-iframe artifact-pdf-frame"
-          src={`${blobUrl}#page=${page}`}
-          title={name}
-          style={{ width: "100%", height: "100%", minHeight: 520, border: 0, flex: 1 }}
-        />
+      <div className="pdf-stage">
+        {!pageView ? (
+          <iframe
+            key={`${blobUrl}#page=${page}`}
+            className="pdf-iframe artifact-pdf-frame"
+            src={`${blobUrl}#page=${page}`}
+            title={name}
+            style={{ width: "100%", height: "100%", minHeight: 520, border: 0, flex: 1 }}
+          />
+        ) : (
+          <PdfPage url={blobUrl} page={page} onPageCount={setFoundPages}>
+            <div ref={stageRef} style={{ position: "absolute", inset: 0 }}>
+              {/* Clickable region pins for open comments on this page */}
+              {!regionMode &&
+                pageComments
+                  .filter((c) => typeof c.anchor?.w === "number" && c.anchor.w > 0)
+                  .map((c) => (
+                    <button
+                      key={c.comment_id}
+                      type="button"
+                      className="pdf-region-pin"
+                      title={`${c.author_name || c.author}: ${c.body}`}
+                      aria-label={`Open comment by ${c.author_name || c.author}`}
+                      style={{
+                        left: `${Number(c.anchor.x) * 100}%`,
+                        top: `${Number(c.anchor.y) * 100}%`,
+                        width: `${Number(c.anchor.w) * 100}%`,
+                        height: `${Number(c.anchor.h) * 100}%`,
+                      }}
+                      onClick={() => onClickCommentMark(c.comment_id)}
+                    />
+                  ))}
 
-        {/* Clickable region pins for open comments on this page */}
-        {!regionMode &&
-          pageComments
-            .filter((c) => typeof c.anchor?.w === "number" && c.anchor.w > 0)
-            .map((c) => (
-              <button
-                key={c.comment_id}
-                type="button"
-                className="pdf-region-pin"
-                title={`${c.author_name || c.author}: ${c.body}`}
-                aria-label={`Open comment by ${c.author_name || c.author}`}
-                style={{
-                  left: `${Number(c.anchor.x) * 100}%`,
-                  top: `${Number(c.anchor.y) * 100}%`,
-                  width: `${Number(c.anchor.w) * 100}%`,
-                  height: `${Number(c.anchor.h) * 100}%`,
-                }}
-                onClick={() => onClickCommentMark(c.comment_id)}
-              />
-            ))}
-
-        {/* Drag-to-select region overlay */}
-        {regionMode && (
-          <div
-            className="pdf-region-overlay"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              const pt = toRel(e);
-              setDrag({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
-            }}
-            onPointerMove={(e) => {
-              if (!drag) return;
-              const pt = toRel(e);
-              setDrag((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
-            }}
-            onPointerUp={(e) => {
-              if (!drag) return;
-              const pt = toRel(e);
-              finishDrag({ ...drag, x1: pt.x, y1: pt.y });
-            }}
-          >
-            {drag && (
-              <div
-                className="pdf-region-box"
-                style={{
-                  left: `${Math.min(drag.x0, drag.x1) * 100}%`,
-                  top: `${Math.min(drag.y0, drag.y1) * 100}%`,
-                  width: `${Math.abs(drag.x1 - drag.x0) * 100}%`,
-                  height: `${Math.abs(drag.y1 - drag.y0) * 100}%`,
-                }}
-              />
-            )}
-          </div>
+              {/* Drag-to-select region overlay */}
+              {regionMode && (
+                <div
+                  className="pdf-region-overlay"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const pt = toRel(e);
+                    setDrag({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
+                  }}
+                  onPointerMove={(e) => {
+                    if (!drag) return;
+                    const pt = toRel(e);
+                    setDrag((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
+                  }}
+                  onPointerUp={(e) => {
+                    if (!drag) return;
+                    const pt = toRel(e);
+                    finishDrag({ ...drag, x1: pt.x, y1: pt.y });
+                  }}
+                >
+                  {drag && (
+                    <div
+                      className="pdf-region-box"
+                      style={{
+                        left: `${Math.min(drag.x0, drag.x1) * 100}%`,
+                        top: `${Math.min(drag.y0, drag.y1) * 100}%`,
+                        width: `${Math.abs(drag.x1 - drag.x0) * 100}%`,
+                        height: `${Math.abs(drag.y1 - drag.y0) * 100}%`,
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </PdfPage>
         )}
       </div>
     </div>

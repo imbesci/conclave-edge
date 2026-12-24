@@ -54,6 +54,8 @@ export function ExtractedTextTab({
   const [retrying, setRetrying] = useState(false);
 
   const reqSeqRef = useRef(0);
+  /** The reader searched, jumped or loaded more: from then on nothing may replace the text they are looking at. */
+  const movedRef = useRef(false);
   const targetRef = useRef<HTMLDivElement>(null);
 
   const loadWindow = useCallback(
@@ -114,17 +116,52 @@ export function ExtractedTextTab({
     setFindInput("");
     setActiveFind("");
     setMatchIdx(0);
+    movedRef.current = false;
     void loadWindow(initialWindowOpts, initialOrd);
   }, [loadWindow, initialPage, initialOrd, initialWindowOpts]);
 
-  // Poll gently while the file is still being read in the background.
+  // While the file is still being read, ask only how far it is. The text on screen stays where the reader left it.
+  const stillReading = win?.state === "waiting" || win?.state === "reading";
+  const shownRef = useRef(chunks);
+  shownRef.current = chunks;
   useEffect(() => {
-    if (!win || (win.state !== "waiting" && win.state !== "reading")) return;
+    if (!stillReading) return;
+    let live = true;
+    let busy = false;
     const timer = window.setInterval(() => {
-      void loadWindow(initialWindowOpts, initialOrd);
+      if (busy) return;
+      busy = true;
+      const seq = reqSeqRef.current;
+      gridsApi
+        .readFileText(spaceId, artifactId, { limit: 1 })
+        .then((now) => {
+          if (!live || reqSeqRef.current !== seq) return;
+          const shown = shownRef.current;
+          const done = now.state !== "waiting" && now.state !== "reading";
+          // Nothing shown yet, or the file is finished and the place the reader came for may now exist.
+          if (!movedRef.current && ((shown.length === 0 && now.sections > 0) || done)) {
+            void loadWindow(initialWindowOpts, initialOrd);
+            return;
+          }
+          const lastOrd = shown[shown.length - 1]?.ord ?? -1;
+          setWin((prev) => ({
+            ...now,
+            chunks: prev?.chunks ?? [],
+            matches: prev?.matches ?? [],
+            has_before: prev?.has_before ?? false,
+            has_after: now.sections > lastOrd + 1,
+          }));
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
     }, 2500);
-    return () => window.clearInterval(timer);
-  }, [win, initialWindowOpts, initialOrd, loadWindow]);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [stillReading, spaceId, artifactId, initialWindowOpts, initialOrd, loadWindow]);
 
   const activeHighlight = activeFind || highlight || null;
 
@@ -162,6 +199,7 @@ export function ExtractedTextTab({
     e.preventDefault();
     const p = Number(pageInput);
     if (!Number.isInteger(p) || p < 1) return;
+    movedRef.current = true;
     setActiveFind("");
     void loadWindow({ page: p });
   };
@@ -169,6 +207,7 @@ export function ExtractedTextTab({
   const handleFind = (e: React.FormEvent) => {
     e.preventDefault();
     const q = findInput.trim();
+    movedRef.current = q !== "";
     setActiveFind(q);
     setMatchIdx(0);
     if (!q) {
@@ -189,6 +228,7 @@ export function ExtractedTextTab({
 
   const loadEarlier = async () => {
     if (!chunks.length || loadingMore) return;
+    movedRef.current = true;
     setLoadingMore("before");
     try {
       const res = await gridsApi.readFileText(spaceId, artifactId, {
@@ -209,6 +249,7 @@ export function ExtractedTextTab({
 
   const loadMore = async () => {
     if (!chunks.length || loadingMore) return;
+    movedRef.current = true;
     setLoadingMore("after");
     try {
       const last = chunks[chunks.length - 1]!;

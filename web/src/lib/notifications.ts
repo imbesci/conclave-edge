@@ -357,19 +357,63 @@ export function pushSupported(): boolean {
   );
 }
 
-export async function currentPushEndpoint(): Promise<string | null> {
-  if (!pushSupported()) return null;
+/** Who turned push on in this browser. A browser holds one subscription, whoever is signed in. */
+const PUSH_OWNER_KEY = "conclave_push_owner";
+
+function pushOwner(): string | null {
   try {
-    const reg = await navigator.serviceWorker.getRegistration("/");
-    if (!reg) return null;
-    const sub = await reg.pushManager.getSubscription();
-    return sub?.endpoint ?? null;
+    return localStorage.getItem(PUSH_OWNER_KEY);
   } catch {
     return null;
   }
 }
 
-export async function enableBrowserPush(vapidPublicKey: string): Promise<string> {
+function setPushOwner(principalId: string | null): void {
+  try {
+    if (principalId) localStorage.setItem(PUSH_OWNER_KEY, principalId);
+    else localStorage.removeItem(PUSH_OWNER_KEY);
+  } catch {
+    /* storage may be off; the subscription itself still works */
+  }
+}
+
+async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!pushSupported()) return null;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    return (await reg?.pushManager.getSubscription()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The subscription was made for another server key: every push to it would be refused. */
+function madeForAnotherKey(sub: PushSubscription, vapidPublicKey: string): boolean {
+  const key = sub.options?.applicationServerKey;
+  return Boolean(key) && arrayBufferToBase64Url(key) !== vapidPublicKey.replace(/=+$/, "");
+}
+
+/** The address push goes to on this device, or null when push is off. After the server's key changed, the device is
+ * signed up again without asking, because the person already allowed it. */
+export async function currentPushEndpoint(me: string, vapidPublicKey: string | null): Promise<string | null> {
+  const sub = await currentSubscription();
+  if (!sub) return null;
+  if (!vapidPublicKey || !madeForAnotherKey(sub, vapidPublicKey)) return sub.endpoint;
+  if (Notification.permission !== "granted") return null;
+  return enableBrowserPush(me, vapidPublicKey).catch(() => null);
+}
+
+/** Push belongs to the person who turned it on. When somebody else signs in here, this browser stops receiving it: the
+ * address stops working, so the server drops it the next time it tries. */
+export async function dropPushOfOthers(me: string): Promise<void> {
+  const owner = pushOwner();
+  if (!owner || owner === me) return;
+  const sub = await currentSubscription();
+  await sub?.unsubscribe().catch(() => false);
+  setPushOwner(null);
+}
+
+export async function enableBrowserPush(me: string, vapidPublicKey: string): Promise<string> {
   if (!pushSupported()) {
     throw new Error("This browser does not support push notifications.");
   }
@@ -384,6 +428,11 @@ export async function enableBrowserPush(vapidPublicKey: string): Promise<string>
   const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
+  if (sub && madeForAnotherKey(sub, vapidPublicKey)) {
+    await notificationsApi.removePush(sub.endpoint).catch(() => undefined);
+    await sub.unsubscribe();
+    sub = null;
+  }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
@@ -403,13 +452,13 @@ export async function enableBrowserPush(vapidPublicKey: string): Promise<string>
           ? "Safari"
           : "Browser";
   await notificationsApi.addPush({ endpoint: sub.endpoint, p256dh, auth, device });
+  setPushOwner(me);
   return sub.endpoint;
 }
 
 export async function disableBrowserPush(): Promise<void> {
-  if (!pushSupported()) return;
-  const reg = await navigator.serviceWorker.getRegistration("/");
-  const sub = await reg?.pushManager.getSubscription();
+  const sub = await currentSubscription();
+  setPushOwner(null);
   if (!sub) return;
   await notificationsApi.removePush(sub.endpoint).catch(() => undefined);
   await sub.unsubscribe();

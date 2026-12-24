@@ -202,6 +202,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
         ]
         for m in fresh:
             seen[m["message_id"]] = (m.get("reply_count", 0), m.get("last_reply_at"))
+        # The person's approvals come for every room; this page shows one.
+        mine = [a for a in mine if a.get("space_id") in (None, space_id)]
         pending = {a["approval_id"] for a in mine}
         cur_files = tuple(a["artifact_id"] for a in arts)
         cur_mems = tuple(m["memory_id"] for m in mems)

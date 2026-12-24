@@ -69,7 +69,7 @@ function getTimeZones(current: string): string[] {
   return Array.from(set).sort();
 }
 
-export function NotificationSettingsPanel() {
+export function NotificationSettingsPanel({ me }: { me: string }) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,12 +121,9 @@ export function NotificationSettingsPanel() {
     setLoading(true);
     setError(null);
     try {
-      const [s, ep] = await Promise.all([
-        notificationsApi.settings(),
-        currentPushEndpoint(),
-      ]);
+      const s = await notificationsApi.settings();
       hydrate(s);
-      setPushEndpoint(ep);
+      setPushEndpoint(await currentPushEndpoint(me, s.push_key));
     } catch (err: any) {
       if (err?.status === 403 || err?.status === 404) {
         setError("You do not have access to change notification settings.");
@@ -136,7 +133,7 @@ export function NotificationSettingsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [hydrate]);
+  }, [hydrate, me]);
 
   useEffect(() => {
     void load();
@@ -215,12 +212,12 @@ export function NotificationSettingsPanel() {
         setPushEndpoint(null);
         toast.success("Push notifications turned off on this device");
       } else {
-        const ep = await enableBrowserPush(settings.push_key);
+        const ep = await enableBrowserPush(me, settings.push_key);
         setPushEndpoint(ep);
         toast.success("Push notifications enabled on this device");
       }
-      const fresh = await notificationsApi.settings();
-      hydrate(fresh);
+      // Only what this button changed: choices on this page that aren't saved yet stay as they are.
+      setSettings(await notificationsApi.settings());
     } catch (err) {
       const msg = (err as Error).message || "Could not update browser push on this device.";
       setSaveError(msg);
@@ -237,8 +234,7 @@ export function NotificationSettingsPanel() {
     try {
       await notificationsApi.unlinkChat(provider);
       toast.success(`${label} account disconnected`);
-      const fresh = await notificationsApi.settings();
-      hydrate(fresh);
+      setSettings(await notificationsApi.settings());
     } catch (err) {
       toast.error((err as Error).message || `Could not disconnect ${label}`);
     } finally {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
-import { dateTime, sourceLabel } from "@/lib/utils";
+import { dateTime, exactNumber, sourceLabel } from "@/lib/utils";
 import { ReportCitationAction } from "../verification/ReportCitationAction";
 
 export type CitationTarget = {
@@ -390,12 +390,8 @@ export function CitationDrawer({
                                   ? "—"
                                   : typeof raw === "number"
                                     ? col.key.endsWith("_share") || col.key.endsWith("_pct_change")
-                                      ? `${(raw * 100).toFixed(1)}%`
-                                      : Math.abs(raw) >= 1000
-                                        ? raw.toLocaleString(undefined, { maximumFractionDigits: 2 })
-                                        : Number.isInteger(raw)
-                                          ? String(raw)
-                                          : raw.toFixed(3).replace(/\.?0+$/, "")
+                                      ? `${exactNumber(Number((raw * 100).toFixed(4)))}%`
+                                      : exactNumber(raw)
                                     : String(raw);
                               return (
                                 <td key={col.key} style={{ padding: "6px 8px 6px 0", whiteSpace: "nowrap" }}>
