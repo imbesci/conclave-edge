@@ -37,6 +37,7 @@ import { Badge, Button } from "../ui/primitives";
 import { InlineChart } from "./InlineChart";
 import { Markdown } from "./Markdown";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { findQuote, WithQuote } from "@/lib/quote";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
 
@@ -48,6 +49,8 @@ type ArtifactDrawerProps = {
   spaceId: string;
   artifactId: string;
   initialPage?: number | null;
+  /** Words to mark in the extracted text, when a citation opened this file. */
+  highlight?: string | null;
   escapeDisabled?: boolean;
   onClose: () => void;
   onSelectArtifact: (artifactId: string) => void;
@@ -151,6 +154,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       spaceId,
       artifactId,
       initialPage = null,
+      highlight = null,
       escapeDisabled = false,
       onClose,
       onSelectArtifact,
@@ -264,7 +268,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      if (initialPage && initialPage >= 1) {
+      if ((initialPage && initialPage >= 1) || highlight) {
         setTab("extracted");
       } else {
         setTab("preview");
@@ -316,12 +320,22 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => {
         if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
       };
-    }, [spaceId, artifactId, initialPage]);
+    }, [spaceId, artifactId, initialPage, highlight]);
 
     const artifact = detail?.artifact;
     const versions = detail?.versions ?? [];
     const chunks = detail?.chunks ?? [];
     const comments = detail?.comments ?? [];
+    const targetChunkId = useMemo(() => {
+      if (!initialPage && !highlight) return undefined;
+      const onPage = initialPage ? chunks.filter((c) => c.page === initialPage) : chunks;
+      return (onPage.find((c) => findQuote(c.text, highlight)) ?? chunks.find((c) => findQuote(c.text, highlight)) ?? (initialPage ? onPage[0] : undefined))
+        ?.chunk_id;
+    }, [detail, initialPage, highlight]);
+    const targetChunkRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (tab === "extracted") targetChunkRef.current?.scrollIntoView({ block: "center" });
+    }, [tab, targetChunkId]);
     const openComments = useMemo(
       () => comments.filter((c) => c.status === "open"),
       [comments],
@@ -785,7 +799,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               ) : mode === "pdf" && blobUrl ? (
                 <iframe
                   className="pdf-iframe artifact-pdf-frame"
-                  src={blobUrl}
+                  src={initialPage ? `${blobUrl}#page=${initialPage}` : blobUrl}
                   title={artifact.name}
                   style={{ width: "100%", height: "100%", minHeight: 540, border: 0 }}
                 />
@@ -891,10 +905,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           {!loading && !error && artifact && tab === "extracted" && (
             <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
               {chunks.map((c) => {
-                const isTargetPage = initialPage != null && c.page === initialPage;
+                const isTargetPage = targetChunkId ? c.chunk_id === targetChunkId : initialPage != null && c.page === initialPage;
                 return (
                   <div
                     key={c.chunk_id}
+                    ref={c.chunk_id === targetChunkId ? targetChunkRef : undefined}
                     className="cite-passage"
                     style={
                       isTargetPage
@@ -908,7 +923,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                       {isTargetPage && " · Jumped here"}
                     </div>
                     <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.55 }}>
-                      {c.text}
+                      {c.chunk_id === targetChunkId ? <WithQuote text={c.text} quote={highlight} /> : c.text}
                     </div>
                   </div>
                 );

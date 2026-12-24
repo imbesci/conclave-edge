@@ -165,6 +165,17 @@ export type SourceCitation = {
   kind?: string;
   title?: string;
 };
+/** The exact place a figure or statement came from (core's EvidenceRef). Open one with `useOpenEvidence()`. */
+export type EvidenceRef = {
+  server: string;
+  object_ref: string;
+  task_id?: string | null;
+  artifact_id?: string | null;
+  page?: number | null;
+  sheet?: string | null;
+  cell?: string | null;
+  quote?: string;
+};
 export type CitationEvidence = {
   server: string;
   object_ref: string;

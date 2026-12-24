@@ -1,0 +1,52 @@
+.evidence-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 90;
+  display: flex;
+  max-width: 100vw;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.18);
+}
+
+.evidence-panel > .drawer {
+  height: 100%;
+  max-width: 100vw;
+  border-left: 0;
+}
+
+.evidence-loading {
+  padding: 24px;
+  width: min(480px, 100vw);
+}
+
+.evidence-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.evidence-link:hover,
+.evidence-link:focus-visible {
+  border-color: var(--brand-accent);
+  color: var(--text);
+}
+
+mark.quote-hit {
+  background: var(--highlight-bg);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 2px;
+}

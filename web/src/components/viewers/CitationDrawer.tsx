@@ -2,6 +2,7 @@ import { Check, Shield } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
+import { findQuote } from "@/lib/quote";
 import { dateTime, sourceLabel } from "@/lib/utils";
 
 export type CitationTarget = {
@@ -11,6 +12,8 @@ export type CitationTarget = {
   artifactId?: string;
   messageId?: string | null;
   taskId?: string | null;
+  /** The exact words cited; marked instead of the search terms. */
+  quote?: string | null;
 };
 
 type HighlightSeg = { text: string; hit: boolean };
@@ -116,14 +119,23 @@ export function CitationDrawer({
   }, [activeSource.server, activeSource.object_ref, target.messageId, target.taskId]);
 
   const passageParts = useMemo(
-    () =>
-      citation
+    () => {
+      const passage = String(citation?.evidence["text"] ?? "");
+      const hit = findQuote(passage, target.quote);
+      if (hit)
+        return [
+          { text: passage.slice(0, hit[0]), hit: false },
+          { text: passage.slice(hit[0], hit[1]), hit: true },
+          { text: passage.slice(hit[1]), hit: false },
+        ];
+      return citation
         ? highlightSegments(
             String(citation.evidence["text"] ?? ""),
             typeof citation.evidence["query"] === "string" ? citation.evidence["query"] : undefined,
           )
-        : [],
-    [citation],
+        : [];
+    },
+    [citation, target.quote],
   );
 
   const sqlFields = useMemo(() => {

@@ -54,6 +54,7 @@ import { SpaceContext } from "@/lib/space-context";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
+import { EvidenceProvider } from "./components/viewers/EvidenceViewer";
 import { CommandPalette } from "./components/ui/CommandPalette";
 import { Avatar, Button } from "./components/ui/primitives";
 import { SignIn } from "./components/views/SignIn";
@@ -557,6 +558,7 @@ export function App() {
   }
 
   return (
+    <EvidenceProvider key={me.principal_id}>
     <div className="app">
       {/* Mobile top bar */}
       <div className="mobile-bar">
@@ -1152,5 +1154,6 @@ export function App() {
 
       <Toaster theme={isDark ? "dark" : "light"} position="bottom-right" richColors />
     </div>
+    </EvidenceProvider>
   );
 }
