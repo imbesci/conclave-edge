@@ -7,7 +7,9 @@ import io
 import zipfile
 
 import openpyxl
+import pytest
 from edge_api.uploads import parse_upload
+from pypdf import PdfWriter
 
 
 def _wb_bytes(wb: openpyxl.Workbook) -> bytes:
@@ -282,4 +284,35 @@ def test_a35_pdf_all_pages_unreadable_keeps_file_and_reports_pages():
     assert parsed.meta["no_text"] is True
     assert "1-2" in parsed.notice
     assert "scan" not in parsed.notice.lower()
+
+
+# ---------------------------------------------------------------------------
+# A36: Owner-locked / permission-restricted PDFs open with empty password
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_a36_pdf_with_permissions_lock_only_opens_and_extracts(algorithm: str):
+    base = _make_pdf_with_bad_pages(["Confidential Term Sheet Facility B"])
+    writer = PdfWriter(clone_from=io.BytesIO(base))
+    writer.encrypt(user_password="", owner_password="dataroom-owner-lock", algorithm=algorithm)
+    buf = io.BytesIO()
+    writer.write(buf)
+
+    parsed = parse_upload("restricted.pdf", buf.getvalue())
+    assert parsed.page_count == 1
+    assert "Confidential Term Sheet Facility B" in _all_text(parsed)
+
+
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-256"])
+def test_a36_pdf_requiring_user_password_is_still_refused(algorithm: str):
+    base = _make_pdf_with_bad_pages(["Secret content"])
+    writer = PdfWriter(clone_from=io.BytesIO(base))
+    writer.encrypt(user_password="open-sesame", owner_password="owner", algorithm=algorithm)
+    buf = io.BytesIO()
+    writer.write(buf)
+
+    with pytest.raises(ValueError, match="password"):
+        parse_upload("locked.pdf", buf.getvalue())
+
 

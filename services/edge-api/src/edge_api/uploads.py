@@ -462,7 +462,12 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     try:
         reader = PdfReader(str(source) if isinstance(source, Path) else source)
         if reader.is_encrypted:
-            raise ValueError("encrypted PDFs are not supported")
+            try:
+                unlocked = bool(reader.decrypt(""))
+            except Exception as exc:
+                raise ValueError("This PDF is password-protected or uses unsupported encryption.") from exc
+            if not unlocked:
+                raise ValueError("This PDF is password-protected and cannot be read.")
         total_pages = len(reader.pages)
     except ValueError:
         raise
