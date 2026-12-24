@@ -90,7 +90,7 @@ export function SpaceShareDrawer({
       const status = err?.status;
       const msg = (err as Error).message || "Could not share this message.";
       setError(msg);
-      if (status === 403 || /label|barrier|compliance|release|entitlement/i.test(msg)) {
+      if (status === 403) {
         setBlockedByLabel(true);
       }
     } finally {

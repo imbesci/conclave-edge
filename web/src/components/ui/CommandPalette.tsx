@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowRight,
   Bot,
+  Calculator,
   CornerDownLeft,
   FileText,
   Hash,
@@ -13,11 +14,13 @@ import {
   Moon,
   Pin,
   Plus,
+  Radar,
   Search,
   Shield,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Table2,
   User,
   Wand2,
   X,
@@ -106,6 +109,9 @@ function SpaceKindIcon({ kind, archived }: { kind: string; archived?: boolean })
 
 function HitKindIcon({ kind }: { kind: string }) {
   if (kind === "file") return <FileText size={14} />;
+  if (kind === "grid") return <Table2 size={14} />;
+  if (kind === "monitor") return <Radar size={14} />;
+  if (kind === "scenario") return <Calculator size={14} />;
   if (kind === "answer") return <Bot size={14} />;
   if (kind === "message") return <MessageSquare size={14} />;
   if (kind === "note") return <Pin size={14} />;

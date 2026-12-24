@@ -246,6 +246,7 @@ export type Message = {
   last_reply_at?: string | null;
   last_reply_by?: string | null;
   reply_authors?: string[];
+  thread_read_at?: string | null;
   created_at: string;
 };
 export type ApprovalStage = {

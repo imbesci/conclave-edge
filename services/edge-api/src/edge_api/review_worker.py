@@ -18,8 +18,10 @@ from typing import Any
 import httpx
 
 from . import docx_review, pptx_review, xlsx_review
-from .clients import Upstream, delete_artifact, read_artifact, write_artifact
+from .clients import Upstream, delete_artifact, read_artifact
 from .deps import svc
+from .file_reader import wake_reader
+from .generated import store_file_payload
 from .office_xml import CannotEdit
 from .uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_upload, sanitize_filename
 
@@ -111,7 +113,14 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
         )
 
     try:
-        parsed = await asyncio.to_thread(parse_review_file, str(job["name"]), new_bytes, mode or "text")
+        uri, file_payload, text_pending = await store_file_payload(
+            space_id=str(job["space_id"]),
+            epoch=int(job["epoch"]),
+            filename=str(job["name"]),
+            data=new_bytes,
+            fallback_kind=mode or "text",
+            inline_fallback=parse_review_file,
+        )
     except ValueError as exc:
         return await svc.core(
             "POST",
@@ -119,18 +128,8 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             json={"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]},
         )
 
-    uri = await write_artifact(str(job["space_id"]), int(job["epoch"]), parsed.name, new_bytes)
-    file_payload = {
-        "uri": uri,
-        "name": parsed.name,
-        "kind": parsed.kind,
-        "size_bytes": len(new_bytes),
-        "page_count": parsed.page_count,
-        "meta": parsed.meta,
-        "chunks": parsed.chunks,
-    }
     try:
-        return await svc.core(
+        res = await svc.core(
             "POST",
             f"/v1/reviews/{review_id}/applied",
             json={"attempt": attempt, "changes": all_changes, "file": file_payload},
@@ -138,6 +137,9 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
     except BaseException:
         await delete_artifact(uri)
         raise
+    if text_pending:
+        wake_reader()
+    return res
 
 
 async def drain_reviews_once(limit: int = 4) -> int:

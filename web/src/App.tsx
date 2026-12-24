@@ -1135,6 +1135,8 @@ export function App() {
               initialArtifactId={route.artifactId}
               initialArtifactPage={route.artifactPage}
               initialArtifactHighlight={route.artifactHighlight}
+              initialArtifactCommentId={route.artifactCommentId}
+              initialArtifactReviewId={route.artifactReviewId}
               focusMessageId={route.messageId}
               focusNoteId={route.noteId}
               pendingPrompt={pendingPrompt}

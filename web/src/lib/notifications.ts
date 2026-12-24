@@ -168,8 +168,8 @@ export function parseNotificationLink(link: string): AppRoute {
   if (!link || !link.startsWith("/") || link.startsWith("//")) {
     return { view: "notifications", tab: "list" };
   }
-  const path = link.split(/[?#]/, 1)[0] || "/";
-  return parseRoute(path);
+  const url = new URL(link, "https://conclave.local");
+  return parseRoute(url.pathname, url.search, url.hash);
 }
 
 export const notificationsApi = {

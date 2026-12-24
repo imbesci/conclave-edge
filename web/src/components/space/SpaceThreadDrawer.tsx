@@ -37,6 +37,7 @@ import {
 } from "@/lib/review";
 import { cn, groupCitations, nameOf, time } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
+import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
 import { LiveStreamCard } from "./Feed";
@@ -104,6 +105,7 @@ export function SpaceThreadDrawer({
     loadRoomAudience(me, spaceId, spaceKind, people.length),
   );
   const [role, setRole] = useState<ReviewRole>("lead");
+  const [checkAnswer, setCheckAnswer] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
   const [rootExpanded, setRootExpanded] = useState(false);
@@ -364,8 +366,10 @@ export function SpaceThreadDrawer({
         thread_root_id: rootMessage.message_id,
         model_id: modelPref.modelId,
         thinking_level: modelPref.thinkingLevel,
+        check_answer: willAskAgent ? checkAnswer : false,
       });
       setText("");
+      setCheckAnswer(false);
       setMention(null);
       if (res.to === "agent" && res.run?.task_id) {
         setPendingTaskIds((prev) =>
@@ -757,7 +761,7 @@ export function SpaceThreadDrawer({
             className="thread-composer-input"
           />
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span className="lbl" style={{ fontSize: 11 }}>
               {effectiveAudience.triggeredByMention
                 ? `Will ask @${effectiveAudience.role}`
@@ -765,10 +769,20 @@ export function SpaceThreadDrawer({
                   ? `Agent (@${effectiveAudience.role ?? role}) will answer`
                   : "Teammates only · agent won't answer"}
             </span>
-            <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim() || sending}>
-              {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
-              {willAskAgent ? "Ask agent" : "Send reply"}
-            </Button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {willAskAgent && (
+                <CheckAnswerToggle
+                  spaceId={spaceId}
+                  checked={checkAnswer}
+                  onChange={setCheckAnswer}
+                  disabled={sending}
+                />
+              )}
+              <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim() || sending}>
+                {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
+                {willAskAgent ? "Ask agent" : "Send reply"}
+              </Button>
+            </div>
           </div>
         </form>
       )}

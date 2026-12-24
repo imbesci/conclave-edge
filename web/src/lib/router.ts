@@ -15,6 +15,8 @@ export type AppRoute =
       artifactId?: string;
       artifactPage?: number;
       artifactHighlight?: string;
+      artifactCommentId?: string;
+      artifactReviewId?: string;
       messageId?: string;
       noteId?: string;
     }
@@ -69,12 +71,18 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
       const noteId = segs[2] === "notes" && segs[3] ? segs[3] : undefined;
       let artifactPage: number | undefined;
       let artifactHighlight: string | undefined;
+      let artifactCommentId: string | undefined;
+      let artifactReviewId: string | undefined;
       if (artifactId && search) {
         const sp = new URLSearchParams(search);
         const rawPage = Number(sp.get("page"));
         if (Number.isInteger(rawPage) && rawPage >= 1) artifactPage = rawPage;
         const rawQ = sp.get("q")?.trim();
         if (rawQ) artifactHighlight = rawQ;
+        const rawComment = sp.get("comment")?.trim();
+        if (rawComment) artifactCommentId = rawComment;
+        const rawReview = sp.get("review")?.trim();
+        if (rawReview) artifactReviewId = rawReview;
       }
       return {
         view: "space",
@@ -82,6 +90,8 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
         artifactId,
         artifactPage,
         artifactHighlight,
+        artifactCommentId,
+        artifactReviewId,
         messageId,
         noteId,
       };
@@ -133,6 +143,8 @@ export function routePath(route: AppRoute): string {
         const sp = new URLSearchParams();
         if (route.artifactPage && route.artifactPage >= 1) sp.set("page", String(route.artifactPage));
         if (route.artifactHighlight) sp.set("q", route.artifactHighlight);
+        if (route.artifactCommentId) sp.set("comment", route.artifactCommentId);
+        if (route.artifactReviewId) sp.set("review", route.artifactReviewId);
         const qs = sp.toString();
         return qs ? `${base}?${qs}` : base;
       }

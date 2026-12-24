@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from .. import docx_review, pptx_review, xlsx_review
 from ..auth import current_user
-from ..clients import Upstream, delete_artifact, write_artifact
+from ..clients import Upstream, delete_artifact
 from ..deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
@@ -23,9 +23,10 @@ from ..deps import (
     _space_for,
     svc,
 )
+from ..file_reader import wake_reader
+from ..generated import store_file_payload
 from ..office_xml import CannotEdit
 from ..review_worker import parse_review_file, wake_review_worker
-from ..uploads import parse_upload
 from .artifacts_files import _load_authorized_artifact_bytes
 
 router = APIRouter()
@@ -272,24 +273,31 @@ async def settle_tracked_changes(
         note = f"{', '.join(parts)} tracked change{'s' if total != 1 else ''}"
 
     try:
-        parsed = await asyncio.to_thread(parse_upload, art["name"], new_bytes)
+        uri, file_payload, text_pending = await store_file_payload(
+            space_id=space_id,
+            epoch=int(sp["current_epoch"]),
+            filename=str(art["name"]),
+            data=new_bytes,
+            fallback_kind="docx",
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    uri = await write_artifact(space_id, int(sp["current_epoch"]), parsed.name, new_bytes)
     try:
         created = await svc.core(
             "POST",
             f"/v1/spaces/{space_id}/artifacts/{artifact_id}/versions",
             json={
                 "uploaded_by": user,
-                "uri": uri,
-                "name": parsed.name,
-                "kind": parsed.kind,
-                "size_bytes": len(new_bytes),
-                "page_count": parsed.page_count,
-                "meta": parsed.meta,
-                "chunks": parsed.chunks,
+                "uri": file_payload["uri"],
+                "name": file_payload["name"],
+                "kind": file_payload["kind"],
+                "size_bytes": file_payload["size_bytes"],
+                "page_count": file_payload["page_count"],
+                "meta": file_payload["meta"],
+                "chunks": file_payload["chunks"],
+                "text_pending": text_pending,
+                "notice": file_payload["notice"],
                 "note": note[:500],
                 "post_message": True,
                 "only_if_latest": body.only_if_latest,
@@ -298,6 +306,8 @@ async def settle_tracked_changes(
     except BaseException:
         await delete_artifact(uri)
         raise
+    if text_pending:
+        wake_reader()
     return {"artifact": created, "counts": counts}
 
 
@@ -514,24 +524,25 @@ async def edit_artifact_directly(
     # Stored text file (e.g. uploaded .md, .html, .csv, .json, .txt)
     data = body.content.encode("utf-8")
     try:
-        parsed = await asyncio.to_thread(parse_review_file, str(art["name"]), data, str(art.get("kind") or "text"))
+        uri, file_payload, text_pending = await store_file_payload(
+            space_id=space_id,
+            epoch=int(sp["current_epoch"]),
+            filename=str(art["name"]),
+            data=data,
+            fallback_kind=str(art.get("kind") or "text"),
+            inline_fallback=parse_review_file,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    uri = await write_artifact(space_id, int(sp["current_epoch"]), parsed.name, data)
-    payload["file"] = {
-        "uri": uri,
-        "name": parsed.name,
-        "kind": parsed.kind,
-        "size_bytes": len(data),
-        "page_count": parsed.page_count,
-        "meta": parsed.meta,
-        "chunks": parsed.chunks,
-    }
+    payload["file"] = file_payload
     try:
-        return await svc.core("POST", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/edits", json=payload)
+        res = await svc.core("POST", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/edits", json=payload)
     except BaseException:
         await delete_artifact(uri)
         raise
+    if text_pending:
+        wake_reader()
+    return res
 
 
 @router.post("/api/spaces/{space_id}/artifacts/{artifact_id}/compare")

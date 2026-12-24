@@ -88,6 +88,8 @@ type SpaceViewProps = {
   initialArtifactId?: string;
   initialArtifactPage?: number;
   initialArtifactHighlight?: string;
+  initialArtifactCommentId?: string;
+  initialArtifactReviewId?: string;
   /** Open the feed at this message (a link from search, a notification or a monitor). */
   focusMessageId?: string;
   /** Open the right panel scrolled to this pinned note. */
@@ -342,6 +344,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       initialArtifactId,
       initialArtifactPage,
       initialArtifactHighlight,
+      initialArtifactCommentId,
+      initialArtifactReviewId,
       focusMessageId,
       focusNoteId,
       pendingPrompt,
@@ -464,8 +468,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         id: initialArtifactId,
         page: initialArtifactPage ?? null,
         highlight: initialArtifactHighlight ?? null,
-        commentId: urlParams.get("comment"),
-        reviewId: urlParams.get("review"),
+        commentId: initialArtifactCommentId ?? urlParams.get("comment"),
+        reviewId: initialArtifactReviewId ?? urlParams.get("review"),
       };
     });
     const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
@@ -473,14 +477,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
     const [liveReviewTick, setLiveReviewTick] = useState(0);
     const [liveMessageTick, setLiveMessageTick] = useState(0);
-    const [threadSeen, setThreadSeen] = useState<Record<string, string>>(() => {
-      try {
-        const raw = localStorage.getItem(`conclave.threadSeen.${me}`);
-        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-      } catch {
-        return {};
-      }
-    });
+    // Optimistic per-thread read timestamps on top of core's persisted `m.thread_read_at`.
+    const [threadSeen, setThreadSeen] = useState<Record<string, string>>({});
+    const threadMarkedRef = useRef<Record<string, string>>({});
     const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
     const [divergePrompt, setDivergePrompt] = useState("");
     const [divergeName, setDivergeName] = useState("");
@@ -829,16 +828,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         const ts = stamp || new Date().toISOString();
         setThreadSeen((prev) => {
           if (prev[rootId] && prev[rootId]! >= ts) return prev;
-          const next = { ...prev, [rootId]: ts };
-          try {
-            localStorage.setItem(`conclave.threadSeen.${me}`, JSON.stringify(next));
-          } catch {
-            /* ignore */
-          }
-          return next;
+          return { ...prev, [rootId]: ts };
         });
+        if (!threadMarkedRef.current[rootId] || threadMarkedRef.current[rootId]! < ts) {
+          threadMarkedRef.current[rootId] = ts;
+          onMarkThreadRead?.(spaceId, rootId);
+        }
       },
-      [me],
+      [onMarkThreadRead, spaceId],
     );
 
     const isThreadUnread = useCallback(
@@ -846,7 +843,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (!m.reply_count || !m.last_reply_at) return false;
         if (threadRoot?.message_id === m.message_id) return false;
         if (m.last_reply_by === me) return false;
-        const seen = threadSeen[m.message_id];
+        const localSeen = threadSeen[m.message_id];
+        const serverSeen = m.thread_read_at ?? undefined;
+        const seen =
+          localSeen && serverSeen
+            ? localSeen > serverSeen
+              ? localSeen
+              : serverSeen
+            : (localSeen ?? serverSeen);
         return !seen || m.last_reply_at > seen;
       },
       [me, threadRoot?.message_id, threadSeen],
@@ -898,8 +902,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               id: initialArtifactId,
               page: initialArtifactPage ?? null,
               highlight: initialArtifactHighlight ?? null,
-              commentId: urlParams.get("comment"),
-              reviewId: urlParams.get("review"),
+              commentId: initialArtifactCommentId ?? urlParams.get("comment"),
+              reviewId: initialArtifactReviewId ?? urlParams.get("review"),
             }
           : null,
       );
@@ -1173,11 +1177,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
     }, [focusNoteId, memoriesLoaded, memories]);
 
-    // Sync artifact drawer when URL changes (e.g., search result jump or Back/Forward)
+    // Sync artifact drawer when URL changes (e.g., search result jump, notification click, or Back/Forward)
     useEffect(() => {
       const urlParams = new URLSearchParams(window.location.search);
-      const commentId = urlParams.get("comment");
-      const reviewId = urlParams.get("review");
+      const commentId = initialArtifactCommentId ?? urlParams.get("comment");
+      const reviewId = initialArtifactReviewId ?? urlParams.get("review");
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
         if (
@@ -1197,7 +1201,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           reviewId,
         };
       });
-    }, [initialArtifactId, initialArtifactPage, initialArtifactHighlight]);
+    }, [
+      initialArtifactId,
+      initialArtifactPage,
+      initialArtifactHighlight,
+      initialArtifactCommentId,
+      initialArtifactReviewId,
+    ]);
 
     // Clear mobile context drawer on orientation/width expansion
     useEffect(() => {
@@ -1703,7 +1713,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setFocusThreadReplyId(null);
       setThreadRoot(m);
       markThreadSeen(m.message_id, m.last_reply_at);
-      onMarkThreadRead?.(spaceId, m.message_id);
     };
 
     // Stable callback wrappers so memoized MessageRow skips re-renders during scrolling/streaming

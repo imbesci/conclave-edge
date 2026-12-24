@@ -2,15 +2,18 @@ import {
   AlertTriangle,
   Archive,
   Bot,
+  Calculator,
   FileText,
   Hash,
   Loader2,
   Lock,
   MessageSquare,
   Pin,
+  Radar,
   RotateCcw,
   Search,
   Sparkles,
+  Table2,
   User,
   Wand2,
   X,
@@ -76,6 +79,9 @@ function HighlightText({
 
 function KindIcon({ kind }: { kind: string }) {
   if (kind === "file") return <FileText size={14} />;
+  if (kind === "grid") return <Table2 size={14} />;
+  if (kind === "monitor") return <Radar size={14} />;
+  if (kind === "scenario") return <Calculator size={14} />;
   if (kind === "answer") return <Bot size={14} />;
   if (kind === "message") return <MessageSquare size={14} />;
   if (kind === "note") return <Pin size={14} />;
@@ -412,7 +418,7 @@ export function SearchView({
           <div>
             <h1>Search</h1>
             <div className="lbl" style={{ marginTop: 2 }}>
-              Messages, agent answers, files, pinned notes, skills, and spaces you can open.
+              Messages, agent answers, files, data rooms, monitors, calculators, notes, skills, and spaces you can open.
             </div>
           </div>
           {plainQuery && onAskAgent && (

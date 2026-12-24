@@ -8,28 +8,41 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from .excel_common import ALIGN_TOP_LEFT as _LEFT
+from .excel_common import ALIGN_TOP_RIGHT as _RIGHT
+from .excel_common import ALIGN_TOP_WRAP as _WRAP
+from .excel_common import (
+    FONT_BODY,
+    FONT_BOLD,
+    FONT_FAMILY,
+    FONT_INPUT,
+    FONT_SUB,
+    FONT_TITLE,
+    INPUT_FILL,
+    clean_excel_text,
+    write_text_cell,
+)
+from .excel_common import HEAD_UNDERLINE as _LINE
+from .excel_common import SUB_INK as _GREY
+
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-_GREY, _INK, _BLUE = "6B7280", "111827", "1D4ED8"
-_LINE = Border(bottom=Side(style="thin", color="D1D5DB"))
-_WRAP = Alignment(wrap_text=True, vertical="top")
-_LEFT = Alignment(horizontal="left", vertical="top")
 
 # Blue on pale yellow is the usual sign for a number that is meant to be changed.
 _STYLES: dict[str, dict[str, Any]] = {
-    "title": {"font": Font(bold=True, size=14, color=_INK)},
-    "head": {"font": Font(bold=True, color=_INK), "border": _LINE, "alignment": Alignment(wrap_text=True, vertical="bottom")},
-    "group": {"font": Font(bold=True, color=_GREY)},
-    "label": {"font": Font(color=_INK), "alignment": _LEFT},
-    "input": {"font": Font(color=_BLUE), "fill": PatternFill("solid", fgColor="FEF9E7"), "alignment": Alignment(vertical="top")},
-    "value": {"alignment": Alignment(horizontal="right", vertical="top")},
-    "result": {"font": Font(bold=True, color=_INK), "alignment": Alignment(horizontal="right", vertical="top")},
-    "helper": {"font": Font(color=_GREY)},
-    "note": {"font": Font(color=_GREY), "alignment": Alignment(vertical="top")},
-    "text": {"alignment": _WRAP},
+    "title": {"font": FONT_TITLE},
+    "head": {"font": FONT_BOLD, "border": _LINE, "alignment": Alignment(wrap_text=True, vertical="bottom")},
+    "group": {"font": Font(name=FONT_FAMILY, size=10, bold=True, color=_GREY)},
+    "label": {"font": FONT_BODY, "alignment": _LEFT},
+    "input": {"font": FONT_INPUT, "fill": INPUT_FILL, "alignment": Alignment(vertical="top")},
+    "value": {"font": FONT_BODY, "alignment": _RIGHT},
+    "result": {"font": FONT_BOLD, "alignment": _RIGHT},
+    "helper": {"font": FONT_SUB},
+    "note": {"font": FONT_SUB, "alignment": Alignment(vertical="top")},
+    "text": {"font": FONT_BODY, "alignment": _WRAP},
 }
 
 
@@ -38,7 +51,7 @@ def render(plan: dict[str, Any]) -> bytes:
     book = Workbook()
     book.remove(book.active)
     book.properties.creator = "Conclave"
-    book.properties.title = plan["title"][:200]
+    book.properties.title = clean_excel_text(plan["title"], max_len=200)
     book.calculation.fullCalcOnLoad = True
     known: list[dict[str, Any]] = []
     for sheet in plan["sheets"]:
@@ -57,12 +70,11 @@ def render(plan: dict[str, Any]) -> bytes:
             if kind == "f":
                 cell.value = f"={content}"
                 values[cell.coordinate] = value
+            elif kind == "s":
+                # A label that starts with = or + is somebody's text, never something to run.
+                write_text_cell(cell, content, quote_prefix=True)
             else:
                 cell.value = content
-                if kind == "s":
-                    # A label that starts with = or + is somebody's text, never something to run.
-                    cell.data_type = "s"
-                    cell.quotePrefix = content[:1] in "=+-@\t\r"
             for name, setting in _STYLES.get(style, {}).items():
                 setattr(cell, name, setting)
             if number_format:

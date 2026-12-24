@@ -7,6 +7,9 @@ export type SearchKind =
   | "room"
   | "person"
   | "file"
+  | "grid"
+  | "monitor"
+  | "scenario"
   | "answer"
   | "message"
   | "note"
@@ -100,6 +103,9 @@ export type MessagePage = {
 
 export const SEARCH_KIND_OPTIONS: { kind: string; label: string; token: string }[] = [
   { kind: "file", label: "Files", token: "file" },
+  { kind: "grid", label: "Data rooms", token: "grid" },
+  { kind: "monitor", label: "Monitors", token: "monitor" },
+  { kind: "scenario", label: "Calculators", token: "scenario" },
   { kind: "answer", label: "Agent answers", token: "answer" },
   { kind: "message", label: "Messages", token: "message" },
   { kind: "note", label: "Pinned notes", token: "note" },

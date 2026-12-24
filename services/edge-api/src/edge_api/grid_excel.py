@@ -20,44 +20,28 @@ from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.comments import Comment
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
-_ILLEGAL_XML_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_FORMULA_TRIGGERS = ("=", "+", "-", "@")
-
-_HEADER_FILL = PatternFill("solid", fgColor="18181B")
-_SUBHEADER_FILL = PatternFill("solid", fgColor="F4F4F5")
-_TOTAL_FILL = PatternFill("solid", fgColor="F4F4F5")
-_FLAG_FILL = PatternFill("solid", fgColor="FEF3C7")
-_CHECK_FLAG_FILL = PatternFill("solid", fgColor="FEE2E2")
-_ZEBRA_FILL = PatternFill("solid", fgColor="FAFAFA")
-
-_THIN = Side(style="thin", color="E4E4E7")
-_MED_TOP = Side(style="medium", color="A1A1AA")
-_BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
-_TOTAL_BORDER = Border(left=_THIN, right=_THIN, top=_MED_TOP, bottom=_THIN)
-
-_FONT_TITLE = Font(name="Calibri", size=14, bold=True, color="09090B")
-_FONT_SUB = Font(name="Calibri", size=10, color="52525B")
-_FONT_HEADER = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-_FONT_BOLD = Font(name="Calibri", size=10, bold=True, color="09090B")
-_FONT_BODY = Font(name="Calibri", size=10, color="09090B")
-_FONT_LINK = Font(name="Calibri", size=10, color="1D4ED8", underline="single")
-_FONT_MUTED = Font(name="Calibri", size=10, italic=True, color="71717A")
-_FONT_FLAG = Font(name="Calibri", size=10, color="92400E")
-_FONT_CHECK_FLAG = Font(name="Calibri", size=10, color="991B1B")
-
-
-def safe_excel_text(value: Any, *, max_len: int = 32_000) -> str:
-    """Clean illegal XML control chars and neutralize formula-triggering prefixes (`=`, `+`, `-`, `@`)."""
-    raw = _ILLEGAL_XML_CHARS.sub(" ", str(value or ""))
-    if len(raw) > max_len:
-        raw = raw[: max_len - 1] + "…"
-    stripped = raw.lstrip(" \t\r\n")
-    if stripped.startswith(_FORMULA_TRIGGERS) or raw.startswith(("\t", "\r", "\n")):
-        return "'" + raw
-    return raw
+from .excel_common import CHECK_FLAG_FILL as _CHECK_FLAG_FILL
+from .excel_common import FLAG_FILL as _FLAG_FILL
+from .excel_common import FONT_BODY as _FONT_BODY
+from .excel_common import FONT_BOLD as _FONT_BOLD
+from .excel_common import FONT_CHECK_FLAG as _FONT_CHECK_FLAG
+from .excel_common import FONT_FLAG as _FONT_FLAG
+from .excel_common import FONT_HEADER as _FONT_HEADER
+from .excel_common import FONT_LINK as _FONT_LINK
+from .excel_common import FONT_MUTED as _FONT_MUTED
+from .excel_common import FONT_SUB as _FONT_SUB
+from .excel_common import FONT_TITLE as _FONT_TITLE
+from .excel_common import HEADER_FILL as _HEADER_FILL
+from .excel_common import THIN_BORDER as _BORDER
+from .excel_common import TOTAL_BORDER as _TOTAL_BORDER
+from .excel_common import TOTAL_FILL as _TOTAL_FILL
+from .excel_common import ZEBRA_FILL as _ZEBRA_FILL
+from .excel_common import safe_excel_text
+from .excel_common import set_col_widths as _set_col_widths
+from .excel_common import write_text_cell as _write_text_cell
 
 
 def _number_format(unit: str) -> str:
@@ -100,18 +84,6 @@ def _source_location(src: dict[str, Any]) -> str:
     if src.get("page"):
         return f"Page {src['page']}"
     return str(src.get("sheet") or "")
-
-
-def _write_text_cell(cell, text: str) -> None:
-    """Write a string cell explicitly with data_type='s' so Excel/openpyxl never treats it as a formula."""
-    cleaned = safe_excel_text(text)
-    cell.value = cleaned
-    cell.data_type = "s"
-
-
-def _set_col_widths(ws, widths: dict[int, float]) -> None:
-    for col_idx, w in widths.items():
-        ws.column_dimensions[get_column_letter(col_idx)].width = max(10, min(w, 60))
 
 
 def build_grid_workbook(payload: dict[str, Any]) -> bytes:
