@@ -50,6 +50,7 @@ import {
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
+import { SpaceContext } from "@/lib/space-context";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
@@ -156,6 +157,8 @@ export function App() {
   const [renameText, setRenameText] = useState("");
 
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const myId = me?.principal_id ?? "";
+  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
   if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
 
   const hasAdminRole = useMemo(() => {
@@ -998,31 +1001,33 @@ export function App() {
       {/* Main Content Stage */}
       <main className="main-stage">
         {route.view === "space" ? (
-          <SpaceView
-            key={me.principal_id}
-            ref={spaceViewRef}
-            spaceId={route.spaceId}
-            initialArtifactId={route.artifactId}
-            focusMessageId={route.messageId}
-            me={me.principal_id}
-            allSpaces={spaces}
-            modelsCatalog={modelsCatalog}
-            onRefreshSpaces={() => void refreshSpaces(showArchived)}
-            onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
-            onArtifactRouteChange={(aid) =>
-              navigate({ view: "space", spaceId: route.spaceId, artifactId: aid })
-            }
-            onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
-            onLeftSpace={() => {
-              const fallback = spaces.find(
-                (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
-              );
-              if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
-              else navigate({ view: "inbox" });
-            }}
-            onAuthExpired={() => setReauthOverlay(true)}
-            onSpaceMissing={() => void refreshSpaces(showArchived)}
-          />
+          <SpaceContext value={spaceContext}>
+            <SpaceView
+              key={me.principal_id}
+              ref={spaceViewRef}
+              spaceId={route.spaceId}
+              initialArtifactId={route.artifactId}
+              focusMessageId={route.messageId}
+              me={me.principal_id}
+              allSpaces={spaces}
+              modelsCatalog={modelsCatalog}
+              onRefreshSpaces={() => void refreshSpaces(showArchived)}
+              onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+              onArtifactRouteChange={(aid) =>
+                navigate({ view: "space", spaceId: route.spaceId, artifactId: aid })
+              }
+              onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+              onLeftSpace={() => {
+                const fallback = spaces.find(
+                  (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
+                );
+                if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
+                else navigate({ view: "inbox" });
+              }}
+              onAuthExpired={() => setReauthOverlay(true)}
+              onSpaceMissing={() => void refreshSpaces(showArchived)}
+            />
+          </SpaceContext>
         ) : (
           <Suspense
             fallback={

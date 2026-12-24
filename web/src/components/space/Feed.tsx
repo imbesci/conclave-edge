@@ -61,6 +61,7 @@ import {
   time,
   toolCategory,
 } from "@/lib/utils";
+import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
@@ -956,6 +957,8 @@ export function AgentCard({
         </div>
       )}
 
+      <MessageStatusSlots message={message} />
+
       {/* Action bar */}
       <div className="ai-actions">
         <button type="button" className="ai-act-btn" onClick={() => void copyAnswer()}>
@@ -1003,6 +1006,7 @@ export function AgentCard({
             {message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
           </button>
         )}
+        <MessageActionSlots message={message} />
       </div>
     </article>
   );

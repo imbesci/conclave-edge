@@ -32,6 +32,7 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { cn, dateTime, formatBytes } from "@/lib/utils";
+import { ArtifactActionSlots } from "../slots/artifact-slots";
 import { Badge, Button } from "../ui/primitives";
 import { InlineChart } from "./InlineChart";
 import { Markdown } from "./Markdown";
@@ -622,6 +623,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   Lineage
                 </Button>
               )}
+              <ArtifactActionSlots artifact={artifact} />
               <Button
                 size="sm"
                 variant="ghost"
