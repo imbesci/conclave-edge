@@ -116,18 +116,18 @@ export function ModelPickerPopover({
   };
 
   return (
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    <div className="model-picker-group">
       {/* Model Selector Popover */}
       <Popover.Root open={modelOpen} onOpenChange={setModelOpen}>
         <Popover.Trigger asChild>
           <button
             type="button"
             className="model-trigger"
-            title="Choose model for this thread"
+            title={`${effectiveLabel} — choose model for this thread`}
             aria-label="Choose model for this thread"
           >
             <Sparkles size={12} className="text-blue-500 shrink-0" />
-            <span className="truncate" style={{ maxWidth: 185 }}>
+            <span className="truncate model-trigger-lbl">
               {effectiveLabel}
             </span>
             <ChevronDown size={12} className="opacity-65 shrink-0" />
