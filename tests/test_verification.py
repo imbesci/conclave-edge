@@ -11,6 +11,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import uuid
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -439,6 +440,59 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
     assert acc.status_code == 200 and acc.json()["state"] == "passed"
     approved = client.post(f"/api/approvals/{apr_id}", headers=_h("ana"), json={"allow": True})
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
+
+
+def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
+    """Non-member compliance_admin (Elena) has no automatic view into Ana's personal send-check claims or sources."""
+    from session_svc.approval_engine import _args_digest
+    from session_svc.config_common import canonical_tool_args
+
+    core, session = stack["core"], stack["session"]
+    tag = uuid.uuid4().hex[:6]
+    ps = core.post(
+        f"{session}/v1/spaces",
+        json={"kind": "personal", "name": f"Ana Personal {tag}", "created_by": "ana"},
+    ).json()["space_id"]
+    tid = core.post(
+        f"{session}/v1/tasks",
+        json={"space_id": ps, "requested_by": "ana", "agent_role": "lead"},
+    ).json()["task_id"]
+    secret_claim = f"EDGE_PERSONAL_EMAIL_CLAIM_{tag}"
+    secret_quote = f"EDGE_PERSONAL_SOURCE_QUOTE_{tag}"
+    email_args = {"to": ["ben"], "subject": "Private", "body": secret_claim}
+    digest = _args_digest(canonical_tool_args("actions.email_send", email_args))
+
+    import psycopg
+
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
+        apr_id = f"apr_e_{tag}"
+        chk_id = f"chk_e_{tag}"
+        conn.execute(
+            """insert into approval
+                 (approval_id, task_id, approver, tool, args_digest, summary, status, stages, current_stage)
+               values (%s, %s, 'ana', 'actions.email_send', %s, %s, 'pending', %s, 0)""",
+            (apr_id, tid, digest, json.dumps({"args": email_args}), json.dumps([{"stage": 1, "role": "requester", "status": "pending"}])),
+        )
+        conn.execute(
+            """insert into content_check
+                 (check_id, subject_kind, subject_id, space_id, epoch, label_ids, content_sha256, required, status, claims_total, claims_passed, current)
+               values (%s, 'approval', %s, %s, 1, '{}', %s, true, 'done', 1, 0, true)""",
+            (chk_id, apr_id, ps, digest),
+        )
+        conn.execute(
+            """insert into content_claim
+                 (check_id, n, start_at, end_at, kind, text, context, verdict, method, evidence, calculations, note)
+               values (%s, 1, 0, 10, 'figure', %s, '', 'unsupported', 'rule', %s, '[]', 'note')""",
+            (chk_id, secret_claim, json.dumps([{"server": "room_files", "object_ref": "doc1", "quote": secret_quote}])),
+        )
+
+    # Elena (compliance_admin, not in Ana's personal space and not deciding this stage) gets 404.
+    r_elena = client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("elena"))
+    assert r_elena.status_code == 404 and secret_claim not in r_elena.text and secret_quote not in r_elena.text
+
+    # Ana (requester) can still inspect her own send-check.
+    r_ana = client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("ana"))
+    assert r_ana.status_code == 200 and secret_claim in r_ana.text
 
 
 # ---------------------------------------------------------------- Headless Chrome UI test
