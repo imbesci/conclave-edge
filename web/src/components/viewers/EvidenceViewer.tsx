@@ -17,11 +17,18 @@ const LineageModal = lazy(() => import("./LineageModal").then((m) => ({ default:
 
 const CLOSE_EVIDENCE_EVENT = "conclave:close-evidence";
 
-/** Close any open EvidenceProvider source panel (called when opening another drawer, dialog, or item). */
-export function closeEvidencePanel() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(CLOSE_EVIDENCE_EVENT));
-  }
+/**
+ * Close any open EvidenceProvider source panel.
+ * Unless `force` is true (e.g. caller already confirmed discard), asks before discarding unsaved edits
+ * and returns false if the person chose to stay.
+ */
+export function closeEvidencePanel(opts?: { force?: boolean }): boolean {
+  if (typeof window === "undefined") return true;
+  const ev = new CustomEvent<{ force?: boolean }>(CLOSE_EVIDENCE_EVENT, {
+    cancelable: true,
+    detail: opts,
+  });
+  return window.dispatchEvent(ev);
 }
 
 /** Where the reader is when they open a source: the room decides access, the message or run narrows the search. */
@@ -81,10 +88,12 @@ export function evidenceLabel(e: EvidenceRef): string {
 export function EvidenceProvider({
   me = "",
   routeKey = "",
+  escapeDisabled = false,
   children,
 }: {
   me?: string;
   routeKey?: string;
+  escapeDisabled?: boolean;
   children: ReactNode;
 }) {
   const seqRef = useRef(0);
@@ -124,19 +133,23 @@ export function EvidenceProvider({
   }, [routeKey, closeImmediate]);
 
   useEffect(() => {
-    const onPop = () => closeImmediate();
-    const onCloseEvent = () => closeImmediate();
-    window.addEventListener("popstate", onPop);
+    const onCloseEvent = (ev: Event) => {
+      const force = Boolean((ev as CustomEvent<{ force?: boolean }>).detail?.force);
+      if (!force && artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) {
+        ev.preventDefault();
+        return;
+      }
+      closeImmediate();
+    };
     window.addEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
     return () => {
-      window.removeEventListener("popstate", onPop);
       window.removeEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
     };
   }, [closeImmediate]);
 
   useEffect(() => {
-    if (!opened) return;
-    // Capture phase: Escape closes this panel (unless a modal above it such as DiffDrawer is open).
+    if (!opened || escapeDisabled) return;
+    // Capture phase: Escape closes this panel (unless a modal above it such as DiffDrawer or ⌘K is open).
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (diffReq || lineageReq) return;
@@ -147,7 +160,7 @@ export function EvidenceProvider({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [opened, diffReq, lineageReq, close]);
+  }, [opened, escapeDisabled, diffReq, lineageReq, close]);
 
   const file = opened ? fileOf(opened.evidence) : null;
   const [shown, setShown] = useState<string | null>(null);

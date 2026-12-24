@@ -79,6 +79,7 @@ import {
 import { SpaceInviteModal } from "./SpaceInviteModal";
 import { SpaceShareDrawer } from "./SpaceShareDrawer";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
+import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
 
 export type SpaceViewHandle = {
   confirmDiscardIfDirty: () => boolean;
@@ -114,6 +115,7 @@ type SpaceViewProps = {
     artifactId: string | undefined,
     page?: number | null,
     highlight?: string | null,
+    opts?: { confirmed?: boolean },
   ) => void;
   onClearFocusMessage?: () => void;
   onOpenTask: (taskId: string) => void;
@@ -1729,26 +1731,40 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       page?: number | null,
       highlight?: string | null,
       ord?: number | null,
+      opts?: { confirmed?: boolean },
     ) => {
-      if (activeArtifact && activeArtifact.id !== id && !confirmDiscardIfDirty()) return;
-      closeEvidencePanel();
+      const nextPage = page ?? null;
+      const nextHighlight = highlight ?? null;
+      const nextOrd = ord ?? null;
+      const sameTarget =
+        Boolean(activeArtifact) &&
+        activeArtifact!.id === id &&
+        (activeArtifact!.page ?? null) === nextPage &&
+        (activeArtifact!.highlight ?? null) === nextHighlight &&
+        (activeArtifact!.ord ?? null) === nextOrd;
+      if (sameTarget) {
+        if (!opts?.confirmed && !closeEvidencePanel()) return;
+        return;
+      }
+      if (!opts?.confirmed && !confirmDiscardUnsaved()) return;
+      closeEvidencePanel({ force: true });
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
       setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
-      setActiveArtifact({ id, page: page ?? null, ord: ord ?? null, highlight: highlight ?? null });
-      onArtifactRouteChange?.(id, page ?? null, highlight ?? null);
+      setActiveArtifact({ id, page: nextPage, ord: nextOrd, highlight: nextHighlight });
+      onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
     };
 
     const closeArtifact = () => {
       setActiveArtifact(null);
-      onArtifactRouteChange?.(undefined);
+      onArtifactRouteChange?.(undefined, undefined, undefined, { confirmed: true });
     };
 
     const openCitation = (target: CitationTarget) => {
-      if (activeArtifact && !confirmDiscardIfDirty()) return;
-      closeEvidencePanel();
+      if (!confirmDiscardUnsaved()) return;
+      closeEvidencePanel({ force: true });
       if (activeArtifact || initialArtifactId) closeArtifact();
       setShareMessage(null);
       setThreadRoot(null);
@@ -1758,8 +1774,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     };
 
     const openShare = (m: Message) => {
-      if (activeArtifact && !confirmDiscardIfDirty()) return;
-      closeEvidencePanel();
+      if (!confirmDiscardUnsaved()) return;
+      closeEvidencePanel({ force: true });
       if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setThreadRoot(null);
@@ -1769,8 +1785,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     };
 
     const openThread = (m: Message) => {
-      if (activeArtifact && !confirmDiscardIfDirty()) return;
-      closeEvidencePanel();
+      if (!confirmDiscardUnsaved()) return;
+      closeEvidencePanel({ force: true });
       if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setShareMessage(null);
@@ -2360,7 +2376,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 liveThreadRoot,
             )}
             onClose={closeArtifact}
-            onSelectArtifact={(id) => openArtifact(id)}
+            onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true })}
             onCompareVersions={({ leftId, rightId }) =>
               setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
             }
