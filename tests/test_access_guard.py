@@ -1,0 +1,134 @@
+"""Structural guard ensuring every edge-api route authenticates and room routes enforce access checks."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import pathlib
+from typing import Any
+
+from fastapi.routing import APIRoute, APIWebSocketRoute
+from starlette.routing import WebSocketRoute
+
+EDGE_API_DIR = pathlib.Path(__file__).resolve().parents[1] / "services" / "edge-api" / "src" / "edge_api"
+
+# Routes intentionally accessible without current_user / ws_user
+PUBLIC_ROUTES = frozenset(
+    {
+        ("GET", "/healthz"),
+        ("GET", "/api/auth/config"),
+        ("POST", "/api/bridges/{provider}/webhook"),
+        ("GET", "/api/notifications/unsubscribe"),
+        ("POST", "/api/notifications/unsubscribe"),
+        ("GET", "/{path:path}"),
+    }
+)
+
+# /api/spaces/{space_id} routes that legitimately delegate membership/role enforcement to core directly
+SPACE_ROUTE_CORE_DELEGATED = frozenset(
+    {
+        ("POST", "/api/spaces/{space_id}/join"),  # validates admission in core /v1/spaces/{id}/members
+        ("PATCH", "/api/spaces/{space_id}/admission"),  # validates division/compliance admin in core
+        ("POST", "/api/spaces/{space_id}/admission/preview"),  # validates division/compliance admin in core
+    }
+)
+
+EDGE_ACCESS_HELPERS = frozenset(
+    {
+        "_space_for",
+        "_task_for",
+        "_require_active_user",
+        "_require_any_admin",
+        "_require_compliance_user",
+        "_require_platform_or_compliance_user",
+        "_launch_room_run",
+        "_load_authorized_artifact_bytes",
+    }
+)
+
+
+def _collect_routes(obj: Any, prefix: str = "") -> list[tuple[str, Any]]:
+    out: list[tuple[str, Any]] = []
+    for r in getattr(obj, "routes", []):
+        if isinstance(r, (APIRoute, APIWebSocketRoute, WebSocketRoute)):
+            out.append((prefix + r.path, r))
+        elif hasattr(r, "original_router"):
+            sub_prefix = prefix + getattr(getattr(r, "include_context", None), "prefix", "")
+            out.extend(_collect_routes(r.original_router, sub_prefix))
+    return out
+
+
+def _build_edge_calls() -> dict[tuple[str, str], set[str]]:
+    func_calls: dict[tuple[str, str], set[str]] = {}
+    for py in sorted(EDGE_API_DIR.rglob("*.py")):
+        tree = ast.parse(py.read_text(), filename=str(py))
+        rel = py.relative_to(EDGE_API_DIR).with_suffix("").as_posix().replace("/", ".")
+
+        class _Visitor(ast.NodeVisitor):
+            def __init__(self, rel_mod: str) -> None:
+                self._rel = rel_mod
+
+            def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+                calls = func_calls.setdefault((self._rel, node.name), set())
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Call):
+                        f = sub.func
+                        if isinstance(f, ast.Name):
+                            calls.add(f.id)
+                        elif isinstance(f, ast.Attribute):
+                            calls.add(f.attr)
+                self.generic_visit(node)
+
+            visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]
+
+        _Visitor(rel).visit(tree)
+    return func_calls
+
+
+def test_every_edge_route_authenticates_and_checks_space_access(client):
+    from edge_api.app import app
+
+    func_calls = _build_edge_calls()
+    routes = _collect_routes(app)
+    assert len(routes) > 150, f"Expected full edge-api route table, found only {len(routes)}"
+
+    unauthenticated: list[str] = []
+    unchecked_space_routes: list[str] = []
+    unverified_api_routes: list[str] = []
+
+    for full_path, route in sorted(routes, key=lambda x: (x[0], sorted(getattr(x[1], "methods", ["WS"])))):
+        ep = route.endpoint
+        mod = ep.__module__.replace("edge_api.", "")
+        fn = ep.__name__
+        methods = sorted(getattr(route, "methods", ["WS"]))
+        sig = inspect.signature(ep)
+        dep_names = [
+            getattr(p.default.dependency, "__name__", "")
+            for p in sig.parameters.values()
+            if hasattr(p.default, "dependency") and p.default.dependency is not None
+        ]
+        calls = func_calls.get((mod, fn), set())
+        has_auth = ("current_user" in dep_names) or ("ws_user" in calls) or ("_current_user" in calls)
+
+        for method in methods:
+            if (method, full_path) in PUBLIC_ROUTES:
+                continue
+            if not has_auth:
+                unauthenticated.append(f"{method} {full_path} ({mod}.{fn})")
+                continue
+
+            if full_path.startswith("/api/spaces/{space_id}"):
+                if (method, full_path) not in SPACE_ROUTE_CORE_DELEGATED and not (calls & {"_space_for", "_launch_room_run"}):
+                    unchecked_space_routes.append(f"{method} {full_path} ({mod}.{fn})")
+            elif full_path.startswith("/api/") and not (calls & (EDGE_ACCESS_HELPERS | {"core", "core_stream"})):
+                # Every non-space /api route must either call core (passing viewer/actor) or call a shared edge access helper
+                unverified_api_routes.append(f"{method} {full_path} ({mod}.{fn})")
+
+    assert not unauthenticated, "Unauthenticated edge routes:\n- " + "\n- ".join(unauthenticated)
+    assert not unchecked_space_routes, (
+        "Edge /api/spaces/{space_id} routes skipping _space_for:\n- " + "\n- ".join(unchecked_space_routes)
+    )
+    assert not unverified_api_routes, (
+        "Edge /api routes skipping core viewer forwarding and shared access helpers:\n- "
+        + "\n- ".join(unverified_api_routes)
+    )

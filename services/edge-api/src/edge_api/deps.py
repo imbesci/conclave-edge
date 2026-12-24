@@ -169,17 +169,13 @@ async def _launch_room_run(
 
 
 async def _require_compliance_user(user: str) -> None:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     if not p.get("is_compliance"):
         raise HTTPException(403, "compliance officer authority required")
 
 
 async def _require_any_admin(user: str) -> dict:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     roles = p.get("roles", [])
     if not roles and not p.get("is_compliance"):
         raise HTTPException(403, "admin role required")
@@ -187,9 +183,7 @@ async def _require_any_admin(user: str) -> dict:
 
 
 async def _require_platform_or_compliance_user(user: str) -> dict:
-    p = await svc.core("GET", f"/v1/principals/{user}")
-    if not p.get("active", True):
-        raise HTTPException(403, "account is inactive")
+    p = await _require_active_user(user)
     role_names = {r["role"] for r in p.get("roles", [])}
     if not (p.get("is_compliance") or "platform_admin" in role_names or "compliance_admin" in role_names):
         raise HTTPException(403, "platform_admin or compliance_admin role required")
