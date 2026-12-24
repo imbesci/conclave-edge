@@ -30,19 +30,28 @@ def as_(who: str) -> dict[str, str]:
     return {"X-Conclave-User": who}
 
 
-def _drain_core_events() -> None:
+def _run_job_until_drained(name: str) -> None:
     from session_svc.app import db
     from session_svc.jobs import run_job
 
-    run_job(db, "notification-events")
+    for _ in range(25):
+        res = run_job(db, name)
+        if res is None:
+            time.sleep(0.05)
+            continue
+        if not res:
+            return
+
+
+def _drain_core_events() -> None:
+    _run_job_until_drained("notification-events")
 
 
 def _fanout_core() -> None:
     from session_svc.app import db
-    from session_svc.jobs import run_job
 
-    run_job(db, "notification-events")
-    run_job(db, "notification-fanout")
+    _run_job_until_drained("notification-events")
+    _run_job_until_drained("notification-fanout")
     with db.tx() as conn:
         conn.execute("update notification_delivery set next_attempt_at = now() where status = 'queued'")
 
