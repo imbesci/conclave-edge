@@ -50,6 +50,7 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
         artifact_ids=body.artifact_ids,
         model_id=body.model_id,
         thinking_level=body.thinking_level,
+        check_answer=body.check_answer,
     )
 
 

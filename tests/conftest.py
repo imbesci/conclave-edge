@@ -100,6 +100,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
                 "requested_by": body["requested_by"],
                 "agent_role": body["role"],
                 **({"source_artifact_ids": body["source_artifact_ids"]} if body.get("source_artifact_ids") else {}),
+                **({"check_answer": True} if body.get("check_answer") else {}),
             },
         )
         if r.status_code >= 400:
