@@ -33,11 +33,14 @@ import {
   type Values,
 } from "@/lib/scenario-engine";
 import {
+  parseScenarioVersionConflict,
   scenariosApi,
+  type SaveScenarioVersionPayload,
   type ScenarioCaseDoc,
   type ScenarioDetail,
   type ScenarioInputDoc,
   type ScenarioSummary,
+  type ScenarioVersionConflict,
 } from "@/lib/scenarios";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
@@ -526,6 +529,16 @@ export function ScenarioView({
   const [saveNote, setSaveNote] = useState("");
   const [postToRoom, setPostToRoom] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [openingConflictVersion, setOpeningConflictVersion] = useState(false);
+  const [versionConflict, setVersionConflict] = useState<{
+    conflict: ScenarioVersionConflict;
+    pending: {
+      scenarioId: string;
+      payload: SaveScenarioVersionPayload;
+      kind: "case" | "base" | "delete_case";
+      caseName?: string;
+    };
+  } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -564,8 +577,8 @@ export function ScenarioView({
   }, [scenarioId, loadScenario]);
 
   useEffect(() => {
-    if (saveModalMode !== "closed" || templateModalOpen) closeEvidencePanel();
-  }, [saveModalMode, templateModalOpen]);
+    if (saveModalMode !== "closed" || templateModalOpen || versionConflict) closeEvidencePanel();
+  }, [saveModalMode, templateModalOpen, versionConflict]);
 
   const engine = useMemo(() => {
     if (!detail) return null;
@@ -630,10 +643,84 @@ export function ScenarioView({
   };
 
   const openSaveModal = (mode: "case" | "base") => {
+    setVersionConflict(null);
     setSaveModalMode(mode);
     setCaseName(mode === "case" && activeCaseName !== "Base case" ? activeCaseName : "");
     setSaveNote("");
     setPostToRoom(false);
+  };
+
+  const executeSave = async (
+    pending: {
+      scenarioId: string;
+      payload: SaveScenarioVersionPayload;
+      kind: "case" | "base" | "delete_case";
+      caseName?: string;
+    },
+    overwriteNewer = false,
+  ) => {
+    setSaving(true);
+    try {
+      const created = await scenariosApi.saveVersion(pending.scenarioId, {
+        ...pending.payload,
+        ...(overwriteNewer ? { overwrite_newer: true } : {}),
+      });
+      setVersionConflict(null);
+      setSaveModalMode("closed");
+      setDetail(created);
+      if (pending.kind === "case") {
+        toast.success(`Saved "${pending.caseName}" as v${created.version}`);
+        setActiveCaseName(pending.caseName || "Base case");
+      } else if (pending.kind === "base") {
+        toast.success(`Saved starting assumptions as v${created.version}`);
+        setActiveCaseName("Base case");
+      } else {
+        toast.success(`Removed "${pending.caseName}" (v${created.version})`);
+        if (pending.caseName && activeCaseName.toLowerCase() === pending.caseName.toLowerCase()) {
+          resetToBase();
+        }
+      }
+      navigate({ view: "scenario", scenarioId: created.scenario_id }, true);
+    } catch (err) {
+      const conflict = parseScenarioVersionConflict(err);
+      if (conflict) {
+        setVersionConflict({ conflict, pending });
+        return;
+      }
+      const fallback =
+        pending.kind === "case"
+          ? "Could not save case."
+          : pending.kind === "base"
+            ? "Could not save new version."
+            : "Could not remove case.";
+      toast.error((err as Error).message || fallback);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleOpenConflictVersion = async () => {
+    if (!detail || !versionConflict || openingConflictVersion) return;
+    setOpeningConflictVersion(true);
+    try {
+      let targetId = versionConflict.conflict.scenario_id;
+      if (!targetId) {
+        const fresh = await scenariosApi.get(detail.scenario_id);
+        const match = fresh.versions.find((v) => v.version === versionConflict.conflict.version);
+        targetId = match?.scenario_id || fresh.latest_scenario_id;
+      }
+      setVersionConflict(null);
+      setSaveModalMode("closed");
+      if (targetId && targetId !== detail.scenario_id) {
+        navigate({ view: "scenario", scenarioId: targetId });
+      } else if (targetId) {
+        void loadScenario(targetId);
+      }
+    } catch (err) {
+      toast.error((err as Error).message || "Could not open newer version.");
+    } finally {
+      setOpeningConflictVersion(false);
+    }
   };
 
   const handleSaveVersion = async () => {
@@ -662,44 +749,31 @@ export function ScenarioView({
       if (idx >= 0) existing[idx] = nextCase;
       else existing.push(nextCase);
 
-      setSaving(true);
-      try {
-        const created = await scenariosApi.saveVersion(detail.scenario_id, {
+      await executeSave({
+        scenarioId: detail.scenario_id,
+        kind: "case",
+        caseName: trimmed,
+        payload: {
           cases: existing,
           note: saveNote.trim() || `Saved case "${trimmed}"`,
           post_message: postToRoom,
-        });
-        toast.success(`Saved "${trimmed}" as v${created.version}`);
-        setSaveModalMode("closed");
-        setDetail(created);
-        setActiveCaseName(trimmed);
-        navigate({ view: "scenario", scenarioId: created.scenario_id }, true);
-      } catch (err) {
-        toast.error((err as Error).message || "Could not save case.");
-      } finally {
-        setSaving(false);
-      }
+          base_version: detail.version,
+        },
+      });
       return;
     }
 
     // Save current slider values as the new starting (base) values
-    setSaving(true);
-    try {
-      const created = await scenariosApi.saveVersion(detail.scenario_id, {
+    await executeSave({
+      scenarioId: detail.scenario_id,
+      kind: "base",
+      payload: {
         defaults: values,
         note: saveNote.trim() || "Updated starting assumptions",
         post_message: postToRoom,
-      });
-      toast.success(`Saved starting assumptions as v${created.version}`);
-      setSaveModalMode("closed");
-      setDetail(created);
-      setActiveCaseName("Base case");
-      navigate({ view: "scenario", scenarioId: created.scenario_id }, true);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not save new version.");
-    } finally {
-      setSaving(false);
-    }
+        base_version: detail.version,
+      },
+    });
   };
 
   const handleDeleteCase = async (nameToDelete: string) => {
@@ -710,23 +784,16 @@ export function ScenarioView({
     const remaining = (detail.document.cases ?? []).filter(
       (c) => c.name.toLowerCase() !== nameToDelete.toLowerCase(),
     );
-    setSaving(true);
-    try {
-      const created = await scenariosApi.saveVersion(detail.scenario_id, {
+    await executeSave({
+      scenarioId: detail.scenario_id,
+      kind: "delete_case",
+      caseName: nameToDelete,
+      payload: {
         cases: remaining,
         note: `Removed case "${nameToDelete}"`,
-      });
-      toast.success(`Removed "${nameToDelete}" (v${created.version})`);
-      setDetail(created);
-      if (activeCaseName.toLowerCase() === nameToDelete.toLowerCase()) {
-        resetToBase();
-      }
-      navigate({ view: "scenario", scenarioId: created.scenario_id }, true);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not remove case.");
-    } finally {
-      setSaving(false);
-    }
+        base_version: detail.version,
+      },
+    });
   };
 
   const handleCopyLink = async () => {
@@ -1512,7 +1579,7 @@ export function ScenarioView({
       </div>
 
       {/* Save Case / Save Base Version Modal */}
-      {saveModalMode !== "closed" && (
+      {saveModalMode !== "closed" && !versionConflict && (
         <div
           className="overlay"
           role="dialog"
@@ -1534,6 +1601,11 @@ export function ScenarioView({
                 ? "Creates a new version of this calculator with your current slider positions saved as a named case everyone in the room can compare."
                 : "Creates a new version of this calculator using your current slider values as the default base case."}
             </p>
+            {isOlderVersion && (
+              <div className="sc-banner warn" role="status" style={{ marginTop: 10 }}>
+                <span>You are saving from an earlier version (v{detail.version}).</span>
+              </div>
+            )}
             <div className="sc-modal-fields">
               {saveModalMode === "case" && (
                 <div className="sc-field">
@@ -1573,7 +1645,75 @@ export function ScenarioView({
               </Button>
               <Button variant="accent" disabled={saving} onClick={() => void handleSaveVersion()}>
                 <Calculator size={13} />
-                {saving ? "Saving…" : `Save v${detail.version + 1}`}
+                {saving
+                  ? "Saving…"
+                  : isOlderVersion
+                    ? `Save from v${detail.version}`
+                    : `Save v${detail.version + 1}`}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Newer Version Conflict Dialog (A17) */}
+      {versionConflict && (
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Newer calculator version exists"
+          data-testid="scenario-version-conflict-dialog"
+          onClick={() => setVersionConflict(null)}
+        >
+          <div className="dialog" style={{ width: "min(460px, calc(100vw - 24px))" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <strong style={{ fontSize: 15, display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <AlertTriangle size={16} style={{ color: "var(--warn-ink, var(--alert-ink))" }} />
+                Newer version saved
+              </strong>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Close"
+                onClick={() => setVersionConflict(null)}
+              >
+                <X size={15} />
+              </Button>
+            </div>
+            <p style={{ marginTop: 10, fontSize: 13.5, lineHeight: 1.5, color: "var(--text)" }}>
+              {versionConflict.conflict.message}
+            </p>
+            {versionConflict.conflict.saved_at && (
+              <p className="lbl" style={{ marginTop: 4 }}>
+                Saved {dateTime(versionConflict.conflict.saved_at)}
+              </p>
+            )}
+            <p className="lbl" style={{ marginTop: 8, lineHeight: 1.45 }}>
+              Your adjustments are still on screen. You can open version {versionConflict.conflict.version} to review it, or save your version on top as version {versionConflict.conflict.version + 1}.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+              <Button
+                variant="ghost"
+                disabled={saving || openingConflictVersion}
+                onClick={() => setVersionConflict(null)}
+              >
+                Keep editing
+              </Button>
+              <Button
+                variant="outline"
+                disabled={saving || openingConflictVersion}
+                onClick={() => void handleOpenConflictVersion()}
+              >
+                {openingConflictVersion ? "Opening…" : `Open version ${versionConflict.conflict.version}`}
+              </Button>
+              <Button
+                variant="accent"
+                disabled={saving || openingConflictVersion}
+                onClick={() => void executeSave(versionConflict.pending, true)}
+              >
+                <Calculator size={13} />
+                {saving ? "Saving…" : `Save mine as version ${versionConflict.conflict.version + 1}`}
               </Button>
             </div>
           </div>

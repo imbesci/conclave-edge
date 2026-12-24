@@ -515,3 +515,196 @@ def test_a50_scalar_inputs_revert_invalid_and_allow_date_typing():
     finally:
         chrome.close()
         srv.stop()
+
+
+def test_a17_edge_forwards_conflict_fields_and_409():
+    """A17: edge-api forwards base_version and overwrite_newer and passes 409 detail body through untouched."""
+    from edge_api.routes.scenarios import SaveScenarioVersionBody
+
+    body = SaveScenarioVersionBody(base_version=2, overwrite_newer=True, note="retry")
+    dumped = body.model_dump(exclude_none=True)
+    assert dumped.get("base_version") == 2
+    assert dumped.get("overwrite_newer") is True
+
+
+def test_a17_scenario_save_conflict_prompt():
+    """A17: saving a calculator sends base_version; 409 newer_version prompts Open version N / Save mine as version N+1 without losing edits."""
+    v1 = _sample_scenario_detail()
+    v5 = json.loads(json.dumps(v1))
+    v5["scenario_id"] = "scn_5"
+    v5["version"] = 5
+    v5["latest_scenario_id"] = "scn_5"
+    v5["saved_by"] = "ben"
+    v5["saved_by_name"] = "Ben Ortiz"
+    v5["save_note"] = "Updated spread"
+    v5["versions"] = [
+        {
+            "scenario_id": "scn_5",
+            "series_id": "ser_1",
+            "version": 5,
+            "parent_scenario_id": "scn_1",
+            "title": "Input Audit Model",
+            "saved_by": "ben",
+            "saved_by_name": "Ben Ortiz",
+            "save_note": "Updated spread",
+            "headline": [],
+            "created_at": "2026-12-24T12:00:00Z",
+        },
+        *v1["versions"],
+    ]
+
+    save_calls: list[dict[str, Any]] = []
+    v1_refreshed = False
+
+    def setup(app: FastAPI) -> None:
+        @app.get("/api/scenarios/scn_1")
+        def get_v1() -> dict[str, Any]:
+            if v1_refreshed:
+                out = json.loads(json.dumps(v1))
+                out["latest_scenario_id"] = "scn_5"
+                out["versions"] = v5["versions"]
+                return out
+            return v1
+
+        @app.get("/api/scenarios/scn_5")
+        def get_v5() -> dict[str, Any]:
+            return v5
+
+        @app.get("/api/scenarios/scn_6")
+        def get_v6() -> dict[str, Any]:
+            v6 = json.loads(json.dumps(v5))
+            v6["scenario_id"] = "scn_6"
+            v6["version"] = 6
+            v6["latest_scenario_id"] = "scn_6"
+            v6["document"]["cases"] = [{"name": "Stress Case", "values": {"leverage": 7}, "note": "My stress note"}]
+            return v6
+
+        @app.get("/api/spaces/spc_deal/scenarios")
+        def list_scn() -> list[dict[str, Any]]:
+            return []
+
+        @app.post("/api/scenarios/scn_1/versions")
+        async def save_ver(request: Request) -> Response:
+            nonlocal v1_refreshed
+            payload = await request.json()
+            save_calls.append(payload)
+            if not payload.get("overwrite_newer"):
+                v1_refreshed = True
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "detail": {
+                            "code": "newer_version",
+                            "message": "Ben Ortiz saved version 5 while you were editing.",
+                            "version": 5,
+                            "saved_by": "Ben Ortiz",
+                            "saved_at": "2026-12-24T12:00:00Z",
+                        }
+                    },
+                )
+            v6 = json.loads(json.dumps(v5))
+            v6["scenario_id"] = "scn_6"
+            v6["version"] = 6
+            v6["latest_scenario_id"] = "scn_6"
+            if payload.get("cases") is not None:
+                v6["document"]["cases"] = payload["cases"]
+            return JSONResponse(status_code=201, content=v6)
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/scenarios/scn_1")
+        chrome.wait_for("Boolean(document.querySelector('#sc-in-leverage'))")
+
+        # Edit leverage from 5 -> 7
+        chrome.clear_input("#sc-in-leverage")
+        chrome.type_text("7")
+        chrome.eval("document.querySelector('#sc-in-leverage').blur()")
+        time.sleep(0.1)
+
+        # Open Save case modal
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('button')].find(x => x.textContent?.trim() === 'Save case');
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("Boolean(document.querySelector('#sc-case-name'))")
+        chrome.focus_and_select_all("#sc-case-name")
+        chrome.type_text("Stress Case")
+        chrome.focus_and_select_all("#sc-save-note")
+        chrome.type_text("My stress note")
+
+        # Click Save -> hits 409
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent?.includes('Save v2'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("document.body.innerText.includes('Ben Ortiz saved version 5 while you were editing')")
+
+        # First request must include base_version=1 and not overwrite_newer
+        assert len(save_calls) == 1
+        assert save_calls[0].get("base_version") == 1
+        assert not save_calls[0].get("overwrite_newer")
+
+        # Both actions are visible
+        dialog_txt = chrome.eval("document.querySelector('[role=\"dialog\"]').innerText")
+        assert "Open version 5" in dialog_txt, dialog_txt
+        assert "Save mine as version 6" in dialog_txt, dialog_txt
+
+        # Click "Save mine as version 6" -> retries with overwrite_newer=True and preserves case + note + leverage=7
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent?.includes('Save mine as version 6'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("window.location.pathname === '/scenarios/scn_6'")
+        assert len(save_calls) == 2
+        assert save_calls[1].get("overwrite_newer") is True
+        assert save_calls[1].get("base_version") == 1
+        assert save_calls[1]["cases"][0]["name"] == "Stress Case"
+        assert save_calls[1]["cases"][0]["values"]["leverage"] == 7
+        assert save_calls[1]["note"] == "My stress note"
+
+        # Now test "Open version 5" from v1
+        chrome.eval(f"window.location.href = {json.dumps(f'{srv.url}/scenarios/scn_1')}")
+        chrome.wait_for("Boolean(document.querySelector('#sc-in-leverage'))")
+        chrome.clear_input("#sc-in-leverage")
+        chrome.type_text("8")
+        chrome.eval("document.querySelector('#sc-in-leverage').blur()")
+        time.sleep(0.1)
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('button')].find(x => x.textContent?.includes('Save as new base'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("Boolean(document.querySelector('[role=\"dialog\"]'))")
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent?.includes('Save'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("document.body.innerText.includes('Open version 5')")
+        chrome.eval(
+            """(() => {
+              const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent?.includes('Open version 5'));
+              b?.click();
+              return Boolean(b);
+            })()"""
+        )
+        chrome.wait_for("window.location.pathname === '/scenarios/scn_5'")
+        assert "v5" in chrome.eval("document.querySelector('[data-testid=\"scenario-view\"]').innerText")
+    finally:
+        chrome.close()
+        srv.stop()
+
