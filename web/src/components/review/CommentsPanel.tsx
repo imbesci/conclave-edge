@@ -58,6 +58,9 @@ type CommentsPanelProps = {
   onCompareVersions?: (pair: { leftId: string; rightId: string }) => void;
 };
 
+/** Core takes at most this many comments for one new version. */
+const MAX_APPLY = 25;
+
 const APPLYABLE_MODES = new Set([
   "docx",
   "xlsx",
@@ -439,8 +442,11 @@ export function CommentsPanel({
     }
   };
 
+  const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
+  const applyCount = Math.min(applyIds.length, MAX_APPLY);
+
   const startApply = async () => {
-    const ids = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
+    const ids = applyIds;
     if (ids.length === 0 || applying) return;
     const targetArtifactId = mode === "pdf" ? selectedSourceId : artifact.artifact_id;
     if (!targetArtifactId) return;
@@ -448,7 +454,7 @@ export function CommentsPanel({
     setApplyError(null);
     try {
       await reviewApi.applyComments(spaceId, targetArtifactId, {
-        comment_ids: ids.slice(0, 25),
+        comment_ids: ids.slice(0, MAX_APPLY),
         comments_on: mode === "pdf" ? artifact.artifact_id : undefined,
         instruction: applyInstruction.trim(),
         role: applyRole,
@@ -457,9 +463,13 @@ export function CommentsPanel({
       });
       setApplyOpen(false);
       setApplyInstruction("");
-      setCheckedIds(new Set());
+      setCheckedIds(new Set(checkedIds.size > 0 ? ids.slice(MAX_APPLY) : []));
       onReviewsChanged();
-      toast.success("Applying comments as a new version…");
+      if (ids.length > MAX_APPLY) {
+        toast.warning(`Applying the first ${MAX_APPLY} of ${ids.length} comments. Apply again for the rest.`);
+      } else {
+        toast.success("Applying comments as a new version…");
+      }
       if (mode === "pdf" && targetArtifactId !== artifact.artifact_id) {
         onOpenVersion(targetArtifactId);
       }
@@ -735,10 +745,15 @@ export function CommentsPanel({
       {applyOpen && openComments.length > 0 && (
         <div className="review-apply-box" data-testid="apply-comments-box">
           <div style={{ fontSize: 12.5, fontWeight: 600 }}>
-            Apply {checkedIds.size > 0 ? checkedIds.size : openComments.length} open comment
-            {(checkedIds.size > 0 ? checkedIds.size : openComments.length) === 1 ? "" : "s"}
+            Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount} open comment
+            {applyIds.length === 1 ? "" : "s"}
             {mode === "docx" ? " as Word tracked changes" : " as a new version"}
           </div>
+          {applyIds.length > MAX_APPLY && (
+            <div className="safe-note" style={{ fontSize: 12 }}>
+              Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY} stay open. Apply again for them.
+            </div>
+          )}
           {canApplyToSource && (
             <label className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
               Apply to source document:

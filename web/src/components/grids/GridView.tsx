@@ -26,7 +26,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError, live } from "@/lib/api";
+import { api, ApiError, live } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
   gridsApi,
@@ -89,7 +89,17 @@ function compareCells(
   return String(a?.text ?? "").localeCompare(String(b?.text ?? "")) * dir;
 }
 
-export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: string }) {
+export function GridView({
+  gridId,
+  navigate,
+  signInCount = 0,
+  onAuthExpired,
+}: FeatureViewProps & {
+  gridId: string;
+  /** Goes up when the person signs in again on an open page, which is when a closed live connection can open again. */
+  signInCount?: number;
+  onAuthExpired?: () => void;
+}) {
   const openEvidence = useOpenEvidence();
 
   const [grid, setGrid] = useState<GridDetail | null>(null);
@@ -109,6 +119,14 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   const cursorRef = useRef<string | null>(null);
   const keysRef = useRef<{ rowsKey: string; colsKey: string }>({ rowsKey: "", colsKey: "" });
   const refreshingRef = useRef(false);
+  const fullLoadsRef = useRef(0);
+  /** A change was announced while rows were being read. They may predate it, so read once more afterwards. */
+  const missedRef = useRef(false);
+  const refreshRef = useRef<() => void>(() => undefined);
+  const probeTimesRef = useRef<number[]>([]);
+  const signInSeenRef = useRef(signInCount);
+  const onAuthExpiredRef = useRef(onAuthExpired);
+  onAuthExpiredRef.current = onAuthExpired;
 
   // Filters & sort
   const [fileQuery, setFileQuery] = useState("");
@@ -162,7 +180,14 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
     }
   }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
 
+  const catchUp = useCallback(() => {
+    if (!missedRef.current || refreshingRef.current || fullLoadsRef.current > 0) return;
+    missedRef.current = false;
+    refreshRef.current();
+  }, []);
+
   const loadFull = useCallback(async () => {
+    fullLoadsRef.current += 1;
     try {
       const [g, rPage] = await Promise.all([
         gridsApi.getGrid(gridId),
@@ -183,11 +208,18 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
       } else {
         setError((err as Error).message || "Could not load this review grid.");
       }
+    } finally {
+      fullLoadsRef.current -= 1;
+      catchUp();
     }
-  }, [gridId]);
+  }, [gridId, catchUp]);
 
   const refreshChanges = useCallback(async () => {
-    if (refreshingRef.current || !cursorRef.current) return;
+    if (refreshingRef.current || fullLoadsRef.current > 0) {
+      missedRef.current = true;
+      return;
+    }
+    if (!cursorRef.current) return;
     refreshingRef.current = true;
     try {
       const delta = await gridsApi.getRows(gridId, { since: cursorRef.current });
@@ -210,8 +242,10 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
       }
     } finally {
       refreshingRef.current = false;
+      catchUp();
     }
-  }, [gridId, loadFull]);
+  }, [gridId, loadFull, catchUp]);
+  refreshRef.current = () => void refreshChanges();
 
   useEffect(() => {
     setLoading(true);
@@ -227,6 +261,21 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
         setAccessLost(true);
         return;
       }
+      if (u.closedCode === 4401) {
+        // The session ran out. Try again if it is still good (at most twice in 10 seconds), otherwise ask to sign in.
+        const now = Date.now();
+        probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10_000);
+        if (probeTimesRef.current.length >= 2) {
+          onAuthExpiredRef.current?.();
+          return;
+        }
+        probeTimesRef.current.push(now);
+        void api
+          .me()
+          .then(() => handle.reconnect())
+          .catch(() => onAuthExpiredRef.current?.());
+        return;
+      }
       if (u.reconnected) {
         void loadFull();
         return;
@@ -235,8 +284,13 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
         void refreshChanges();
       }
     });
+    // A new connection only tells of what happens from now on.
+    if (signInSeenRef.current !== signInCount) {
+      signInSeenRef.current = signInCount;
+      void loadFull();
+    }
     return () => handle.close();
-  }, [grid?.space_id, accessLost, loadFull, refreshChanges]);
+  }, [grid?.space_id, accessLost, loadFull, refreshChanges, signInCount]);
 
   // Gentle fallback polling while work is open or files are still reading
   const isActive =

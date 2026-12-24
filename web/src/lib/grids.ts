@@ -422,6 +422,9 @@ export const gridsApi = {
       stated?: boolean;
       value?: string | string[];
       reason?: string;
+      /** The answer and the agent's answer the person was looking at, so nothing newer is confirmed in their name. */
+      answer_id?: string;
+      agent_answer_id?: string;
     },
   ) =>
     req<{ rows: GridRow[] }>(
