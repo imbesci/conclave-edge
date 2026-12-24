@@ -622,6 +622,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         hidden_rows: dict[str, set[int]] = {}
         hidden_cols: dict[str, set[int]] = {}
         sheet_bounds: dict[str, tuple[int, int]] = {}
+        row_cols: dict[str, dict[int, list[int]]] = {s: defaultdict(list) for s in sheet_names}
 
         total_cells = 0
         formula_count = 0
@@ -649,33 +650,43 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                         pass
             hidden_cols[sname] = hcols
 
-            max_r = min(ws_f.max_row or 0, MAX_ROWS)
-            max_c = min(ws_f.max_column or 0, MAX_COLS)
+            f_cells_map = getattr(ws_f, "_cells", {})
+            v_cells_map = getattr(ws_v, "_cells", {}) if ws_v is not None else {}
+            coords = sorted(set(f_cells_map) | set(v_cells_map))
+            actual_max_r = 0
+            actual_max_c = 0
             if (ws_f.max_row or 0) > MAX_ROWS or (ws_f.max_column or 0) > MAX_COLS:
                 truncated = True
-            sheet_bounds[sname] = (max_r, max_c)
 
-            for r in range(1, max_r + 1):
-                for c in range(1, max_c + 1):
-                    v_f = ws_f.cell(r, c).value
-                    v_c = ws_v.cell(r, c).value if ws_v is not None else None
-                    if v_f is None and v_c is None:
-                        continue
-                    total_cells += 1
-                    if total_cells > MAX_CELLS:
-                        truncated = True
-                        break
-                    f_str = _extract_formula_str(v_f)
-                    if f_str is not None:
-                        formulas[sname][(r, c)] = f_str
-                        formula_count += 1
-                        if v_c is not None:
-                            cached_vals[sname][(r, c)] = v_c
-                    else:
-                        raw_vals[sname][(r, c)] = v_f
-                        cached_vals[sname][(r, c)] = v_c if v_c is not None else v_f
+            for r, c in coords:
+                if r < 1 or c < 1:
+                    continue
+                if r > MAX_ROWS or c > MAX_COLS:
+                    truncated = True
+                    continue
+                cell_f = f_cells_map.get((r, c))
+                cell_v = v_cells_map.get((r, c))
+                v_f = cell_f.value if cell_f is not None else None
+                v_c = cell_v.value if cell_v is not None else None
+                if v_f is None and v_c is None:
+                    continue
+                total_cells += 1
                 if total_cells > MAX_CELLS:
+                    truncated = True
                     break
+                actual_max_r = max(actual_max_r, r)
+                actual_max_c = max(actual_max_c, c)
+                row_cols[sname][r].append(c)
+                f_str = _extract_formula_str(v_f)
+                if f_str is not None:
+                    formulas[sname][(r, c)] = f_str
+                    formula_count += 1
+                    if v_c is not None:
+                        cached_vals[sname][(r, c)] = v_c
+                else:
+                    raw_vals[sname][(r, c)] = v_f
+                    cached_vals[sname][(r, c)] = v_c if v_c is not None else v_f
+            sheet_bounds[sname] = (actual_max_r, actual_max_c)
             if total_cells > MAX_CELLS:
                 break
 
@@ -772,7 +783,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                 )
 
         # -------------------------------- 4. Pattern breaks & 5. Typed-over numbers
-        def _is_header_row(sname: str, r: int, max_c: int) -> bool:
+        def _is_header_row(sname: str, r: int, _max_c: int = 0) -> bool:
             texts = 0
             years = 0
             nums: list[float] = []
@@ -780,7 +791,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             other_formulas = 0
             cached_years = 0
             has_switch_label = False
-            for cc in range(1, max_c + 1):
+            for cc in row_cols[sname].get(r, ()):
                 f_str = formulas[sname].get((r, cc))
                 if f_str is not None:
                     m_step = _STEP_ONE_FORMULA_RE.match(f_str)
@@ -1035,28 +1046,40 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
 
         for sname in sheet_names:
             max_r, max_c = sheet_bounds[sname]
-            # Vertical runs per column
-            for c in range(1, max_c + 1):
-                run: list[tuple[int, int]] = []
-                for r in range(1, max_r + 1):
-                    if (r, c) in formulas[sname] or _is_number(raw_vals[sname].get((r, c))):
+            by_col: dict[int, list[int]] = defaultdict(list)
+            by_row: dict[int, list[int]] = defaultdict(list)
+            active_cells = set(formulas[sname]) | {rc for rc, v in raw_vals[sname].items() if _is_number(v)}
+            for r, c in active_cells:
+                by_col[c].append(r)
+                by_row[r].append(c)
+            # Vertical runs per column from populated cells only
+            for c, rows in by_col.items():
+                if len(rows) < 4:
+                    continue
+                rows.sort()
+                run: list[tuple[int, int]] = [(rows[0], c)]
+                for r in rows[1:]:
+                    if r == run[-1][0] + 1:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
                             _check_run(sname, run, max_r, max_c, is_horizontal=False)
-                        run = []
+                        run = [(r, c)]
                 if len(run) >= 4:
                     _check_run(sname, run, max_r, max_c, is_horizontal=False)
-            # Horizontal runs per row
-            for r in range(1, max_r + 1):
-                run = []
-                for c in range(1, max_c + 1):
-                    if (r, c) in formulas[sname] or _is_number(raw_vals[sname].get((r, c))):
+            # Horizontal runs per row from populated cells only
+            for r, cols in by_row.items():
+                if len(cols) < 4:
+                    continue
+                cols.sort()
+                run = [(r, cols[0])]
+                for c in cols[1:]:
+                    if c == run[-1][1] + 1:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
                             _check_run(sname, run, max_r, max_c, is_horizontal=True)
-                        run = []
+                        run = [(r, c)]
                 if len(run) >= 4:
                     _check_run(sname, run, max_r, max_c, is_horizontal=True)
 
@@ -1174,15 +1197,19 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                         for rs, r1, c1, r2, c2, raw_ref in arg_refs:
                             # 8b. Hidden rows/columns with non-zero values feeding total
                             if not skip_hidden_rows and func in ("SUM", "SUBTOTAL"):
-                                h_rows = [
-                                    rr
-                                    for rr in range(r1, min(r2, r1 + MAX_RANGE_EXPAND) + 1)
-                                    if rr in hidden_rows[rs]
-                                    and any(
-                                        _cell_nonzero_numeric(rs, rr, cc)
-                                        for cc in range(c1, min(c2, c1 + 50) + 1)
-                                    )
-                                ]
+                                h_rows = (
+                                    [
+                                        rr
+                                        for rr in range(r1, min(r2, r1 + MAX_RANGE_EXPAND) + 1)
+                                        if rr in hidden_rows[rs]
+                                        and any(
+                                            _cell_nonzero_numeric(rs, rr, cc)
+                                            for cc in range(c1, min(c2, c1 + 50) + 1)
+                                        )
+                                    ]
+                                    if hidden_rows[rs]
+                                    else []
+                                )
                                 if h_rows:
                                     shown = ", ".join(str(x) for x in h_rows[:5]) + ("..." if len(h_rows) > 5 else "")
                                     add(
@@ -1192,15 +1219,19 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                         cell_lbl,
                                         f"{cell_lbl} includes hidden row(s) {shown} in its total.",
                                     )
-                                h_cols = [
-                                    cc
-                                    for cc in range(c1, min(c2, c1 + MAX_RANGE_EXPAND) + 1)
-                                    if cc in hidden_cols[rs]
-                                    and any(
-                                        _cell_nonzero_numeric(rs, rr, cc)
-                                        for rr in range(r1, min(r2, r1 + 50) + 1)
-                                    )
-                                ]
+                                h_cols = (
+                                    [
+                                        cc
+                                        for cc in range(c1, min(c2, c1 + MAX_RANGE_EXPAND) + 1)
+                                        if cc in hidden_cols[rs]
+                                        and any(
+                                            _cell_nonzero_numeric(rs, rr, cc)
+                                            for rr in range(r1, min(r2, r1 + 50) + 1)
+                                        )
+                                    ]
+                                    if hidden_cols[rs]
+                                    else []
+                                )
                                 if h_cols:
                                     shown = ", ".join(get_column_letter(x) for x in h_cols[:5]) + (
                                         "..." if len(h_cols) > 5 else ""

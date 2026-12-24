@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import time
+import tracemalloc
 import zipfile
 
 import openpyxl
@@ -587,6 +589,41 @@ def test_a32_ten_planted_mistakes_across_models_are_all_caught():
     assert ("external_link", "H3") in f4
     assert ("circular_reference", "H5") in f4 or ("circular_reference", "H6") in f4
     assert ("stale_cached_value", "G2") in f4
+
+
+# ---------------------------------------------------------------------------
+# A33: Sparse sheets with far-out cells must stay fast and bounded in memory
+# ---------------------------------------------------------------------------
+
+
+def _sparse_workbook(sheet_count: int) -> bytes:
+    wb = openpyxl.Workbook()
+    for idx in range(sheet_count):
+        ws = wb.active if idx == 0 else wb.create_sheet(f"Sparse{idx + 1}")
+        ws.title = f"Sparse{idx + 1}"
+        ws["A1"] = 10
+        ws["A2"] = 20
+        ws["A3"] = "=SUM(A1:A2)"
+        ws.cell(5000, 100, idx + 1)
+    return _wb_bytes(wb)
+
+
+@pytest.mark.parametrize("sheet_count", [12, 30])
+def test_a33_sparse_sheets_stay_fast_and_low_memory(sheet_count: int):
+    data = _sparse_workbook(sheet_count)
+    tracemalloc.start()
+    t0 = time.perf_counter()
+    report = analyze_workbook(data)
+    elapsed = time.perf_counter() - t0
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert report.sheets == sheet_count
+    assert report.formulas == sheet_count
+    assert report.findings == []
+    assert peak < 25 * 1024 * 1024, f"Peak memory too high for {sheet_count} sparse sheets: {peak / 1024 / 1024:.1f} MB"
+    assert elapsed < 2.0, f"Elapsed time too high for {sheet_count} sparse sheets: {elapsed:.2f}s"
+
 
 
 
