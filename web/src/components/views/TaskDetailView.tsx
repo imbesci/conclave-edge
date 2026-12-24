@@ -10,7 +10,7 @@ import {
   Square,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type TaskDetails } from "@/lib/api";
@@ -25,6 +25,8 @@ import { ResetPythonButton } from "../space/ResetPythonButton";
 import { Badge, Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { LineageModal } from "../viewers/LineageModal";
+
+const FINISHED = ["done", "completed", "failed", "cancelled", "canceled"];
 
 type TaskDetailViewProps = {
   taskId: string;
@@ -41,24 +43,52 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
   const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [lineageOpen, setLineageOpen] = useState(false);
 
-  const load = async () => {
+  /** The approvals this person can decide now. The task itself lists all of them. */
+  const [decidable, setDecidable] = useState<Set<string>>(new Set());
+  const seqRef = useRef(0);
+  const busyRef = useRef(false);
+
+  const load = useCallback(async () => {
+    const seq = ++seqRef.current;
+    busyRef.current = true;
     try {
       const d = await api.taskDetails(taskId);
+      if (seqRef.current !== seq) return;
       setDetails(d);
       setError(undefined);
-    } catch (err) {
-      setError((err as Error).message || "Could not load task details.");
-    } finally {
       setLoading(false);
+      if (d.approvals.some((a) => a.status === "pending")) {
+        const mine = await api.approvals().catch(() => []);
+        if (seqRef.current === seq) setDecidable(new Set(mine.map((a) => a.approval_id)));
+      }
+    } catch (err) {
+      if (seqRef.current !== seq) return;
+      setError((err as Error).message || "Could not load task details.");
+      setLoading(false);
+    } finally {
+      if (seqRef.current === seq) busyRef.current = false;
     }
-  };
+  }, [taskId]);
 
   useEffect(() => {
+    setDetails(null);
+    setDecidable(new Set());
+    setError(undefined);
+    setLoading(true);
     void load();
-    const timer = window.setInterval(() => void load(), 3000);
+    return () => {
+      seqRef.current += 1;
+    };
+  }, [load]);
+
+  const finished = details !== null && FINISHED.includes(details.task.status);
+  useEffect(() => {
+    if (finished) return;
+    const timer = window.setInterval(() => {
+      if (!busyRef.current) void load();
+    }, 3000);
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskId]);
+  }, [load, finished]);
 
   const groupedSources = useMemo(
     () => groupCitations(details?.sources ?? [], details?.artifacts ?? []),
@@ -66,9 +96,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
   );
 
   const status = details?.task.status ?? "";
-  const isActive =
-    Boolean(details) &&
-    !["done", "completed", "failed", "cancelled", "canceled"].includes(status);
+  const isActive = Boolean(details) && !finished;
 
   const sendSteer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,6 +291,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                     <ApprovalCard
                       key={a.approval_id}
                       approval={{ ...a, space_id: a.space_id || details.space.space_id }}
+                      canDecide={decidable.has(a.approval_id)}
                       onDecided={() => void load()}
                     />
                   ))}

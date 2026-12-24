@@ -911,6 +911,7 @@ export type SpaceTaskSummary = {
   status: string;
   agent_role?: string;
   requested_by?: string;
+  thread_root_id?: string | null;
   prompt?: string | null;
   usage?: TaskUsage;
   created_at?: string;
@@ -958,8 +959,16 @@ let adminCache: AdminCacheEntry | undefined;
 let modelsCache: { data: ModelsCatalog; fetchedAt: number } | undefined;
 const MODELS_FRESH_MS = 30_000;
 
+const cacheClearers = new Set<() => void>();
+
+/** For a module that keeps its own copy of the person's data: forget it whenever the caches here are cleared. */
+export function onClearClientCaches(clear: () => void): void {
+  cacheClearers.add(clear);
+}
+
 export function clearClientCaches(): void {
   cacheEpoch++;
+  for (const clear of cacheClearers) clear();
   cacheOwner = null;
   spaceCache.clear();
   inflightPrefetch.clear();
