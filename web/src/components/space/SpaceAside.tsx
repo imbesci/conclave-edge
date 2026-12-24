@@ -32,10 +32,11 @@ import {
 } from "@/lib/api";
 import { gridsApi, type RoomFileItem } from "@/lib/grids";
 import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
-import { cn, formatApprovalAction, formatBytes } from "@/lib/utils";
+import { cn, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
+import { ApprovalCard } from "./Feed";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
 
@@ -253,16 +254,6 @@ export function SpaceAside({
     }
   };
 
-  const quickDecide = async (approvalId: string, allow: boolean) => {
-    try {
-      await api.decide(approvalId, allow);
-      toast.success(allow ? "Approved" : "Declined");
-      onApprovalsChanged();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not update approval");
-    }
-  };
-
   return (
     <aside
       className={cn(
@@ -304,27 +295,12 @@ export function SpaceAside({
             </div>
             <div className="aside-list">
               {pendingApprovals.map((a) => (
-                <div key={a.approval_id} className="aside-card">
-                  <div style={{ fontSize: 12.5, fontWeight: 500 }}>
-                    {formatApprovalAction(a.summary?.action, a.tool)}
-                  </div>
-                  <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      onClick={() => void quickDecide(a.approval_id, true)}
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void quickDecide(a.approval_id, false)}
-                    >
-                      Decline
-                    </Button>
-                  </div>
-                </div>
+                <ApprovalCard
+                  key={a.approval_id}
+                  approval={{ ...a, space_id: a.space_id || space.space_id }}
+                  compact
+                  onDecided={() => onApprovalsChanged()}
+                />
               ))}
             </div>
           </section>

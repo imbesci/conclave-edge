@@ -4747,6 +4747,9 @@
   .approval-card {
     border-left: 3px solid var(--warn-ink);
   }
+  .approval-card.is-compact {
+    padding: 9px 10px;
+  }
   .task-card-head,
   .approval-card-head {
     display: flex;

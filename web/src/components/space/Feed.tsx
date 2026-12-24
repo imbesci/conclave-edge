@@ -535,9 +535,11 @@ export function TaskCard({
 /* ---------- Approval Card (multi-stage + preview modal) ---------- */
 export function ApprovalCard({
   approval,
+  compact = false,
   onDecided,
 }: {
   approval: Approval;
+  compact?: boolean;
   onDecided?: (updated: Approval) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -581,7 +583,7 @@ export function ApprovalCard({
   };
 
   return (
-    <div className="approval-card" data-testid="conclave-approval-card">
+    <div className={cn("approval-card", compact && "is-compact")} data-testid="conclave-approval-card">
       <div className="approval-card-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <ShieldCheck size={15} style={{ color: "var(--warn-ink)" }} />
