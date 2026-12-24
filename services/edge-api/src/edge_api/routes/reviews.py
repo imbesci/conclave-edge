@@ -212,12 +212,12 @@ async def list_tracked_changes(
     if art["space_id"] != space_id:
         raise HTTPException(404, "no such artifact")
     if _infer_mode(art) != "docx":
-        return {"changes": []}
+        return {"changes": [], "unsupported": 0}
     try:
-        changes = await asyncio.to_thread(docx_review.list_changes, data)
+        changes, unsupported = await asyncio.to_thread(docx_review.read_changes, data)
     except CannotEdit as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"changes": changes}
+    return {"changes": changes, "unsupported": unsupported}
 
 
 class SettleTrackedIn(BaseModel):
@@ -262,6 +262,8 @@ async def settle_tracked_changes(
         raise HTTPException(400, str(exc)) from exc
 
     if counts["accepted"] == 0 and counts["rejected"] == 0:
+        if body.all is not None and counts["unsupported"]:
+            raise HTTPException(400, "The changes left in this document can only be accepted or rejected in Word.")
         raise HTTPException(400, "No tracked changes were selected.")
 
     note = body.note.strip()
@@ -273,6 +275,10 @@ async def settle_tracked_changes(
             parts.append(f"rejected {counts['rejected']}")
         total = counts["accepted"] + counts["rejected"]
         note = f"{', '.join(parts)} tracked change{'s' if total != 1 else ''}"
+    if counts["unsupported"]:
+        many = counts["unsupported"] != 1
+        left = f"{counts['unsupported']} tracked change{'s' if many else ''} can only be settled in Word"
+        note = f"{note[:400]}. {left}"
 
     store_epoch = (
         min(int(sp["current_epoch"]), int(art.get("epoch", sp["current_epoch"])))

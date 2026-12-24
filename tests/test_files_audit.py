@@ -536,6 +536,34 @@ def test_a32_realistic_clean_models_have_no_alarms(name: str, builder):
     assert report.findings == [], f"{name} produced unexpected findings: {report.findings}"
 
 
+def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_stale(monkeypatch):
+    from edge_api import workbook_check
+    from edge_api.scenario_workbook import _with_values
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Model"
+    ws["B1"], ws["B2"], ws["B3"], ws["B4"] = "=A6000*2", "=SUM(A4999:A5002)", "=Data!A1+1", "=A7000*2"
+    ws["B5"] = "=SUM(Data!A1:A2)"
+    ws["A6000"] = 50
+    for r, v in zip(range(4999, 5003), (10, 20, 30, 40), strict=True):
+        ws.cell(r, 1, v)
+    data = wb.create_sheet("Data")
+    data["A1"], data["A2"] = 41, 1
+    saved = _with_values(_wb_bytes(wb), [{"B1": 100, "B2": 100, "B3": 42, "B4": 7, "B5": 42}, {}])
+
+    def found():
+        report = analyze_workbook(saved)
+        assert report.truncated
+        return {(f["kind"], f["cell"]) for f in report.findings}
+
+    # Only the cell that really is empty counts as empty, and only the figure that really is wrong as stale.
+    assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
+    # The cell limit can stop the reading inside a sheet and leave later sheets out altogether.
+    monkeypatch.setattr(workbook_check, "MAX_CELLS", 6)
+    assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
+
+
 def test_a32_ten_planted_mistakes_across_models_are_all_caught():
     # Plant 10 distinct mistakes in realistic models and assert each is found.
     # 1-2: Three-statement -> typed-over forecast cell + pattern break

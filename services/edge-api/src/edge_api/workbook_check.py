@@ -627,11 +627,21 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         formulas: dict[str, dict[tuple[int, int], str]] = {s: {} for s in sheet_names}
         raw_vals: dict[str, dict[tuple[int, int], Any]] = {s: {} for s in sheet_names}
         cached_vals: dict[str, dict[tuple[int, int], Any]] = {s: {} for s in sheet_names}
-        sheet_hidden: dict[str, bool] = {}
-        hidden_rows: dict[str, set[int]] = {}
-        hidden_cols: dict[str, set[int]] = {}
-        sheet_bounds: dict[str, tuple[int, int]] = {}
+        sheet_hidden: dict[str, bool] = dict.fromkeys(sheet_names, False)
+        hidden_rows: dict[str, set[int]] = {s: set() for s in sheet_names}
+        hidden_cols: dict[str, set[int]] = {s: set() for s in sheet_names}
+        # Where reading stopped at the cell limit: (0, 0) until a sheet is reached, None once it is read to its end.
+        stopped_at: dict[str, tuple[int, int] | None] = dict.fromkeys(sheet_names, (0, 0))
+        sheet_bounds: dict[str, tuple[int, int]] = dict.fromkeys(sheet_names, (0, 0))
         row_cols: dict[str, dict[int, list[int]]] = {s: defaultdict(list) for s in sheet_names}
+
+        def _left_out(sname: str, r: int, c: int) -> bool:
+            """Whether this cell holds something that the limits kept from being read."""
+            stop = stopped_at[sname]
+            if r <= MAX_ROWS and c <= MAX_COLS and (stop is None or (r, c) < stop):
+                return False
+            cell = getattr(wb_f[sname], "_cells", {}).get((r, c))
+            return cell is not None and cell.value is not None
 
         total_cells = 0
         formula_count = 0
@@ -664,6 +674,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             coords = sorted(set(f_cells_map) | set(v_cells_map))
             actual_max_r = 0
             actual_max_c = 0
+            stopped_at[sname] = None
             if (ws_f.max_row or 0) > MAX_ROWS or (ws_f.max_column or 0) > MAX_COLS:
                 truncated = True
 
@@ -682,6 +693,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                 total_cells += 1
                 if total_cells > MAX_CELLS:
                     truncated = True
+                    stopped_at[sname] = (r, c)
                     break
                 actual_max_r = max(actual_max_r, r)
                 actual_max_c = max(actual_max_c, c)
@@ -1387,6 +1399,8 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                     if not parsed:
                         continue
                     _, tc, _, tr = parsed
+                    if _left_out(rs, tr, tc):
+                        continue
                     ref_lbl = _coord(tr, tc) if rs == sname else f"{rs}!{_coord(tr, tc)}"
                     if (tr, tc) in formulas[rs]:
                         val = cached_vals[rs].get((tr, tc))
@@ -1421,6 +1435,8 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         filtered = {s for s in sheet_names if wb_f[s].auto_filter.ref or any(t.autoFilter for t in wb_f[s].tables.values())}
 
         def _get_cell_num(rs: str, rr: int, cc: int) -> float | None:
+            if _left_out(rs, rr, cc):
+                return None
             if (rr, cc) in formulas[rs]:
                 v = cached_vals[rs].get((rr, cc))
                 return float(v) if _is_number(v) else None
@@ -1442,6 +1458,8 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                     if skip_hidden:
                         continue
                 for cc in range(c1, c2 + 1):
+                    if _left_out(rs, rr, cc):
+                        return None
                     if (rr, cc) in formulas[rs]:
                         if subtotal and _SUBTOTAL_RE.search(formulas[rs][(rr, cc)]):
                             continue  # a subtotal leaves out the subtotals inside its range

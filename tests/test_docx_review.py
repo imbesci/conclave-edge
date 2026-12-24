@@ -211,7 +211,7 @@ def test_changes_are_listed_in_their_sentence_and_settled_one_by_one(memo):
     assert (a["kind"], a["before"], a["after"], a["place"]) == ("replace", "4.2xbelow", "4.8xabove", "Paragraph 2")
     assert a["lead"].endswith("Net leverage was ") and b["lead"] == "" and "Ada Lovelace" in a["author"]
     one, counts = dr.settle_changes(data, accept=lambda i: {"c0": True}.get(i))
-    assert counts == {"accepted": 1, "rejected": 0, "left": 1}
+    assert counts == {"accepted": 1, "rejected": 0, "left": 1, "unsupported": 0}
     check_word_rules(one)
     assert _texts(one)[1].startswith("Net leverage was 4.8x at close, above") and len(dr.list_changes(one)) == 1
     final = _all(one, False, remove_comments=True)
@@ -273,6 +273,76 @@ def test_changes_other_people_tracked_in_word():
     for x in (yes, no):
         check_word_rules(x)
         assert dr.list_changes(x) == [] and b"moveFromRange" not in zipfile.ZipFile(io.BytesIO(x)).read("word/document.xml")
+
+
+BY = 'w:author="Cy" w:date="2026-01-01T00:00:00Z"'
+
+
+def _table(*rows: tuple, after: str = "<w:p/>") -> str:
+    """A table from rows of (text, mark in the cell's properties)."""
+    cells = "".join(
+        "<w:tr>" + "".join(f"<w:tc><w:tcPr>{mark}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>" for text, mark in row) + "</w:tr>"
+        for row in rows
+    )
+    return f"<w:tbl><w:tblPr/><w:tblGrid/>{cells}</w:tbl>{after}"
+
+
+def test_a_tracked_table_column_is_one_change_that_can_be_settled():
+    gone, new = f'<w:cellDel w:id="1" {BY}/>', f'<w:cellIns w:id="2" {BY}/>'
+    data = _raw(_table(
+        (("Fee", ""), ("Old", gone), ("New", new)), (("Agency", ""), ("1.25%", gone), ("1.50%", new))
+    ))
+    changes = dr.list_changes(data)
+    assert [(c["kind"], c["place"], c["before"], c["after"]) for c in changes] == [
+        ("delete", "Table 1, column 2", "Old | 1.25%", ""), ("insert", "Table 1, column 3", "", "New | 1.50%"),
+    ]
+    yes, counts = dr.settle_changes(data, accept=lambda _i: True)
+    assert counts == {"accepted": 2, "rejected": 0, "left": 0, "unsupported": 0}
+    assert _texts(yes) == ["Fee", "New", "Agency", "1.50%"]
+    assert _texts(_all(data, False)) == ["Fee", "Old", "Agency", "1.25%"]
+    for x in (yes, _all(data, False)):
+        check_word_rules(x)
+        assert not _xml(x).xpath("//w:cellIns | //w:cellDel", namespaces=NS)
+
+
+def test_a_table_goes_with_its_last_tracked_cell_even_when_its_row_was_deleted_too():
+    gone = f'<w:cellDel w:id="1" {BY}/>'
+    inner = _table((("Inner", gone),), after="").replace("<w:tr>", f'<w:tr><w:trPr><w:del w:id="3" {BY}/></w:trPr>')
+    data = _raw(f"<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>{inner}</w:tc></w:tr></w:tbl><w:p><w:r><w:t>End</w:t></w:r></w:p>")
+    out = _all(data, True)
+    assert _texts(out) == ["End"] and _xml(out).find(".//w:tc/w:p", NS) is not None
+
+
+def test_changes_only_word_can_settle_are_counted():
+    merge = f'<w:cellMerge w:id="1" {BY} w:vMerge="cont"/>'
+    data = _raw(_table((("One", merge),)) + f'<w:p><w:ins w:id="2" {BY}><w:r><w:t>New</w:t></w:r></w:ins></w:p>')
+    changes, only_in_word = dr.read_changes(data)
+    assert len(changes) == 1 and only_in_word == 1
+    assert dr.settle_changes(data, accept=lambda _i: True)[1] == {"accepted": 1, "rejected": 0, "left": 0, "unsupported": 1}
+
+
+def test_rejecting_a_page_setup_change_keeps_the_header_and_footer(memo):
+    change = f'<w:sectPrChange w:id="900" {BY}><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:sectPrChange>'
+    src, out = zipfile.ZipFile(io.BytesIO(memo)), io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for n in src.namelist():
+            part = src.read(n)
+            zf.writestr(n, part.replace(b"</w:sectPr>", change.encode() + b"</w:sectPr>") if n == "word/document.xml" else part)
+    after = _all(out.getvalue(), False)
+    section = _xml(after).find("w:body/w:sectPr", NS)
+    assert [etree.QName(n).localname for n in section] == ["headerReference", "pgSz"]
+    assert docx.Document(io.BytesIO(after)).sections[0].header.paragraphs[0].text == "Confidential"
+
+
+def test_rejecting_formatting_leaves_an_insertion_beside_it_to_decide():
+    data = _raw(
+        f'<w:p><w:pPr><w:rPr><w:ins w:id="1" {BY}/><w:b/><w:rPrChange w:id="2" {BY}><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr></w:pPr>'
+        "<w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>"
+    )
+    kinds = {c["id"]: c["kind"] for c in dr.list_changes(data)}
+    one, _counts = dr.settle_changes(data, accept=lambda i: False if kinds[i] == "format" else None)
+    assert [c["kind"] for c in dr.list_changes(one)] == ["insert"]
+    assert _texts(_all(data, False)) == ["OneTwo"]
 
 
 def test_hostile_and_unsupported_files_are_refused(memo):
@@ -510,7 +580,7 @@ def test_accepting_deleted_final_paragraph_and_partial_settle_leave_no_blanks():
     # Mixed settle: reject the insertion, accept the deletion -> only the first paragraph remains and comments.xml is dropped.
     changes = dr.list_changes(edited)
     mixed, counts = dr.settle_changes(edited, accept=lambda cid: changes[int(cid[1:])]["kind"] == "delete")
-    assert counts == {"accepted": 1, "rejected": 1, "left": 0}
+    assert counts == {"accepted": 1, "rejected": 1, "left": 0, "unsupported": 0}
     assert [p.text for p in docx.Document(io.BytesIO(mixed)).paragraphs] == ["Keep this paragraph."]
     _assert_no_dangling_comments(mixed)
     assert "word/comments.xml" not in zipfile.ZipFile(io.BytesIO(mixed)).namelist()
