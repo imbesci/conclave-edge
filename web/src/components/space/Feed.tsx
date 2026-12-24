@@ -62,6 +62,8 @@ import {
   toolCategory,
 } from "@/lib/utils";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
+import { ScenarioChatCard } from "../scenarios/ScenarioCard";
+import { isScenarioArtifact } from "@/lib/scenarios";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
@@ -830,6 +832,15 @@ export function AgentCard({
     return out;
   }, [artifacts]);
 
+  const scenarioArtifacts = useMemo(
+    () => artifacts.filter((a) => isScenarioArtifact(a)),
+    [artifacts],
+  );
+  const nonScenarioArtifacts = useMemo(
+    () => artifacts.filter((a) => !isScenarioArtifact(a)),
+    [artifacts],
+  );
+
   const inlineImages = useMemo(
     () =>
       artifacts.filter(
@@ -928,10 +939,19 @@ export function AgentCard({
         </div>
       )}
 
+      {/* Inline scenario calculator cards */}
+      {scenarioArtifacts.map((sc) => (
+        <ScenarioChatCard
+          key={sc.artifact_id}
+          artifact={sc}
+          onInspectDetails={onOpenArtifact}
+        />
+      ))}
+
       {/* Produced artifacts */}
-      {artifacts.length > 0 && (
+      {nonScenarioArtifacts.length > 0 && (
         <div className="artifact-chips">
-          {artifacts.map((a) => (
+          {nonScenarioArtifacts.map((a) => (
             <div key={a.artifact_id} className="artifact-chip">
               <button
                 type="button"
@@ -1224,21 +1244,33 @@ export function MessageRow({
           </button>
         )}
         {attachments.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
-            {attachments.map((att, idx) =>
-              att.artifact_id ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
+            {attachments.map((att, idx) => {
+              if (!att.artifact_id) return null;
+              const resolved = files.find((f) => f.artifact_id === att.artifact_id) ?? (att as Artifact);
+              if (isScenarioArtifact(resolved)) {
+                return (
+                  <ScenarioChatCard
+                    key={`${att.artifact_id}-${idx}`}
+                    artifact={resolved}
+                    onInspectDetails={onOpenArtifact}
+                  />
+                );
+              }
+              return (
                 <button
                   key={`${att.artifact_id}-${idx}`}
                   type="button"
                   className="chip"
+                  style={{ alignSelf: "flex-start" }}
                   title={att.title || att.name || "Open attachment"}
                   onClick={() => onOpenArtifact(att.artifact_id!)}
                 >
                   <FileText size={12} />
                   <span>{att.title || att.name || "Open attachment"}</span>
                 </button>
-              ) : null,
-            )}
+              );
+            })}
           </div>
         )}
         <div className="msg-chat-actions">

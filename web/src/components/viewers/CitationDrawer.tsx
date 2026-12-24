@@ -326,19 +326,96 @@ export function CitationDrawer({
               </>
             ) : citation.kind === "sql_aggregate" ? (
               <>
-                {citation.evidence["sql"] && (
-                  <pre className="email-body" style={{ margin: 0, fontSize: 12 }}>
-                    {citation.evidence["sql"]}
-                  </pre>
-                )}
-                {aggRows.map((row, idx) => (
-                  <div key={idx} className="person-row">
-                    <b>{String(row["group"] ?? "")}</b>
-                    <span className="mono">
-                      {String(row["total"] ?? "")} ({String(row["count"] ?? 0)} rows)
-                    </span>
+                {typeof citation.evidence["plain_query"] === "string" && citation.evidence["plain_query"] && (
+                  <div style={{ fontSize: 13, lineHeight: 1.5, color: "var(--text)" }}>
+                    {citation.evidence["plain_query"]}
                   </div>
-                ))}
+                )}
+                {(citation.evidence["as_of"] || citation.evidence["compare_to"] || citation.evidence["series_by"]) && (
+                  <div className="lbl" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {citation.evidence["as_of"] ? <span>As of {String(citation.evidence["as_of"])}</span> : null}
+                    {citation.evidence["compare_to"] ? (
+                      <span>Compared to {String(citation.evidence["compare_to"])}</span>
+                    ) : null}
+                    {citation.evidence["series_by"] ? (
+                      <span>Series by {String(citation.evidence["series_by"])}</span>
+                    ) : null}
+                  </div>
+                )}
+                {Array.isArray(citation.evidence["columns"]) && citation.evidence["columns"].length > 0 ? (
+                  <div style={{ width: "100%", overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                          {(citation.evidence["columns"] as { key: string; label: string }[]).map((col) => (
+                            <th
+                              key={col.key}
+                              style={{
+                                padding: "6px 8px 6px 0",
+                                textAlign: "left",
+                                color: "var(--muted-text)",
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {col.label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {aggRows.map((row, rIdx) => (
+                          <tr key={rIdx} style={{ borderBottom: "1px solid var(--line)" }}>
+                            {(citation.evidence["columns"] as { key: string; label: string }[]).map((col) => {
+                              const raw = row[col.key];
+                              const formatted =
+                                raw === null || raw === undefined
+                                  ? "—"
+                                  : typeof raw === "number"
+                                    ? col.key.endsWith("_share") || col.key.endsWith("_pct_change")
+                                      ? `${(raw * 100).toFixed(1)}%`
+                                      : Math.abs(raw) >= 1000
+                                        ? raw.toLocaleString(undefined, { maximumFractionDigits: 2 })
+                                        : Number.isInteger(raw)
+                                          ? String(raw)
+                                          : raw.toFixed(3).replace(/\.?0+$/, "")
+                                    : String(raw);
+                              return (
+                                <td key={col.key} style={{ padding: "6px 8px 6px 0", whiteSpace: "nowrap" }}>
+                                  {formatted}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {aggRows.length === 0 && (
+                      <div className="lbl" style={{ padding: "8px 0" }}>
+                        No rows matched.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  aggRows.map((row, idx) => (
+                    <div key={idx} className="person-row">
+                      <b>{String(row["group"] ?? "")}</b>
+                      <span className="mono">
+                        {String(row["total"] ?? "")} ({String(row["count"] ?? 0)} rows)
+                      </span>
+                    </div>
+                  ))
+                )}
+                {citation.evidence["sql"] && (
+                  <details>
+                    <summary className="lbl" style={{ cursor: "pointer" }}>
+                      Query SQL
+                    </summary>
+                    <pre className="email-body" style={{ margin: "6px 0 0", fontSize: 11.5, overflowX: "auto" }}>
+                      {citation.evidence["sql"]}
+                    </pre>
+                  </details>
+                )}
               </>
             ) : citation.kind === "sandbox_cell" ? (
               <>

@@ -437,6 +437,7 @@ core = [
     { name = "session-svc" },
 ]
 dev = [
+    { name = "duke-sheets" },
     { name = "httpx" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -455,6 +456,7 @@ core = [
     { name = "session-svc", editable = "../conclave-core/services/session-svc" },
 ]
 dev = [
+    { name = "duke-sheets", specifier = ">=0.1.20" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
@@ -590,6 +592,19 @@ wheels = [
 ]
 
 [[package]]
+name = "duke-sheets"
+version = "0.1.20"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4d/d6/76ab22d3fa89bae337b3588c75476abc21a3b5f154ad8d5c8e6a262ff370/duke_sheets-0.1.20.tar.gz", hash = "sha256:f4ee9e755a1ea96146193ba473bc27c634b271cac3821d0857457bebdacb940e", size = 11631323, upload-time = "2026-09-27T19:55:51.472Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/7b/0a69b81725ce252c26693a42f1ffe752a37b91eab1c4902e33fa7f576051/duke_sheets-0.1.20-cp38-abi3-macosx_10_12_x86_64.whl", hash = "sha256:e803887bcb48ed5c331c188912980827a5261b1d992d6d619338bf6c685730f6", size = 4421617, upload-time = "2026-09-27T19:55:42.166Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/3a/6c789ede49efd510c2fe67db22f2371947bcb78b762aaeacb3442c6cefd1/duke_sheets-0.1.20-cp38-abi3-macosx_11_0_arm64.whl", hash = "sha256:491efa7379d4ec0e3557b777d47f28f2f909737e7e803adc17d0b9a78cf8bba8", size = 4314744, upload-time = "2026-09-27T19:55:44.016Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/4d/234e1196b0a926e750a0fae60abac0892d04824c497e37ba810e1bb5f6bb/duke_sheets-0.1.20-cp38-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:22fb80488f8f3e0334570a6b15428a4d89aa6dd6307bfb87bcafec688ba14b6c", size = 4390420, upload-time = "2026-09-27T19:55:45.766Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/b1/1827a7c37a9e5b9b58f1c4e85989568ba0ce817911206a23d2894ef6a977/duke_sheets-0.1.20-cp38-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:884e0b55401d22f732007f2f638ad46fd7b595efb07ae481bd9ade8114efe80e", size = 4638326, upload-time = "2026-09-27T19:55:47.443Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/5d/bb2e80ca98536760d0c4834f41084e98b88bf2b341e8a6ae96187a300c30/duke_sheets-0.1.20-cp38-abi3-win_amd64.whl", hash = "sha256:62e61bd3be2fc470a8119e226a1c5a81c9d05326a1b1ccc8b417c36c042b456f", size = 4387380, upload-time = "2026-09-27T19:55:49.057Z" },
+]
+
+[[package]]
 name = "edge-api"
 version = "0.1.0"
 source = { editable = "services/edge-api" }
@@ -598,6 +613,7 @@ dependencies = [
     { name = "defusedxml" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "openpyxl" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pypdf" },
     { name = "python-multipart" },
@@ -610,10 +626,20 @@ requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.9" },
     { name = "pypdf", specifier = ">=5.0" },
     { name = "python-multipart", specifier = ">=0.0.12" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "et-xmlfile"
+version = "2.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/38/af70d7ab1ae9d4da450eeec1fa3918940a5fafb9055e934af8d6eb0c2313/et_xmlfile-2.0.0.tar.gz", hash = "sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54", size = 17234, upload-time = "2024-10-25T17:25:40.039Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl", hash = "sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa", size = 18059, upload-time = "2024-10-25T17:25:39.051Z" },
 ]
 
 [[package]]
@@ -821,6 +847,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/19/74/a633ee74eb36c44aa6d1095e7cc5569bebf04342ee146178e2d36600708b/jsonschema_specifications-2025.9.1.tar.gz", hash = "sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d", size = 32855, upload-time = "2025-09-08T01:34:59.186Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/41/45/1a4ed80516f02155c51f51e8cedb3c1902296743db0bbc66608a0db2814f/jsonschema_specifications-2025.9.1-py3-none-any.whl", hash = "sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe", size = 18437, upload-time = "2025-09-08T01:34:57.871Z" },
+]
+
+[[package]]
+name = "openpyxl"
+version = "3.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "et-xmlfile" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3d/f9/88d94a75de065ea32619465d2f77b29a0469500e99012523b91cc4141cd1/openpyxl-3.1.5.tar.gz", hash = "sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050", size = 186464, upload-time = "2024-06-28T14:03:44.161Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl", hash = "sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2", size = 250910, upload-time = "2024-06-28T14:03:41.161Z" },
 ]
 
 [[package]]
