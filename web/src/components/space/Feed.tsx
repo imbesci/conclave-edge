@@ -1754,7 +1754,9 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           cancelPendingBottomScroll();
           // Content growing below also leaves the end, so only moving up counts as the reader leaving it.
           atBottomRef.current =
-            distFromBottom < 80 || (atBottomRef.current && feedEl.scrollTop >= lastTopRef.current);
+            feedEl.scrollTop < lastTopRef.current
+              ? distFromBottom < 4
+              : atBottomRef.current || distFromBottom < 80;
           const visible = findVisibleAnchor();
           if (visible) anchorRef.current = visible;
           callbacksRef.current.onFollowChange?.(atBottomRef.current);

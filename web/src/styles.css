@@ -3494,6 +3494,7 @@
     background: var(--accent-bg);
   }
   .nav-search {
+    flex: none;
     position: relative;
     margin: 2px 2px 8px;
     padding: 0;

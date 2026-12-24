@@ -5,6 +5,7 @@
 
 /* ---- Sidebar Search button ---- */
 .nav-search-trigger {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
