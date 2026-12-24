@@ -72,11 +72,13 @@ import {
   time,
   toolCategory,
 } from "@/lib/utils";
+import { useSpace } from "@/lib/space-context";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { isScenarioArtifact } from "@/lib/scenarios";
 import { MessageVerificationScope } from "../verification/ClaimHighlightContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
+import { ResetPythonButton } from "./ResetPythonButton";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
@@ -246,6 +248,7 @@ export function LiveStreamCard({
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
+  const { spaceId } = useSpace();
   const [elapsedSec, setElapsedSec] = useState(0);
   const [stepsOpen, setStepsOpen] = useState(true);
   const startedAtRef = useRef<number>(Date.now());
@@ -376,6 +379,9 @@ export function LiveStreamCard({
                   }}
                 />
               ))}
+              {draft.activities.some((a) => a.tool.startsWith("sandbox.")) && (
+                <ResetPythonButton spaceId={spaceId} threadRootId={draft.thread_root_id} compact />
+              )}
             </div>
           )}
         </div>
@@ -398,6 +404,7 @@ export function TaskCard({
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
+  const { spaceId } = useSpace();
   const [run, setRun] = useState<RunState | null>(null);
   const [expanded, setExpanded] = useState(false);
 
@@ -515,6 +522,9 @@ export function TaskCard({
                 }}
               />
             ))}
+            {steps.some((s) => s.tool.startsWith("sandbox.")) && (
+              <ResetPythonButton spaceId={spaceId} threadRootId={message.thread_root_id} compact />
+            )}
           </div>
         </div>
       )}

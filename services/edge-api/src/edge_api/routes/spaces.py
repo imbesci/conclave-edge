@@ -170,3 +170,25 @@ async def invite(space_id: str, body: Invite, user: str = Depends(current_user))
 async def leave(space_id: str, user: str = Depends(current_user)) -> dict:
     await _space_for(space_id, user)
     return await svc.core("DELETE", f"/v1/spaces/{space_id}/members/{user}")
+
+
+class ResetPythonIn(BaseModel):
+    thread_root_id: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/api/spaces/{space_id}/python-session/reset")
+async def reset_python_session(
+    space_id: str,
+    body: ResetPythonIn | None = None,
+    user: str = Depends(current_user),
+) -> dict:
+    """Start fresh in this chat or thread: clear the running Python session and its working files."""
+    await _space_for(space_id, user)
+    thread = body.thread_root_id if body else None
+    if thread is not None and "\x00" in thread:
+        raise HTTPException(422, "invalid thread id")
+    return await svc.core(
+        "POST",
+        f"/v1/spaces/{space_id}/python-session/reset",
+        json={"actor": user, "thread_root_id": thread},
+    )
