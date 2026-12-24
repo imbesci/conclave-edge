@@ -732,11 +732,11 @@ def test_citations_and_channel_bridge_webhook_flow(client, stack):
         # M2: Replaying the exact signed webhook fails with 401!
         assert sign_and_post(ap_payload, ts_override=ts_fixed).status_code == 401
 
-        # Signed "ask" webhook launches an agent run in the bound room under self-confirmed user ana!
+        # Signed "ask" webhook launches an agent run in the bound room for Ben, who holds the secret.
         ask_res = sign_and_post(
             {
                 "binding_id": binding["binding_id"],
-                "external_user_id": "teams:aad:ana",
+                "external_user_id": "teams:aad:ben",
                 "action": "ask",
                 "text": "Check Northwind from Teams webhook",
             }

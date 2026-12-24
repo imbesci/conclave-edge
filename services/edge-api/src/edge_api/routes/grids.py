@@ -395,6 +395,9 @@ class GridCellChangeBody(BaseModel):
     stated: bool = True
     value: str | list[str] = Field(default="", max_length=4000)
     reason: str = Field(default="", max_length=500)
+    # The answers the person was looking at: core refuses the change when the cell has moved on since.
+    answer_id: str | None = Field(default=None, max_length=120)
+    agent_answer_id: str | None = Field(default=None, max_length=120)
 
 
 @router.get("/api/grids")
@@ -572,7 +575,7 @@ async def change_grid_cell(
     return await svc.core(
         "POST",
         f"/v1/grids/{grid_id}/cells/{row_id}/{column_id}",
-        json={"actor": user, **body.model_dump()},
+        json={"actor": user, **body.model_dump(exclude_none=True)},
     )
 
 

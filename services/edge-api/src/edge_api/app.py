@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import mimetypes
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -144,26 +145,40 @@ _STATIC_ASSET_EXTS = frozenset(
 # to ANY http/https origin while still permitting about:srcdoc previews and blob: PDF viewers.
 _SPA_INDEX_HEADERS = {
     "Cache-Control": "no-cache",
-    "Content-Security-Policy": "frame-src blob:; object-src 'none'; base-uri 'self'",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
 }
 
+_HOST_RE = re.compile(r"^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$")
+
+
+def _spa_headers(host: str) -> dict[str, str]:
+    """The headers of the app's page. It loads pictures and data only from here, so nothing on it can send data away."""
+    # Older Safari doesn't count this host's WebSocket as 'self'.
+    live = f" ws://{host} wss://{host}" if _HOST_RE.match(host) else ""
+    policy = (
+        "frame-src blob:; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
+        f"connect-src 'self'{live}"
+    )
+    return {**_SPA_INDEX_HEADERS, "Content-Security-Policy": policy}
+
+
 WEB = Path(os.environ.get("CONCLAVE_WEB_DIR", Path(__file__).resolve().parents[4] / "web" / "dist" / "browser"))
 if (WEB / "index.html").is_file():
 
     @app.get("/{path:path}", include_in_schema=False)
-    async def web(path: str) -> FileResponse:
+    async def web(path: str, request: Request) -> FileResponse:
         """The Angular app: real files as they are, 404 for missing static assets, CSP-hardened index.html for SPA routes."""
         if "\x00" in path:
             raise HTTPException(400, "invalid path")
         # HIGH 2: Always apply strict SPA CSP headers whether requested as `/`, `/index.html`, `/INDEX.HTML`, or any client route!
         norm = path.strip("/").lower()
+        page_headers = _spa_headers(request.headers.get("host", ""))
         if norm == "api" or norm.startswith("api/"):
             raise HTTPException(404, "not found")
         if not norm or norm == "index.html":
-            return FileResponse(WEB / "index.html", headers=_SPA_INDEX_HEADERS)
+            return FileResponse(WEB / "index.html", headers=page_headers)
         web_root = WEB.resolve()
         try:
             target = (WEB / path).resolve()
@@ -171,7 +186,7 @@ if (WEB / "index.html").is_file():
             raise HTTPException(400, "invalid path") from exc
         if target.is_file() and target.is_relative_to(web_root):
             if target.name.lower() == "index.html" and target.parent == web_root:
-                return FileResponse(WEB / "index.html", headers=_SPA_INDEX_HEADERS)
+                return FileResponse(WEB / "index.html", headers=page_headers)
             if target.name == "sw.js" and target.parent == web_root:
                 return FileResponse(
                     target, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
@@ -180,7 +195,7 @@ if (WEB / "index.html").is_file():
         # H3: Never return index.html for missing .js/.wasm/.css worker or asset files!
         if Path(path).suffix.lower() in _STATIC_ASSET_EXTS:
             raise HTTPException(404, "asset not found")
-        return FileResponse(WEB / "index.html", headers=_SPA_INDEX_HEADERS)
+        return FileResponse(WEB / "index.html", headers=page_headers)
 
 
 def main() -> None:

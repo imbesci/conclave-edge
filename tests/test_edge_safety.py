@@ -417,3 +417,42 @@ async def test_calls_share_connections_while_the_app_runs():
         assert await asyncio.gather(*(svc.core("GET", "/v1/x") for _ in range(3))) == [{"ok": True}] * 3
         assert svc._shared[1] is first and not first.is_closed
     assert first.is_closed and await svc.core("GET", "/v1/x") == {"ok": True}
+
+
+# ---------------------------------------------------------------- the page itself, and changes made on an old view
+def test_the_page_may_only_talk_to_its_own_server():
+    from edge_api.app import _spa_headers
+
+    def policy(host):
+        return dict(x.strip().split(" ", 1) for x in _spa_headers(host)["Content-Security-Policy"].split(";"))
+
+    own = policy("conclave.example:8443")
+    assert own["img-src"] == "'self' data: blob:" and own["frame-src"] == "blob:" and own["object-src"] == "'none'"
+    assert own["connect-src"] == "'self' ws://conclave.example:8443 wss://conclave.example:8443"
+    for odd in ("", "x; script-src *", "evil.example *", "*"):
+        assert policy(odd)["connect-src"] == "'self'"
+
+
+def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
+    from edge_api.clients import Upstream
+    from edge_api.deps import svc
+
+    sent = []
+    stale = {"error": "changed", "reason": "Somebody changed this meanwhile."}
+
+    async def core(_method, path, **kw):
+        sent.append((path, kw["json"]))
+        if kw["json"].get("answer_id") == "old" or kw["json"].get("base_version") == 1:
+            raise Upstream(409, stale)
+        return {}
+
+    monkeypatch.setattr(svc, "core", core)
+    cell, change = "/api/grids/grd_1/cells/grw_1/gcl_1", {"action": "confirm"}
+    assert client.post(cell, headers=ANA, json=change).status_code == 200
+    assert not {"answer_id", "agent_answer_id"} & sent[-1][1].keys()
+    r = client.post(cell, headers=ANA, json={**change, "answer_id": "old", "agent_answer_id": "ans_2"})
+    assert (r.status_code, r.json()["detail"]) == (409, stale)
+    assert (sent[-1][1]["answer_id"], sent[-1][1]["agent_answer_id"]) == ("old", "ans_2")
+    assert client.post(cell, headers=ANA, json={**change, "answer_id": "x" * 121}).status_code == 422
+    r = client.post("/api/config/platform", headers=ANA, json={"base_version": 1})
+    assert r.status_code == 409 and sent[-1] == ("/v1/config/platform", {"base_version": 1, "actor": "ana"})
