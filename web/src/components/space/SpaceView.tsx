@@ -396,6 +396,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
     roomUnreadRef.current = roomUnread;
     const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
+    const [tabVisible, setTabVisible] = useState<boolean>(
+      () => typeof document === "undefined" || document.visibilityState === "visible",
+    );
+    useEffect(() => {
+      if (typeof document === "undefined") return;
+      const onVis = () => setTabVisible(document.visibilityState === "visible");
+      document.addEventListener("visibilitychange", onVis);
+      return () => document.removeEventListener("visibilitychange", onVis);
+    }, []);
     const callbacksRef = useRef({
       onRefreshSpaces,
       onAuthExpired,
@@ -833,6 +842,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const markThreadSeen = useCallback(
       (rootId: string, stamp?: string | null) => {
+        if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
         const ts = stamp || new Date().toISOString();
         setThreadSeen((prev) => {
           if (prev[rootId] && prev[rootId]! >= ts) return prev;
@@ -1113,7 +1123,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         capturedUnreadSpaceRef.current = spaceId;
         setNewSinceAt(roomUnread.last_read_at);
       }
-      if (!space || space.space_id !== spaceId || manualUnreadRef.current || newerCursor !== null) return;
+      if (
+        !tabVisible ||
+        (typeof document !== "undefined" && document.visibilityState !== "visible") ||
+        !space ||
+        space.space_id !== spaceId ||
+        manualUnreadRef.current ||
+        newerCursor !== null
+      ) {
+        return;
+      }
       const feedMsgs = messages.filter(
         (m) => !m.thread_root_id && (m.kind === "chat" || m.kind === "task" || m.kind === "agent"),
       );
@@ -1127,7 +1146,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
       lastMarkedMsgRef.current = latestKey;
       onMarkRoomRead?.(spaceId, latest?.message_id);
-    }, [space, spaceId, messages, newerCursor, roomUnread, me, onMarkRoomRead]);
+    }, [tabVisible, space, spaceId, messages, newerCursor, roomUnread, me, onMarkRoomRead]);
 
     const firstUnreadMessageId = useMemo(() => {
       if (!newSinceAt) return null;

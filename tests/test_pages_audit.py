@@ -954,3 +954,260 @@ def test_a53_cell_inspector_race_and_live_refresh():
         srv.stop()
 
 
+def _base_space_detail(space_id: str = "spc_deal", name: str = "Northwind Credit Desk") -> dict[str, Any]:
+    return {
+        "space_id": space_id,
+        "kind": "private",
+        "name": name,
+        "current_epoch": 1,
+        "member": True,
+        "archived_at": None,
+        "people": [
+            {"principal_id": "ana", "display_name": "Ana Reyes"},
+            {"principal_id": "ben", "display_name": "Ben Ortiz"},
+        ],
+        "members": [
+            {"principal_id": "ana", "display_name": "Ana Reyes", "joined_epoch": 1},
+            {"principal_id": "ben", "display_name": "Ben Ortiz", "joined_epoch": 1},
+        ],
+    }
+
+
+def _register_space_stubs(app: FastAPI, space_id: str = "spc_deal") -> None:
+    @app.get(f"/api/spaces/{space_id}")
+    def get_space() -> dict[str, Any]:
+        return _base_space_detail(space_id)
+
+    @app.get(f"/api/spaces/{space_id}/artifacts")
+    def get_arts() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/memories")
+    def get_mems() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/tasks")
+    def get_tasks() -> list[Any]:
+        return []
+
+    @app.get("/api/approvals")
+    def get_approvals() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/channel-bindings")
+    def get_bindings() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/skills")
+    def get_skills() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/scenarios")
+    def get_space_scn() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/grids")
+    def get_space_grids() -> list[Any]:
+        return []
+
+    @app.get(f"/api/spaces/{space_id}/monitors")
+    def get_space_monitors() -> list[Any]:
+        return []
+
+    @app.post(f"/api/spaces/{space_id}/address")
+    def address() -> dict[str, Any]:
+        return {"to": "people", "role": None, "hidden_from": [], "attachment_notice": ""}
+
+
+def test_a59_mark_read_only_when_tab_visible():
+    """A59: rooms and threads are NOT marked read while document.visibilityState is hidden, and ARE marked when visible again."""
+    import asyncio
+
+    read_calls: list[dict[str, Any]] = []
+    ws_queues: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = []
+
+    msg_1 = {
+        "message_id": "msg_1",
+        "space_id": "spc_deal",
+        "epoch": 1,
+        "author": "ben",
+        "kind": "chat",
+        "body": {"text": "First room message"},
+        "created_at": "2026-12-24T10:00:00Z",
+        "reply_count": 1,
+        "last_reply_at": "2026-12-24T10:01:00Z",
+        "last_reply_by": "ben",
+    }
+    msg_2 = {
+        "message_id": "msg_2",
+        "space_id": "spc_deal",
+        "epoch": 1,
+        "author": "ben",
+        "kind": "chat",
+        "body": {"text": "Background arrival message"},
+        "created_at": "2026-12-24T10:05:00Z",
+        "reply_count": 0,
+    }
+    replies_store: list[dict[str, Any]] = [
+        {
+            "message_id": "rep_1",
+            "space_id": "spc_deal",
+            "epoch": 1,
+            "author": "ben",
+            "kind": "chat",
+            "thread_root_id": "msg_1",
+            "body": {"text": "First thread reply"},
+            "created_at": "2026-12-24T10:01:00Z",
+        }
+    ]
+    room_msgs = [msg_1]
+
+    def setup(app: FastAPI) -> None:
+        _register_space_stubs(app)
+
+        @app.get("/api/spaces/spc_deal/messages/page")
+        def msg_page() -> dict[str, Any]:
+            return {"messages": list(room_msgs), "older": None, "newer": None}
+
+        @app.get("/api/spaces/spc_deal/messages")
+        def thread_msgs(thread_root_id: str | None = None) -> list[dict[str, Any]]:
+            if thread_root_id == "msg_1":
+                return [msg_1, *replies_store]
+            return list(room_msgs)
+
+        @app.post("/api/spaces/spc_deal/read-state")
+        async def set_read(request: Request) -> dict[str, Any]:
+            body = await request.json()
+            read_calls.append(body)
+            return {
+                "space_id": "spc_deal",
+                "unread": 0,
+                "mentions": 0,
+                "muted": False,
+                "marked_unread": False,
+                "last_read_at": "2026-12-24T10:10:00Z",
+            }
+
+        @app.websocket("/api/spaces/spc_deal/live")
+        async def ws_live(ws: WebSocket) -> None:
+            await ws.accept()
+            loop = asyncio.get_running_loop()
+            q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+            ws_queues.append((loop, q))
+            await ws.send_json({"messages": list(room_msgs)})
+            try:
+                while True:
+                    ev = await q.get()
+                    await ws.send_json(ev)
+            except Exception:
+                pass
+
+    srv = MockAppServer(setup)
+    chrome = ChromeSession(f"{srv.url}/")
+    try:
+        chrome.sign_in_and_open(f"{srv.url}/spaces/spc_deal")
+        chrome.wait_for("document.body.innerText.includes('First room message')")
+        time.sleep(0.25)
+        assert any(c.get("message_id") == "msg_1" for c in read_calls), f"Initial visible read expected: {read_calls}"
+
+        # Install controllable visibilityState property
+        chrome.eval(
+            """(() => {
+              window.__mockVis = 'hidden';
+              Object.defineProperty(document, 'visibilityState', {
+                configurable: true,
+                get: () => window.__mockVis,
+              });
+              document.dispatchEvent(new Event('visibilitychange'));
+              return true;
+            })()"""
+        )
+        time.sleep(0.1)
+        read_calls.clear()
+
+        # Push msg_2 while tab is HIDDEN -> must NOT mark room read
+        room_msgs.append(msg_2)
+        for loop, q in ws_queues:
+            loop.call_soon_threadsafe(q.put_nowait, {"messages": [msg_2]})
+        chrome.wait_for("document.body.innerText.includes('Background arrival message')")
+        time.sleep(0.35)
+        assert read_calls == [], f"Room was marked read while tab was hidden: {read_calls}"
+
+        # Make tab VISIBLE again -> room MUST be marked read with msg_2
+        chrome.eval(
+            """(() => {
+              window.__mockVis = 'visible';
+              document.dispatchEvent(new Event('visibilitychange'));
+              return true;
+            })()"""
+        )
+        deadline = time.time() + 4.0
+        while time.time() < deadline and not any(c.get("message_id") == "msg_2" for c in read_calls):
+            time.sleep(0.1)
+        assert any(c.get("message_id") == "msg_2" for c in read_calls), f"Room not marked read on becoming visible: {read_calls}"
+
+        # Open thread drawer on msg_1 while visible
+        chrome.eval(
+            """(() => {
+              const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('1 reply'));
+              btn?.click();
+              return Boolean(btn);
+            })()"""
+        )
+        chrome.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')?.innerText.includes('First thread reply')")
+        time.sleep(0.2)
+
+        # Hide tab and deliver a new reply rep_2 -> must NOT mark thread read while hidden
+        chrome.eval(
+            """(() => {
+              window.__mockVis = 'hidden';
+              document.dispatchEvent(new Event('visibilitychange'));
+              return true;
+            })()"""
+        )
+        time.sleep(0.1)
+        read_calls.clear()
+
+        rep_2 = {
+            "message_id": "rep_2",
+            "space_id": "spc_deal",
+            "epoch": 1,
+            "author": "ben",
+            "kind": "chat",
+            "thread_root_id": "msg_1",
+            "body": {"text": "Hidden tab thread reply"},
+            "created_at": "2026-12-24T10:08:00Z",
+        }
+        replies_store.append(rep_2)
+        msg_1_updated = {**msg_1, "reply_count": 2, "last_reply_at": "2026-12-24T10:08:00Z", "last_reply_by": "ben"}
+        room_msgs[0] = msg_1_updated
+        for loop, q in ws_queues:
+            loop.call_soon_threadsafe(q.put_nowait, {"messages": [msg_1_updated]})
+        chrome.wait_for(
+            "document.querySelector('[data-testid=\"conclave-thread-drawer\"]')?.innerText.includes('Hidden tab thread reply')"
+        )
+        time.sleep(0.35)
+        assert not any(c.get("thread_root_id") == "msg_1" for c in read_calls), (
+            f"Thread was marked read while tab was hidden: {read_calls}"
+        )
+
+        # Make tab VISIBLE again -> thread MUST be marked read
+        chrome.eval(
+            """(() => {
+              window.__mockVis = 'visible';
+              document.dispatchEvent(new Event('visibilitychange'));
+              return true;
+            })()"""
+        )
+        deadline = time.time() + 4.0
+        while time.time() < deadline and not any(c.get("thread_root_id") == "msg_1" for c in read_calls):
+            time.sleep(0.1)
+        assert any(c.get("thread_root_id") == "msg_1" for c in read_calls), (
+            f"Thread not marked read on becoming visible: {read_calls}"
+        )
+    finally:
+        chrome.close()
+        srv.stop()
+
+
+
