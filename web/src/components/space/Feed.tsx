@@ -28,7 +28,18 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { toast } from "sonner";
 
 import {
@@ -1318,3 +1329,548 @@ export function MessageRow({
     </div>
   );
 }
+
+export const MemoMessageRow = memo(MessageRow);
+
+const VIRTUAL_THRESHOLD = 140;
+const OVERSCAN_PX = 1000;
+const ROW_GAP_PX = 14;
+
+function estimateRowHeight(m: Message): number {
+  if (m.kind === "event") return 42;
+  if (m.kind === "task") return 66;
+  if (m.kind === "approval") return 136;
+  if (m.kind === "agent") return 190;
+  return 88;
+}
+
+function lowerBound(offsets: number[], target: number): number {
+  let lo = 0;
+  let hi = offsets.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (offsets[mid + 1]! <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return Math.max(0, lo);
+}
+
+export type MessageFeedHandle = {
+  captureAnchor: () => void;
+  scrollToMessage: (messageId: string) => void;
+  scrollToBottom: (force?: boolean) => void;
+};
+
+type MessageFeedListProps = {
+  spaceId: string;
+  feedRef: RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  highlightedMessageId?: string | null;
+  me: string;
+  people: Person[];
+  files: Artifact[];
+  approvals: Approval[];
+  taskStatuses: Record<string, string>;
+  modelsCatalog?: ModelsCatalog;
+  pinnedByMessageId: Map<string, RoomMemory>;
+  onNearTop?: () => void;
+  onNearBottom?: () => void;
+  onInspectCitation: (target: CitationTarget) => void;
+  onOpenArtifact: (artifactId: string) => void;
+  onOpenThread: (message: Message) => void;
+  onOpenTask: (taskId: string) => void;
+  onCancelTask: (taskId: string) => void;
+  onPin: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare: (message: Message) => void;
+  onDiverge?: (message: Message) => void;
+  onLineage: (message: Message) => void;
+  onApprovalDecided: (updated: Approval) => void;
+  onRerun?: (message: Message) => void;
+};
+
+/**
+ * Scroll-anchored, windowed message list.
+ * Keeps the reading position steady while older pages prepend and while images or charts
+ * asynchronously change height, and windows DOM nodes cleanly for 5,000+ message rooms.
+ */
+export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProps>(
+  function MessageFeedList(
+    {
+      spaceId,
+      feedRef,
+      messages,
+      highlightedMessageId,
+      me,
+      people,
+      files,
+      approvals,
+      taskStatuses,
+      modelsCatalog,
+      pinnedByMessageId,
+      onNearTop,
+      onNearBottom,
+      onInspectCitation,
+      onOpenArtifact,
+      onOpenThread,
+      onOpenTask,
+      onCancelTask,
+      onPin,
+      onUnpin,
+      onShare,
+      onDiverge,
+      onLineage,
+      onApprovalDecided,
+      onRerun,
+    },
+    ref,
+  ) {
+    const stackRef = useRef<HTMLDivElement>(null);
+    const heightMapRef = useRef<Map<string, number>>(new Map());
+    const nodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+    const observerRef = useRef<ResizeObserver | null>(null);
+    const anchorRef = useRef<{ id: string; offsetFromTop: number } | null>(null);
+    const pendingPrependRef = useRef<{
+      id: string;
+      offsetFromTop: number;
+      prevScrollHeight: number;
+      prevScrollTop: number;
+      attempts: number;
+    } | null>(null);
+    const pendingFocusRef = useRef<{ id: string; attempts: number } | null>(null);
+    const atBottomRef = useRef(true);
+    const suppressUntilRef = useRef(0);
+    const programmaticRef = useRef(false);
+    const progTimerRef = useRef<number | undefined>(undefined);
+    const rafScrollRef = useRef<number | null>(null);
+    const rafMeasureRef = useRef<number | null>(null);
+    const callbacksRef = useRef({ onNearTop, onNearBottom });
+    callbacksRef.current = { onNearTop, onNearBottom };
+
+    const [viewport, setViewport] = useState({ scrollTop: 0, clientHeight: 800 });
+    const [measureTick, setMeasureTick] = useState(0);
+    const [layoutTick, setLayoutTick] = useState(0);
+
+    const virtualized = messages.length > VIRTUAL_THRESHOLD;
+    const virtualizedRef = useRef(virtualized);
+    virtualizedRef.current = virtualized;
+
+    // Reset measurements when switching rooms
+    useEffect(() => {
+      heightMapRef.current.clear();
+      anchorRef.current = null;
+      pendingPrependRef.current = null;
+      pendingFocusRef.current = null;
+      atBottomRef.current = true;
+      setViewport({ scrollTop: 0, clientHeight: feedRef.current?.clientHeight || 800 });
+    }, [spaceId, feedRef]);
+
+    const findVisibleAnchor = useCallback((): { id: string; offsetFromTop: number } | null => {
+      const feedEl = feedRef.current;
+      const stackEl = stackRef.current;
+      if (!feedEl || !stackEl) return null;
+      const feedRect = feedEl.getBoundingClientRect();
+      const slots = stackEl.querySelectorAll<HTMLElement>("[data-message-id]");
+      for (const el of slots) {
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > feedRect.top + 1) {
+          const id = el.dataset.messageId;
+          if (id) return { id, offsetFromTop: rect.top - feedRect.top };
+        }
+      }
+      return null;
+    }, [feedRef]);
+
+    const setScrollTopProgrammatic = useCallback(
+      (nextTop: number, suppressMs = 200) => {
+        const feedEl = feedRef.current;
+        if (!feedEl) return;
+        programmaticRef.current = true;
+        window.clearTimeout(progTimerRef.current);
+        suppressUntilRef.current = Math.max(
+          suppressUntilRef.current,
+          performance.now() + suppressMs,
+        );
+        feedEl.scrollTop = Math.max(0, nextTop);
+        progTimerRef.current = window.setTimeout(() => {
+          programmaticRef.current = false;
+        }, 16);
+      },
+      [feedRef],
+    );
+
+    useLayoutEffect(() => {
+      if (!virtualized) return;
+      const feedEl = feedRef.current;
+      if (feedEl) {
+        setViewport({ scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight });
+      }
+    }, [virtualized, feedRef]);
+
+    const captureAnchor = useCallback(() => {
+      const feedEl = feedRef.current;
+      if (!feedEl) return;
+      const anchor = findVisibleAnchor();
+      pendingPrependRef.current = {
+        id: anchor?.id ?? "",
+        offsetFromTop: anchor?.offsetFromTop ?? 0,
+        prevScrollHeight: feedEl.scrollHeight,
+        prevScrollTop: feedEl.scrollTop,
+        attempts: 0,
+      };
+      atBottomRef.current = false;
+    }, [feedRef, findVisibleAnchor]);
+
+    const scrollToMessage = useCallback((messageId: string) => {
+      atBottomRef.current = false;
+      pendingFocusRef.current = { id: messageId, attempts: 0 };
+      setLayoutTick((t) => t + 1);
+    }, []);
+
+    const scrollToBottom = useCallback(
+      (force = false) => {
+        const feedEl = feedRef.current;
+        if (!feedEl) return;
+        const dist = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
+        if (force || dist < 160) {
+          atBottomRef.current = true;
+          pendingFocusRef.current = null;
+          requestAnimationFrame(() => {
+            const cur = feedRef.current;
+            if (!cur) return;
+            setScrollTopProgrammatic(cur.scrollHeight, 120);
+            if (virtualizedRef.current) {
+              setViewport({ scrollTop: cur.scrollTop, clientHeight: cur.clientHeight });
+            }
+          });
+        }
+      },
+      [feedRef, setScrollTopProgrammatic],
+    );
+
+    useImperativeHandle(
+      ref,
+      () => ({ captureAnchor, scrollToMessage, scrollToBottom }),
+      [captureAnchor, scrollToMessage, scrollToBottom],
+    );
+
+    // Prefix-sum offsets for virtualized rooms (>140 messages)
+    const offsets = useMemo(() => {
+      if (!virtualized) return null;
+      const arr = new Array<number>(messages.length + 1);
+      arr[0] = 0;
+      const map = heightMapRef.current;
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i]!;
+        const h = map.get(m.message_id) ?? estimateRowHeight(m) + ROW_GAP_PX;
+        arr[i + 1] = arr[i]! + h;
+      }
+      return arr;
+      // measureTick intentionally triggers recomputation after ResizeObserver updates heightMapRef
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [virtualized, messages, measureTick]);
+
+    const listTopInFeed = useCallback(() => {
+      const feedEl = feedRef.current;
+      const stackEl = stackRef.current;
+      if (!feedEl || !stackEl) return 0;
+      return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
+    }, [feedRef]);
+
+    const windowRange = useMemo(() => {
+      if (!virtualized || !offsets || messages.length === 0) {
+        return { start: 0, end: Math.max(0, messages.length - 1), topSpacer: 0, bottomSpacer: 0 };
+      }
+      const listTop = listTopInFeed();
+      const relTop = Math.max(0, viewport.scrollTop - listTop);
+      const minPx = Math.max(0, relTop - OVERSCAN_PX);
+      const maxPx = relTop + Math.max(300, viewport.clientHeight) + OVERSCAN_PX;
+      const start = lowerBound(offsets, minPx);
+      const end = Math.min(messages.length - 1, lowerBound(offsets, maxPx) + 2);
+      const total = offsets[messages.length]!;
+      return {
+        start,
+        end,
+        topSpacer: offsets[start]!,
+        bottomSpacer: Math.max(0, total - offsets[end + 1]!),
+      };
+    }, [virtualized, offsets, messages.length, viewport.scrollTop, viewport.clientHeight, listTopInFeed]);
+
+    // Single shared ResizeObserver keeps height measurements exact and holds scroll steady
+    // whenever images, charts, or newly mounted rows above the viewport change height.
+    useEffect(() => {
+      if (typeof ResizeObserver === "undefined") return;
+      const ro = new ResizeObserver((entries) => {
+        const feedEl = feedRef.current;
+        let anyChanged = false;
+        for (const entry of entries) {
+          const el = entry.target as HTMLElement;
+          const mid = el.dataset.messageId;
+          if (!mid) continue;
+          const nextH = Math.round(
+            entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height,
+          );
+          if (nextH <= 0) continue;
+          const prevH = heightMapRef.current.get(mid);
+          if (prevH !== nextH) {
+            heightMapRef.current.set(mid, nextH);
+            anyChanged = true;
+          }
+        }
+        if (!anyChanged || !feedEl) return;
+
+        if (!pendingPrependRef.current && !pendingFocusRef.current) {
+          if (atBottomRef.current) {
+            setScrollTopProgrammatic(feedEl.scrollHeight - feedEl.clientHeight, 100);
+          } else if (anchorRef.current) {
+            const anchorEl = nodeMapRef.current.get(anchorRef.current.id);
+            if (anchorEl && anchorEl.isConnected) {
+              const curOffset =
+                anchorEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top;
+              const drift = curOffset - anchorRef.current.offsetFromTop;
+              if (Math.abs(drift) > 0.5) {
+                setScrollTopProgrammatic(feedEl.scrollTop + drift, 150);
+              }
+            }
+          }
+        }
+
+        if (virtualizedRef.current && rafMeasureRef.current === null) {
+          rafMeasureRef.current = requestAnimationFrame(() => {
+            rafMeasureRef.current = null;
+            setMeasureTick((t) => t + 1);
+          });
+        }
+      });
+      observerRef.current = ro;
+      for (const node of nodeMapRef.current.values()) {
+        ro.observe(node);
+      }
+      return () => {
+        ro.disconnect();
+        observerRef.current = null;
+        if (rafMeasureRef.current !== null) {
+          cancelAnimationFrame(rafMeasureRef.current);
+          rafMeasureRef.current = null;
+        }
+      };
+    }, [feedRef, setScrollTopProgrammatic]);
+
+    const registerSlot = useCallback(
+      (messageId: string) => (el: HTMLDivElement | null) => {
+        const prev = nodeMapRef.current.get(messageId);
+        if (prev && prev !== el) {
+          observerRef.current?.unobserve(prev);
+          nodeMapRef.current.delete(messageId);
+        }
+        if (el) {
+          nodeMapRef.current.set(messageId, el);
+          observerRef.current?.observe(el);
+          const h = Math.round(el.getBoundingClientRect().height);
+          if (h > 0) heightMapRef.current.set(messageId, h);
+        }
+      },
+      [],
+    );
+
+    // Scroll listener on the feed container: tracks anchor, updates virtual window, triggers edge paging
+    useEffect(() => {
+      const feedEl = feedRef.current;
+      if (!feedEl) return;
+      const handleScroll = () => {
+        const distFromBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
+        if (!programmaticRef.current) {
+          atBottomRef.current = distFromBottom < 80;
+          const visible = findVisibleAnchor();
+          if (visible) anchorRef.current = visible;
+        }
+        if (virtualizedRef.current && rafScrollRef.current === null) {
+          rafScrollRef.current = requestAnimationFrame(() => {
+            rafScrollRef.current = null;
+            setViewport({ scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight });
+          });
+        }
+        if (performance.now() >= suppressUntilRef.current && !programmaticRef.current) {
+          if (feedEl.scrollTop < 240) {
+            callbacksRef.current.onNearTop?.();
+          }
+          if (distFromBottom < 240) {
+            callbacksRef.current.onNearBottom?.();
+          }
+        }
+      };
+      feedEl.addEventListener("scroll", handleScroll, { passive: true });
+      const ro =
+        typeof ResizeObserver !== "undefined"
+          ? new ResizeObserver(() => {
+              setViewport((prev) =>
+                prev.clientHeight === feedEl.clientHeight
+                  ? prev
+                  : { scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight },
+              );
+            })
+          : null;
+      ro?.observe(feedEl);
+      return () => {
+        feedEl.removeEventListener("scroll", handleScroll);
+        ro?.disconnect();
+        if (rafScrollRef.current !== null) {
+          cancelAnimationFrame(rafScrollRef.current);
+          rafScrollRef.current = null;
+        }
+      };
+    }, [feedRef, findVisibleAnchor]);
+
+    // Synchronous pre-paint scroll restoration on prepend and jump-to-message
+    useLayoutEffect(() => {
+      const feedEl = feedRef.current;
+      if (!feedEl) return;
+
+      const prep = pendingPrependRef.current;
+      if (prep) {
+        const anchorEl = prep.id ? nodeMapRef.current.get(prep.id) : null;
+        if (anchorEl && anchorEl.isConnected) {
+          const curOffset =
+            anchorEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top;
+          const drift = curOffset - prep.offsetFromTop;
+          if (Math.abs(drift) > 0.5) {
+            setScrollTopProgrammatic(feedEl.scrollTop + drift, 260);
+          }
+          anchorRef.current = { id: prep.id, offsetFromTop: prep.offsetFromTop };
+          pendingPrependRef.current = null;
+        } else if (prep.attempts < 2) {
+          const deltaH = feedEl.scrollHeight - prep.prevScrollHeight;
+          const targetTop = Math.max(0, prep.prevScrollTop + deltaH);
+          setScrollTopProgrammatic(targetTop, 260);
+          prep.attempts += 1;
+          if (virtualized) {
+            setViewport({ scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight });
+          } else {
+            pendingPrependRef.current = null;
+          }
+        } else {
+          pendingPrependRef.current = null;
+        }
+        return;
+      }
+
+      const focus = pendingFocusRef.current;
+      if (focus) {
+        const targetEl = nodeMapRef.current.get(focus.id);
+        if (targetEl && targetEl.isConnected) {
+          const feedRect = feedEl.getBoundingClientRect();
+          const elRect = targetEl.getBoundingClientRect();
+          const elTopInFeed = elRect.top - feedRect.top + feedEl.scrollTop;
+          const centeredTop = Math.max(
+            0,
+            elTopInFeed - Math.max(40, (feedEl.clientHeight - elRect.height) / 2),
+          );
+          setScrollTopProgrammatic(centeredTop, 350);
+          const finalRect = targetEl.getBoundingClientRect();
+          anchorRef.current = {
+            id: focus.id,
+            offsetFromTop: finalRect.top - feedEl.getBoundingClientRect().top,
+          };
+          pendingFocusRef.current = null;
+        } else if (focus.attempts < 2 && virtualized && offsets) {
+          const idx = messages.findIndex((m) => m.message_id === focus.id);
+          if (idx >= 0) {
+            const approxTop = Math.max(
+              0,
+              listTopInFeed() + offsets[idx]! - feedEl.clientHeight * 0.4,
+            );
+            setScrollTopProgrammatic(approxTop, 350);
+            focus.attempts += 1;
+            setViewport({ scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight });
+          } else {
+            pendingFocusRef.current = null;
+          }
+        } else {
+          pendingFocusRef.current = null;
+        }
+      }
+    }, [
+      messages,
+      viewport.scrollTop,
+      layoutTick,
+      virtualized,
+      offsets,
+      feedRef,
+      listTopInFeed,
+      setScrollTopProgrammatic,
+    ]);
+
+    const visibleMessages = useMemo(
+      () =>
+        messages.length === 0
+          ? []
+          : messages.slice(windowRange.start, windowRange.end + 1),
+      [messages, windowRange.start, windowRange.end],
+    );
+
+    return (
+      <div
+        ref={stackRef}
+        className="feed-list-stack"
+        data-virtualized={virtualized ? "true" : "false"}
+        data-total-messages={messages.length}
+        data-rendered-messages={visibleMessages.length}
+        style={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}
+      >
+        {windowRange.topSpacer > 0 && (
+          <div
+            style={{ height: windowRange.topSpacer, flexShrink: 0 }}
+            aria-hidden="true"
+            data-testid="feed-top-spacer"
+          />
+        )}
+
+        {visibleMessages.map((m) => {
+          const isHighlighted = highlightedMessageId === m.message_id;
+          return (
+            <div
+              key={m.message_id}
+              ref={registerSlot(m.message_id)}
+              data-message-id={m.message_id}
+              data-highlighted={isHighlighted ? "true" : undefined}
+              style={{ paddingBottom: ROW_GAP_PX, minWidth: 0 }}
+            >
+              <div className={cn("feed-msg-wrap", isHighlighted && "is-search-focus")}>
+                <MemoMessageRow
+                  message={m}
+                  me={me}
+                  people={people}
+                  files={files}
+                  approvals={approvals}
+                  taskStatuses={taskStatuses}
+                  modelsCatalog={modelsCatalog}
+                  pinnedMemory={pinnedByMessageId.get(m.message_id)}
+                  onInspectCitation={onInspectCitation}
+                  onOpenArtifact={onOpenArtifact}
+                  onOpenThread={onOpenThread}
+                  onOpenTask={onOpenTask}
+                  onCancelTask={onCancelTask}
+                  onPin={onPin}
+                  onUnpin={onUnpin}
+                  onShare={onShare}
+                  onDiverge={onDiverge}
+                  onLineage={onLineage}
+                  onApprovalDecided={onApprovalDecided}
+                  onRerun={onRerun}
+                />
+              </div>
+            </div>
+          );
+        })}
+
+        {windowRange.bottomSpacer > 0 && (
+          <div
+            style={{ height: windowRange.bottomSpacer, flexShrink: 0 }}
+            aria-hidden="true"
+            data-testid="feed-bottom-spacer"
+          />
+        )}
+      </div>
+    );
+  },
+);

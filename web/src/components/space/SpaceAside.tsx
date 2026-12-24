@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -50,6 +50,7 @@ type SpaceAsideProps = {
   space: SpaceDetail;
   files: Artifact[];
   memories: RoomMemory[];
+  focusNoteId?: string | null;
   tasks: SpaceTaskSummary[];
   approvals: Approval[];
   presence: PresenceViewer[];
@@ -73,6 +74,7 @@ export function SpaceAside({
   space,
   files,
   memories,
+  focusNoteId,
   tasks,
   approvals,
   presence,
@@ -93,6 +95,19 @@ export function SpaceAside({
 }: SpaceAsideProps) {
   const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
   const [resizing, setResizing] = useState(false);
+  const asideScrollRef = useRef<HTMLDivElement>(null);
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusNoteId || !memories.some((m) => m.memory_id === focusNoteId)) return;
+    setHighlightedNoteId(focusNoteId);
+    const el = asideScrollRef.current?.querySelector<HTMLElement>(
+      `[data-note-id="${CSS.escape(focusNoteId)}"]`,
+    );
+    el?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => setHighlightedNoteId(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [focusNoteId, memories]);
 
   // Pin note form
   const [pinFormOpen, setPinFormOpen] = useState(false);
@@ -235,7 +250,7 @@ export function SpaceAside({
         </div>
       )}
 
-      <div className="aside-scroll">
+      <div ref={asideScrollRef} className="aside-scroll">
         {/* Pending approvals */}
         {pendingApprovals.length > 0 && (
           <section className="aside-sec">
@@ -344,7 +359,12 @@ export function SpaceAside({
           ) : (
             <div className="aside-list">
               {memories.map((m) => (
-                <div key={m.memory_id} className="aside-card">
+                <div
+                  key={m.memory_id}
+                  data-note-id={m.memory_id}
+                  data-highlighted={highlightedNoteId === m.memory_id ? "true" : undefined}
+                  className={cn("aside-card", highlightedNoteId === m.memory_id && "is-search-focus")}
+                >
                   <div
                     style={{
                       display: "flex",

@@ -7,7 +7,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -26,6 +26,7 @@ import { Badge, Button } from "../ui/primitives";
 type SkillsViewProps = {
   me: Person;
   spaces: Space[];
+  focusSkillId?: string;
   onOpenSpace: (spaceId: string) => void;
 };
 
@@ -43,7 +44,9 @@ const EMPTY_FORM = {
   parameters: [] as SkillParam[],
 };
 
-export function SkillsView({ me, spaces, onOpenSpace }: SkillsViewProps) {
+export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsViewProps) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [highlightedSkillId, setHighlightedSkillId] = useState<string | null>(null);
   const [skills, setSkills] = useState<Skill[]>(() => getCachedSkills() ?? []);
   const [divisions, setDivisions] = useState<Division[]>([]);
   const [loading, setLoading] = useState(!getCachedSkills());
@@ -92,6 +95,17 @@ export function SkillsView({ me, spaces, onOpenSpace }: SkillsViewProps) {
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (!focusSkillId || !skills.some((s) => s.skill_id === focusSkillId)) return;
+    setHighlightedSkillId(focusSkillId);
+    const el = gridRef.current?.querySelector<HTMLElement>(
+      `[data-skill-id="${CSS.escape(focusSkillId)}"]`,
+    );
+    el?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => setHighlightedSkillId(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [focusSkillId, skills]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -284,9 +298,14 @@ export function SkillsView({ me, spaces, onOpenSpace }: SkillsViewProps) {
           </div>
         )}
 
-        <div className="cards-grid">
+        <div ref={gridRef} className="cards-grid">
           {filtered.map((sk) => (
-            <div key={sk.skill_id} className="skill-card">
+            <div
+              key={sk.skill_id}
+              data-skill-id={sk.skill_id}
+              data-highlighted={highlightedSkillId === sk.skill_id ? "true" : undefined}
+              className={highlightedSkillId === sk.skill_id ? "skill-card is-search-focus" : "skill-card"}
+            >
               <div className="skill-card-head">
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>

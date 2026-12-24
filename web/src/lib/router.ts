@@ -6,11 +6,25 @@ export type AdminTab =
   | "platform";
 
 export type AppRoute =
-  | { view: "space"; spaceId: string; artifactId?: string; messageId?: string }
+  | {
+      view: "space";
+      spaceId: string;
+      artifactId?: string;
+      artifactPage?: number;
+      artifactHighlight?: string;
+      messageId?: string;
+      noteId?: string;
+    }
+  | {
+      view: "search";
+      initialQuery?: string;
+      initialPersonId?: string;
+      initialSpaceId?: string;
+    }
   | { view: "new-room" }
   | { view: "task"; taskId: string }
   | { view: "inbox" }
-  | { view: "skills" }
+  | { view: "skills"; skillId?: string }
   | { view: "grids" }
   | { view: "grid"; gridId: string }
   | { view: "monitors"; monitorId?: string }
@@ -37,7 +51,7 @@ function safeDecode(seg: string): string {
   }
 }
 
-export function parseRoute(pathname: string): AppRoute {
+export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   const segs = pathname.split("/").filter(Boolean).map(safeDecode);
   if (segs.length === 0) return { view: "root" };
   const head = segs[0]!;
@@ -47,13 +61,39 @@ export function parseRoute(pathname: string): AppRoute {
       const artifactId =
         segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
       const messageId = segs[2] === "messages" && segs[3] ? segs[3] : undefined;
-      return { view: "space", spaceId: segs[1], artifactId, messageId };
+      const noteId = segs[2] === "notes" && segs[3] ? segs[3] : undefined;
+      let artifactPage: number | undefined;
+      let artifactHighlight: string | undefined;
+      if (artifactId && search) {
+        const sp = new URLSearchParams(search);
+        const rawPage = Number(sp.get("page"));
+        if (Number.isInteger(rawPage) && rawPage >= 1) artifactPage = rawPage;
+        const rawQ = sp.get("q")?.trim();
+        if (rawQ) artifactHighlight = rawQ;
+      }
+      return {
+        view: "space",
+        spaceId: segs[1],
+        artifactId,
+        artifactPage,
+        artifactHighlight,
+        messageId,
+        noteId,
+      };
     }
     return { view: "root" };
   }
+  if (head === "search") {
+    const hashParams = hash.startsWith("#") ? new URLSearchParams(hash.slice(1)) : new URLSearchParams();
+    const queryParams = search ? new URLSearchParams(search) : new URLSearchParams();
+    const initialPersonId = hashParams.get("from") || queryParams.get("from") || undefined;
+    const initialSpaceId = hashParams.get("in") || queryParams.get("in") || undefined;
+    const initialQuery = hashParams.get("q") || undefined;
+    return { view: "search", initialQuery, initialPersonId, initialSpaceId };
+  }
   if (head === "tasks" && segs[1]) return { view: "task", taskId: segs[1] };
   if (head === "inbox") return { view: "inbox" };
-  if (head === "skills") return { view: "skills" };
+  if (head === "skills") return { view: "skills", skillId: segs[1] };
   if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1] } : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
   if (head === "notifications") return { view: "notifications", settings: segs[1] === "settings" };
@@ -72,9 +112,26 @@ export function routePath(route: AppRoute): string {
       if (route.messageId) {
         return `/spaces/${encodeURIComponent(route.spaceId)}/messages/${encodeURIComponent(route.messageId)}`;
       }
-      return route.artifactId
-        ? `/spaces/${encodeURIComponent(route.spaceId)}/artifacts/${encodeURIComponent(route.artifactId)}`
-        : `/spaces/${encodeURIComponent(route.spaceId)}`;
+      if (route.noteId) {
+        return `/spaces/${encodeURIComponent(route.spaceId)}/notes/${encodeURIComponent(route.noteId)}`;
+      }
+      if (route.artifactId) {
+        const base = `/spaces/${encodeURIComponent(route.spaceId)}/artifacts/${encodeURIComponent(route.artifactId)}`;
+        const sp = new URLSearchParams();
+        if (route.artifactPage && route.artifactPage >= 1) sp.set("page", String(route.artifactPage));
+        if (route.artifactHighlight) sp.set("q", route.artifactHighlight);
+        const qs = sp.toString();
+        return qs ? `${base}?${qs}` : base;
+      }
+      return `/spaces/${encodeURIComponent(route.spaceId)}`;
+    case "search": {
+      // Keep filters in the URL fragment so query text is never sent in HTTP URLs or logs.
+      const hp = new URLSearchParams();
+      if (route.initialPersonId) hp.set("from", route.initialPersonId);
+      if (route.initialSpaceId) hp.set("in", route.initialSpaceId);
+      const frag = hp.toString();
+      return frag ? `/search#${frag}` : "/search";
+    }
     case "new-room":
       return "/spaces/new";
     case "task":
@@ -82,7 +139,7 @@ export function routePath(route: AppRoute): string {
     case "inbox":
       return "/inbox";
     case "skills":
-      return "/skills";
+      return route.skillId ? `/skills/${encodeURIComponent(route.skillId)}` : "/skills";
     case "grids":
       return "/grids";
     case "grid":

@@ -50,6 +50,7 @@ import {
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
+import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -95,6 +96,9 @@ const ScenariosView = lazy(() =>
 );
 const ScenarioView = lazy(() =>
   import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
+);
+const SearchView = lazy(() =>
+  import("./components/search/SearchView").then((m) => ({ default: m.SearchView })),
 );
 
 const NAV_WIDTH_KEY = "conclave.navWidth";
@@ -142,9 +146,12 @@ export function App() {
   const [reauthOverlay, setReauthOverlay] = useState(false);
 
   const [route, setRoute] = useState<AppRoute>(() =>
-    parseRoute(window.location.pathname),
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
   );
   const [spaces, setSpaces] = useState<Space[]>([]);
+  const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
+  const [searchDraft, setSearchDraft] = useState<string>("");
+  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
@@ -162,6 +169,10 @@ export function App() {
   const [renameText, setRenameText] = useState("");
 
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const activeSpace = useMemo(
+    () => (activeSpaceId ? spaces.find((s) => s.space_id === activeSpaceId) ?? null : null),
+    [activeSpaceId, spaces],
+  );
   const myId = me?.principal_id ?? "";
   const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
   if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
@@ -204,7 +215,8 @@ export function App() {
       setRoute(next);
       setMobileNavOpen(false);
       const url = routePath(next);
-      if (window.location.pathname !== url) {
+      const curUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (curUrl !== url) {
         if (replace) window.history.replaceState(null, "", url);
         else window.history.pushState(null, "", url);
       }
@@ -214,7 +226,7 @@ export function App() {
 
   useEffect(() => {
     const onPop = () => {
-      setRoute(parseRoute(window.location.pathname));
+      setRoute(parseRoute(window.location.pathname, window.location.search, window.location.hash));
     };
     const onResize = () => {
       const w = window.innerWidth;
@@ -309,6 +321,7 @@ export function App() {
         setReauthOverlay(false);
         setAuthChecked(true);
         setSeenAt(readSeenMap(person.principal_id));
+        setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
 
         const [spList, models] = await Promise.all([
           api.spaces(showArchived),
@@ -330,7 +343,7 @@ export function App() {
         // Route resolution on fresh load or principal switch
         const curRoute = switchedPrincipal
           ? { view: "root" as const }
-          : parseRoute(window.location.pathname);
+          : parseRoute(window.location.pathname, window.location.search, window.location.hash);
         if (curRoute.view === "root") {
           const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
           const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
@@ -380,12 +393,45 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [me, reauthOverlay, showArchived, refreshSpaces]);
 
-  // Mark active space as seen when viewing it or receiving updates
+  // Mark active space as seen and remember recent spaces
   useEffect(() => {
     if (!me || !activeSpaceId) return;
     const sp = spaces.find((s) => s.space_id === activeSpaceId);
     markSpaceSeen(me.principal_id, activeSpaceId, sp?.last_agent_at || sp?.last_activity_at);
   }, [me, activeSpaceId, spaces, markSpaceSeen]);
+
+  useEffect(() => {
+    if (!me || !activeSpaceId) return;
+    setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
+  }, [me, activeSpaceId]);
+
+  const handleOpenSearchPage = useCallback(
+    ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
+      setSearchDraft(q);
+      navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
+    },
+    [navigate],
+  );
+
+  const handleAskAgent = useCallback(
+    (prompt: string) => {
+      const clean = prompt.trim();
+      if (!clean) return;
+      if (route.view === "space" && spaceViewRef.current) {
+        spaceViewRef.current.prefillPrompt(clean);
+        return;
+      }
+      const fallbackId =
+        lastSpaceIdRef.current ??
+        spaces.find((s) => s.member && s.kind === "personal" && !s.archived_at)?.space_id ??
+        spaces.find((s) => s.member && !s.archived_at)?.space_id;
+      if (fallbackId) {
+        setPendingPrompt({ id: Date.now(), text: clean });
+        navigate({ view: "space", spaceId: fallbackId });
+      }
+    },
+    [route.view, spaces, navigate],
+  );
 
   const handleNewPersonalSession = async () => {
     try {
@@ -649,6 +695,19 @@ export function App() {
             )}
           </div>
         </div>
+
+        {/* Visible Search everything button (⌘K) */}
+        <button
+          type="button"
+          className="nav-search-trigger"
+          data-testid="sidebar-search-btn"
+          aria-label="Search everything"
+          onClick={() => setCmdOpen(true)}
+        >
+          <Search size={13} className="shrink-0" />
+          <span className="nav-search-trigger-label">Search…</span>
+          <kbd className="nav-search-trigger-kbd">⌘K</kbd>
+        </button>
 
         {/* Quick sidebar filter */}
         <div className="nav-search">
@@ -1027,15 +1086,31 @@ export function App() {
               ref={spaceViewRef}
               spaceId={route.spaceId}
               initialArtifactId={route.artifactId}
+              initialArtifactPage={route.artifactPage}
+              initialArtifactHighlight={route.artifactHighlight}
               focusMessageId={route.messageId}
+              focusNoteId={route.noteId}
+              pendingPrompt={pendingPrompt}
+              onConsumedPrompt={() => setPendingPrompt(null)}
               me={me.principal_id}
               allSpaces={spaces}
               modelsCatalog={modelsCatalog}
               onRefreshSpaces={() => void refreshSpaces(showArchived)}
               onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
-              onArtifactRouteChange={(aid) =>
-                navigate({ view: "space", spaceId: route.spaceId, artifactId: aid })
+              onArtifactRouteChange={(aid, page, highlight) =>
+                navigate({
+                  view: "space",
+                  spaceId: route.spaceId,
+                  artifactId: aid,
+                  artifactPage: page ?? undefined,
+                  artifactHighlight: highlight ?? undefined,
+                })
               }
+              onClearFocusMessage={() => {
+                if (route.view === "space" && route.messageId) {
+                  navigate({ view: "space", spaceId: route.spaceId }, true);
+                }
+              }}
               onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
               onLeftSpace={() => {
                 const fallback = spaces.find(
@@ -1067,10 +1142,23 @@ export function App() {
                 onApprovalsChanged={() => void refreshSpaces(showArchived)}
               />
             )}
+            {route.view === "search" && (
+              <SearchView
+                me={me}
+                spaces={spaces}
+                initialQuery={route.initialQuery ?? searchDraft}
+                initialPersonId={route.initialPersonId}
+                initialSpaceId={route.initialSpaceId}
+                navigate={navigate}
+                onAskAgent={handleAskAgent}
+                onAuthExpired={() => setReauthOverlay(true)}
+              />
+            )}
             {route.view === "skills" && (
               <SkillsView
                 me={me}
                 spaces={spaces}
+                focusSkillId={route.skillId}
                 onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
               />
             )}
@@ -1144,8 +1232,11 @@ export function App() {
         open={cmdOpen}
         onOpenChange={setCmdOpen}
         spaces={spaces}
+        recentSpaceIds={recentSpaceIds}
+        currentSpace={activeSpace}
         hasAdminRole={hasAdminRole}
         pendingApprovals={pendingApprovals}
+        onNavigate={(next) => navigate(next)}
         onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
         onNewPersonal={() => void handleNewPersonalSession()}
         onNewRoom={() => navigate({ view: "new-room" })}
@@ -1153,6 +1244,9 @@ export function App() {
         onOpenSkills={() => navigate({ view: "skills" })}
         onOpenCompliance={() => navigate({ view: "compliance" })}
         onOpenAdmin={() => navigate({ view: "admin", tab: "approvals" })}
+        onOpenSearchPage={handleOpenSearchPage}
+        onAskAgent={handleAskAgent}
+        onAuthExpired={() => setReauthOverlay(true)}
       />
 
       {/* In-place Re-Authentication Overlay (preserves workspace drafts & Office edits!) */}

@@ -904,6 +904,7 @@ export type SpaceTaskSummary = {
 export type SpaceCacheEntry = {
   space?: SpaceDetail;
   messages?: Message[];
+  olderCursor?: string | null;
   files?: Artifact[];
   memories?: RoomMemory[];
   tasks?: SpaceTaskSummary[];
@@ -1171,6 +1172,7 @@ export async function req<T>(
   method: string,
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const headers = authHeaders();
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -1178,6 +1180,7 @@ export async function req<T>(
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   if (!r.ok) {
     let message = r.statusText;
