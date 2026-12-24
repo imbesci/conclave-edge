@@ -706,7 +706,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
         {/* Main unified composer form */}
         <form
-          className={cn("composer", !isPersonal && "is-shared")}
+          className={cn("composer", !isPersonal && "is-shared", !willAskAgent && "is-people-mode")}
           onSubmit={(e) => {
             e.preventDefault();
             void submitMessage();

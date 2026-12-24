@@ -462,10 +462,27 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 6px 10px 4px;
-  border-bottom: 1px solid var(--line);
+  padding: 5px 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 11px 11px 0 0;
+  border-radius: 8px;
+}
+
+.composer.is-people-mode .composer-foot {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+.composer.is-people-mode .composer-left-tools,
+.composer.is-people-mode .composer-right-tools {
+  width: auto !important;
+}
+
+.composer.is-people-mode .attach-btn {
+  order: 0 !important;
+  margin-left: 0 !important;
 }
 
 .audience-switch {

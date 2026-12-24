@@ -95,6 +95,10 @@ function MentionTextarea({
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [idx, setIdx] = useState(0);
 
+  useEffect(() => {
+    if (!value) setMention(null);
+  }, [value]);
+
   const candidates = useMemo(() => {
     if (!mention) return [];
     const q = mention.query.toLowerCase();

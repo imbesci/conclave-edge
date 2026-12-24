@@ -50,6 +50,7 @@ def _make_inline(session_url: str, room: str, actor: str, content: str, kind: st
         json={"title": title, "render_mode": kind, "content": content},
     )
     r.raise_for_status()
+    httpx.post(f"{session_url}/v1/tasks/{t}/status", headers=CORE_HEADERS, json={"status": "done"}).raise_for_status()
     return r.json()["artifact_id"]
 
 
@@ -362,4 +363,292 @@ def test_send_people_vs_agent_and_thread_deep_link(client, stack):
                     saw_thread_typing = True
                     break
             assert saw_thread_typing
+
+
+def test_chrome_co_review_threads_audience_and_editors(client, stack):
+    """Headless Chrome E2E of co-review: default-to-people composer, live thread drawer, Markdown/Chart direct editors,
+    anchored comments, and Word tracked changes in light, dark, and 390px phone layouts."""
+    import base64
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+
+    import pytest
+    import websockets.sync.client as ws_sync
+    from edge_api.app import app as edge_app
+
+    from .conftest import Served, _free_port
+    from .test_entra_and_sessions import _cdp_eval, _cdp_set_value, _find_chrome_bin
+
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    shots_dir = Path(os.environ["REVIEW_SHOTS_DIR"]) if os.environ.get("REVIEW_SHOTS_DIR") else None
+    if shots_dir:
+        shots_dir.mkdir(parents=True, exist_ok=True)
+
+    def _cdp_call(ws_url: str, method: str, params: dict | None = None) -> dict:
+        with ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=20_000_000) as conn:
+            conn.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
+            while True:
+                msg = json.loads(conn.recv(timeout=15))
+                if msg.get("id") == 1:
+                    return msg.get("result") or {}
+
+    def _shot(ws_url: str, filename: str) -> None:
+        if not shots_dir:
+            return
+        res = _cdp_call(ws_url, "Page.captureScreenshot", {"format": "png"})
+        if res.get("data"):
+            (shots_dir / filename).write_bytes(base64.b64decode(res["data"]))
+
+    # Prepare a shared room with Ana & Ben, a Markdown memo, a Chart, and a Word doc with tracked changes
+    room = client.post(
+        "/api/spaces", json={"name": "Q4 Credit Committee", "members": ["ben"]}, headers=as_("ana")
+    ).json()["space_id"]
+    md_id = _make_inline(
+        stack["session"],
+        room,
+        "ana",
+        "# Q4 Credit Memo\n\nLeverage at close was 4.2x on $215M EBITDA.\n\nInterest coverage remains tight.\n",
+        "markdown",
+        "Q4 Credit Memo",
+    )
+    chart_spec = {
+        "type": "bar",
+        "title": "Net Leverage Trend",
+        "subtitle": "FY24-FY26 base case",
+        "xKey": "year",
+        "yLabel": "Leverage (x)",
+        "valueSuffix": "x",
+        "series": [{"key": "lev", "label": "Net leverage", "color": "#2563eb"}],
+        "data": [{"year": "FY24", "lev": 4.2}, {"year": "FY25", "lev": 3.9}, {"year": "FY26", "lev": 3.5}],
+    }
+    ch_id = _make_inline(stack["session"], room, "ana", json.dumps(chart_spec), "chart", "Net Leverage Trend")
+    tracked_bytes = (FIXTURES / "tool-memo-tracked.docx").read_bytes()
+    doc_id = client.post(
+        f"/api/spaces/{room}/files",
+        files={
+            "file": (
+                "committee-memo.docx",
+                tracked_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        headers=as_("ana"),
+    ).json()["artifact_id"]
+
+    edge_srv = Served(edge_app, "edge-review-chrome")
+    dbg_port = _free_port()
+    user_dir = tempfile.mkdtemp(prefix="conclave-review-chrome-")
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            f"--remote-debugging-port={dbg_port}",
+            f"--user-data-dir={user_dir}",
+            "--window-size=1360,860",
+            f"{edge_srv.url}/spaces/{room}",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = ""
+        for _ in range(50):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{dbg_port}/json", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP endpoint did not come up"
+
+        # Sign in as Ana in dev mode
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"] input[aria-label=\"Person id\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(ws_url, '[data-testid="conclave-sign-in"] input[aria-label="Person id"]', "ana")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-sign-in\"] form button[type=\"submit\"]')?.click()")
+
+        # Wait for the shared room composer audience bar (defaults to "Message people" in a 2-person room!)
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"composer-audience-bar\"]'))"):
+                break
+            time.sleep(0.15)
+        hint = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"composer-audience-hint\"]')?.textContent || ''")
+        assert "agent won't answer" in hint, hint
+
+        # Post a message to people -> verify NO agent run started
+        runs_before = len(stack["agents_seen"]["runs"])
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Ben, please double check leverage.")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
+        for _ in range(30):
+            if "Ben, please double check leverage." in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        assert len(stack["agents_seen"]["runs"]) == runs_before
+
+        # Open thread drawer from that message and reply to people in the thread
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.msg-chat button')).find(b => b.textContent.includes('Reply'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-thread-drawer\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-thread-drawer"] textarea.thread-composer-input',
+            "Confirmed 4.2x from Q4 schedule.",
+        )
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-thread-drawer\"] form button[type=\"submit\"]')?.click()")
+        for _ in range(30):
+            if "Confirmed 4.2x from Q4 schedule." in (
+                _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-thread-drawer\"]')?.innerText || ''") or ""
+            ):
+                break
+            time.sleep(0.15)
+        assert len(stack["agents_seen"]["runs"]) == runs_before
+        _shot(ws_url, "01-room-people-and-thread-light.png")
+
+        # Open the Markdown artifact -> Edit tab -> save v2, then Comments tab -> add comment
+        _cdp_eval(ws_url, f"window.history.pushState(null, '', '/spaces/{room}/artifacts/{md_id}'); window.dispatchEvent(new PopStateEvent('popstate'));")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"artifact-edit-tab\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"artifact-edit-tab\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"direct-editor\"] textarea.editor-code-area'))"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="direct-editor"] textarea.editor-code-area',
+            "# Q4 Credit Memo\n\nLeverage at close was 4.4x on $215M EBITDA.\n\nInterest coverage remains tight.\n",
+        )
+        _shot(ws_url, "02-markdown-direct-editor-light.png")
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"direct-editor\"] button')).find(b => b.textContent.includes('Save as v'))?.click()",
+        )
+        for _ in range(40):
+            if "v2" in (_cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-artifact-drawer\"] .artifact-head')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        assert "v2" in (_cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-artifact-drawer\"] .artifact-head')?.innerText || ''") or "")
+
+        # Comments tab on Markdown v2
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"artifact-comments-tab\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"review-comments-panel\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(ws_url, '[data-testid="review-comments-panel"] textarea.review-textarea', "Tighten coverage note @ben")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"review-comments-panel\"] form button[type=\"submit\"]')?.click()")
+        for _ in range(30):
+            if "Tighten coverage note" in (_cdp_eval(ws_url, "document.querySelector('[data-testid=\"review-comments-panel\"]')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"apply-comments-toggle\"]'))")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"apply-comments-toggle\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"apply-comments-box\"]'))"):
+                break
+            time.sleep(0.1)
+        _shot(ws_url, "02b-comments-and-apply-light.png")
+
+        # Toggle dark mode and inspect Chart DirectEditor + Word TrackedChangesPanel
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
+        _cdp_eval(ws_url, f"window.history.pushState(null, '', '/spaces/{room}/artifacts/{ch_id}'); window.dispatchEvent(new PopStateEvent('popstate'));")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"artifact-edit-tab\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"artifact-edit-tab\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"direct-editor\"] table.chart-editor-table'))"):
+                break
+            time.sleep(0.15)
+        _shot(ws_url, "03-chart-editor-dark.png")
+
+        # Word document with tracked changes in dark mode
+        _cdp_eval(ws_url, f"window.history.pushState(null, '', '/spaces/{room}/artifacts/{doc_id}'); window.dispatchEvent(new PopStateEvent('popstate'));")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"artifact-tracked-tab\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"artifact-tracked-tab\"]')?.click()")
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"tracked-changes-panel\"]'))"):
+                break
+            time.sleep(0.15)
+        _shot(ws_url, "04-docx-tracked-changes-dark.png")
+
+        # Switch back to light mode and inspect 390px phone layout (in one CDP session so emulation persists!)
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Close artifact drawer\"]')?.click()")
+        with ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=20_000_000) as conn:
+            conn.send(
+                json.dumps(
+                    {
+                        "id": 10,
+                        "method": "Emulation.setDeviceMetricsOverride",
+                        "params": {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True},
+                    }
+                )
+            )
+            while json.loads(conn.recv(timeout=10)).get("id") != 10:
+                pass
+            time.sleep(0.25)
+            conn.send(
+                json.dumps(
+                    {
+                        "id": 11,
+                        "method": "Runtime.evaluate",
+                        "params": {
+                            "expression": "document.documentElement.scrollWidth - window.innerWidth",
+                            "returnByValue": True,
+                        },
+                    }
+                )
+            )
+            overflow = None
+            while True:
+                m = json.loads(conn.recv(timeout=10))
+                if m.get("id") == 11:
+                    overflow = m.get("result", {}).get("result", {}).get("value")
+                    break
+            assert overflow is not None and overflow <= 4, f"Mobile horizontal overflow: {overflow}px"
+            if shots_dir:
+                conn.send(json.dumps({"id": 12, "method": "Page.captureScreenshot", "params": {"format": "png"}}))
+                while True:
+                    m = json.loads(conn.recv(timeout=10))
+                    if m.get("id") == 12:
+                        data = (m.get("result") or {}).get("data")
+                        if data:
+                            (shots_dir / "05-mobile-390px-light.png").write_bytes(base64.b64decode(data))
+                        break
+    finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
+
 

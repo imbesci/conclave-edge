@@ -149,6 +149,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
         note: note.trim(),
         overwrite,
       });
+      dirtyRef.current = false;
       toast.success(`Saved as v${created.version ?? (artifact.version ?? 1) + 1}`);
       onSaved(created);
     } catch (err) {
