@@ -51,8 +51,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
       - run: |
-          helm lint deploy/helm/conclave-edge
-          helm template deploy/helm/conclave-edge > /tmp/rendered.yaml
+          helm lint deploy/helm/conclave-edge --set oidc.emailDomain=example.com
+          helm template deploy/helm/conclave-edge --set oidc.emailDomain=example.com > /tmp/rendered.yaml
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
           ./kubeconform -strict -summary -ignore-missing-schemas /tmp/rendered.yaml
 

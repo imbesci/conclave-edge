@@ -42,7 +42,8 @@ A space you aren't in answers 404, the same as one that doesn't exist.
 
 On AWS the ALB signs people in with the firm's OIDC provider and forwards a signed `x-amzn-oidc-data` JWT; the edge
 verifies it against the ALB's public key, checks it came from this load balancer, and maps a claim
-(`preferred_username` by default) to a principal. Locally, `CONCLAVE_EDGE_AUTH=dev` with `CONCLAVE_EDGE_DEV_AUTH_OK=1`
+(`preferred_username` by default) to a principal. `CONCLAVE_EMAIL_DOMAIN` must name the firm's own sign-in domain(s);
+anyone else is refused, and with several domains a person's id keeps its domain. Locally, `CONCLAVE_EDGE_AUTH=dev` with `CONCLAVE_EDGE_DEV_AUTH_OK=1`
 takes the person from an `X-Conclave-User` header (or `?as=` on the WebSocket) and the app shows a picker. Dev sign-in
 refuses to start without that second variable.
 

@@ -24,7 +24,7 @@ entra:
   graphTokenHeader: "x-ms-token-aad-access-token"
   graphUrl: "https://graph.microsoft.com/v1.0/me/transitiveMemberOf?$select=id&$top=999"
   principalClaim: preferred_username
-  emailDomain: ""
+  emailDomain: ""                        # Required: see oidc.emailDomain
   groupMapJson: ""                       # Optional JSON map: {"<entra-group-guid>": "<conclave-acg-group>"}
   acgPrefix: ""                          # Optional ACG group prefix filter (e.g. "ACG-")
   barrierGroupsJson: ""                  # Optional JSON map: {"<group>": "public"|"private"}
@@ -42,7 +42,8 @@ oidc:
   userInfoEndpoint: https://login.example.com/oauth2/userinfo
   clientSecretName: conclave-edge-oidc # Secret with clientID and clientSecret keys
   principalClaim: preferred_username
-  # Optional firm email domain to enforce when principalClaim is an email address (e.g. "example.com").
+  # Required: the domain people's usernames end in (e.g. "example.com"); other accounts are refused.
+  # With several, separated by commas, a person's id in Conclave is the whole name@domain.
   emailDomain: ""
   # The ALB's ARN, so the edge accepts sign-ins only from it. Fill in after the first deploy creates it.
   albArn: ""
@@ -89,4 +90,7 @@ chatAdapter:
     albSubnetCidr: 10.0.0.0/16
 
 replicas: 2
-resources: { requests: { cpu: 200m, memory: 256Mi }, limits: { memory: 512Mi } }
+# Two files are read in the background and a few documents are opened or changed at a time, each up to 100 MB.
+resources: { requests: { cpu: 200m, memory: 512Mi, ephemeral-storage: 2Gi }, limits: { memory: 2Gi } }
+# Files being read are copied here from S3, and each file of a zip is unpacked here. A pod that goes over it is evicted.
+tmpSizeLimit: 2Gi
