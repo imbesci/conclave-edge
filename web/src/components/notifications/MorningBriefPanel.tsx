@@ -100,7 +100,7 @@ export function MorningBriefPanel({
   return (
     <div data-testid="conclave-morning-brief">
       <div className="ntf-brief-banner">
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
           <div className="ntf-brief-headline">{brief.headline}</div>
           <div className="lbl">
             Brief for {brief.date} · Covering activity since {dateTime(brief.since)}

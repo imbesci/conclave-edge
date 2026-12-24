@@ -22,7 +22,7 @@ export function ScenarioChatCard({
   return (
     <div className="sc-chat-card" data-testid="scenario-chat-card">
       <div className="sc-chat-card-head">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, minWidth: 0, flex: 1 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, minWidth: 0, flex: "1 1 220px" }}>
           <span
             style={{
               display: "inline-flex",

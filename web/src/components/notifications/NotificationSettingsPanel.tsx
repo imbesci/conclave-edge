@@ -508,8 +508,8 @@ export function NotificationSettingsPanel() {
       {/* Morning brief schedule */}
       <section className="ntf-card">
         <div className="ntf-card-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-            <Sun size={15} className="text-muted-foreground" />
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <Sun size={15} className="text-muted-foreground" style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
               <h2>Daily morning brief</h2>
               <p className="lbl" style={{ margin: "2px 0 0" }}>

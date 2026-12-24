@@ -750,7 +750,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 </button>
               </div>
               <span className="audience-hint" data-testid="composer-audience-hint">
-                {audienceStatus} · <kbd style={{ fontSize: 10.5 }}>{shortcutLabel}</kbd>
+                {audienceStatus} ·{" "}
+                <kbd className="audience-kbd">{shortcutLabel}</kbd>
               </span>
             </div>
           )}
