@@ -4052,6 +4052,8 @@
     white-space: nowrap;
   }
   .composer {
+    container-type: inline-size;
+    container-name: composer;
     border: 1px solid var(--line-strong);
     border-radius: 14px;
     background: var(--card);
@@ -4062,7 +4064,6 @@
     gap: 8px;
     min-width: 0;
     max-width: 100%;
-    overflow: hidden;
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .composer:focus-within {
@@ -4122,21 +4123,42 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
   .composer-left-tools,
   .composer-right-tools {
     display: flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 5px;
+    flex-wrap: nowrap;
     min-width: 0;
+  }
+  .composer-left-tools {
+    flex-shrink: 0;
+  }
+  .composer-right-tools {
+    margin-left: auto;
+    flex: 0 1 auto;
+  }
+  .composer-submit-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .model-picker-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex: 0 1 auto;
     max-width: 100%;
   }
   .icon-tool-btn {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
     border-radius: 8px;
     border: 1px solid var(--line);
     background: var(--card);
@@ -4145,6 +4167,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    flex-shrink: 0;
   }
   .icon-tool-btn:hover {
     background: var(--surface-subtle);
@@ -4158,6 +4181,7 @@
     border: 1px solid var(--line);
     background: var(--surface-subtle);
     gap: 2px;
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
@@ -4171,15 +4195,16 @@
   .role-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 25px;
-    padding: 0 8px;
+    gap: 3px;
+    height: 24px;
+    padding: 0 7px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     color: var(--muted-text);
     font-size: 11.5px;
     font-weight: 500;
+    white-space: nowrap;
     cursor: pointer;
     transition: all 110ms ease;
   }
@@ -4195,15 +4220,16 @@
   .send-btn {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 32px;
-    padding: 0 12px;
+    gap: 4px;
+    height: 28px;
+    padding: 0 11px;
     border: 0;
     border-radius: 8px;
     background: var(--brand-accent);
     color: #fff;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
     transition: opacity 120ms ease, transform 120ms ease;
   }
@@ -4219,16 +4245,152 @@
   .model-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 30px;
-    padding: 0 9px;
+    gap: 4px;
+    height: 28px;
+    padding: 0 7px;
     border-radius: 8px;
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--soft);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
+    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 100%;
+    white-space: nowrap;
     cursor: pointer;
+  }
+  .model-trigger > svg {
+    flex-shrink: 0;
+  }
+  .model-trigger-lbl {
+    min-width: 0;
+    max-width: 155px;
+  }
+
+  /* Stage 1 (Compact 1-row): keep a crisp single row much longer as sidebar widens */
+  @container composer (max-width: 735px) {
+    .composer-foot {
+      gap: 4px;
+    }
+    .composer-left-tools,
+    .composer-right-tools {
+      gap: 4px;
+    }
+    .role-pill {
+      padding: 0 6px;
+    }
+    .role-pill > svg {
+      display: none;
+    }
+    .model-trigger-lbl {
+      max-width: 116px;
+    }
+    .send-btn {
+      padding: 0 9px;
+    }
+  }
+
+  /* Stage 2 (Balanced 2-row spillover): edge-to-edge on both rows, zero empty right gap */
+  @container composer (max-width: 785px) {
+    .composer.is-shared .composer-foot {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .composer.is-shared .composer-left-tools {
+      width: 100%;
+      flex-shrink: 1;
+      gap: 5px;
+    }
+    .composer.is-shared .role-pills {
+      order: 1;
+    }
+    .composer.is-shared .role-pill {
+      padding: 0 7px;
+    }
+    .composer.is-shared .role-pill > svg {
+      display: inline-flex;
+    }
+    .composer.is-shared .attach-btn {
+      order: 2;
+      margin-left: auto;
+    }
+    .composer.is-shared .wand-btn {
+      order: 3;
+    }
+    .composer.is-shared .composer-right-tools {
+      width: 100%;
+      margin-left: 0;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .composer.is-shared .composer-submit-group {
+      margin-left: auto;
+    }
+    .composer.is-shared .model-trigger-lbl {
+      max-width: 165px;
+    }
+  }
+  @container composer (max-width: 585px) {
+    .composer-foot {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .composer-left-tools {
+      width: 100%;
+      flex-shrink: 1;
+      gap: 5px;
+    }
+    .role-pills {
+      order: 1;
+    }
+    .role-pill {
+      padding: 0 7px;
+    }
+    .role-pill > svg {
+      display: inline-flex;
+    }
+    .attach-btn {
+      order: 2;
+      margin-left: auto;
+    }
+    .wand-btn {
+      order: 3;
+    }
+    .composer-right-tools {
+      width: 100%;
+      margin-left: 0;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .composer-submit-group {
+      margin-left: auto;
+    }
+    .model-trigger-lbl {
+      max-width: 175px;
+    }
+    .send-btn {
+      padding: 0 11px;
+    }
+  }
+
+  /* Stage 3 (Mobile / very narrow split): keep both rows crisp without scrolling */
+  @container composer (max-width: 420px) {
+    .role-pill {
+      padding: 0 6px;
+    }
+    .role-pill > svg,
+    .composer.is-shared .role-pill > svg {
+      display: none;
+    }
+    .model-trigger-lbl,
+    .composer.is-shared .model-trigger-lbl {
+      max-width: 112px;
+    }
   }
   .model-trigger:hover {
     border-color: var(--line-strong);

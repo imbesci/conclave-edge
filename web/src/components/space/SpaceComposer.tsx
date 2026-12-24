@@ -659,7 +659,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
         {/* Main unified composer form */}
         <form
-          className="composer"
+          className={cn("composer", !isPersonal && "is-shared")}
           onSubmit={(e) => {
             e.preventDefault();
             void submitMessage();
@@ -778,7 +778,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               />
               <button
                 type="button"
-                className="icon-tool-btn"
+                className="icon-tool-btn attach-btn"
                 title="Attach files to this space"
                 aria-label="Attach files"
                 onClick={() => fileInputRef.current?.click()}
@@ -815,11 +815,36 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               {skills.filter((s) => s.enabled).length > 0 && (
                 <button
                   type="button"
-                  className="icon-tool-btn"
+                  className="icon-tool-btn wand-btn"
                   title="Browse slash skills (/)"
                   aria-label="Insert slash skill"
                   onClick={() => {
-                    const next = draft.trim() ? `${draft} /` : "/";
+                    const trimmed = draft.trim();
+                    if (trimmed === "/") {
+                      if (draft !== "/") setDraft("/");
+                      setSuggest((prev) =>
+                        prev?.kind === "skill"
+                          ? null
+                          : { kind: "skill", start: 0, query: "" },
+                      );
+                      setSuggestIdx(0);
+                      textareaRef.current?.focus();
+                      return;
+                    }
+                    if (/(?:^|\s)\/\s*$/.test(draft)) {
+                      const normalized = draft.replace(/\/\s+$/, "/");
+                      if (normalized !== draft) setDraft(normalized);
+                      const slashIdx = normalized.lastIndexOf("/");
+                      setSuggest((prev) =>
+                        prev?.kind === "skill"
+                          ? null
+                          : { kind: "skill", start: slashIdx, query: "" },
+                      );
+                      setSuggestIdx(0);
+                      textareaRef.current?.focus();
+                      return;
+                    }
+                    const next = trimmed ? `${draft.trimEnd()} /` : "/";
                     setDraft(next);
                     setSuggest({ kind: "skill", start: next.length - 1, query: "" });
                     setSuggestIdx(0);
@@ -839,80 +864,82 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 onChange={onModelPrefChange}
               />
 
-              {!isPersonal && (
-                <button
-                  type="button"
-                  className="btn small"
-                  disabled={!hasInput || sending || uploading}
-                  title="Post a regular message to teammates without starting an agent"
-                  onClick={() => void submitMessage("chat")}
-                >
-                  <MessageSquare size={12} />
-                  Send as regular message
-                </button>
-              )}
-
-              {activeTaskId && !hasInput && onCancelActive ? (
-                <button
-                  type="button"
-                  className="send-btn is-stop"
-                  aria-label="Stop running agent"
-                  title="Stop running agent"
-                  onClick={onCancelActive}
-                >
-                  <Square size={11} />
-                  <span>Stop</span>
-                </button>
-              ) : (
-                <>
-                  {activeTaskId && onCancelActive && (
-                    <button
-                      type="button"
-                      className="btn small"
-                      aria-label="Stop running agent"
-                      title="Stop running agent"
-                      onClick={onCancelActive}
-                    >
-                      <Square size={11} />
-                      Stop
-                    </button>
-                  )}
+              <div className="composer-submit-group">
+                {!isPersonal && (
                   <button
-                    type="submit"
-                    className="send-btn"
-                    disabled={!hasInput || sending || uploading || steering}
-                    title={
-                      activeTaskId
-                        ? steerMode === "follow_up"
-                          ? "Queue follow-up for running agent"
-                          : "Steer live agent"
-                        : `Run ${activeRoleMeta.label} agent`
-                    }
-                    aria-label={
-                      activeTaskId
-                        ? steerMode === "follow_up"
-                          ? "Queue follow-up"
-                          : "Steer agent"
-                        : "Send message"
-                    }
+                    type="button"
+                    className="btn small"
+                    disabled={!hasInput || sending || uploading}
+                    title="Post a regular message to teammates without starting an agent"
+                    onClick={() => void submitMessage("chat")}
                   >
-                    {sending || uploading || steering ? (
-                      <span className="dot running" style={{ background: "#fff" }} />
-                    ) : activeTaskId ? (
-                      <>
-                        <span>{steerMode === "follow_up" ? "Queue" : "Steer"}</span>
-                        <ArrowUp size={13} />
-                      </>
-                    ) : (
-                      <>
-                        <Bot size={13} />
-                        <span>Run</span>
-                        <ArrowUp size={13} />
-                      </>
-                    )}
+                    <MessageSquare size={12} />
+                    Send as regular message
                   </button>
-                </>
-              )}
+                )}
+
+                {activeTaskId && !hasInput && onCancelActive ? (
+                  <button
+                    type="button"
+                    className="send-btn is-stop"
+                    aria-label="Stop running agent"
+                    title="Stop running agent"
+                    onClick={onCancelActive}
+                  >
+                    <Square size={11} />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <>
+                    {activeTaskId && onCancelActive && (
+                      <button
+                        type="button"
+                        className="btn small"
+                        aria-label="Stop running agent"
+                        title="Stop running agent"
+                        onClick={onCancelActive}
+                      >
+                        <Square size={11} />
+                        Stop
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="send-btn"
+                      disabled={!hasInput || sending || uploading || steering}
+                      title={
+                        activeTaskId
+                          ? steerMode === "follow_up"
+                            ? "Queue follow-up for running agent"
+                            : "Steer live agent"
+                          : `Run ${activeRoleMeta.label} agent`
+                      }
+                      aria-label={
+                        activeTaskId
+                          ? steerMode === "follow_up"
+                            ? "Queue follow-up"
+                            : "Steer agent"
+                          : "Send message"
+                      }
+                    >
+                      {sending || uploading || steering ? (
+                        <span className="dot running" style={{ background: "#fff" }} />
+                      ) : activeTaskId ? (
+                        <>
+                          <span>{steerMode === "follow_up" ? "Queue" : "Steer"}</span>
+                          <ArrowUp size={13} />
+                        </>
+                      ) : (
+                        <>
+                          <Bot size={13} />
+                          <span>Run</span>
+                          <ArrowUp size={13} />
+                        </>
+                      )}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </form>
