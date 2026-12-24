@@ -114,10 +114,18 @@ function readNavWidth(): number {
   return 244;
 }
 
-function RoomBadges({ room, cap }: { room?: RoomUnread; cap: number }) {
+function RoomBadges({
+  room,
+  cap,
+  personal = false,
+}: {
+  room?: RoomUnread;
+  cap: number;
+  personal?: boolean;
+}) {
   if (!room) return null;
   const showUnread = !room.muted && room.unread > 0;
-  const showDot = !room.muted && !showUnread && room.marked_unread;
+  const showDot = !room.muted && ((personal && showUnread) || (!showUnread && room.marked_unread));
   const showMentions = room.mentions > 0;
   if (!room.muted && !showUnread && !showDot && !showMentions) return null;
   return (
@@ -128,12 +136,12 @@ function RoomBadges({ room, cap }: { room?: RoomUnread; cap: number }) {
           @{formatBadgeCount(room.mentions, cap)}
         </span>
       )}
+      {showDot && <span className="unread-dot" aria-label="Unread update" />}
       {showUnread && (
         <span className="ri-badge" aria-label={`${room.unread} unread messages`}>
           {formatBadgeCount(room.unread, cap)}
         </span>
       )}
-      {showDot && <span className="unread-dot" aria-label="Marked unread" />}
     </span>
   );
 }
@@ -832,7 +840,7 @@ export function App() {
                     >
                       <User size={13} className="shrink-0" />
                       <span className="ri-lbl">{s.name}</span>
-                      {!active && <RoomBadges room={rs} cap={unread.cap} />}
+                      {!active && <RoomBadges room={rs} cap={unread.cap} personal />}
                     </button>
                     <div className="session-hover-acts">
                       <button

@@ -106,18 +106,21 @@ export function useUnread({
 
     seenAlertsRef.current.clear();
     hydratedAlertsRef.current = false;
-    void checkUrgentToasts(true);
 
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz) {
-        void notificationsApi
-          .saveSettings({ time_zone: tz, only_if_unset: true })
-          .catch(() => undefined);
+    // Defer non-critical background setup slightly so initial active-space hydration finishes first.
+    const setupTimer = window.setTimeout(() => {
+      void checkUrgentToasts(true);
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) {
+          void notificationsApi
+            .saveSettings({ time_zone: tz, only_if_unset: true })
+            .catch(() => undefined);
+        }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
-    }
+    }, 1500);
 
     const handle = liveMe((u) => {
       if (u.closedCode === 4401) {
@@ -162,6 +165,7 @@ export function useUnread({
 
     liveRef.current = handle;
     return () => {
+      window.clearTimeout(setupTimer);
       handle.close();
       if (liveRef.current === handle) liveRef.current = null;
     };

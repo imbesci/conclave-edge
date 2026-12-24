@@ -354,19 +354,19 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
         algorithm="RS256",
         headers={"kid": "live-k1"},
     )
-    with _env(
-        {
-            "CONCLAVE_EDGE_AUTH": "entra",
-            "CONCLAVE_ENTRA_TENANT_ID": "t-live",
-            "CONCLAVE_ENTRA_AUDIENCE": "api://conclave-edge",
-            "CONCLAVE_ENTRA_JWKS_URL": f"{jwks_srv.url}/keys",
-            "CONCLAVE_ENTRA_ALLOW_INSECURE_HTTP": "1",
-            "CONCLAVE_ENTRA_CLOCK_SKEW_SECONDS": "0",
-            "CONCLAVE_EMAIL_DOMAIN": "firm.example",
-        }
-    ):
-        reset_auth()
-        try:
+    try:
+        with _env(
+            {
+                "CONCLAVE_EDGE_AUTH": "entra",
+                "CONCLAVE_ENTRA_TENANT_ID": "t-live",
+                "CONCLAVE_ENTRA_AUDIENCE": "api://conclave-edge",
+                "CONCLAVE_ENTRA_JWKS_URL": f"{jwks_srv.url}/keys",
+                "CONCLAVE_ENTRA_ALLOW_INSECURE_HTTP": "1",
+                "CONCLAVE_ENTRA_CLOCK_SKEW_SECONDS": "0",
+                "CONCLAVE_EMAIL_DOMAIN": "firm.example",
+            }
+        ):
+            reset_auth()
             # Query-string bearer token is never accepted on WebSockets.
             with (
                 client.websocket_connect(f"/api/me/live?access_token={tok}") as bad_ws,
@@ -381,10 +381,11 @@ def test_me_live_websocket_auth_updates_and_revocation(client, stack):
             ) as ws:
                 assert ws.receive_json()["type"] == "changed"
                 with pytest.raises(WebSocketDisconnect) as exc_exp:
-                    ws.receive_json()
+                    for _ in range(10):
+                        ws.receive_json()
                 assert exc_exp.value.code == 4401
-        finally:
-            reset_auth()
+    finally:
+        reset_auth()
 
 
 # ------------------------------------------------------------------ chat-adapter: off without credentials
@@ -587,60 +588,109 @@ async def test_slack_adapter_end_to_end_against_fake_slack_server(client, stack)
             posted = [c[1] for c in slack_calls if c[0] == "chat.postMessage" and c[1].get("channel") == "C_CREDIT"]
             assert any(p.get("thread_ts") == "50.1" and "Spreads tightened 8 bps" in json.dumps(p.get("blocks")) for p in posted)
 
-            # Approval button in Slack: enabled by platform admin -> button press decides & updates card in place!
-            client.patch("/api/notification-channels/slack", json={"allow_decisions": True}, headers=as_("frank"))
-            apr_task = core.post(
-                f"{sess}/v1/tasks",
-                json={"space_id": "div-credit", "requested_by": "ben", "agent_role": "lead"},
-            ).json()["task_id"]
-            apr_id = core.post(
-                f"{sess}/v1/approvals",
-                json={
-                    "task_id": apr_task,
-                    "tool": "actions.email_send",
-                    "args_digest": "d-slack-apr-1",
-                    "summary": {"action": "Send email", "to": ["desk@firm.example"], "subject": "Wrap"},
-                },
-            ).json()["approval_id"]
-            _fanout_core()
-            assert await chat_app.state.slack.drain_outbox() >= 1
-
-            inter_payload = json.dumps(
-                {
-                    "type": "block_actions",
-                    "team": {"id": "T_FIRM"},
-                    "user": {"id": "U_BEN", "name": "ben"},
-                    "channel": {"id": "C_CREDIT"},
-                    "message": {"ts": "1700.card"},
-                    "response_url": f"{slack_srv.url}/response-hook",
-                    "actions": [
-                        {
-                            "action_id": "conclave_approve",
-                            "action_ts": "999.1",
-                            "value": json.dumps({"action": "approval_decide", "approval_id": apr_id, "allow": True}),
-                        }
-                    ],
-                }
+            # Approval button in Slack: requires BOTH firm channel allow_decisions AND policy owner opt-in!
+            patch_res = client.patch(
+                "/api/notification-channels/slack", json={"allow_decisions": True}, headers=as_("frank")
             )
-            form_raw = urlencode({"payload": inter_payload}).encode()
-            assert (
-                await tc.post(
-                    "/slack/interactions",
-                    content=form_raw,
-                    headers={**_slack_headers(secret, form_raw), "Content-Type": "application/x-www-form-urlencoded"},
+            assert patch_res.status_code == 200, patch_res.text
+            pol = client.post(
+                "/api/approval-policies",
+                json={
+                    "name": "Slack export test rule",
+                    "owner_tier": "compliance",
+                    "tool_pattern": "docs.export",
+                    "space_id": "div-credit",
+                    "stages": [{"role": "requester"}],
+                },
+                headers=as_("elena"),
+            )
+            assert pol.status_code == 201, pol.text
+            pol_id = pol.json()["policy_id"]
+            try:
+                apr_task = core.post(
+                    f"{sess}/v1/tasks",
+                    json={"space_id": "div-credit", "requested_by": "ben", "agent_role": "lead"},
+                ).json()["task_id"]
+                apr_id = core.post(
+                    f"{sess}/v1/approvals",
+                    json={
+                        "task_id": apr_task,
+                        "tool": "docs.export",
+                        "args_digest": "d-slack-apr-1",
+                        "summary": {"action": "Export document", "name": "Q4-Wrap.docx"},
+                    },
+                ).json()["approval_id"]
+                _fanout_core()
+                assert await chat_app.state.slack.drain_outbox() >= 1
+
+                def _click_approve(action_ts: str) -> bytes:
+                    inter_payload = json.dumps(
+                        {
+                            "type": "block_actions",
+                            "team": {"id": "T_FIRM"},
+                            "user": {"id": "U_BEN", "name": "ben"},
+                            "channel": {"id": "C_CREDIT"},
+                            "message": {"ts": "1700.card"},
+                            "response_url": f"{slack_srv.url}/response-hook",
+                            "actions": [
+                                {
+                                    "action_id": "conclave_approve",
+                                    "action_ts": action_ts,
+                                    "value": json.dumps(
+                                        {"action": "approval_decide", "approval_id": apr_id, "allow": True}
+                                    ),
+                                }
+                            ],
+                        }
+                    )
+                    return urlencode({"payload": inter_payload}).encode()
+
+                # Blocked while policy's decide_outside_app is still false (non-owner frank gets 403).
+                assert (
+                    client.put(
+                        f"/api/approval-policies/{pol_id}/outside", json={"allowed": True}, headers=as_("frank")
+                    ).status_code
+                    == 403
                 )
-            ).status_code == 200
-            await chat_app.state.slack.wait_pending()
-            hook_replies = [c[1] for c in slack_calls if c[0] == "response_url"]
-            assert hook_replies and hook_replies[-1]["replace_original"] is True
-            assert "Approved by Ben Okafor" in hook_replies[-1]["text"]
-            assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "approved"
+                blocked_raw = _click_approve("999.0")
+                assert (
+                    await tc.post(
+                        "/slack/interactions",
+                        content=blocked_raw,
+                        headers={**_slack_headers(secret, blocked_raw), "Content-Type": "application/x-www-form-urlencoded"},
+                    )
+                ).status_code == 200
+                await chat_app.state.slack.wait_pending()
+                hook_replies = [c[1] for c in slack_calls if c[0] == "response_url"]
+                assert hook_replies and "decided in Conclave" in hook_replies[-1]["text"]
 
-            _fanout_core()
-            await chat_app.state.slack.drain_outbox()
-            assert any(c[0] == "chat.update" and "Approved" in json.dumps(c[1]) for c in slack_calls)
+                # Policy owner elena allows outside decisions -> Ben's approve button succeeds & updates card in place!
+                assert (
+                    client.put(
+                        f"/api/approval-policies/{pol_id}/outside", json={"allowed": True}, headers=as_("elena")
+                    ).status_code
+                    == 200
+                )
+                form_raw = _click_approve("999.1")
+                assert (
+                    await tc.post(
+                        "/slack/interactions",
+                        content=form_raw,
+                        headers={**_slack_headers(secret, form_raw), "Content-Type": "application/x-www-form-urlencoded"},
+                    )
+                ).status_code == 200
+                await chat_app.state.slack.wait_pending()
+                hook_replies = [c[1] for c in slack_calls if c[0] == "response_url"]
+                assert hook_replies and hook_replies[-1]["replace_original"] is True
+                assert "Approved by Ben Okafor" in hook_replies[-1]["text"]
+                assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "approved"
 
-            client.patch("/api/notification-channels/slack", json={"allow_decisions": False}, headers=as_("frank"))
+                _fanout_core()
+                await chat_app.state.slack.drain_outbox()
+                assert any(c[0] == "chat.update" and "Approved" in json.dumps(c[1]) for c in slack_calls)
+            finally:
+                client.delete(f"/api/approval-policies/{pol_id}", headers=as_("elena"))
+                client.patch("/api/notification-channels/slack", json={"allow_decisions": False}, headers=as_("frank"))
 
 
 # ------------------------------------------------------------------ Teams adapter vs fake Bot Framework server
