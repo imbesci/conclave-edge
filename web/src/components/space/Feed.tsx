@@ -772,9 +772,44 @@ export function AgentCard({
   const sources: SourceCitation[] = Array.isArray(message.body?.sources)
     ? message.body.sources
     : [];
-  const artifacts: Artifact[] = Array.isArray(message.body?.artifacts)
-    ? message.body.artifacts
-    : [];
+  const artifacts: Artifact[] = useMemo(() => {
+    const raw = Array.isArray(message.body?.artifacts) ? message.body.artifacts : [];
+    if (raw.length === 0) return [];
+    const byId = new Map(files.map((f) => [f.artifact_id, f]));
+    const out: Artifact[] = [];
+    for (const item of raw) {
+      if (typeof item === "string" && item.trim()) {
+        const found = byId.get(item);
+        out.push(
+          found ?? {
+            artifact_id: item,
+            name: item,
+            kind: "file",
+            size_bytes: null,
+            created_at: message.created_at,
+            task_id: message.task_id,
+          },
+        );
+      } else if (item && typeof item === "object" && typeof item.artifact_id === "string") {
+        const found = byId.get(item.artifact_id);
+        out.push(
+          found
+            ? {
+                ...found,
+                ...item,
+                name: item.name || found.name,
+                title: item.title || found.title,
+                version: item.version ?? found.version,
+                size_bytes: item.size_bytes ?? found.size_bytes,
+                render_mode: item.render_mode || found.render_mode,
+                inline_content: item.inline_content ?? found.inline_content,
+              }
+            : item,
+        );
+      }
+    }
+    return out;
+  }, [message.body?.artifacts, message.created_at, message.task_id, files]);
 
   const groupedCitations = useMemo(
     () => groupCitations(sources, files),
