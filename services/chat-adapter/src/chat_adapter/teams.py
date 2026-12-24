@@ -545,10 +545,12 @@ class TeamsAdapter:
         if not user_id or not event_id:
             return {}
 
+        # Message ids are times in milliseconds, unique only within their conversation.
+        seen_id = f"{conversation_id}:{event_id}"[-300:]
         val = activity.get("value")
         if isinstance(val, dict) and val.get("action") == "approval_decide":
             event = {
-                "event_id": event_id,
+                "event_id": seen_id,
                 "type": "decide",
                 "workspace_id": workspace_id,
                 "user_id": user_id,
@@ -564,7 +566,7 @@ class TeamsAdapter:
         else:
             cleaned = plain_text(activity, self.bot_name)
             event = {
-                "event_id": event_id,
+                "event_id": seen_id,
                 "type": "message",
                 "workspace_id": workspace_id,
                 "user_id": user_id,

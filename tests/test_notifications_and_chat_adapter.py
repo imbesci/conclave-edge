@@ -1077,7 +1077,18 @@ def test_teams_and_slack_adapters_reject_foreign_tenant_and_workspace_events():
         with pytest.raises(HTTPException) as exc_m:
             asyncio.run(teams.handle_activity_http(json.dumps(missing_tenant_act).encode(), f"Bearer {token}"))
         assert exc_m.value.status_code == 403
-    assert not teams_core.events
+        assert not teams_core.events
+
+        # The same message id in two conversations is two questions.
+        for chat in ("a:one", "a:two"):
+            ours = {
+                **foreign_act,
+                "id": "1700000000001",
+                "conversation": {"id": chat, "conversationType": "personal", "tenantId": firm_tenant},
+                "channelData": {"tenant": {"id": firm_tenant}},
+            }
+            asyncio.run(teams.handle_activity_http(json.dumps(ours).encode(), f"Bearer {token}"))
+    assert [e["event_id"] for _p, e in teams_core.events] == ["a:one:1700000000001", "a:two:1700000000001"]
 
     # 2) Slack foreign workspace event & block_actions interaction ignored without calling Slack API or core.
     secret = "slack-signing-secret"
