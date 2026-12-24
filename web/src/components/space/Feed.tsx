@@ -1,32 +1,19 @@
 import {
   AlertTriangle,
-  Bot,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Clock,
-  Code2,
   Copy,
-  Database,
   Download,
-  ExternalLink,
-  FileSearch,
   FileText,
   GitBranch,
   GitFork,
   Loader2,
-  Mail,
   MessageSquare,
   Pin,
   RotateCcw,
   Share2,
   ShieldCheck,
-  Sparkles,
-  Square,
-  Wand2,
   X,
-  XCircle,
 } from "lucide-react";
 import {
   forwardRef,
@@ -61,18 +48,16 @@ import {
   type ThinkingLevel,
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
+import { indexCitations } from "@/lib/citations";
+import { mergeSteps, type RunStep } from "@/lib/run-steps";
 import {
   cn,
   dateTime,
   formatApprovalAction,
   formatBytes,
-  findCitation,
-  groupCitations,
   type GroupedCitation,
-  humanToolName,
   nameOf,
   time,
-  toolCategory,
 } from "@/lib/utils";
 import { useSpace } from "@/lib/space-context";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
@@ -85,17 +70,8 @@ import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
-
-function CategoryIcon({ tool, size = 12 }: { tool?: string | null; size?: number }) {
-  const cat = toolCategory(tool);
-  if (cat === "data") return <Database size={size} />;
-  if (cat === "docs") return <FileSearch size={size} />;
-  if (cat === "sandbox") return <Code2 size={size} />;
-  if (cat === "action") return <Mail size={size} />;
-  if (cat === "skill") return <Wand2 size={size} />;
-  if (cat === "delegate") return <Bot size={size} />;
-  return <FileText size={size} />;
-}
+import { CiteStrip } from "./CiteStrip";
+import { RunTrace, ThinkingLine } from "./RunTrace";
 
 /* ---------- Inline Image Card ---------- */
 export function InlineImageCard({
@@ -149,189 +125,32 @@ export function InlineImageCard({
   );
 }
 
-/* ---------- Categorized Tool Step Row ---------- */
-function StepRow({
-  step,
-}: {
-  step: {
-    id: string;
-    tool: string;
-    label: string;
-    role?: string;
-    status: string;
-    args?: string;
-    detail?: string;
-    error?: string;
-  };
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const hasPayload = Boolean(step.args || step.detail || step.error);
-  const isRunning = step.status === "running" || step.status === "waiting";
-  const isFailed = step.status === "failed";
-  const cat = toolCategory(step.tool);
-
-  return (
-    <div className={cn("step-item", `cat-${cat}`, `st-${step.status}`)}>
-      <button
-        type="button"
-        className="step-item-head step-stack-item-btn"
-        onClick={() => hasPayload && setExpanded((e) => !e)}
-        style={{
-          cursor: hasPayload ? "pointer" : "default",
-          width: "100%",
-          border: 0,
-          background: "transparent",
-          textAlign: "left",
-        }}
-      >
-        <span className="step-status-ico">
-          {isRunning ? (
-            <Loader2 size={12} className="animate-spin text-blue-500" />
-          ) : isFailed ? (
-            <XCircle size={12} style={{ color: "var(--alert-ink)" }} />
-          ) : (
-            <CheckCircle2 size={12} style={{ color: "var(--ok)" }} />
-          )}
-        </span>
-        <span className={cn("step-cat-badge", `cat-${cat}`)}>
-          <CategoryIcon tool={step.tool} size={11} />
-        </span>
-        <span className="step-label">
-          {step.label || humanToolName(step.tool)}
-        </span>
-        {step.role && step.role !== "lead" && (
-          <span className="step-role-tag">@{step.role}</span>
-        )}
-        {step.detail && !expanded && (
-          <span className="step-inline-detail truncate">{step.detail}</span>
-        )}
-        {hasPayload && (
-          <span className="step-chev">
-            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          </span>
-        )}
-      </button>
-      {expanded && hasPayload && (
-        <div className="step-item-body step-log-box">
-          {step.args && (
-            <div>
-              <div className="lbl" style={{ marginBottom: 2 }}>
-                Input
-              </div>
-              <pre className="mono">{step.args}</pre>
-            </div>
-          )}
-          {step.detail && (
-            <div>
-              <div className="lbl" style={{ marginBottom: 2 }}>
-                Output
-              </div>
-              <pre className="mono">{step.detail}</pre>
-            </div>
-          )}
-          {step.error && (
-            <div className="alert-box" style={{ padding: "6px 8px", fontSize: 12 }}>
-              {step.error}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---------- Live Streaming Agent Card ---------- */
+/* ---------- Live answer ---------- */
 export function LiveStreamCard({
   draft,
+  showSteps = true,
   onOpenTask,
   onCancel,
 }: {
   draft: StreamDraft;
+  /** Off when the prompt above already shows this run's steps. */
+  showSteps?: boolean;
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
-  const { spaceId } = useSpace();
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [stepsOpen, setStepsOpen] = useState(true);
-  const startedAtRef = useRef<number>(Date.now());
-
-  useEffect(() => {
-    startedAtRef.current = Date.now();
-    setElapsedSec(0);
-    const timer = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - startedAtRef.current) / 1000));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [draft.task_id]);
-
-  const runningCount = draft.activities.filter(
-    (a) => a.status === "running" || a.status === "waiting",
-  ).length;
-  const doneCount = draft.activities.filter((a) => a.status === "done").length;
-
+  const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
+  if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
-    <div className="ai-turn live-stream-card" data-testid="conclave-stream-card">
-      <div className="ai-turn-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="ai-avatar is-live">
-            <Sparkles size={13} />
-          </span>
-          <strong style={{ fontSize: 13 }}>
-            Agent{draft.role && draft.role !== "lead" ? ` · @${draft.role}` : ""}
-          </strong>
-          <Badge variant="accent">
-            <Loader2 size={10} className="animate-spin" />
-            {runningCount > 0 ? "Executing tools" : "Streaming"}
-          </Badge>
-          <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-            <Clock size={11} />
-            {elapsedSec}s
-          </span>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {onOpenTask && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onOpenTask(draft.task_id)}
-            >
-              Details
-            </Button>
-          )}
-          {onCancel && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onCancel(draft.task_id)}
-            >
-              <Square size={11} />
-              Stop
-            </Button>
-          )}
-        </div>
-      </div>
+    <div className="ai-turn" data-testid="conclave-stream-card">
+      {showSteps && draft.thinking && <ThinkingLine text={draft.thinking} live={!draft.text} />}
+      {showSteps && <RunTrace steps={steps} />}
 
-      {/* Streaming reasoning panel rendered in Markdown */}
-      {draft.thinking && (
-        <details className="thinking-box" open={!draft.text}>
-          <summary>
-            <Sparkles size={12} />
-            Reasoning ({draft.thinking.length.toLocaleString()} chars)
-          </summary>
-          <div className="thinking-md">
-            <Markdown content={draft.thinking} streaming={!draft.text} />
-          </div>
-        </details>
-      )}
-
-      {/* Streaming answer ABOVE tool trace for instant readability */}
       {draft.text && (
         <div className="ai-body">
           <Markdown content={draft.text} streaming />
         </div>
       )}
 
-      {/* Live steer pills */}
       {draft.steers.length > 0 && (
         <div className="steer-pill-list">
           {draft.steers.map((st) => (
@@ -351,70 +170,104 @@ export function LiveStreamCard({
         </div>
       )}
 
-      {/* Rich categorized stacked tool-execution timeline */}
-      {draft.activities.length > 0 && (
-        <div className="step-stack">
-          <button
-            type="button"
-            className="step-stack-toggle"
-            onClick={() => setStepsOpen((o) => !o)}
-          >
-            {stepsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            <span>
-              Tool activity ({doneCount}/{draft.activities.length} complete)
-            </span>
-          </button>
-          {stepsOpen && (
-            <div className="step-stack-list">
-              {draft.activities.map((a: StreamActivity) => (
-                <StepRow
-                  key={a.step_id}
-                  step={{
-                    id: a.step_id,
-                    tool: a.tool,
-                    label: a.label,
-                    role: a.role,
-                    status: a.status,
-                    args: a.args_preview,
-                    detail: a.detail,
-                    error: a.error,
-                  }}
-                />
-              ))}
-              {draft.activities.some((a) => a.tool.startsWith("sandbox.")) && (
-                <ResetPythonButton spaceId={spaceId} threadRootId={draft.thread_root_id} compact />
-              )}
-            </div>
-          )}
-        </div>
+      {showSteps && (
+        <WorkingLine
+          startKey={draft.task_id}
+          onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
+          onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
+        />
       )}
     </div>
   );
 }
 
-/* ---------- Task Status Card ---------- */
-export function TaskCard({
+function WorkingLine({
+  startKey,
+  onDetails,
+  onCancel,
+}: {
+  startKey: string;
+  onDetails?: () => void;
+  onCancel?: () => void;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    setElapsedSec(0);
+    const timer = window.setInterval(() => setElapsedSec(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [startKey]);
+  return (
+    <div className="trace-foot">
+      <Loader2 size={12} className="animate-spin" />
+      <span>Working{elapsedSec > 2 ? ` · ${elapsedSec}s` : ""}</span>
+      {onDetails && (
+        <button type="button" className="link-btn" onClick={onDetails}>
+          Run details
+        </button>
+      )}
+      {onCancel && (
+        <button type="button" className="link-btn" onClick={onCancel}>
+          Stop
+        </button>
+      )}
+    </div>
+  );
+}
+
+function fromActivity(a: StreamActivity): RunStep {
+  return {
+    id: a.step_id,
+    tool: a.tool,
+    label: a.label,
+    role: a.role,
+    status: a.status,
+    args: a.args_preview,
+    detail: a.detail,
+    error: a.error,
+  };
+}
+
+function fromTaskStep(s: TaskStep): RunStep {
+  return {
+    id: s.stepId,
+    tool: s.tool,
+    label: s.label,
+    role: s.role,
+    status: s.status,
+    args: s.argsPreview,
+    detail: s.detail,
+    error: s.error,
+  };
+}
+
+const TERMINAL = ["done", "completed", "failed", "cancelled", "canceled"];
+
+/* ---------- What the agent did for a prompt ---------- */
+export function TaskRun({
   taskId,
-  message,
   knownStatus,
+  draft,
   inThread = false,
+  threadRootId,
   onOpenTask,
   onCancel,
 }: {
   taskId: string;
-  message: Message;
   knownStatus?: string;
+  draft?: StreamDraft;
   inThread?: boolean;
+  threadRootId?: string | null;
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
   const { spaceId } = useSpace();
   const [run, setRun] = useState<RunState | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  // The live draft goes away when the answer lands. Keep the last one so nothing on screen disappears with it.
+  const [lastDraft, setLastDraft] = useState(draft);
+  if (draft && draft !== lastDraft) setLastDraft(draft);
 
-  const isKnownFinished = Boolean(
-    knownStatus && ["done", "completed", "failed", "cancelled", "canceled"].includes(knownStatus),
-  );
+  const isKnownFinished = Boolean(knownStatus && TERMINAL.includes(knownStatus));
 
   useEffect(() => {
     let alive = true;
@@ -425,12 +278,7 @@ export function TaskCard({
         const state = await api.run(taskId);
         if (!alive) return;
         setRun(state);
-        const terminal = ["done", "completed", "failed", "cancelled", "canceled"].includes(
-          state.status,
-        );
-        if (!terminal && alive) {
-          poll = window.setTimeout(() => void load(), 2000);
-        }
+        if (!TERMINAL.includes(state.status)) poll = window.setTimeout(() => void load(), 2000);
       } catch {
         /* ignore transient fetch failure */
       }
@@ -448,92 +296,39 @@ export function TaskCard({
     };
   }, [taskId, isKnownFinished, inThread]);
 
-  const status = run?.status ?? knownStatus ?? "running";
-  const steps: TaskStep[] = run?.workflow?.steps ?? [];
-  const hasPythonSteps = steps.some((s) => s.tool.startsWith("sandbox."));
-  const isActive = !["done", "completed", "failed", "cancelled", "canceled"].includes(status);
-  const label = String(message.body?.prompt || message.body?.text || `Agent task`);
+  const status = run && TERMINAL.includes(run.status) ? run.status : (knownStatus ?? run?.status ?? "running");
+  const isActive = !TERMINAL.includes(status);
+  const steps = useMemo(
+    () => mergeSteps((run?.workflow?.steps ?? []).map(fromTaskStep), (lastDraft?.activities ?? []).map(fromActivity)),
+    [run, lastDraft],
+  );
+  const stopped = status === "failed" ? "Run failed" : status.startsWith("cancel") ? "Run stopped" : null;
 
   return (
-    <div className={cn("task-card", inThread && "in-thread")}>
-      <div className="task-card-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-          <span
-            className={cn(
-              "dot",
-              isActive
-                ? "running"
-                : status === "failed"
-                  ? "failed"
-                  : "done",
+    <div className="ai-turn task-run">
+      {lastDraft?.thinking && <ThinkingLine text={lastDraft.thinking} live={isActive && !lastDraft.text} />}
+      <RunTrace steps={steps} />
+      {isActive ? (
+        <WorkingLine
+          startKey={taskId}
+          onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
+          onCancel={onCancel ? () => onCancel(taskId) : undefined}
+        />
+      ) : (
+        (stopped || steps.length > 0) && (
+          <div className="trace-foot">
+            {stopped && <span className="trace-failed">{stopped}</span>}
+            {onOpenTask && (
+              <button type="button" className="link-btn" onClick={() => onOpenTask(taskId)}>
+                Run details
+              </button>
             )}
-          />
-          <span className="truncate" style={{ fontSize: 13, fontWeight: 500 }}>
-            {label}
-          </span>
-          <Badge
-            variant={
-              isActive
-                ? "accent"
-                : status === "failed"
-                  ? "destructive"
-                  : status === "cancelled" || status === "canceled"
-                    ? "warning"
-                    : "success"
-            }
-          >
-            {status}
-          </Badge>
-          {steps.length > 0 && (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => setExpanded((e) => !e)}
-            >
-              {steps.length} step{steps.length === 1 ? "" : "s"}
-            </button>
-          )}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          {isActive && onCancel && (
-            <Button size="sm" variant="outline" onClick={() => onCancel(taskId)}>
-              Stop
-            </Button>
-          )}
-          {onOpenTask && (
-            <Button size="sm" variant="ghost" onClick={() => onOpenTask(taskId)}>
-              Inspect
-              <ExternalLink size={12} />
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {hasPythonSteps && (
-        <div className="task-card-foot">
-          <ResetPythonButton spaceId={spaceId} threadRootId={message.thread_root_id} compact />
-        </div>
-      )}
-
-      {expanded && steps.length > 0 && (
-        <div className="step-stack" style={{ marginTop: 8 }}>
-          <div className="step-stack-list">
-            {steps.map((s) => (
-              <StepRow
-                key={s.stepId}
-                step={{
-                  id: s.stepId,
-                  tool: s.tool,
-                  label: s.label,
-                  role: s.role,
-                  status: s.status,
-                  args: s.argsPreview,
-                  detail: s.detail,
-                  error: s.error,
-                }}
-              />
-            ))}
           </div>
+        )
+      )}
+      {steps.some((s) => s.tool.startsWith("sandbox.")) && (
+        <div className="trace-foot">
+          <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
         </div>
       )}
     </div>
@@ -907,13 +702,13 @@ export function AgentCard({
     return out;
   }, [message.body?.artifacts, message.created_at, message.task_id, files]);
 
-  const groupedCitations = useMemo(
-    () => groupCitations(sources, files),
-    [sources, files],
+  const citations = useMemo(
+    () => indexCitations(text, sources, files),
+    [text, sources, files],
   );
-  const openCitation = (g: GroupedCitation) =>
+  const openSource = (g: GroupedCitation, source: SourceCitation = g.items[0]!) =>
     onInspectCitation?.({
-      source: g.items[0]!,
+      source,
       allSources: g.items,
       label: g.label,
       artifactId: g.artifactId,
@@ -921,10 +716,8 @@ export function AgentCard({
       taskId: message.task_id,
     });
   const sourceRef = (id: string): SourceRef | null => {
-    if (!onInspectCitation) return null;
-    const i = findCitation(groupedCitations, id);
-    const g = groupedCitations[i];
-    return g ? { n: i + 1, label: g.label, open: () => openCitation(g) } : null;
+    const hit = onInspectCitation ? citations.resolve(id) : null;
+    return hit && { n: hit.n, label: hit.group.label, open: () => openSource(hit.group, hit.source) };
   };
 
   const inlineCharts = useMemo(() => {
@@ -999,32 +792,14 @@ export function AgentCard({
     <article
       id={inThread ? undefined : `msg-${message.message_id}`}
       className={cn("ai-turn", inThread && "in-thread", focused && "msg-focus-ring")}
+      data-answer
     >
-      <div className="ai-turn-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span className="ai-avatar">
-            <Sparkles size={13} />
-          </span>
-          <strong style={{ fontSize: 13 }}>
-            {message.author && message.author !== "agent"
-              ? `Agent · ${message.author}`
-              : "Conclave Agent"}
-          </strong>
-          {turnModelMeta && <span className="turn-model-meta">{turnModelMeta}</span>}
-          <span className="lbl">{time(message.created_at)}</span>
-        </div>
-      </div>
+      {message.author && !["agent", "agent:lead"].includes(message.author) && (
+        <div className="ai-turn-head lbl">@{message.author.replace(/^agent:/, "")}</div>
+      )}
 
       {typeof message.body?.thinking === "string" && message.body.thinking.trim() && (
-        <details className="thinking-box">
-          <summary>
-            <Sparkles size={12} />
-            Reasoning ({message.body.thinking.length.toLocaleString()} chars)
-          </summary>
-          <div className="thinking-md">
-            <Markdown content={message.body.thinking} />
-          </div>
-        </details>
+        <ThinkingLine text={message.body.thinking} />
       )}
 
       <div className="ai-body">
@@ -1095,27 +870,7 @@ export function AgentCard({
         </div>
       )}
 
-      {/* Click-to-verify grouped citations */}
-      {groupedCitations.length > 0 && onInspectCitation && (
-        <div className="cite-strip answer-chips">
-          <span className="lbl" style={{ marginRight: 4 }}>
-            Sources:
-          </span>
-          {groupedCitations.map((g, i) => (
-            <button
-              key={g.key}
-              type="button"
-              className="chip"
-              title={`${g.label} — click to verify source against your live entitlements`}
-              onClick={() => openCitation(g)}
-            >
-              <span className="md-ref" aria-hidden="true">{i + 1}</span>
-              <span>{g.label}</span>
-              <span className="lbl">{g.badge}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {onInspectCitation && <CiteStrip index={citations} onOpen={(g) => openSource(g)} />}
 
       <MessageStatusSlots message={message} />
 
@@ -1184,9 +939,54 @@ export function AgentCard({
           </button>
         )}
         <MessageActionSlots message={message} />
+        <span className="turn-model-meta">
+          {[time(message.created_at), turnModelMeta].filter(Boolean).join(" · ")}
+        </span>
       </div>
     </article>
     </MessageVerificationScope>
+  );
+}
+
+function AttachmentList({
+  attachments,
+  files,
+  onOpenArtifact,
+}: {
+  attachments: unknown;
+  files: Artifact[];
+  onOpenArtifact?: (artifactId: string) => void;
+}) {
+  const items = (Array.isArray(attachments) ? attachments : []) as { artifact_id?: string; name?: string; title?: string }[];
+  if (items.length === 0) return null;
+  return (
+    <div className="msg-attachments">
+      {items.map((att, idx) => {
+        if (!att.artifact_id) return null;
+        const resolved = files.find((f) => f.artifact_id === att.artifact_id) ?? (att as Artifact);
+        if (isScenarioArtifact(resolved)) {
+          return (
+            <ScenarioChatCard
+              key={`${att.artifact_id}-${idx}`}
+              artifact={resolved}
+              onInspectDetails={onOpenArtifact}
+            />
+          );
+        }
+        return (
+          <button
+            key={`${att.artifact_id}-${idx}`}
+            type="button"
+            className="chip"
+            title={att.title || att.name || "Open attachment"}
+            onClick={() => onOpenArtifact?.(att.artifact_id!)}
+          >
+            <FileText size={12} />
+            <span>{att.title || att.name || "Open attachment"}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -1198,6 +998,7 @@ export function MessageRow({
   files,
   approvals = [],
   taskStatuses = {},
+  draft,
   modelsCatalog,
   pinnedMemory,
   focused,
@@ -1222,6 +1023,8 @@ export function MessageRow({
   files: Artifact[];
   approvals?: Approval[];
   taskStatuses?: Record<string, string>;
+  /** This prompt's run while it is streaming. */
+  draft?: StreamDraft;
   modelsCatalog?: ModelsCatalog;
   pinnedMemory?: RoomMemory;
   focused?: boolean;
@@ -1272,35 +1075,54 @@ export function MessageRow({
     ]
       .filter(Boolean)
       .join(" · ");
+    const mine = message.author === me;
+    const askerName = String(message.body?.author_name || nameOf(people, message.author));
     return (
-      <div id={inThread ? undefined : `msg-${message.message_id}`} className={cn(focused && "msg-focus-ring")}>
-        <TaskCard
+      <div
+        id={inThread ? undefined : `msg-${message.message_id}`}
+        className={cn("task-turn", focused && "msg-focus-ring")}
+      >
+        <div className={cn("msg-chat", mine && "is-me")}>
+          <Avatar pid={message.author} name={askerName} />
+          <div className="msg-chat-body">
+            <div className="msg-chat-meta">
+              <strong>{askerName}</strong>
+              <span className="lbl">{time(message.created_at)}</span>
+            </div>
+            <div className="msg-chat-text">
+              {String(message.body?.prompt || message.body?.text || "Agent task")}
+            </div>
+            <AttachmentList attachments={message.body?.attachments} files={files} onOpenArtifact={onOpenArtifact} />
+            {(meta || (!inThread && onOpenThread)) && (
+              <div className="msg-chat-actions">
+                {meta && <span className="turn-model-meta">{meta}</span>}
+                {!inThread && onOpenThread && (
+                  <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
+                    <MessageSquare size={11} />
+                    Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+                  </button>
+                )}
+              </div>
+            )}
+            {!inThread && onOpenThread && (
+              <ThreadSummaryBar
+                message={message}
+                people={people}
+                unread={threadUnread}
+                onOpen={onOpenThread}
+              />
+            )}
+          </div>
+        </div>
+        <TaskRun
           taskId={message.task_id}
-          message={message}
           knownStatus={taskStatuses[message.task_id]}
+          draft={draft}
           inThread={inThread}
+          threadRootId={message.thread_root_id}
           onOpenTask={onOpenTask}
           onCancel={onCancelTask}
         />
-        {(meta || (!inThread && onOpenThread)) && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-            {meta && <div className="turn-model-meta">{meta}</div>}
-            {!inThread && onOpenThread && (
-              <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
-                <MessageSquare size={11} />
-                Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-              </button>
-            )}
-          </div>
-        )}
-        {!inThread && onOpenThread && (
-          <ThreadSummaryBar
-            message={message}
-            people={people}
-            unread={threadUnread}
-            onOpen={onOpenThread}
-          />
-        )}
       </div>
     );
   }
@@ -1360,9 +1182,6 @@ export function MessageRow({
   const text = String(message.body?.text ?? message.body?.prompt ?? "");
   const attachedArtifactId = message.body?.artifact_id as string | undefined;
   const attachedName = message.body?.file_name as string | undefined;
-  const attachments = Array.isArray(message.body?.attachments)
-    ? (message.body.attachments as { artifact_id?: string; name?: string; title?: string }[])
-    : [];
   const hasError = Boolean(message.body?.error);
   const showChatActions = Boolean((!inThread && onOpenThread) || onPin || (!inThread && onDiverge));
 
@@ -1396,36 +1215,7 @@ export function MessageRow({
             <span>{attachedName || "Open attachment"}</span>
           </button>
         )}
-        {attachments.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
-            {attachments.map((att, idx) => {
-              if (!att.artifact_id) return null;
-              const resolved = files.find((f) => f.artifact_id === att.artifact_id) ?? (att as Artifact);
-              if (isScenarioArtifact(resolved)) {
-                return (
-                  <ScenarioChatCard
-                    key={`${att.artifact_id}-${idx}`}
-                    artifact={resolved}
-                    onInspectDetails={onOpenArtifact}
-                  />
-                );
-              }
-              return (
-                <button
-                  key={`${att.artifact_id}-${idx}`}
-                  type="button"
-                  className="chip"
-                  style={{ alignSelf: "flex-start" }}
-                  title={att.title || att.name || "Open attachment"}
-                  onClick={() => onOpenArtifact?.(att.artifact_id!)}
-                >
-                  <FileText size={12} />
-                  <span>{att.title || att.name || "Open attachment"}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <AttachmentList attachments={message.body?.attachments} files={files} onOpenArtifact={onOpenArtifact} />
         {!inThread && onOpenThread && (
           <ThreadSummaryBar
             message={message}
@@ -1482,11 +1272,11 @@ export const MemoMessageRow = memo(MessageRow);
 
 const VIRTUAL_THRESHOLD = 140;
 const OVERSCAN_PX = 1000;
-const ROW_GAP_PX = 14;
+const ROW_GAP_PX = 20;
 
 function estimateRowHeight(m: Message): number {
   if (m.kind === "event") return 42;
-  if (m.kind === "task") return 66;
+  if (m.kind === "task") return 220;
   if (m.kind === "approval") return 136;
   if (m.kind === "agent") return 190;
   return 88;
@@ -1521,10 +1311,13 @@ type MessageFeedListProps = {
   files: Artifact[];
   approvals: Approval[];
   taskStatuses: Record<string, string>;
+  drafts: Record<string, StreamDraft>;
   modelsCatalog?: ModelsCatalog;
   pinnedByMessageId: Map<string, RoomMemory>;
   onNearTop?: () => void;
   onNearBottom?: () => void;
+  /** Whether the feed is keeping up with new content, or the reader has moved away from the end. */
+  onFollowChange?: (following: boolean) => void;
   onInspectCitation: (target: CitationTarget) => void;
   onOpenArtifact: (artifactId: string) => void;
   onOpenThread: (message: Message) => void;
@@ -1558,10 +1351,12 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       files,
       approvals,
       taskStatuses,
+      drafts,
       modelsCatalog,
       pinnedByMessageId,
       onNearTop,
       onNearBottom,
+      onFollowChange,
       onInspectCitation,
       onOpenArtifact,
       onOpenThread,
@@ -1598,8 +1393,9 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     const bottomRafRef = useRef<number | null>(null);
     const rafScrollRef = useRef<number | null>(null);
     const rafMeasureRef = useRef<number | null>(null);
-    const callbacksRef = useRef({ onNearTop, onNearBottom });
-    callbacksRef.current = { onNearTop, onNearBottom };
+    const lastTopRef = useRef(0);
+    const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
+    callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
 
     const [viewport, setViewport] = useState({ scrollTop: 0, clientHeight: 800 });
     const [measureTick, setMeasureTick] = useState(0);
@@ -1705,9 +1501,10 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         const feedEl = feedRef.current;
         if (!feedEl) return;
         const dist = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
-        if (force || dist < 160) {
+        if (force || atBottomRef.current || dist < 160) {
           cancelPendingBottomScroll();
           atBottomRef.current = true;
+          callbacksRef.current.onFollowChange?.(true);
           pendingFocusRef.current = null;
           bottomRafRef.current = requestAnimationFrame(() => {
             bottomRafRef.current = null;
@@ -1861,10 +1658,14 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         if (!isOurProgrammaticScroll) {
           programmaticRef.current = false;
           cancelPendingBottomScroll();
-          atBottomRef.current = distFromBottom < 80;
+          // Content growing below also leaves the end, so only moving up counts as the reader leaving it.
+          atBottomRef.current =
+            distFromBottom < 80 || (atBottomRef.current && feedEl.scrollTop >= lastTopRef.current);
           const visible = findVisibleAnchor();
           if (visible) anchorRef.current = visible;
+          callbacksRef.current.onFollowChange?.(atBottomRef.current);
         }
+        lastTopRef.current = feedEl.scrollTop;
         if (virtualizedRef.current && rafScrollRef.current === null) {
           rafScrollRef.current = requestAnimationFrame(() => {
             rafScrollRef.current = null;
@@ -1901,6 +1702,36 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         }
       };
     }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
+
+    // The live answer grows below the list, so follow the whole conversation and not only its rows.
+    useEffect(() => {
+      const feedEl = feedRef.current;
+      const inner = stackRef.current?.parentElement;
+      if (!feedEl || !inner || typeof ResizeObserver === "undefined") return;
+      const follow = new ResizeObserver(() => {
+        if (atBottomRef.current && !pendingPrependRef.current && !pendingFocusRef.current) {
+          setScrollTopProgrammatic(feedEl.scrollHeight, 100);
+        }
+      });
+      follow.observe(inner);
+      follow.observe(feedEl);
+      // Opening a step is reading: hold it where it is instead of jumping past it.
+      const onClick = (e: MouseEvent) => {
+        if (!(e.target as Element).closest?.("[aria-expanded]")) return;
+        cancelPendingBottomScroll();
+        atBottomRef.current = false;
+        anchorRef.current = findVisibleAnchor();
+        window.setTimeout(() => {
+          atBottomRef.current = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 80;
+          callbacksRef.current.onFollowChange?.(atBottomRef.current);
+        }, 60);
+      };
+      feedEl.addEventListener("click", onClick, true);
+      return () => {
+        follow.disconnect();
+        feedEl.removeEventListener("click", onClick, true);
+      };
+    }, [feedRef, setScrollTopProgrammatic, findVisibleAnchor, cancelPendingBottomScroll]);
 
     // Synchronous pre-paint scroll restoration on prepend and jump-to-message
     useLayoutEffect(() => {
@@ -2034,6 +1865,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
                   files={files}
                   approvals={approvals}
                   taskStatuses={taskStatuses}
+                  draft={m.kind === "task" && m.task_id ? drafts[m.task_id] : undefined}
                   modelsCatalog={modelsCatalog}
                   pinnedMemory={pinnedByMessageId.get(m.message_id)}
                   focused={isHighlighted}

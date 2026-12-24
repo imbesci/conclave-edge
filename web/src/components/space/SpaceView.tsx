@@ -156,7 +156,7 @@ function reduceStreamEvent(
         role: ev.role || cur.role,
         thread_root_id: threadRootId,
         text: ev.text ?? cur.text,
-        thinking: ev.thinking ?? cur.thinking,
+        thinking: !ev.thinking || cur.thinking.endsWith(ev.thinking) ? cur.thinking : ev.thinking,
         activities: ev.activities ?? cur.activities,
         steers: ev.steers ?? cur.steers,
         seq: ev.seq ?? cur.seq,
@@ -184,7 +184,8 @@ function reduceStreamEvent(
       [id]: {
         ...cur,
         thread_root_id: threadRootId,
-        thinking: ev.reset ? (ev.delta ?? "") : cur.thinking + (ev.delta ?? ""),
+        // Each model turn starts its reasoning afresh. Keep the earlier turns so all of it can be read.
+        thinking: ev.reset && cur.thinking ? `${cur.thinking.trimEnd()}\n\n${ev.delta ?? ""}` : cur.thinking + (ev.delta ?? ""),
         updatedAt: Date.now(),
       },
     };
@@ -376,6 +377,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
   ) {
     const feedRef = useRef<HTMLDivElement>(null);
     const feedListRef = useRef<MessageFeedHandle>(null);
+    const [following, setFollowing] = useState(true);
     const composerRef = useRef<SpaceComposerHandle>(null);
     const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
     const liveRef = useRef<LiveHandle | null>(null);
@@ -2036,12 +2038,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                       fontWeight: 600,
                     }}
                   />
-                  <Button type="submit" size="sm" variant="accent">
+                  <Button type="submit" size="sm" variant="accent" aria-label="Save name" onMouseDown={(e) => e.preventDefault()}>
                     <Check size={12} />
                   </Button>
                 </form>
               ) : (
-                <h1 className="space-title truncate">
+                <h1 className="space-title truncate" title={space?.name}>
                   {space?.name ?? (loadingSpace ? "Loading…" : "Space")}
                 </h1>
               )}
@@ -2049,7 +2051,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               {space?.kind === "personal" && !renaming && (
                 <button
                   type="button"
-                  className="icon-tiny"
+                  className="icon-tiny space-rename"
                   title="Rename session"
                   aria-label="Rename session"
                   onClick={() => {
@@ -2063,7 +2065,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
               {space && (
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  <Badge variant="outline">e{space.current_epoch}</Badge>
+                  {space.kind !== "personal" && (
+                    <span title="Membership version. It goes up when people join or leave, and controls who can see earlier messages.">
+                      <Badge variant="outline">e{space.current_epoch}</Badge>
+                    </span>
+                  )}
                   {space.label_mode === "strict" && (
                     <Badge variant="warning">Strict IFC</Badge>
                   )}
@@ -2298,10 +2304,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 files={files}
                 approvals={approvals}
                 taskStatuses={taskStatusMap}
+                drafts={streams}
                 modelsCatalog={modelsCatalog}
                 pinnedByMessageId={pinnedByMessageId}
                 onNearTop={() => void loadOlder()}
                 onNearBottom={() => void loadNewer()}
+                onFollowChange={setFollowing}
                 onInspectCitation={stableInspectCitation}
                 onOpenArtifact={stableOpenArtifact}
                 onOpenThread={stableOpenThread}
@@ -2340,6 +2348,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   <LiveStreamCard
                     key={draft.task_id}
                     draft={draft}
+                    showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
                     onOpenTask={onOpenTask}
                     onCancel={(tid) => void handleCancelTask(tid)}
                   />
@@ -2352,13 +2361,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 </div>
               )}
 
-              {newerCursor !== null && (
+              {(newerCursor !== null || (!following && messages.length > 0)) && (
                 <div className="feed-jump-bar">
                   <button
                     type="button"
                     className="feed-jump-btn"
                     data-testid="conclave-jump-latest"
-                    onClick={() => void jumpToLatest()}
+                    onClick={() => (newerCursor !== null ? void jumpToLatest() : scrollToBottom(true))}
                   >
                     <ArrowDown size={14} />
                     <span>

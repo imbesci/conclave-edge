@@ -1362,7 +1362,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
     3. Legacy 'Run actions.email_send' approval cards display human-readable tool wording (never raw internal tool id).
     4. Steering lives in the main chat bar (no separate steer-form under task bubble), renders greyed-out unread bubble,
        and flips to applied when live WS steer frame arrives.
-    5. Live agent activities render as a stacked vertical list (.step-stack) with expandable error logs.
+    5. Live agent activities render as quiet lines (.run-trace) with expandable error logs.
     6. Artifact previewer width slider resizes the drawer and persists to localStorage.
     7. Task Detail omits internal replay/VM subtext.
     """
@@ -1593,16 +1593,21 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             },
         ).raise_for_status()
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('.task-run .run-trace'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack'))")
-        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .activity-rail'))")
-        # Verify streaming reasoning renders real Markdown (<strong>, <em>, <li>) inside .thinking-md!
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('.task-run .run-trace'))")
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('.task-run .activity-rail'))")
+        # Open the reasoning line and verify it renders real Markdown (<strong>, <em>, <li>)!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('.task-run .trace-line')).find(b => b.textContent.includes('Thinking'))?.click()",
+        )
+        time.sleep(0.2)
         thinking_md_ok = _cdp_eval(
             ws_url,
             """(() => {
-              const box = document.querySelector('[data-testid="conclave-stream-card"] .thinking-md');
+              const box = document.querySelector('.task-run .trace-thinking');
               return Boolean(
                 box &&
                 box.querySelector('strong')?.textContent === 'Checking' &&
@@ -1613,12 +1618,12 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         )
         assert thinking_md_ok is True, "Streaming reasoning state did not render as Markdown!"
         # Click the failed step to expand its log box and verify the exact error text is visible!
-        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack-item-btn')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('.task-run .run-trace .trace-line')?.click()")
         for _ in range(20):
-            if _cdp_eval(ws_url, "(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-log-box')?.innerText || '').includes('unsupported op')"):
+            if _cdp_eval(ws_url, "(document.querySelector('.task-run .trace-step-body')?.innerText || '').includes('unsupported op')"):
                 break
             time.sleep(0.1)
-        assert _cdp_eval(ws_url, "(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-log-box')?.innerText || '').includes('unsupported op')")
+        assert _cdp_eval(ws_url, "(document.querySelector('.task-run .trace-step-body')?.innerText || '').includes('unsupported op')")
 
         # Steer via the main bottom chat composer -> verify greyed-out .steer-bubble.unread -> flip to .applied!
         for _ in range(30):
@@ -1653,7 +1658,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
 
         # 7. Open Task Details -> verify URL routes to /tasks/{t_run}, browser Back returns to /spaces/{active_sid}, and NO replay/VM subtext!
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
-        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-stream-card\"] button')).find(b => b.textContent.trim() === 'Details')?.click()")
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.task-run button')).find(b => b.textContent.trim() === 'Run details')?.click()")
         for _ in range(30):
             if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-task-detail\"] h1'))"):
                 break
@@ -1694,13 +1699,13 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('My workspace'))?.click()",
         )
         for _ in range(40):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.answer-chips button.chip')).some(b => b.textContent.includes('Portfolio_Tracker.csv'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.answer-chips button.cite-src')).some(b => b.textContent.includes('Portfolio_Tracker.csv'))"):
                 break
             time.sleep(0.15)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}"
         chips = _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('.answer-chips button.chip')).map(b => b.textContent.trim())",
+            "Array.from(document.querySelectorAll('.answer-chips button.cite-src')).map(b => b.textContent.trim())",
         )
         tracker_chips = [c for c in chips if "Portfolio_Tracker.csv" in c]
         assert len(tracker_chips) == 1 and "4 sections" in tracker_chips[0], f"Expected 1 grouped chip, got: {chips}"
@@ -1714,7 +1719,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         # Open grouped citation -> click "Open file" -> resize artifact drawer via slider!
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('.answer-chips button.chip')).find(b => b.textContent.includes('Portfolio_Tracker.csv'))?.click()",
+            "Array.from(document.querySelectorAll('.answer-chips button.cite-src')).find(b => b.textContent.includes('Portfolio_Tracker.csv'))?.click()",
         )
         for _ in range(30):
             if _cdp_eval(ws_url, "document.querySelectorAll('[data-testid=\"conclave-citation-drawer\"] [role=\"tab\"]').length === 4"):

@@ -186,16 +186,20 @@ export function groupCitations(
       (src.server === "room_files" || src.server === "docs") &&
       src.object_ref.includes("#");
     const baseRef = isChunked ? src.object_ref.split("#")[0]! : src.object_ref;
-    const key = `${src.server}:${baseRef}`;
+    // A file attached to the prompt and the passages read from it are one source.
+    const isFile = src.server === "room_files" || src.server === "artifacts";
+    const key = `${isFile ? "file" : src.server}:${baseRef}`;
     const existing = groups.get(key);
     if (existing) {
-      existing.items.push(src);
+      // A passage opens at the exact place, so it replaces the plain link to the whole file.
+      if (existing.items[0]!.server === "artifacts") existing.items[0] = src;
+      else if (src.server !== "artifacts") existing.items.push(src);
       continue;
     }
     const srv = SERVER_LABELS[src.server] ?? src.server;
     let label = src.title?.trim() || baseRef;
     let artifactId: string | undefined;
-    if (src.server === "room_files") {
+    if (isFile) {
       const f = fileById.get(baseRef);
       label = f?.title || f?.name || src.title?.trim() || baseRef;
       artifactId = baseRef;

@@ -143,6 +143,17 @@ export function SpaceAside({
     [files],
   );
 
+  // One row per file. Earlier versions are in the file's own viewer.
+  const latestFiles = useMemo(() => {
+    const latest = new Map<string, Artifact>();
+    for (const f of nonScenarioFiles) {
+      const id = f.series_id ?? f.artifact_id;
+      const seen = latest.get(id);
+      if (!seen || (f.version ?? 1) > (seen.version ?? 1)) latest.set(id, f);
+    }
+    return [...latest.values()];
+  }, [nonScenarioFiles]);
+
   // Track background text-reading state for uploaded room files (P8).
   const [fileTextStates, setFileTextStates] = useState<Map<string, RoomFileItem>>(() => new Map());
 
@@ -487,7 +498,7 @@ export function SpaceAside({
           <div className="aside-sec-head">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
               <FileText size={13} />
-              Files &amp; artifacts ({nonScenarioFiles.length})
+              Files &amp; artifacts ({latestFiles.length})
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {nonScenarioFiles.length >= 2 && (
@@ -531,6 +542,7 @@ export function SpaceAside({
                 {nonScenarioFiles.map((f) => (
                   <option key={f.artifact_id} value={f.artifact_id}>
                     {f.title || f.name}
+                    {f.version ? ` (v${f.version})` : ""}
                   </option>
                 ))}
               </select>
@@ -542,6 +554,7 @@ export function SpaceAside({
                 {nonScenarioFiles.map((f) => (
                   <option key={f.artifact_id} value={f.artifact_id}>
                     {f.title || f.name}
+                    {f.version ? ` (v${f.version})` : ""}
                   </option>
                 ))}
               </select>
@@ -565,7 +578,7 @@ export function SpaceAside({
             </div>
           ) : (
             <div className="aside-list">
-              {nonScenarioFiles.map((f) => {
+              {latestFiles.map((f) => {
                 const rf = fileTextStates.get(f.artifact_id);
                 const state = rf?.text_state;
                 return (

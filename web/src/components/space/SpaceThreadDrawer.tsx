@@ -650,6 +650,7 @@ export function SpaceThreadDrawer({
               files={files}
               approvals={approvals}
               taskStatuses={taskStatuses}
+              draft={m.kind === "task" ? streams.find((d) => d.task_id === m.task_id) : undefined}
               modelsCatalog={modelsCatalog}
               pinnedMemory={pinnedByMessageId?.get(m.message_id)}
               focused={focusedReplyId === m.message_id}
@@ -676,8 +677,9 @@ export function SpaceThreadDrawer({
           <LiveStreamCard
             key={draft.task_id}
             draft={draft}
-            onOpenTask={onOpenTask ?? (() => undefined)}
-            onCancel={onCancelTask ?? (() => undefined)}
+            showSteps={!replies.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
+            onOpenTask={onOpenTask}
+            onCancel={onCancelTask}
           />
         ))}
 
