@@ -27,6 +27,7 @@ import {
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
+import { readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
 import { searchApi } from "@/lib/search";
 import {
   loadRoomAudience,
@@ -123,7 +124,12 @@ export function SpaceThreadDrawer({
   const [replies, setReplies] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  // Kept while another panel covers the thread.
+  const draftKey = threadDraftKey(me, rootMessage.message_id);
+  const [text, setText] = useState(() => readDraft(draftKey).text);
+  useEffect(() => {
+    saveDraft(draftKey, { text, files: [], artifacts: [] });
+  }, [draftKey, text]);
   const [audience, setAudience] = useState<AudienceMode>(() =>
     loadRoomAudience(me, spaceId, spaceKind, people.length),
   );
@@ -489,7 +495,8 @@ export function SpaceThreadDrawer({
         thinking_level: modelPref.thinkingLevel,
         check_answer: willAskAgent ? checkAnswer : false,
       });
-      setText("");
+      setText((now) => (now === text ? "" : now));
+      saveDraft(draftKey, { text: "", files: [], artifacts: [] });
       setCheckAnswer(false);
       setMention(null);
       if (res.to === "agent" && res.run?.task_id) {

@@ -167,5 +167,13 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     expect(commentCalls).toBe(1);
     expect(reviewCalls).toBe(2);
     expect(detailCalls).toBe(2);
+
+    // Later events find the same finished review: the file itself is not loaded again.
+    rerender(<ArtifactDrawer {...props} liveRefreshTick={2} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    expect(reviewCalls).toBe(3);
+    expect(detailCalls).toBe(2);
   });
 });
