@@ -4111,7 +4111,7 @@
   }
   .composer-attachment-notice {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 7px;
     padding: 6px 10px;
     border-radius: 8px;
@@ -4120,6 +4120,11 @@
     color: var(--warn-ink);
     font-size: 12px;
     line-height: 1.35;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .composer-attachment-notice svg {
+    margin-top: 2px;
   }
   .staged-pill {
     display: inline-flex;

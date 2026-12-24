@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Bot,
   ChevronDown,
   ChevronRight,
@@ -46,6 +47,7 @@ type SpaceThreadDrawerProps = {
   spaceId: string;
   me: string;
   spaceKind?: "personal" | "private" | "division";
+  spaceEpoch?: number;
   rootMessage: Message;
   focusMessageId?: string | null;
   replyCountHint?: number;
@@ -79,6 +81,7 @@ export function SpaceThreadDrawer({
   spaceId,
   me,
   spaceKind,
+  spaceEpoch,
   rootMessage,
   focusMessageId,
   replyCountHint,
@@ -134,6 +137,8 @@ export function SpaceThreadDrawer({
   // @mention autocomplete inside thread composer
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const [threadNotice, setThreadNotice] = useState("");
 
   const rootText = String(rootMessage.body?.text ?? rootMessage.body?.prompt ?? "").trim();
   const rootAuthorName =
@@ -194,9 +199,12 @@ export function SpaceThreadDrawer({
     setLoading(true);
     setLoadError(null);
     setRootExpanded(false);
+    setHiddenFrom([]);
+    setThreadNotice("");
     setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
     inputRef.current?.focus();
-  }, [me, spaceId, spaceKind, people.length, rootMessage.message_id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, spaceId, spaceKind, rootMessage.message_id]);
 
   // Keyboard shortcut ⌘⇧M / Ctrl+Shift+M inside thread drawer
   useEffect(() => {
@@ -329,13 +337,66 @@ export function SpaceThreadDrawer({
     [text, isPersonal, audience, role, spaceKind, people],
   );
   const willAskAgent = effectiveAudience.to === "agent";
+  const effectiveRole: ReviewRole = effectiveAudience.role ?? role;
+  const peopleKey = useMemo(
+    () => people.map((p) => `${p.principal_id}:${p.display_name}`).join(","),
+    [people],
+  );
+  const filesKey = useMemo(
+    () => files.map((f) => f.artifact_id).join(","),
+    [files],
+  );
+
+  // Ask core before sending whether this thread predates any current room members (people & agent notices).
+  useEffect(() => {
+    if (!spaceId || spaceKind !== "private" || !rootMessage.message_id) {
+      setHiddenFrom([]);
+      setThreadNotice("");
+      return;
+    }
+    let cancelled = false;
+    void reviewApi
+      .address(spaceId, {
+        text: "",
+        to: willAskAgent ? "agent" : "people",
+        role: willAskAgent ? effectiveRole : null,
+        thread_root_id: rootMessage.message_id,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        setHiddenFrom(res.hidden_from ?? []);
+        setThreadNotice(res.attachment_notice || "");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHiddenFrom([]);
+        setThreadNotice("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    spaceId,
+    spaceKind,
+    spaceEpoch,
+    peopleKey,
+    filesKey,
+    rootMessage.message_id,
+    willAskAgent,
+    effectiveRole,
+  ]);
+
+  const hiddenIds = useMemo(
+    () => new Set(hiddenFrom.map((p) => p.principal_id)),
+    [hiddenFrom],
+  );
 
   const mentionCandidates = useMemo(() => {
     if (!mention) return [];
     const q = mention.query.toLowerCase();
     const items = [
       ...people
-        .filter((p) => p.principal_id !== me)
+        .filter((p) => p.principal_id !== me && !hiddenIds.has(p.principal_id))
         .map((p) => ({ key: p.principal_id, label: `@${p.principal_id}`, detail: p.display_name })),
       { key: "agent", label: "@agent", detail: "Ask the agent to answer" },
       { key: "analyst", label: "@analyst", detail: "Sandbox & models" },
@@ -345,7 +406,7 @@ export function SpaceThreadDrawer({
     return items
       .filter((i) => !q || i.label.toLowerCase().includes(q) || i.detail.toLowerCase().includes(q))
       .slice(0, 6);
-  }, [mention, people, me]);
+  }, [mention, people, me, hiddenIds]);
 
   const detectMention = (val: string, cursor: number) => {
     const before = val.slice(0, cursor);
@@ -440,7 +501,11 @@ export function SpaceThreadDrawer({
           <div className="lbl" style={{ fontSize: 11, marginTop: 1 }}>
             {isPersonal
               ? "Agent sees context up to this message"
-              : "Replies stay here · agent sees context up to this message"}
+              : hiddenFrom.length > 0 ||
+                  Boolean(threadNotice) ||
+                  (spaceKind === "private" && spaceEpoch != null && rootMessage.epoch < spaceEpoch)
+                ? "Replies stay here · started before a room membership change"
+                : "Replies stay here · agent sees context up to this message"}
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
@@ -655,6 +720,17 @@ export function SpaceThreadDrawer({
             </div>
           )}
 
+          {threadNotice && (
+            <div
+              className="composer-attachment-notice"
+              role="status"
+              data-testid="thread-visibility-notice"
+            >
+              <AlertTriangle size={13} className="shrink-0" />
+              <span>{threadNotice}</span>
+            </div>
+          )}
+
           <textarea
             ref={inputRef}
             rows={2}
@@ -696,7 +772,9 @@ export function SpaceThreadDrawer({
             }}
             placeholder={
               willAskAgent
-                ? "Ask the agent using context up to this message…"
+                ? threadNotice
+                  ? "Ask the agent (include any context it needs from earlier in this thread)…"
+                  : "Ask the agent using context up to this message…"
                 : "Reply to teammates in this thread (type @agent to ask the agent)…"
             }
             aria-label={willAskAgent ? "Ask the agent in thread" : "Reply to teammates in thread"}

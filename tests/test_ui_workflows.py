@@ -1272,3 +1272,222 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
         })()"""
     )
     assert cdp.wait_for("!document.querySelector('[data-testid=\"evidence-panel\"]')"), "Evidence panel stayed open after navigating to Monitors"
+
+
+def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env):
+    """W-13 end-to-end in a real browser:
+    - Messaging people in a pre-join thread warns before sending with exact natural names,
+      excludes newcomers from @mention suggestions, and keeps the notice (without dropping) when typing @chloe.
+    - Switching to Ask the agent (by button or @agent) shows the agent notice and still allows sending.
+    - Notices appear, change ("Chloe and Dana", "Chloe, Dana and 2 others"), and disappear automatically
+      when people join/leave live, when files are added/removed, and when switching audience in room & thread.
+    - Newcomer Chloe sees no pre-join thread/file and gets no warnings on post-join threads."""
+    core: httpx.Client = env["core"]
+    edge: httpx.Client = env["edge"]
+    s_url: str = env["s_url"]
+    ana = {"X-Conclave-User": "ana"}
+
+    for pid, name in [
+        ("chloe", "Chloe"),
+        ("dana", "Dana"),
+        ("eli", "Eli"),
+        ("finn", "Finn"),
+    ]:
+        core.post(
+            f"{s_url}/v1/principals",
+            json={"principal_id": pid, "display_name": name, "barrier": "public", "groups": ["research"]},
+        ).raise_for_status()
+
+    # Private room starts at epoch 1 with Ana and Ben
+    room_id = core.post(
+        f"{s_url}/v1/spaces",
+        json={"kind": "private", "name": "Project Cedar Private Room", "created_by": "ana", "members": ["ben"]},
+    ).json()["space_id"]
+    prejoin_file_resp = edge.post(
+        f"/api/spaces/{room_id}/files",
+        headers=ana,
+        files={"file": ("Cedar_Epoch1_Terms.txt", b"Epoch 1 term sheet leverage 4.1x.", "text/plain")},
+        data={"post_message": "false"},
+    )
+    prejoin_file_resp.raise_for_status()
+    edge.post(
+        f"/api/spaces/{room_id}/send",
+        headers=ana,
+        json={"text": "Epoch 1 thread root on Cedar leverage", "to": "people"},
+    ).raise_for_status()
+
+    cdp: _CDP = env["cdp"]
+    cdp.set_viewport(1440, 900)
+    cdp.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
+    cdp.goto(f"{env['edge_url']}/spaces/{room_id}")
+    assert cdp.wait_for("document.body.innerText.includes('Epoch 1 thread root on Cedar leverage')")
+
+    # 1. Room composer: stage pre-join file before anyone joins -> NO notice yet
+    cdp.eval(
+        """(() => {
+          const ta = document.querySelector('#msg');
+          ta.focus();
+          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+          set.call(ta, '#Cedar');
+          ta.selectionStart = ta.selectionEnd = 6;
+          ta.dispatchEvent(new Event('input', {bubbles: true}));
+        })()"""
+    )
+    assert cdp.wait_for("document.querySelector('[role=\"listbox\"] [role=\"option\"]')")
+    cdp.eval("document.querySelector('[role=\"listbox\"] [role=\"option\"]')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
+    assert cdp.wait_for("document.querySelector('.staged-pill.is-artifact')")
+    time.sleep(0.35)
+    assert not cdp.eval("Boolean(document.querySelector('[data-testid=\"composer-attachment-notice\"]'))")
+
+    # 2. Chloe joins LIVE while pre-join file is staged -> room composer notice appears by itself!
+    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"composer-attachment-notice\"]')?.innerText?.includes(\"Chloe won't see this message, because the file is from before they joined.\")",
+        timeout=10,
+    ), "Room composer pre-join file notice did not appear automatically when Chloe joined live"
+
+    # Switch room composer to Ask the agent -> notice switches automatically
+    cdp.eval(
+        """(() => {
+          const btn = [...document.querySelectorAll('.composer button[role="radio"]')].find(b => b.textContent?.includes('Ask the agent'));
+          if (btn) btn.click();
+        })()"""
+    )
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"composer-attachment-notice\"]')?.innerText?.includes(\"The agent can't open this here, because the file is from before Chloe joined.\")",
+        timeout=8,
+    )
+
+    # Detach the staged file -> notice disappears by itself!
+    cdp.eval("document.querySelector('.staged-pill.is-artifact button')?.click()")
+    assert cdp.wait_for("!document.querySelector('[data-testid=\"composer-attachment-notice\"]')", timeout=8)
+
+    # Switch room composer back to people mode for clean default
+    cdp.eval(
+        """(() => {
+          const btn = [...document.querySelectorAll('.composer button[role="radio"]')].find(b => b.textContent?.includes('Message people'));
+          if (btn) btn.click();
+        })()"""
+    )
+
+    # 3. Open the epoch-1 thread drawer as Ana -> people notice appears immediately
+    cdp.eval(
+        """(() => {
+          const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Epoch 1 thread root on Cedar leverage'));
+          const btn = [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'));
+          if (btn) btn.click();
+        })()"""
+    )
+    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')")
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
+        timeout=8,
+    )
+
+    # 4. @mention suggestions inside pre-join thread offer Ben, NEVER Chloe
+    cdp.eval(
+        """(() => {
+          const ta = document.querySelector('[data-testid="conclave-thread-drawer"] textarea');
+          ta.focus();
+          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+          set.call(ta, '@');
+          ta.selectionStart = ta.selectionEnd = 1;
+          ta.dispatchEvent(new Event('input', {bubbles: true}));
+        })()"""
+    )
+    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"] [role=\"listbox\"]')")
+    suggestions = cdp.eval(
+        """[...document.querySelectorAll('[data-testid="conclave-thread-drawer"] [role="listbox"] [role="option"]')].map(el => el.textContent?.trim() || '')"""
+    )
+    assert any("@ben" in s for s in suggestions), f"Expected @ben in pre-join thread suggestions: {suggestions}"
+    assert not any("chloe" in s.lower() for s in suggestions), f"Newcomer Chloe leaked into thread @mentions: {suggestions}"
+
+    # 5. Typing @chloe manually keeps the text intact AND keeps showing the notice
+    cdp.eval(
+        """(() => {
+          const ta = document.querySelector('[data-testid="conclave-thread-drawer"] textarea');
+          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+          set.call(ta, '@chloe please take a look');
+          ta.selectionStart = ta.selectionEnd = ta.value.length;
+          ta.dispatchEvent(new Event('input', {bubbles: true}));
+        })()"""
+    )
+    time.sleep(0.25)
+    assert cdp.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] textarea')?.value") == "@chloe please take a look"
+    assert "Chloe won't see this reply, because this thread started before they joined." in (
+        cdp.eval("document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText || ''")
+    )
+
+    # 6. Switching to Ask the agent in the thread switches notice wording AND still allows sending
+    cdp.eval(
+        """(() => {
+          const btn = [...document.querySelectorAll('[data-testid="conclave-thread-drawer"] button[role="radio"]')].find(b => b.textContent?.includes('Ask the agent'));
+          if (btn) btn.click();
+        })()"""
+    )
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"The agent can't read the start of this thread, because it's from before Chloe joined. Include what it needs in your question.\")",
+        timeout=8,
+    )
+    submit_disabled = cdp.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] button[type=\"submit\"]')?.disabled")
+    assert submit_disabled is False, "Ask agent submit button must stay enabled in pre-join thread"
+
+    # Switch back to Message people -> notice switches back
+    cdp.eval(
+        """(() => {
+          const btn = [...document.querySelectorAll('[data-testid="conclave-thread-drawer"] button[role="radio"]')].find(b => b.textContent?.includes('Message people'));
+          if (btn) btn.click();
+        })()"""
+    )
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
+        timeout=8,
+    )
+
+    # 7. More newcomers join live -> natural multi-name formatting updates automatically
+    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "dana", "added_by": "ana"}).raise_for_status()
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe and Dana won't see this reply, because this thread started before they joined.\")",
+        timeout=10,
+    )
+    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "eli", "added_by": "ana"}).raise_for_status()
+    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "finn", "added_by": "ana"}).raise_for_status()
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe, Dana and 2 others won't see this reply, because this thread started before they joined.\")",
+        timeout=10,
+    )
+
+    # 8. Dana, Eli, Finn leave live -> notice narrows back to Chloe; then Chloe leaves -> people notice disappears!
+    for pid in ("dana", "eli", "finn"):
+        core.delete(f"{s_url}/v1/spaces/{room_id}/members/{pid}").raise_for_status()
+    assert cdp.wait_for(
+        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
+        timeout=10,
+    )
+    core.delete(f"{s_url}/v1/spaces/{room_id}/members/chloe").raise_for_status()
+    assert cdp.wait_for("!document.querySelector('[data-testid=\"thread-visibility-notice\"]')", timeout=10)
+
+    # 9. Re-add Chloe and check newcomer Chloe's own browser view: sees NO pre-join thread, NO warnings on new threads
+    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
+    edge.post(
+        f"/api/spaces/{room_id}/send",
+        headers={"X-Conclave-User": "chloe"},
+        json={"text": "Chloe post-join question", "to": "people"},
+    ).raise_for_status()
+
+    cdp.eval("localStorage.setItem('conclave.user', 'chloe');")
+    cdp.goto(f"{env['edge_url']}/spaces/{room_id}")
+    assert cdp.wait_for("document.body.innerText.includes('Chloe post-join question')")
+    assert not cdp.eval("document.body.innerText.includes('Epoch 1 thread root on Cedar leverage')")
+    cdp.eval(
+        """(() => {
+          const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Chloe post-join question'));
+          const btn = [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'));
+          if (btn) btn.click();
+        })()"""
+    )
+    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')")
+    time.sleep(0.4)
+    assert not cdp.eval("Boolean(document.querySelector('[data-testid=\"thread-visibility-notice\"]'))")
+    # Restore Ana user for any subsequent tests
+    cdp.eval("localStorage.setItem('conclave.user', 'ana');")
