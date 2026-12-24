@@ -428,7 +428,7 @@ class TeamsAdapter:
         if not isinstance(activity, dict):
             raise HTTPException(400, "invalid activity")
         service_url = str(activity.get("serviceUrl") or "").strip()
-        await self.verify_jwt(authorization, service_url)
+        claims = await self.verify_jwt(authorization, service_url)
 
         atype = str(activity.get("type") or "")
         conv = activity.get("conversation") or {}
@@ -436,6 +436,20 @@ class TeamsAdapter:
         conv_type = str(conv.get("conversationType") or "")
         scope = "personal" if conv_type == "personal" else "channel"
         channel_data = activity.get("channelData") or {}
+        activity_tenant = str(
+            (channel_data.get("tenant") or {}).get("id") or conv.get("tenantId") or ""
+        ).strip()
+        token_tid = str(claims.get("tid") or "").strip()
+        if self.tenant_id:
+            if token_tid and token_tid.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "untrusted Teams tenant")
+            if not activity_tenant or activity_tenant.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "activity from untrusted Teams tenant")
+            workspace_id = self.tenant_id
+        else:
+            if not activity_tenant:
+                raise HTTPException(403, "missing Teams tenant id")
+            workspace_id = activity_tenant
         if scope == "channel":
             conversation_id = str(
                 (channel_data.get("channel") or {}).get("id") or raw_conv_id.split(";messageid=")[0]
@@ -444,12 +458,6 @@ class TeamsAdapter:
         else:
             conversation_id = raw_conv_id
             thread_ref = ""
-        workspace_id = str(
-            (channel_data.get("tenant") or {}).get("id")
-            or conv.get("tenantId")
-            or self.tenant_id
-            or "default"
-        )
         from_obj = activity.get("from") or {}
         recipient_obj = activity.get("recipient") or {}
         user_id = str(from_obj.get("aadObjectId") or from_obj.get("id") or "")

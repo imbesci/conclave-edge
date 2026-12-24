@@ -992,3 +992,139 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
     assert not stolen, f"Bot OAuth2 Bearer token was sent to untrusted host: {stolen}"
     assert oauth_called["n"] == 0, "OAuth token must not even be fetched for disallowed service_url"
     assert core.reported and core.reported[-1]["gone"] is True
+
+
+def test_teams_and_slack_adapters_reject_foreign_tenant_and_workspace_events():
+    """Teams rejects foreign/missing tenant activities and Slack ignores foreign workspace events and interactions before contacting core."""
+    from chat_adapter.slack import SlackAdapter
+    from chat_adapter.teams import TeamsAdapter
+    from fastapi import HTTPException
+
+    # 1) Teams cross-tenant activity rejected when CONCLAVE_TEAMS_TENANT_ID is set.
+    priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(priv.public_key()))
+    pub_jwk.update({"kid": "k1", "use": "sig"})
+    jwks = {"keys": [pub_jwk]}
+    firm_tenant = "11111111-1111-1111-1111-111111111111"
+    foreign_tenant = "99999999-9999-9999-9999-999999999999"
+    app_id = "bot-app-id-1"
+    service_url = "https://smba.trafficmanager.net/amer/"
+
+    def teams_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://openid.local/meta":
+            return httpx.Response(200, json={"jwks_uri": "https://openid.local/jwks"})
+        if url == "https://openid.local/jwks":
+            return httpx.Response(200, json=jwks)
+        if url == "https://token.local/oauth":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        return httpx.Response(200, json={"id": "ok"})
+
+    class _FakeCore:
+        def __init__(self):
+            self.events: list[tuple[str, dict]] = []
+
+        async def send_event(self, provider: str, event: dict) -> dict:
+            self.events.append((provider, event))
+            return {"replies": [{"text": "Ack"}]}
+
+    teams_core = _FakeCore()
+    teams = TeamsAdapter(teams_core, transport=httpx.MockTransport(teams_handler))
+    token = jwt.encode(
+        {"iss": "https://api.botframework.com", "aud": app_id, "exp": int(time.time()) + 300, "serviceurl": service_url},
+        priv,
+        algorithm="RS256",
+        headers={"kid": "k1"},
+    )
+    foreign_act = {
+        "type": "message",
+        "id": "msg-foreign",
+        "serviceUrl": service_url,
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel", "tenantId": foreign_tenant},
+        "channelData": {"tenant": {"id": foreign_tenant}, "channel": {"id": "19:chan@thread.tacv2"}},
+        "from": {"id": "u-foreign", "aadObjectId": "aad-foreign", "name": "Outsider"},
+        "recipient": {"id": "bot-1"},
+        "text": "hello from another tenant",
+    }
+    missing_tenant_act = {
+        **foreign_act,
+        "id": "msg-missing-tenant",
+        "conversation": {"id": "19:chan@thread.tacv2", "conversationType": "channel"},
+        "channelData": {"channel": {"id": "19:chan@thread.tacv2"}},
+    }
+    with _env(
+        {
+            "CONCLAVE_TEAMS_APP_ID": app_id,
+            "CONCLAVE_TEAMS_APP_PASSWORD": "pw",
+            "CONCLAVE_TEAMS_TENANT_ID": firm_tenant,
+            "CONCLAVE_TEAMS_OPENID_URL": "https://openid.local/meta",
+            "CONCLAVE_TEAMS_TOKEN_URL": "https://token.local/oauth",
+        }
+    ):
+        with pytest.raises(HTTPException) as exc_f:
+            asyncio.run(teams.handle_activity_http(json.dumps(foreign_act).encode(), f"Bearer {token}"))
+        assert exc_f.value.status_code == 403
+        with pytest.raises(HTTPException) as exc_m:
+            asyncio.run(teams.handle_activity_http(json.dumps(missing_tenant_act).encode(), f"Bearer {token}"))
+        assert exc_m.value.status_code == 403
+    assert not teams_core.events
+
+    # 2) Slack foreign workspace event & block_actions interaction ignored without calling Slack API or core.
+    secret = "slack-signing-secret"
+    slack_core = _FakeCore()
+    slack_api_calls: list[str] = []
+
+    def slack_handler(request: httpx.Request) -> httpx.Response:
+        slack_api_calls.append(str(request.url))
+        return httpx.Response(200, json={"ok": True, "user": {"name": "outsider"}})
+
+    slack = SlackAdapter(slack_core, transport=httpx.MockTransport(slack_handler))
+    slack.workspace_id = "T_FIRM_1"
+    slack.bot_user_id = "U_BOT"
+
+    ev_body = json.dumps(
+        {
+            "type": "event_callback",
+            "team_id": "T_FOREIGN_999",
+            "event_id": "EvForeign1",
+            "event": {
+                "type": "message",
+                "channel_type": "im",
+                "channel": "D_FOREIGN",
+                "user": "U_OUTSIDER",
+                "text": "waiting",
+                "ts": "1700.1",
+            },
+        }
+    ).encode()
+    inter_body = urlencode(
+        {
+            "payload": json.dumps(
+                {
+                    "type": "block_actions",
+                    "team": {"id": "T_FOREIGN_999"},
+                    "user": {"id": "U_OUTSIDER", "name": "outsider"},
+                    "channel": {"id": "D_FOREIGN"},
+                    "actions": [
+                        {
+                            "action_id": "conclave_approve",
+                            "action_ts": "1.0",
+                            "value": json.dumps({"action": "approval_decide", "approval_id": "apr_1", "allow": True}),
+                        }
+                    ],
+                }
+            )
+        }
+    ).encode()
+
+    async def _run_slack():
+        h1 = _slack_headers(secret, ev_body)
+        await slack.handle_events_http(ev_body, h1["X-Slack-Request-Timestamp"], h1["X-Slack-Signature"])
+        h2 = _slack_headers(secret, inter_body)
+        await slack.handle_interactions_http(inter_body, h2["X-Slack-Request-Timestamp"], h2["X-Slack-Signature"])
+        await slack.wait_pending()
+
+    with _env({"CONCLAVE_SLACK_BOT_TOKEN": "xoxb-test", "CONCLAVE_SLACK_SIGNING_SECRET": secret}):
+        asyncio.run(_run_slack())
+    assert not slack_core.events
+    assert not slack_api_calls

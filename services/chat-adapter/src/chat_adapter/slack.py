@@ -171,6 +171,15 @@ class SlackAdapter:
     def configured(self) -> bool:
         return bool(self.bot_token and self.signing_secret)
 
+    def _expected_workspace_id(self) -> str:
+        return (self.workspace_id or os.environ.get("CONCLAVE_SLACK_WORKSPACE_ID", "")).strip()
+
+    def _workspace_ok(self, workspace_id: str) -> bool:
+        expected = self._expected_workspace_id()
+        if expected:
+            return bool(workspace_id) and workspace_id == expected
+        return bool(workspace_id)
+
     def _response_url_ok(self, url: str) -> bool:
         try:
             u = urlparse(url)
@@ -315,6 +324,10 @@ class SlackAdapter:
         if payload.get("type") == "url_verification":
             return {"challenge": str(payload.get("challenge") or "")}
         if payload.get("type") == "event_callback":
+            ev = payload.get("event") if isinstance(payload.get("event"), dict) else {}
+            ev_team = str(payload.get("team_id") or ev.get("team") or "").strip()
+            if not self._workspace_ok(ev_team):
+                return {"ok": True}
             self._spawn(self._process_event_callback(payload))
         return {"ok": True}
 
@@ -322,6 +335,9 @@ class SlackAdapter:
         try:
             event = payload.get("event")
             if not isinstance(event, dict):
+                return
+            workspace_id = str(payload.get("team_id") or event.get("team") or "").strip()
+            if not self._workspace_ok(workspace_id):
                 return
             if event.get("bot_id") or event.get("subtype"):
                 return
@@ -343,7 +359,6 @@ class SlackAdapter:
                 cleaned = raw_text.strip()
             else:
                 return
-            workspace_id = str(payload.get("team_id") or event.get("team") or self.workspace_id or "default")
             event_id = str(
                 payload.get("event_id") or f"ev:{channel}:{event.get('event_ts') or event.get('ts') or ''}"
             )
@@ -408,17 +423,24 @@ class SlackAdapter:
         except json.JSONDecodeError as exc:
             raise HTTPException(400, "invalid interaction payload") from exc
         if isinstance(data, dict) and data.get("type") == "block_actions":
+            act_team = str((data.get("team") or {}).get("id") or (data.get("user") or {}).get("team_id") or "").strip()
+            if not self._workspace_ok(act_team):
+                return {}
             self._spawn(self._process_block_actions(data))
         return {}
 
     async def _process_block_actions(self, data: dict[str, Any]) -> None:
         try:
+            workspace_id = str(
+                (data.get("team") or {}).get("id") or (data.get("user") or {}).get("team_id") or ""
+            ).strip()
+            if not self._workspace_ok(workspace_id):
+                return
             actions = data.get("actions") or []
             user_obj = data.get("user") or {}
             user_id = str(user_obj.get("id") or "")
             user_name = str(user_obj.get("name") or user_obj.get("username") or "")
             channel = str((data.get("channel") or {}).get("id") or "")
-            workspace_id = str((data.get("team") or {}).get("id") or self.workspace_id or "default")
             msg_obj = data.get("message") or {}
             msg_ts = str(msg_obj.get("ts") or (data.get("container") or {}).get("message_ts") or "")
             thread_ref = str(msg_obj.get("thread_ts") or msg_ts)
