@@ -28,6 +28,7 @@ class RunIn(BaseModel):
 
 class DecisionIn(BaseModel):
     allow: bool
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 _MEM_ID_RE = re.compile(r"^mem_[a-z0-9]+$")

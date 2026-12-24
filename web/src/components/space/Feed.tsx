@@ -1,0 +1,1246 @@
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Code2,
+  Copy,
+  Database,
+  Download,
+  ExternalLink,
+  FileSearch,
+  FileText,
+  GitBranch,
+  GitFork,
+  Loader2,
+  Mail,
+  MessageSquare,
+  Pin,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Wand2,
+  X,
+  XCircle,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import {
+  api,
+  formatModelShortName,
+  THINKING_LABELS,
+  type Approval,
+  type Artifact,
+  type ChartSpec,
+  type Message,
+  type ModelsCatalog,
+  type Person,
+  type RoomMemory,
+  type RunState,
+  type SourceCitation,
+  type StreamActivity,
+  type StreamDraft,
+  type TaskStep,
+  type ThinkingLevel,
+} from "@/lib/api";
+import { parseChartSpec } from "@/lib/chart-spec";
+import {
+  cn,
+  dateTime,
+  formatApprovalAction,
+  formatBytes,
+  groupCitations,
+  humanToolName,
+  nameOf,
+  time,
+  toolCategory,
+} from "@/lib/utils";
+import { Avatar, Badge, Button } from "../ui/primitives";
+import type { CitationTarget } from "../viewers/CitationDrawer";
+import { InlineChart } from "../viewers/InlineChart";
+import { Markdown } from "../viewers/Markdown";
+
+function CategoryIcon({ tool, size = 12 }: { tool?: string | null; size?: number }) {
+  const cat = toolCategory(tool);
+  if (cat === "data") return <Database size={size} />;
+  if (cat === "docs") return <FileSearch size={size} />;
+  if (cat === "sandbox") return <Code2 size={size} />;
+  if (cat === "action") return <Mail size={size} />;
+  if (cat === "skill") return <Wand2 size={size} />;
+  if (cat === "delegate") return <Bot size={size} />;
+  return <FileText size={size} />;
+}
+
+/* ---------- Inline Image Card ---------- */
+export function InlineImageCard({
+  artifactId,
+  name,
+  onOpen,
+}: {
+  artifactId: string;
+  name: string;
+  onOpen: (id: string) => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    let objectUrl: string | null = null;
+    void api
+      .artifactBytes(artifactId)
+      .then(({ bytes, contentType }) => {
+        if (!alive) return;
+        objectUrl = URL.createObjectURL(
+          new Blob([bytes], { type: contentType || "image/png" }),
+        );
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [artifactId]);
+
+  if (failed) return null;
+  return (
+    <div className="inline-img-card" onClick={() => onOpen(artifactId)}>
+      {url ? (
+        <img src={url} alt={name} />
+      ) : (
+        <div className="lbl" style={{ padding: 12 }}>
+          Loading {name}…
+        </div>
+      )}
+      <div className="inline-img-cap">
+        <span>{name}</span>
+        <span className="lbl">Open</span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Categorized Tool Step Row ---------- */
+function StepRow({
+  step,
+}: {
+  step: {
+    id: string;
+    tool: string;
+    label: string;
+    role?: string;
+    status: string;
+    args?: string;
+    detail?: string;
+    error?: string;
+  };
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hasPayload = Boolean(step.args || step.detail || step.error);
+  const isRunning = step.status === "running" || step.status === "waiting";
+  const isFailed = step.status === "failed";
+  const cat = toolCategory(step.tool);
+
+  return (
+    <div className={cn("step-item", `cat-${cat}`, `st-${step.status}`)}>
+      <button
+        type="button"
+        className="step-item-head step-stack-item-btn"
+        onClick={() => hasPayload && setExpanded((e) => !e)}
+        style={{
+          cursor: hasPayload ? "pointer" : "default",
+          width: "100%",
+          border: 0,
+          background: "transparent",
+          textAlign: "left",
+        }}
+      >
+        <span className="step-status-ico">
+          {isRunning ? (
+            <Loader2 size={12} className="animate-spin text-blue-500" />
+          ) : isFailed ? (
+            <XCircle size={12} style={{ color: "var(--alert-ink)" }} />
+          ) : (
+            <CheckCircle2 size={12} style={{ color: "var(--ok)" }} />
+          )}
+        </span>
+        <span className={cn("step-cat-badge", `cat-${cat}`)}>
+          <CategoryIcon tool={step.tool} size={11} />
+        </span>
+        <span className="step-label">
+          {step.label || humanToolName(step.tool)}
+        </span>
+        {step.role && step.role !== "lead" && (
+          <span className="step-role-tag">@{step.role}</span>
+        )}
+        {step.detail && !expanded && (
+          <span className="step-inline-detail truncate">{step.detail}</span>
+        )}
+        {hasPayload && (
+          <span className="step-chev">
+            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </span>
+        )}
+      </button>
+      {expanded && hasPayload && (
+        <div className="step-item-body step-log-box">
+          {step.args && (
+            <div>
+              <div className="lbl" style={{ marginBottom: 2 }}>
+                Input
+              </div>
+              <pre className="mono">{step.args}</pre>
+            </div>
+          )}
+          {step.detail && (
+            <div>
+              <div className="lbl" style={{ marginBottom: 2 }}>
+                Output
+              </div>
+              <pre className="mono">{step.detail}</pre>
+            </div>
+          )}
+          {step.error && (
+            <div className="alert-box" style={{ padding: "6px 8px", fontSize: 12 }}>
+              {step.error}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Live Streaming Agent Card ---------- */
+export function LiveStreamCard({
+  draft,
+  onOpenTask,
+  onCancel,
+}: {
+  draft: StreamDraft;
+  onOpenTask?: (taskId: string) => void;
+  onCancel?: (taskId: string) => void;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [stepsOpen, setStepsOpen] = useState(true);
+  const startedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    startedAtRef.current = Date.now();
+    setElapsedSec(0);
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAtRef.current) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [draft.task_id]);
+
+  const runningCount = draft.activities.filter(
+    (a) => a.status === "running" || a.status === "waiting",
+  ).length;
+  const doneCount = draft.activities.filter((a) => a.status === "done").length;
+
+  return (
+    <div className="ai-turn live-stream-card" data-testid="conclave-stream-card">
+      <div className="ai-turn-head">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="ai-avatar is-live">
+            <Sparkles size={13} />
+          </span>
+          <strong style={{ fontSize: 13 }}>
+            Agent{draft.role && draft.role !== "lead" ? ` · @${draft.role}` : ""}
+          </strong>
+          <Badge variant="accent">
+            <Loader2 size={10} className="animate-spin" />
+            {runningCount > 0 ? "Executing tools" : "Streaming"}
+          </Badge>
+          <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+            <Clock size={11} />
+            {elapsedSec}s
+          </span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {onOpenTask && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onOpenTask(draft.task_id)}
+            >
+              Details
+            </Button>
+          )}
+          {onCancel && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onCancel(draft.task_id)}
+            >
+              <Square size={11} />
+              Stop
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Streaming reasoning panel rendered in Markdown */}
+      {draft.thinking && (
+        <details className="thinking-box" open={!draft.text}>
+          <summary>
+            <Sparkles size={12} />
+            Reasoning ({draft.thinking.length.toLocaleString()} chars)
+          </summary>
+          <div className="thinking-md">
+            <Markdown content={draft.thinking} streaming={!draft.text} />
+          </div>
+        </details>
+      )}
+
+      {/* Streaming answer ABOVE tool trace for instant readability */}
+      {draft.text && (
+        <div className="ai-body">
+          <Markdown content={draft.text} streaming />
+        </div>
+      )}
+
+      {/* Live steer pills */}
+      {draft.steers.length > 0 && (
+        <div className="steer-pill-list">
+          {draft.steers.map((st) => (
+            <div
+              key={st.steer_id}
+              className={cn("steer-bubble", st.applied ? "applied" : "unread")}
+            >
+              <span className="lbl" style={{ fontWeight: 600 }}>
+                {st.mode === "follow_up" ? "Follow-up" : "Steer"} ({st.author}):
+              </span>{" "}
+              <span>{st.text}</span>{" "}
+              <Badge variant={st.applied ? "success" : "warning"}>
+                {st.applied ? "Read by agent" : "Queued"}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Rich categorized stacked tool-execution timeline */}
+      {draft.activities.length > 0 && (
+        <div className="step-stack">
+          <button
+            type="button"
+            className="step-stack-toggle"
+            onClick={() => setStepsOpen((o) => !o)}
+          >
+            {stepsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            <span>
+              Tool activity ({doneCount}/{draft.activities.length} complete)
+            </span>
+          </button>
+          {stepsOpen && (
+            <div className="step-stack-list">
+              {draft.activities.map((a: StreamActivity) => (
+                <StepRow
+                  key={a.step_id}
+                  step={{
+                    id: a.step_id,
+                    tool: a.tool,
+                    label: a.label,
+                    role: a.role,
+                    status: a.status,
+                    args: a.args_preview,
+                    detail: a.detail,
+                    error: a.error,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Task Status Card ---------- */
+export function TaskCard({
+  taskId,
+  message,
+  knownStatus,
+  onOpenTask,
+  onCancel,
+}: {
+  taskId: string;
+  message: Message;
+  knownStatus?: string;
+  onOpenTask?: (taskId: string) => void;
+  onCancel?: (taskId: string) => void;
+}) {
+  const [run, setRun] = useState<RunState | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  const isKnownFinished = Boolean(
+    knownStatus && ["done", "completed", "failed", "cancelled", "canceled"].includes(knownStatus),
+  );
+
+  useEffect(() => {
+    let alive = true;
+    let poll: number | undefined;
+
+    const load = async () => {
+      try {
+        const state = await api.run(taskId);
+        if (!alive) return;
+        setRun(state);
+        const terminal = ["done", "completed", "failed", "cancelled", "canceled"].includes(
+          state.status,
+        );
+        if (!terminal && alive) {
+          poll = window.setTimeout(() => void load(), 2000);
+        }
+      } catch {
+        /* ignore transient fetch failure */
+      }
+    };
+
+    if (isKnownFinished) {
+      poll = window.setTimeout(() => void load(), 180);
+    } else {
+      void load();
+    }
+
+    return () => {
+      alive = false;
+      window.clearTimeout(poll);
+    };
+  }, [taskId, isKnownFinished]);
+
+  const status = run?.status ?? knownStatus ?? "running";
+  const steps: TaskStep[] = run?.workflow?.steps ?? [];
+  const isActive = !["done", "completed", "failed", "cancelled", "canceled"].includes(status);
+  const label = String(message.body?.prompt || message.body?.text || `Agent task`);
+
+  return (
+    <div className="task-card">
+      <div className="task-card-head">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
+          <span
+            className={cn(
+              "dot",
+              isActive
+                ? "running"
+                : status === "failed"
+                  ? "failed"
+                  : "done",
+            )}
+          />
+          <span className="truncate" style={{ fontSize: 13, fontWeight: 500 }}>
+            {label}
+          </span>
+          <Badge
+            variant={
+              isActive
+                ? "accent"
+                : status === "failed"
+                  ? "destructive"
+                  : status === "cancelled" || status === "canceled"
+                    ? "warning"
+                    : "success"
+            }
+          >
+            {status}
+          </Badge>
+          {steps.length > 0 && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setExpanded((e) => !e)}
+            >
+              {steps.length} step{steps.length === 1 ? "" : "s"}
+            </button>
+          )}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          {isActive && onCancel && (
+            <Button size="sm" variant="outline" onClick={() => onCancel(taskId)}>
+              Stop
+            </Button>
+          )}
+          {onOpenTask && (
+            <Button size="sm" variant="ghost" onClick={() => onOpenTask(taskId)}>
+              Inspect
+              <ExternalLink size={12} />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {expanded && steps.length > 0 && (
+        <div className="step-stack" style={{ marginTop: 8 }}>
+          <div className="step-stack-list">
+            {steps.map((s) => (
+              <StepRow
+                key={s.stepId}
+                step={{
+                  id: s.stepId,
+                  tool: s.tool,
+                  label: s.label,
+                  role: s.role,
+                  status: s.status,
+                  args: s.argsPreview,
+                  detail: s.detail,
+                  error: s.error,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Approval Card (multi-stage + preview modal) ---------- */
+export function ApprovalCard({
+  approval,
+  onDecided,
+}: {
+  approval: Approval;
+  onDecided?: (updated: Approval) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [localStatus, setLocalStatus] = useState(approval.status);
+  const [reason, setReason] = useState("");
+  const [localReason, setLocalReason] = useState<string | null | undefined>(
+    approval.decision_reason,
+  );
+
+  useEffect(() => {
+    setLocalStatus(approval.status);
+    setLocalReason(approval.decision_reason);
+  }, [approval.status, approval.decision_reason]);
+
+  const title = formatApprovalAction(approval.summary?.action, approval.tool);
+  const detailText =
+    approval.summary?.preview ||
+    approval.summary?.reason ||
+    approval.summary?.subject ||
+    "";
+  const isPending = localStatus === "pending";
+  const stages = approval.stages ?? [];
+
+  const decide = async (allow: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const updated = await api.decide(approval.approval_id, allow, reason);
+      setLocalStatus(updated.status);
+      setLocalReason(updated.decision_reason ?? (reason.trim() || null));
+      setReason("");
+      toast.success(allow ? "Approval recorded" : "Action declined");
+      onDecided?.(updated);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not record decision");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="approval-card" data-testid="conclave-approval-card">
+      <div className="approval-card-head">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <ShieldCheck size={15} style={{ color: "var(--warn-ink)" }} />
+          <strong style={{ fontSize: 13.5 }}>{title}</strong>
+          <Badge
+            variant={
+              localStatus === "approved"
+                ? "success"
+                : localStatus === "denied" ||
+                    localStatus === "declined" ||
+                    localStatus === "expired"
+                  ? "destructive"
+                  : "warning"
+            }
+          >
+            {localStatus}
+          </Badge>
+          {approval.expires_at && isPending && (
+            <Badge variant="outline">
+              <Clock size={10} /> Expires {dateTime(approval.expires_at)}
+            </Badge>
+          )}
+          {approval.space_name && (
+            <span className="lbl">in {approval.space_name}</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => setPreviewOpen(true)}
+        >
+          Details
+        </button>
+      </div>
+
+      {detailText && (
+        <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>
+          {String(detailText)}
+        </div>
+      )}
+
+      {localReason && !isPending && (
+        <div className="lbl" style={{ marginTop: 6 }}>
+          Decision rationale: <em>{localReason}</em>
+        </div>
+      )}
+
+      {stages.length > 1 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+          {stages.map((st, idx) => (
+            <Badge
+              key={idx}
+              variant={
+                st.status === "approved"
+                  ? "success"
+                  : st.status === "denied" || st.status === "declined"
+                    ? "destructive"
+                    : idx === (approval.current_stage ?? 0)
+                      ? "warning"
+                      : "outline"
+              }
+            >
+              Stage {idx + 1}: {st.role}
+              {st.division_id ? ` (${st.division_id})` : ""}
+              {st.status ? ` · ${st.status}` : ""}
+              {st.reason ? ` — "${st.reason}"` : ""}
+            </Badge>
+          ))}
+        </div>
+      )}
+
+      {isPending && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+          <input
+            type="text"
+            className="version-select"
+            style={{ width: "100%", fontSize: 12.5 }}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Optional written rationale for audit log…"
+            aria-label="Approval decision rationale"
+          />
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={busy}
+              onClick={() => void decide(true)}
+            >
+              <Check size={13} />
+              {busy ? "Working…" : "Approve"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void decide(false)}
+            >
+              <X size={13} />
+              Decline
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {previewOpen && (
+        <div
+          className="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Approval payload details"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 10,
+              }}
+            >
+              <strong>{title}</strong>
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={() => setPreviewOpen(false)}
+              >
+                <X size={14} />
+              </Button>
+            </div>
+            <div className="lbl" style={{ marginBottom: 8 }}>
+              Tool: <code>{approval.tool}</code> · Approval ID: <code>{approval.approval_id}</code>
+            </div>
+            <pre
+              className="mono"
+              style={{
+                maxHeight: 360,
+                overflow: "auto",
+                padding: 12,
+                borderRadius: 8,
+                background: "var(--surface-subtle)",
+                border: "1px solid var(--line)",
+              }}
+            >
+              {JSON.stringify(approval.summary, null, 2)}
+            </pre>
+            {isPending && (
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setPreviewOpen(false);
+                    void decide(false);
+                  }}
+                >
+                  Decline
+                </Button>
+                <Button
+                  size="sm"
+                  variant="accent"
+                  disabled={busy}
+                  onClick={() => {
+                    setPreviewOpen(false);
+                    void decide(true);
+                  }}
+                >
+                  Approve
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Agent Answer Card ---------- */
+export function AgentCard({
+  message,
+  files,
+  modelsCatalog,
+  pinnedMemory,
+  onInspectCitation,
+  onOpenArtifact,
+  onOpenThread,
+  onPin,
+  onUnpin,
+  onShare,
+  onDiverge,
+  onLineage,
+  onRerun,
+}: {
+  message: Message;
+  files: Artifact[];
+  modelsCatalog?: ModelsCatalog;
+  pinnedMemory?: RoomMemory;
+  onInspectCitation: (target: CitationTarget) => void;
+  onOpenArtifact: (artifactId: string) => void;
+  onOpenThread: (message: Message) => void;
+  onPin: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare: (message: Message) => void;
+  onDiverge?: (message: Message) => void;
+  onLineage: (message: Message) => void;
+  onRerun?: (message: Message) => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const text = String(message.body?.text ?? "");
+  const sources: SourceCitation[] = Array.isArray(message.body?.sources)
+    ? message.body.sources
+    : [];
+  const artifacts: Artifact[] = Array.isArray(message.body?.artifacts)
+    ? message.body.artifacts
+    : [];
+
+  const groupedCitations = useMemo(
+    () => groupCitations(sources, files),
+    [sources, files],
+  );
+
+  const inlineCharts = useMemo(() => {
+    const out: { id: string; spec: ChartSpec }[] = [];
+    for (const a of artifacts) {
+      if (
+        (a.render_mode === "chart" || a.kind === "chart" || a.name?.endsWith(".chart.json")) &&
+        a.inline_content
+      ) {
+        const spec = parseChartSpec(a.inline_content);
+        if (spec) out.push({ id: a.artifact_id, spec });
+      }
+    }
+    return out;
+  }, [artifacts]);
+
+  const inlineImages = useMemo(
+    () =>
+      artifacts.filter(
+        (a) =>
+          a.render_mode === "image" ||
+          a.kind === "image" ||
+          /\.(png|jpe?g|webp|gif)$/i.test(a.name || ""),
+      ),
+    [artifacts],
+  );
+
+  const copyAnswer = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
+  };
+
+  const rawModel = String(message.body?.model_used || message.body?.model_id || "");
+  const rawThinking = String(message.body?.thinking_level || "") as ThinkingLevel | "";
+  const rawUsage = message.body?.usage as
+    | { total_tokens?: number; cost_usd?: number; latency_ms?: number }
+    | undefined;
+  const turnModelMeta = useMemo(() => {
+    const parts: string[] = [];
+    if (rawModel) parts.push(formatModelShortName(rawModel, modelsCatalog));
+    if (rawThinking && rawThinking in THINKING_LABELS) {
+      parts.push(`Thinking: ${THINKING_LABELS[rawThinking]}`);
+    }
+    if (rawUsage?.total_tokens && rawUsage.total_tokens > 0) {
+      parts.push(`${rawUsage.total_tokens.toLocaleString()} tok`);
+    }
+    if (rawUsage?.cost_usd && rawUsage.cost_usd > 0) {
+      parts.push(`$${rawUsage.cost_usd.toFixed(4)}`);
+    }
+    if (rawUsage?.latency_ms && rawUsage.latency_ms > 0) {
+      parts.push(`${(rawUsage.latency_ms / 1000).toFixed(1)}s`);
+    }
+    return parts.join(" · ");
+  }, [rawModel, rawThinking, rawUsage, modelsCatalog]);
+
+  return (
+    <article className="ai-turn">
+      <div className="ai-turn-head">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span className="ai-avatar">
+            <Sparkles size={13} />
+          </span>
+          <strong style={{ fontSize: 13 }}>
+            {message.author && message.author !== "agent"
+              ? `Agent · ${message.author}`
+              : "Conclave Agent"}
+          </strong>
+          {turnModelMeta && <span className="turn-model-meta">{turnModelMeta}</span>}
+          <span className="lbl">{time(message.created_at)}</span>
+        </div>
+      </div>
+
+      {typeof message.body?.thinking === "string" && message.body.thinking.trim() && (
+        <details className="thinking-box">
+          <summary>
+            <Sparkles size={12} />
+            Reasoning ({message.body.thinking.length.toLocaleString()} chars)
+          </summary>
+          <div className="thinking-md">
+            <Markdown content={message.body.thinking} />
+          </div>
+        </details>
+      )}
+
+      <div className="ai-body">
+        <Markdown content={text} />
+      </div>
+
+      {/* Inline charts */}
+      {inlineCharts.map((c) => (
+        <div key={c.id} style={{ marginTop: 10 }}>
+          <InlineChart spec={c.spec} />
+        </div>
+      ))}
+
+      {/* Inline images */}
+      {inlineImages.length > 0 && (
+        <div className="inline-img-grid">
+          {inlineImages.map((img) => (
+            <InlineImageCard
+              key={img.artifact_id}
+              artifactId={img.artifact_id}
+              name={img.title || img.name}
+              onOpen={onOpenArtifact}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Produced artifacts */}
+      {artifacts.length > 0 && (
+        <div className="artifact-chips">
+          {artifacts.map((a) => (
+            <div key={a.artifact_id} className="artifact-chip">
+              <button
+                type="button"
+                className="artifact-chip-main"
+                onClick={() => onOpenArtifact(a.artifact_id)}
+              >
+                <FileText size={13} className="text-blue-500 shrink-0" />
+                <span className="truncate" style={{ maxWidth: 220 }}>
+                  {a.title || a.name}
+                </span>
+                {a.version && <Badge variant="outline">v{a.version}</Badge>}
+                {a.size_bytes ? (
+                  <span className="lbl">{formatBytes(a.size_bytes)}</span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                className="artifact-chip-dl"
+                title={`Download ${a.name}`}
+                aria-label={`Download ${a.name}`}
+                onClick={() => void api.download(a)}
+              >
+                <Download size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Click-to-verify grouped citations */}
+      {groupedCitations.length > 0 && (
+        <div className="cite-strip answer-chips">
+          <span className="lbl" style={{ marginRight: 4 }}>
+            Sources:
+          </span>
+          {groupedCitations.map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              className="chip"
+              title="Click to verify source against your live entitlements"
+              onClick={() =>
+                onInspectCitation({
+                  source: g.items[0]!,
+                  allSources: g.items,
+                  label: g.label,
+                  artifactId: g.artifactId,
+                  messageId: message.message_id,
+                  taskId: message.task_id,
+                })
+              }
+            >
+              <FileSearch size={11} />
+              <span>{g.label}</span>
+              <span className="lbl">{g.badge}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Action bar */}
+      <div className="ai-actions">
+        <button type="button" className="ai-act-btn" onClick={() => void copyAnswer()}>
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
+          <MessageSquare size={12} />
+          Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+        </button>
+        <button
+          type="button"
+          className={cn("ai-act-btn", pinnedMemory && "is-active")}
+          title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
+          onClick={() => {
+            if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
+            else onPin(message);
+          }}
+        >
+          <Pin size={12} />
+          {pinnedMemory ? "Pinned" : "Pin"}
+        </button>
+        {onDiverge && (
+          <button
+            type="button"
+            className="ai-act-btn"
+            title="Fork this session up to this message into a new personal session"
+            onClick={() => onDiverge(message)}
+          >
+            <GitBranch size={12} />
+            Diverge from here
+          </button>
+        )}
+        <button type="button" className="ai-act-btn" onClick={() => onShare(message)}>
+          <Share2 size={12} />
+          Share
+        </button>
+        <button type="button" className="ai-act-btn" onClick={() => onLineage(message)}>
+          <GitFork size={12} />
+          Lineage
+        </button>
+        {onRerun && (message.task_id || message.body?.origin_prompt) && (
+          <button type="button" className="ai-act-btn" onClick={() => onRerun(message)}>
+            <RotateCcw size={12} />
+            {message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/* ---------- Unified Message Row ---------- */
+export function MessageRow({
+  message,
+  me,
+  people,
+  files,
+  approvals,
+  taskStatuses,
+  modelsCatalog,
+  pinnedMemory,
+  onInspectCitation,
+  onOpenArtifact,
+  onOpenThread,
+  onOpenTask,
+  onCancelTask,
+  onPin,
+  onUnpin,
+  onShare,
+  onDiverge,
+  onLineage,
+  onApprovalDecided,
+  onRerun,
+}: {
+  message: Message;
+  me: string;
+  people: Person[];
+  files: Artifact[];
+  approvals: Approval[];
+  taskStatuses: Record<string, string>;
+  modelsCatalog?: ModelsCatalog;
+  pinnedMemory?: RoomMemory;
+  onInspectCitation: (target: CitationTarget) => void;
+  onOpenArtifact: (artifactId: string) => void;
+  onOpenThread: (message: Message) => void;
+  onOpenTask: (taskId: string) => void;
+  onCancelTask: (taskId: string) => void;
+  onPin: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare: (message: Message) => void;
+  onDiverge?: (message: Message) => void;
+  onLineage: (message: Message) => void;
+  onApprovalDecided: (updated: Approval) => void;
+  onRerun?: (message: Message) => void;
+}) {
+  if (message.kind === "event") {
+    const text = String(message.body?.text ?? message.body?.event ?? "Space update");
+    const artifactId = message.body?.artifact_id as string | undefined;
+    return (
+      <div className="msg-event">
+        <span>{text}</span>
+        {artifactId && (
+          <button
+            type="button"
+            className="link-btn"
+            style={{ marginLeft: 8 }}
+            onClick={() => onOpenArtifact(artifactId)}
+          >
+            Open file
+          </button>
+        )}
+        <span className="lbl" style={{ marginLeft: 8 }}>
+          {time(message.created_at)}
+        </span>
+      </div>
+    );
+  }
+
+  if (message.kind === "task" && message.task_id) {
+    const rawModel = String(message.body?.model_id || message.body?.model_used || "");
+    const rawThink = String(message.body?.thinking_level || "") as ThinkingLevel | "";
+    const meta = [
+      rawModel ? formatModelShortName(rawModel, modelsCatalog) : "",
+      rawThink && rawThink in THINKING_LABELS ? THINKING_LABELS[rawThink] : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <div>
+        <TaskCard
+          taskId={message.task_id}
+          message={message}
+          knownStatus={taskStatuses[message.task_id]}
+          onOpenTask={onOpenTask}
+          onCancel={onCancelTask}
+        />
+        {meta && (
+          <div className="turn-model-meta" style={{ marginTop: 4 }}>
+            {meta}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (message.kind === "approval") {
+    const approvalId = message.body?.approval_id as string | undefined;
+    const liveApproval = approvals.find((a) => a.approval_id === approvalId);
+    const effectiveApproval: Approval = liveApproval ?? {
+      approval_id: approvalId ?? message.message_id,
+      task_id: message.task_id ?? "",
+      approver: String(message.body?.approver ?? ""),
+      tool: String(message.body?.tool ?? ""),
+      status: String(message.body?.status ?? "pending"),
+      summary: (message.body?.summary as Record<string, any>) ?? message.body ?? {},
+      stages: message.body?.stages,
+      current_stage: message.body?.current_stage,
+      expires_at: message.body?.expires_at ?? null,
+      decision_reason: message.body?.decision_reason ?? null,
+    };
+    return (
+      <ApprovalCard
+        approval={effectiveApproval}
+        onDecided={onApprovalDecided}
+      />
+    );
+  }
+
+  if (message.kind === "agent") {
+    return (
+      <AgentCard
+        message={message}
+        files={files}
+        modelsCatalog={modelsCatalog}
+        pinnedMemory={pinnedMemory}
+        onInspectCitation={onInspectCitation}
+        onOpenArtifact={onOpenArtifact}
+        onOpenThread={onOpenThread}
+        onPin={onPin}
+        onUnpin={onUnpin}
+        onShare={onShare}
+        onDiverge={onDiverge}
+        onLineage={onLineage}
+        onRerun={onRerun}
+      />
+    );
+  }
+
+  // Regular human chat message
+  const isMe = message.author === me;
+  const displayName = String(message.body?.author_name || nameOf(people, message.author));
+  const text = String(message.body?.text ?? message.body?.prompt ?? "");
+  const attachedArtifactId = message.body?.artifact_id as string | undefined;
+  const attachedName = message.body?.file_name as string | undefined;
+  const attachments = Array.isArray(message.body?.attachments)
+    ? (message.body.attachments as { artifact_id?: string; name?: string; title?: string }[])
+    : [];
+  const hasError = Boolean(message.body?.error);
+
+  return (
+    <div className={cn("msg-chat", isMe && "is-me")}>
+      <Avatar pid={message.author} name={displayName} />
+      <div className="msg-chat-body">
+        <div className="msg-chat-meta">
+          <strong>{displayName}</strong>
+          <span className="lbl">{time(message.created_at)}</span>
+        </div>
+        {hasError && (
+          <div className="alert-box" style={{ marginBottom: 6 }}>
+            <AlertTriangle size={13} style={{ marginRight: 5 }} />
+            {String(message.body.error)}
+          </div>
+        )}
+        {text && <div className="msg-chat-text">{text}</div>}
+        {attachedArtifactId && (
+          <button
+            type="button"
+            className="chip"
+            style={{ marginTop: 6 }}
+            onClick={() => onOpenArtifact(attachedArtifactId)}
+          >
+            <FileText size={12} />
+            {attachedName || "Open attachment"}
+          </button>
+        )}
+        {attachments.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+            {attachments.map((att, idx) =>
+              att.artifact_id ? (
+                <button
+                  key={`${att.artifact_id}-${idx}`}
+                  type="button"
+                  className="chip"
+                  onClick={() => onOpenArtifact(att.artifact_id!)}
+                >
+                  <FileText size={12} />
+                  {att.title || att.name || "Open attachment"}
+                </button>
+              ) : null,
+            )}
+          </div>
+        )}
+        <div className="msg-chat-actions">
+          <button
+            type="button"
+            className="ai-act-btn"
+            onClick={() => onOpenThread(message)}
+          >
+            <MessageSquare size={11} />
+            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+          </button>
+          <button
+            type="button"
+            className={cn("ai-act-btn", pinnedMemory && "is-active")}
+            title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
+            onClick={() => {
+              if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
+              else onPin(message);
+            }}
+          >
+            <Pin size={11} />
+            {pinnedMemory ? "Pinned" : "Pin"}
+          </button>
+          {onDiverge && (
+            <button
+              type="button"
+              className="ai-act-btn"
+              title="Fork this session up to this message into a new personal session"
+              onClick={() => onDiverge(message)}
+            >
+              <GitBranch size={11} />
+              Diverge from here
+            </button>
+          )}
+          <button
+            type="button"
+            className="ai-act-btn"
+            onClick={() => onShare(message)}
+          >
+            <Share2 size={11} />
+            Share
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

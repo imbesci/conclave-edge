@@ -68,6 +68,21 @@ class SpacePatchIn(BaseModel):
     archived: bool | None = None
 
 
+class ForkSpaceIn(BaseModel):
+    up_to_message_id: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/api/spaces/{space_id}/fork", status_code=201)
+async def fork_space(space_id: str, body: ForkSpaceIn, user: str = Depends(current_user)) -> dict:
+    """Fork visible history up to a message into a new owner-only personal session."""
+    await _space_for(space_id, user)
+    payload: dict[str, Any] = {"actor": user, "up_to_message_id": body.up_to_message_id}
+    if body.name is not None and body.name.strip():
+        payload["name"] = body.name.strip()
+    return await svc.core("POST", f"/v1/spaces/{space_id}/fork", json=payload)
+
+
 @router.patch("/api/spaces/{space_id}")
 async def patch_space(space_id: str, body: SpacePatchIn, user: str = Depends(current_user)) -> dict:
     """Rename or archive a personal workspace session (owner-only in core)."""

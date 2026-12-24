@@ -492,6 +492,14 @@ def test_admin_config_approval_policies_simulator_and_playbooks_through_edge(cli
         == 409
     )
 
+    # Admin division spaces return active admission metadata, and approval policy deletion enforces tier RBAC.
+    div_spaces = client.get("/api/admin/division-spaces", headers=as_("ana")).json()
+    credit_sp = next((x for x in div_spaces if x["space_id"] == "div-credit"), None)
+    assert credit_sp is not None and credit_sp.get("admission") == [["credit"]]
+    pol_id = pol.json()["policy_id"]
+    assert client.delete(f"/api/approval-policies/{pol_id}", headers=as_("frank")).status_code == 403
+    assert client.delete(f"/api/approval-policies/{pol_id}", headers=as_("ana")).status_code == 200
+
 
 def test_deactivated_admin_blocked_and_scheduled_task_cancellation(client, stack):
     # C4: Deactivated (active=false) admin is immediately blocked from Edge admin/compliance/schedule routes!
@@ -1821,3 +1829,89 @@ def test_opus56_edge_security_regressions(client, stack):
     ord_det = client.get(f"/api/spaces/{pr}/artifacts/{ord_up.json()['artifact_id']}", headers=as_("ana")).json()
     page1 = [c["text"] for c in ord_det["chunks"] if c["page"] == 1]
     assert any("FIRST_IN_DECK" in t for t in page1)
+
+
+def test_governance_quick_wins_audit_explorer_walls_rationale_and_follow_up(client, stack, room):
+    core, s = stack["core"], stack["session"]
+    # Seed a Compliance officer principal in core for this test.
+    core.post(
+        f"{s}/v1/principals",
+        json={
+            "principal_id": "edge_comp",
+            "display_name": "Edge Compliance",
+            "barrier": "public",
+            "is_compliance": True,
+            "groups": ["research"],
+        },
+    ).raise_for_status()
+    core.post(
+        f"{s}/v1/roles", json={"principal_id": "edge_comp", "role": "compliance_admin", "scope_id": "*"}
+    ).raise_for_status()
+
+    # 1. Non-compliance is blocked from audit explorer & ethical walls endpoints.
+    assert client.get("/api/audit/events", headers=as_("ana")).status_code == 403
+    assert client.get("/api/audit/token-mints", headers=as_("ana")).status_code == 403
+    assert client.get("/api/audit/entitlements", headers=as_("ana")).status_code == 403
+    assert client.get("/api/barriers/conflicts", headers=as_("ana")).status_code == 403
+
+    # 2. Compliance queries audit explorer (with private body redaction) and manages barrier conflicts.
+    ev = client.get("/api/audit/events", headers=as_("edge_comp"))
+    assert ev.status_code == 200 and "events" in ev.json()
+    tm = client.get("/api/audit/token-mints", headers=as_("edge_comp"))
+    assert tm.status_code == 200 and "mints" in tm.json()
+    en = client.get("/api/audit/entitlements", headers=as_("edge_comp"))
+    assert en.status_code == 200 and "events" in en.json()
+
+    created_wall = client.post(
+        "/api/barriers/conflicts",
+        json={"barrier_a": "deal:falcon", "barrier_b": "deal:orion", "description": "Competing bids"},
+        headers=as_("edge_comp"),
+    )
+    assert created_wall.status_code == 201, created_wall.text
+    walls = client.get("/api/barriers/conflicts", headers=as_("edge_comp")).json()
+    assert any(w["barrier_a"] == "deal:falcon" and w["barrier_b"] == "deal:orion" for w in walls)
+    deleted_wall = client.delete(
+        "/api/barriers/conflicts",
+        params={"barrier_a": "deal:falcon", "barrier_b": "deal:orion"},
+        headers=as_("edge_comp"),
+    )
+    assert deleted_wall.status_code == 200 and deleted_wall.json()["deleted"] is True
+
+    # 3. Approval written rationale + steer follow_up mode + usage on /api/runs/{id}.
+    run_id = client.post(
+        f"/api/spaces/{room}/runs", json={"prompt": "Check Q4 risks"}, headers=as_("ben")
+    ).json()["task_id"]
+    fu = client.post(
+        f"/api/runs/{run_id}/steer",
+        json={"text": "then format as table", "mode": "follow_up"},
+        headers=as_("ana"),
+    )
+    assert fu.status_code == 202
+    assert stack["agents_seen"]["steers"][-1] == (
+        run_id,
+        {"author": "ana", "text": "then format as table", "mode": "follow_up"},
+    )
+    apr = core.post(
+        f"{s}/v1/approvals",
+        json={
+            "task_id": run_id,
+            "tool": "actions.email_send",
+            "args_digest": "sha256:edge_reason",
+            "summary": {"action": "Send summary"},
+        },
+    ).json()
+    dec = client.post(
+        f"/api/approvals/{apr['approval_id']}",
+        json={"allow": True, "reason": "Reviewed numbers with desk head"},
+        headers=as_("ben"),
+    )
+    assert dec.status_code == 200
+    assert dec.json()["decision_reason"] == "Reviewed numbers with desk head"
+
+    core.post(
+        f"{s}/v1/tasks/{run_id}/deliver",
+        json={"body": {"text": "Done."}, "usage": {"total_tokens": 900, "cost_usd": 0.002}},
+    ).raise_for_status()
+    run_state = client.get(f"/api/runs/{run_id}", headers=as_("ben")).json()
+    assert run_state["usage"]["total_tokens"] == 900
+

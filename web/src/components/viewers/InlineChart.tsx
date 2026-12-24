@@ -1,0 +1,475 @@
+import { BarChart3, Maximize2, Table2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+  ZAxis,
+} from "recharts";
+
+import type { ChartSpec } from "@/lib/api";
+import { parseChartSpec } from "@/lib/chart-spec";
+import { cn } from "@/lib/utils";
+
+export { parseChartSpec };
+
+const PALETTE = [
+  "#2563eb",
+  "#059669",
+  "#d97706",
+  "#7c3aed",
+  "#e11d48",
+  "#0891b2",
+  "#4f46e5",
+  "#65a30d",
+];
+
+function fmtCompact(v: number, prefix = "", suffix = ""): string {
+  const abs = Math.abs(v);
+  let num: string;
+  if (abs >= 1e9) num = `${(v / 1e9).toFixed(2)}B`;
+  else if (abs >= 1e6) num = `${(v / 1e6).toFixed(2)}M`;
+  else if (abs >= 1e4) num = `${(v / 1e3).toFixed(1)}K`;
+  else num = Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/\.?0+$/, "");
+  return `${prefix}${num}${suffix}`;
+}
+
+function fmtExact(v: number, prefix = "", suffix = ""): string {
+  const sign = v < 0 ? "−" : "";
+  const abs = Math.abs(v);
+  const formatted = Number.isInteger(abs)
+    ? abs.toLocaleString()
+    : abs.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return `${sign}${prefix}${formatted}${suffix}`;
+}
+
+type InlineChartProps = {
+  spec: ChartSpec | string | null | undefined;
+  compact?: boolean;
+  showExpand?: boolean;
+  onExpand?: () => void;
+};
+
+export function InlineChart({
+  spec,
+  compact = false,
+  showExpand = false,
+  onExpand,
+}: InlineChartProps) {
+  const chart = useMemo(() => parseChartSpec(spec), [spec]);
+  const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
+  const [hiddenKeys, setHiddenKeys] = useState<Set<string>>(() => new Set());
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const seriesWithColors = useMemo(
+    () =>
+      (chart?.series ?? []).map((s, i) => ({
+        ...s,
+        color: s.color ?? PALETTE[i % PALETTE.length]!,
+      })),
+    [chart],
+  );
+
+  const visibleSeries = useMemo(
+    () => seriesWithColors.filter((s) => !hiddenKeys.has(s.key)),
+    [seriesWithColors, hiddenKeys],
+  );
+
+  const xKey = useMemo(() => {
+    if (!chart) return "label";
+    if (chart.xKey) return chart.xKey;
+    const first = chart.data[0] ?? {};
+    const seriesKeys = new Set(chart.series.map((s) => s.key));
+    return (
+      Object.keys(first).find((k) => !seriesKeys.has(k)) ??
+      Object.keys(first)[0] ??
+      "label"
+    );
+  }, [chart]);
+
+  const waterfallData = useMemo(() => {
+    if (!chart || chart.type !== "waterfall") return [];
+    const key = seriesWithColors[0]?.key ?? "";
+    let running = 0;
+    return chart.data.map((row, idx) => {
+      const val = Number(row[key] ?? 0);
+      const isTotal =
+        Boolean(row["isTotal"] || row["total"]) ||
+        (idx === chart.data.length - 1 &&
+          /^(total|net|ending|final)/i.test(String(row[xKey] ?? "")));
+      const base = isTotal ? 0 : val >= 0 ? running : running + val;
+      const height = isTotal ? val : Math.abs(val);
+      if (!isTotal) running += val;
+      return {
+        label: String(row[xKey] ?? `#${idx + 1}`),
+        base,
+        value: height,
+        raw: val,
+        fill: isTotal ? "#2563eb" : val >= 0 ? "#059669" : "#e11d48",
+      };
+    });
+  }, [chart, seriesWithColors, xKey]);
+
+  if (!chart) return null;
+
+  const prefix = chart.valuePrefix ?? "";
+  const suffix = chart.valueSuffix ?? "";
+  const height = compact ? 235 : 310;
+
+  const toggleSeries = (key: string) => {
+    setHiddenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else if (seriesWithColors.length - next.size > 1) next.add(key);
+      return next;
+    });
+  };
+
+  const exportCsv = () => {
+    const cols = [xKey, ...chart.series.map((s) => s.key)];
+    const esc = (v: unknown) => {
+      const s = String(v ?? "");
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [
+      cols.map(esc).join(","),
+      ...chart.data.map((r) => cols.map((k) => esc(r[k])).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(chart.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const downloadSvg = () => {
+    const svg = containerRef.current?.querySelector("svg");
+    if (!svg) return;
+    const xml = new XMLSerializer().serializeToString(svg);
+    const blob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(chart.title || "chart").toLowerCase().replace(/[^a-z0-9]+/g, "-")}.svg`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const tooltipStyle = {
+    backgroundColor: "var(--card)",
+    border: "1px solid var(--line-strong)",
+    borderRadius: "8px",
+    fontSize: "12px",
+    color: "var(--text)",
+    boxShadow: "var(--shadow-float)",
+  };
+
+  const renderChartBody = () => {
+    if (chart.type === "donut") {
+      const valKey = seriesWithColors[0]?.key ?? "";
+      const pieData = chart.data.map((row, idx) => ({
+        name: String(row[xKey] ?? `#${idx + 1}`),
+        value: Math.max(0, Number(row[valKey] ?? 0)),
+        color: PALETTE[idx % PALETTE.length]!,
+      }));
+      return (
+        <ResponsiveContainer width="100%" height={height}>
+          <PieChart>
+            <Pie
+              data={pieData}
+              dataKey="value"
+              nameKey="name"
+              cx="50%"
+              cy="50%"
+              innerRadius={compact ? 50 : 68}
+              outerRadius={compact ? 84 : 112}
+              paddingAngle={2}
+            >
+              {pieData.map((entry, idx) => (
+                <Cell key={idx} fill={entry.color} />
+              ))}
+            </Pie>
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    if (chart.type === "waterfall") {
+      return (
+        <ResponsiveContainer width="100%" height={height}>
+          <BarChart data={waterfallData} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(_v: unknown, _name: unknown, item: any) => [
+                fmtExact(Number(item?.payload?.raw ?? 0), prefix, suffix),
+                seriesWithColors[0]?.label ?? "Value",
+              ]}
+            />
+            <Bar dataKey="base" stackId="wf" fill="transparent" isAnimationActive={false} />
+            <Bar dataKey="value" stackId="wf" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+              {waterfallData.map((entry, idx) => (
+                <Cell key={idx} fill={entry.fill} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    if (chart.type === "scatter") {
+      const yKey = visibleSeries[0]?.key ?? seriesWithColors[0]?.key ?? "y";
+      const pts = chart.data.map((row) => ({
+        x: Number(row[xKey] ?? 0),
+        y: Number(row[yKey] ?? 0),
+        label: String(row["label"] ?? row[xKey] ?? ""),
+      }));
+      return (
+        <ResponsiveContainer width="100%" height={height}>
+          <ScatterChart margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
+            <XAxis
+              type="number"
+              dataKey="x"
+              name={xKey}
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+            />
+            <YAxis
+              type="number"
+              dataKey="y"
+              name={visibleSeries[0]?.label ?? yKey}
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+            />
+            <ZAxis range={[45, 45]} />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+            />
+            <Scatter
+              name={visibleSeries[0]?.label ?? yKey}
+              data={pts}
+              fill={visibleSeries[0]?.color ?? PALETTE[0]}
+              isAnimationActive={false}
+            />
+          </ScatterChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    if (chart.type === "line") {
+      return (
+        <ResponsiveContainer width="100%" height={height}>
+          <LineChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+            />
+            {visibleSeries.map((s) => (
+              <Line
+                key={s.key}
+                type="monotone"
+                dataKey={s.key}
+                name={s.label}
+                stroke={s.color}
+                strokeWidth={2}
+                dot={{ r: 3 }}
+                activeDot={{ r: 5 }}
+                isAnimationActive={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    if (chart.type === "area") {
+      return (
+        <ResponsiveContainer width="100%" height={height}>
+          <AreaChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+            <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+              tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+            />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+            />
+            {visibleSeries.map((s) => (
+              <Area
+                key={s.key}
+                type="monotone"
+                dataKey={s.key}
+                name={s.label}
+                stroke={s.color}
+                fill={s.color}
+                fillOpacity={0.18}
+                strokeWidth={2}
+                isAnimationActive={false}
+              />
+            ))}
+          </AreaChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    // bar / grouped_bar / stacked_bar
+    const stacked = chart.type === "stacked_bar";
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <BarChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+          <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
+          <YAxis
+            tick={{ fontSize: 11, fill: "var(--muted-text)" }}
+            tickFormatter={(v) => fmtCompact(Number(v), prefix, suffix)}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(v: unknown) => fmtExact(Number(v ?? 0), prefix, suffix)}
+          />
+          {visibleSeries.map((s) => (
+            <Bar
+              key={s.key}
+              dataKey={s.key}
+              name={s.label}
+              fill={s.color}
+              stackId={stacked ? "stack" : undefined}
+              radius={stacked ? undefined : [4, 4, 0, 0]}
+              isAnimationActive={false}
+            />
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+    );
+  };
+
+  return (
+    <div className={cn("chart-card", compact && "compact")} data-testid="conclave-chart" ref={containerRef}>
+      <div className="chart-head">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+            <BarChart3 size={15} color="var(--brand-accent)" />
+            <b className="chart-title">{chart.title || "Interactive Chart"}</b>
+            <span className="chart-kind">{chart.type.replace("_", " ")}</span>
+          </div>
+          {chart.subtitle && (
+            <div className="lbl" style={{ marginTop: 2 }}>
+              {chart.subtitle}
+            </div>
+          )}
+        </div>
+        <div className="chart-actions">
+          <button
+            className="btn small"
+            type="button"
+            title={viewMode === "chart" ? "Show data table" : "Show chart"}
+            onClick={() => setViewMode((m) => (m === "chart" ? "table" : "chart"))}
+          >
+            {viewMode === "chart" ? <Table2 size={13} /> : <BarChart3 size={13} />}
+            {viewMode === "chart" ? "Data" : "Chart"}
+          </button>
+          <button className="btn small" type="button" title="Export CSV" onClick={exportCsv}>
+            CSV
+          </button>
+          {viewMode === "chart" && (
+            <button className="btn small" type="button" title="Download SVG" onClick={downloadSvg}>
+              SVG
+            </button>
+          )}
+          {showExpand && onExpand && (
+            <button
+              className="btn small"
+              type="button"
+              title="Open in Artifact Drawer"
+              onClick={onExpand}
+            >
+              <Maximize2 size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {chart.type !== "waterfall" && chart.type !== "donut" && seriesWithColors.length > 1 && (
+        <div className="chart-legend" role="group" aria-label="Chart series">
+          {seriesWithColors.map((s) => (
+            <button
+              key={s.key}
+              className={cn("chart-legend-btn", hiddenKeys.has(s.key) && "hidden-series")}
+              type="button"
+              onClick={() => toggleSeries(s.key)}
+            >
+              <span className="chart-swatch" style={{ background: s.color }} />
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {viewMode === "table" ? (
+        <div className="md-table-wrap" style={{ margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>
+          <table className="md-table">
+            <thead>
+              <tr>
+                <th>{xKey}</th>
+                {chart.series.map((s) => (
+                  <th key={s.key} className="num">
+                    {s.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {chart.data.map((row, idx) => (
+                <tr key={idx}>
+                  <td>{String(row[xKey] ?? "")}</td>
+                  {chart.series.map((s) => (
+                    <td key={s.key} className="num">
+                      {row[s.key] !== undefined && row[s.key] !== null
+                        ? fmtExact(Number(row[s.key]), prefix, suffix)
+                        : "—"}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div style={{ width: "100%", height, marginTop: 4 }}>{renderChartBody()}</div>
+      )}
+    </div>
+  );
+}

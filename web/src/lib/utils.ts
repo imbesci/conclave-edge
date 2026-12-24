@@ -1,0 +1,234 @@
+import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+import type { Artifact, Person, SourceCitation } from "./api";
+
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
+
+export const AVATAR_CLASSES = [
+  "av-violet",
+  "av-emerald",
+  "av-amber",
+  "av-blue",
+  "av-rose",
+];
+
+const SERVER_LABELS: Record<string, string> = {
+  store1: "Store 1",
+  docs: "Docs",
+  room_files: "Room file",
+  memory: "Pinned memory",
+  crm: "Store 3",
+  sandbox: "Sandbox",
+  artifacts: "Artifact",
+  actions: "Actions",
+};
+
+export function formatBytes(n?: number | null): string {
+  if (n === undefined || n === null) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((w) => w[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+export function avatarClassFor(pid: string): string {
+  const n =
+    [...pid].reduce((a, c, i) => (a * 31 + c.charCodeAt(0) * (i + 1)) % 9973, 7) %
+    AVATAR_CLASSES.length;
+  return `av ${AVATAR_CLASSES[n]!}`;
+}
+
+export const nameOf = (people: Person[], id: string): string =>
+  people.find((p) => p.principal_id === id)?.display_name ?? id;
+
+const TOOL_FRIENDLY_NAMES: Record<string, string> = {
+  "actions.email_send": "Email Send",
+  "store1.search": "Search Warehouse Records",
+  "store1.get": "Read Warehouse Record",
+  "store1.aggregate": "Aggregate Warehouse Records",
+  "store1.export": "Export Warehouse Data",
+  "docs.search": "Search Research Library",
+  "docs.read": "Read Research Document",
+  "docs.export": "Export Research Documents",
+  "room_files.search": "Search Room Files",
+  "room_files.read": "Read Room File",
+  "skills.load": "Load Conclave Skill",
+  "crm.search": "Search Client Notes",
+  "crm.get": "Read Client Note",
+  "sandbox.acquire": "Start Sandbox",
+  "sandbox.load_data": "Load Data into Sandbox",
+  "sandbox.exec": "Run Sandbox Command",
+  "sandbox.python": "Run Python Analysis",
+  "sandbox.export": "Export Sandbox File",
+  "sandbox.write_file": "Write Sandbox File",
+  "sandbox.read_file": "Read Sandbox File",
+  "sandbox.list_files": "List Sandbox Files",
+  "sandbox.snapshot": "Snapshot Sandbox Workspace",
+  "sandbox.office_inspect": "Inspect Office Document",
+  "sandbox.office_export_html": "Extract Office Content",
+  "sandbox.office_create": "Create Office Document",
+  "sandbox.office_mutate": "Edit Office Document",
+  "sandbox.render_deliverable": "Generate Office Deliverable",
+  "sandbox.release": "Release Sandbox",
+  "artifacts.read": "Read Artifact",
+  "artifacts.create": "Create Artifact",
+  "artifacts.revise": "Revise Artifact",
+};
+
+export function humanToolName(tool?: string | null): string {
+  const t = (tool || "").trim();
+  if (!t) return "Tool";
+  if (TOOL_FRIENDLY_NAMES[t]) return TOOL_FRIENDLY_NAMES[t]!;
+  if (t.endsWith(".*")) {
+    const srv = t.slice(0, -2);
+    const label = SERVER_LABELS[srv] ?? srv;
+    return `All ${label} tools`;
+  }
+  if (t.startsWith("delegate.")) {
+    const role = t.slice("delegate.".length);
+    return `Delegate to ${role ? role[0]!.toUpperCase() + role.slice(1) : "Specialist"}`;
+  }
+  const leaf = t.includes(".") ? t.slice(t.indexOf(".") + 1) : t;
+  return leaf
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+export function formatApprovalAction(
+  action?: string | null,
+  tool?: string | null,
+): string {
+  const rawAction = (action || "").trim();
+  const rawTool = (tool || "").trim();
+  const effectiveTool =
+    rawTool ||
+    (/^Run\s+([a-z0-9_]+\.[a-z0-9_]+)$/i.exec(rawAction)?.[1] ?? "");
+  if (effectiveTool === "actions.email_send") {
+    return 'Run tool "Email Send"';
+  }
+  if (effectiveTool) {
+    if (
+      !rawAction ||
+      /^Run\s+[a-z0-9_]+\.[a-z0-9_]+$/i.test(rawAction) ||
+      rawAction === effectiveTool
+    ) {
+      return `Run tool "${humanToolName(effectiveTool)}"`;
+    }
+  }
+  return rawAction || (effectiveTool ? `Run tool "${humanToolName(effectiveTool)}"` : "Approve action");
+}
+
+export type GroupedCitation = {
+  key: string;
+  server: string;
+  baseRef: string;
+  label: string;
+  badge: string;
+  artifactId?: string;
+  items: SourceCitation[];
+};
+
+export function sourceLabel(src: SourceCitation, files?: Artifact[]): string {
+  const srv = SERVER_LABELS[src.server] ?? src.server;
+  const baseRef = src.object_ref.split("#")[0] ?? src.object_ref;
+  if (src.server === "room_files") {
+    const file = files?.find((f) => f.artifact_id === baseRef);
+    const name = file?.title || file?.name || src.title || baseRef;
+    const chunk = src.object_ref.includes("#") ? ` · §${Number(src.object_ref.split("#")[1]) + 1}` : "";
+    return `${name}${chunk}`;
+  }
+  if (src.title && src.title.trim()) {
+    return `${src.title.trim()} · ${srv}`;
+  }
+  return `${src.object_ref} · ${srv}`;
+}
+
+export function groupCitations(
+  sources: SourceCitation[],
+  files: Artifact[] = [],
+): GroupedCitation[] {
+  const fileById = new Map(files.map((f) => [f.artifact_id, f]));
+  const groups = new Map<string, GroupedCitation>();
+  for (const src of sources) {
+    const isChunked =
+      (src.server === "room_files" || src.server === "docs") &&
+      src.object_ref.includes("#");
+    const baseRef = isChunked ? src.object_ref.split("#")[0]! : src.object_ref;
+    const key = `${src.server}:${baseRef}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(src);
+      continue;
+    }
+    const srv = SERVER_LABELS[src.server] ?? src.server;
+    let label = src.title?.trim() || baseRef;
+    let artifactId: string | undefined;
+    if (src.server === "room_files") {
+      const f = fileById.get(baseRef);
+      label = f?.title || f?.name || src.title?.trim() || baseRef;
+      artifactId = baseRef;
+    }
+    groups.set(key, {
+      key,
+      server: src.server,
+      baseRef,
+      label,
+      badge: srv,
+      artifactId,
+      items: [src],
+    });
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    badge: g.items.length > 1 ? `${g.items.length} sections` : g.badge,
+  }));
+}
+
+export function time(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function dateTime(iso: string, timeZone?: string): string {
+  const d = new Date(iso);
+  try {
+    return d.toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+      ...(timeZone ? { timeZone } : {}),
+    });
+  } catch {
+    return d.toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+  }
+}
+
+export function toolCategory(tool?: string | null): "data" | "docs" | "sandbox" | "action" | "skill" | "delegate" | "artifact" {
+  const t = (tool || "").toLowerCase();
+  if (t.startsWith("store1.") || t.startsWith("crm.")) return "data";
+  if (t.startsWith("docs.") || t.startsWith("room_files.")) return "docs";
+  if (t.startsWith("sandbox.")) return "sandbox";
+  if (t.startsWith("actions.")) return "action";
+  if (t.startsWith("skills.")) return "skill";
+  if (t.startsWith("delegate.")) return "delegate";
+  return "artifact";
+}

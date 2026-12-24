@@ -598,6 +598,26 @@ def _cdp_eval(ws_url: str, expr: str):
                 return msg.get("result", {}).get("result", {}).get("value")
 
 
+def _cdp_set_value(ws_url: str, selector: str, value: str) -> None:
+    """Set value on a React-controlled <input>, <textarea>, or <select> via native prototype setter."""
+    _cdp_eval(
+        ws_url,
+        f"""(() => {{
+          const el = document.querySelector({json.dumps(selector)});
+          if (!el) return false;
+          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+            : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype
+            : HTMLInputElement.prototype;
+          const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+          if (setter) setter.call(el, {json.dumps(value)});
+          else el.value = {json.dumps(value)};
+          el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+          el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+          return true;
+        }})()""",
+    )
+
+
 def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_switch(client, stack):
     """Pass 3 B1 + B2 + HIGH-1 browser test: expiry opens overlay without storm, preserves draft on same-user
     re-auth, and completely clears the previous user's room & draft when a different user signs in."""
@@ -694,15 +714,8 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                     break
                 time.sleep(0.15)
 
-            def _submit_token(tok: str, scope: str = "conclave-sign-in") -> None:
-                _cdp_eval(
-                    ws_url,
-                    f"""(() => {{
-                      const inp = document.querySelector({json.dumps(scope + ' [aria-label="Entra ID Bearer token"]')});
-                      inp.value = {json.dumps(tok)};
-                      inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                    }})()""",
-                )
+            def _submit_token(tok: str, scope: str = '[data-testid="conclave-sign-in"]') -> None:
+                _cdp_set_value(ws_url, scope + ' [aria-label="Entra ID Bearer token"]', tok)
                 time.sleep(0.1)
                 _cdp_eval(
                     ws_url,
@@ -727,14 +740,7 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                 headers={"Authorization": f"Bearer {tok_olivia_short}"},
                 timeout=10,
             ).raise_for_status()
-            _cdp_eval(
-                ws_url,
-                """(() => {
-                  const ta = document.querySelector('#msg');
-                  ta.value = 'OLIVIA-UNSAVED-DRAFT';
-                  ta.dispatchEvent(new Event('input', { bubbles: true }));
-                })()""",
-            )
+            _cdp_set_value(ws_url, "#msg", "OLIVIA-UNSAVED-DRAFT")
             for _ in range(25):
                 if "OLIVIA-PRIVATE-SECRET" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
                     break
@@ -930,12 +936,12 @@ def test_mobile_overlay_zindex_skills_head_and_lineage_button(client, stack):
         # HIGH-4: Open Artifact Drawer from Room Details, then click Lineage inside the Artifact Drawer!
         _cdp_eval(ws_url, "document.querySelector('.aside-toggle-btn')?.click()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-aside button')).some(b => b.textContent.includes('mobile-audit.md'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-aside\"] button')).some(b => b.textContent.includes('mobile-audit.md'))"):
                 break
             time.sleep(0.1)
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-aside button')).find(b => b.textContent.includes('mobile-audit.md'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-aside\"] button')).find(b => b.textContent.includes('mobile-audit.md'))?.click()",
         )
         for _ in range(40):
             if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.drawer.artifact-drawer button')).some(b => b.textContent.trim() === 'Lineage')"):
@@ -1003,14 +1009,14 @@ def test_mobile_overlay_zindex_skills_head_and_lineage_button(client, stack):
             "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Skills'))?.click()",
         )
         for _ in range(40):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-skills-view .head') && document.querySelector('conclave-skills-view input[aria-label=\"Search skills\"]'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-skills-view\"] .head') && document.querySelector('[data-testid=\"conclave-skills-view\"] input[aria-label=\"Search skills\"]'))"):
                 break
             time.sleep(0.15)
         skills_geom = _cdp_eval(
             ws_url,
             """(() => {
-              const h = document.querySelector('conclave-skills-view .head').getBoundingClientRect();
-              const inp = document.querySelector('conclave-skills-view input[aria-label="Search skills"]').getBoundingClientRect();
+              const h = document.querySelector('[data-testid="conclave-skills-view"] .head').getBoundingClientRect();
+              const inp = document.querySelector('[data-testid="conclave-skills-view"] input[aria-label="Search skills"]').getBoundingClientRect();
               return { headHeight: h.height, headBottom: h.bottom, inputTop: inp.top };
             })()""",
         )
@@ -1131,30 +1137,35 @@ def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
         # Click Admin config directly (zero pointerenter/hover prefetch) — MEDIUM-1!
         _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
         for _ in range(40):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-admin-approvals-tab input[placeholder*=\"Dual-approve\"]'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] button')).some(b => b.textContent.includes('New approval rule'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] button')).find(b => b.textContent.includes('New approval rule'))?.click()",
+        )
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-admin-approvals-tab\"] input[placeholder*=\"Dual-approve\"]'))"):
                 break
             time.sleep(0.15)
         # Wait for divisions to load into the Division select so button submits against loaded data
         for _ in range(40):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin-approvals-tab select option')).some(o => o.value === 'credit')"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] .admin-modal select option')).some(o => o.value === 'credit')"):
                 break
             time.sleep(0.15)
-        _cdp_eval(
+        _cdp_set_value(
             ws_url,
-            """(() => {
-              const inp = document.querySelector('conclave-admin-approvals-tab input[placeholder*="Dual-approve"]');
-              inp.value = 'Uncached Div Rule Pass3';
-              inp.dispatchEvent(new Event('input', { bubbles: true }));
-            })()""",
+            '[data-testid="conclave-admin-approvals-tab"] input[placeholder*="Dual-approve"]',
+            "Uncached Div Rule Pass3",
         )
         time.sleep(0.1)
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-admin-approvals-tab button')).find(b => b.textContent.includes('Save approval rule'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] button')).find(b => b.textContent.includes('Save approval rule'))?.click()",
         )
         saved_ok = False
         for _ in range(40):
-            txt = _cdp_eval(ws_url, "document.querySelector('conclave-admin')?.innerText || ''") or ""
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
             if "Approval rule saved" in txt:
                 saved_ok = True
                 break
@@ -1180,39 +1191,39 @@ def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
             })()""",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
                 break
             time.sleep(0.1)
         _cdp_eval(
             ws_url,
             """(() => {
-              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              const lbl = Array.from(document.querySelectorAll('[data-testid="conclave-share-drawer"] label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
               lbl.querySelector('input')?.click();
             })()""",
         )
-        # Wait 5.8s (> 5s app.ts spaces poll interval!) and assert Gamma Target Room is STILL checked!
+        # Wait 5.8s (> 5s app spaces poll interval!) and assert Gamma Target Room is STILL checked!
         time.sleep(5.8)
         still_gamma = _cdp_eval(
             ws_url,
             """(() => {
-              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              const lbl = Array.from(document.querySelectorAll('[data-testid="conclave-share-drawer"] label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
               return Boolean(lbl && lbl.querySelector('input')?.checked);
             })()""",
         )
         assert still_gamma is True, "HIGH-1 regression: Share drawer target reset on 5s poll!"
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-share-drawer button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
         )
         for _ in range(30):
-            if "Shared to Gamma Target Room" in (_cdp_eval(ws_url, "document.querySelector('conclave-share-drawer')?.innerText || ''") or ""):
+            if "Shared to Gamma Target Room" in (_cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-share-drawer\"]')?.innerText || ''") or ""):
                 break
             time.sleep(0.15)
         gamma_msgs = core.get(f"{sess}/v1/spaces/{gamma_sp}/messages", params={"viewer": "ana"}).json()
         assert any("SHAREABLE-GAMMA-PAYLOAD" in str(m.get("body", {}).get("text", "")) for m in gamma_msgs)
 
         # Now open Share on the blocked deal-falcon message, open Compliance Release form, type draft, and survive > 5.5s poll!
-        _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer button[aria-label=\"Close\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-share-drawer\"] button[aria-label=\"Close\"]')?.click()")
         _cdp_eval(
             ws_url,
             """(() => {
@@ -1221,51 +1232,48 @@ def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
             })()""",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
                 break
             time.sleep(0.1)
         # Explicitly select Gamma Target Room (ben lacks deal-falcon -> guaranteed 403 blocked share!)
         _cdp_eval(
             ws_url,
             """(() => {
-              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              const lbl = Array.from(document.querySelectorAll('[data-testid="conclave-share-drawer"] label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
               lbl.querySelector('input')?.click();
             })()""",
         )
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-share-drawer button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer button')).some(b => b.textContent.includes('Request compliance release'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] button')).some(b => b.textContent.includes('Request compliance release'))"):
                 break
             time.sleep(0.15)
         assert _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-share-drawer button')).some(b => b.textContent.includes('Request compliance release'))",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] button')).some(b => b.textContent.includes('Request compliance release'))",
         ), "Expected blocked share to show Request compliance release button"
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-share-drawer button')).find(b => b.textContent.includes('Request compliance release'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-share-drawer\"] button')).find(b => b.textContent.includes('Request compliance release'))?.click()",
         )
         for _ in range(20):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-share-drawer textarea.field-area'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-share-drawer\"] textarea.field-area'))"):
                 break
             time.sleep(0.1)
-        _cdp_eval(
+        _cdp_set_value(
             ws_url,
-            """(() => {
-              const ta = document.querySelector('conclave-share-drawer textarea.field-area');
-              ta.value = 'REDACTED-RELEASE-DRAFT-SURVIVES-POLL';
-              ta.dispatchEvent(new Event('input', { bubbles: true }));
-            })()""",
+            '[data-testid="conclave-share-drawer"] textarea.field-area',
+            "REDACTED-RELEASE-DRAFT-SURVIVES-POLL",
         )
         assert (
-            _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer textarea.field-area')?.value || ''")
+            _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-share-drawer\"] textarea.field-area')?.value || ''")
             == "REDACTED-RELEASE-DRAFT-SURVIVES-POLL"
         )
         time.sleep(5.8)
-        kept_draft = _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer textarea.field-area')?.value || ''")
+        kept_draft = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-share-drawer\"] textarea.field-area')?.value || ''")
         assert kept_draft == "REDACTED-RELEASE-DRAFT-SURVIVES-POLL", f"HIGH-1 regression: release draft wiped by 5s poll: {kept_draft!r}"
 
         # 3. MEDIUM-2: Switch to frank (dual platform_admin + division_admin), select Firmwide on Playbooks, and save!
@@ -1281,39 +1289,55 @@ def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
             time.sleep(0.15)
         _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
         for _ in range(40):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin .tab-strip button')).some(b => b.textContent.includes('Playbooks'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin\"] .tab-strip button')).some(b => b.textContent.includes('Playbooks'))"):
                 break
             time.sleep(0.15)
-        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin .tab-strip button')).find(b => b.textContent.includes('Playbooks'))?.click()")
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin\"] .tab-strip button')).find(b => b.textContent.includes('Playbooks'))?.click()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin-playbooks-tab select option')).some(o => o.textContent.trim() === 'Firmwide')"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-playbooks-tab\"] button')).some(b => b.textContent.includes('New playbook'))"):
                 break
             time.sleep(0.15)
         _cdp_eval(
             ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-playbooks-tab\"] button')).find(b => b.textContent.includes('New playbook'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-playbooks-tab\"] .admin-modal select option')).some(o => o.textContent.trim() === 'Firmwide')"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-playbooks-tab"] .admin-modal input[placeholder="morning-brief"]',
+            "firmwide-pass3",
+        )
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-playbooks-tab"] .admin-modal input[placeholder="Morning Brief"]',
+            "Firmwide Pass3 Brief",
+        )
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-playbooks-tab"] .admin-modal textarea.field-area',
+            "Summarize firmwide risk for {input}.",
+        )
+        _cdp_eval(
+            ws_url,
             """(() => {
-              const tab = document.querySelector('conclave-admin-playbooks-tab');
-              const slug = tab.querySelector('input[placeholder="morning-brief"]');
-              slug.value = 'firmwide-pass3';
-              slug.dispatchEvent(new Event('input', { bubbles: true }));
-              const name = tab.querySelector('input[placeholder="Morning Brief"]');
-              name.value = 'Firmwide Pass3 Brief';
-              name.dispatchEvent(new Event('input', { bubbles: true }));
-              const prompt = tab.querySelector('textarea.field-area');
-              prompt.value = 'Summarize firmwide risk for {input}.';
-              prompt.dispatchEvent(new Event('input', { bubbles: true }));
-              const divSel = Array.from(tab.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.textContent.trim() === 'Firmwide'));
-              divSel.value = '';
+              const modal = document.querySelector('[data-testid="conclave-admin-playbooks-tab"] .admin-modal');
+              const divSel = Array.from(modal.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.textContent.trim() === 'Firmwide'));
+              const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+              if (setter) setter.call(divSel, '');
+              else divSel.value = '';
               divSel.dispatchEvent(new Event('change', { bubbles: true }));
             })()""",
         )
         time.sleep(0.2)
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-admin-playbooks-tab button')).find(b => b.textContent.includes('Save playbook'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-playbooks-tab\"] button')).find(b => b.textContent.includes('Save playbook'))?.click()",
         )
         for _ in range(30):
-            txt = _cdp_eval(ws_url, "document.querySelector('conclave-admin')?.innerText || ''") or ""
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
             if "Playbook saved" in txt:
                 break
             time.sleep(0.15)
@@ -1463,18 +1487,11 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
 
         # Sign in as ux_tester via the person id box.
         for _ in range(40):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-sign-in input[aria-label=\"Person id\"]'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"] input[aria-label=\"Person id\"]'))"):
                 break
             time.sleep(0.15)
-        _cdp_eval(
-            ws_url,
-            """(() => {
-              const inp = document.querySelector('conclave-sign-in input[aria-label="Person id"]');
-              inp.value = 'ux_tester';
-              inp.dispatchEvent(new Event('input', { bubbles: true }));
-              document.querySelector('conclave-sign-in form button[type="submit"]')?.click();
-            })()""",
-        )
+        _cdp_set_value(ws_url, '[data-testid="conclave-sign-in"] input[aria-label="Person id"]', "ux_tester")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-sign-in\"] form button[type=\"submit\"]')?.click()")
         for _ in range(50):
             if _cdp_eval(ws_url, "document.querySelectorAll('.nav-subsec').length >= 2"):
                 break
@@ -1551,10 +1568,17 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             time.sleep(0.25)
         assert has_blue_dot, "Expected blue .unread-dot on idle session with background reply"
 
-        # 4 & 5. On Active Run Session: verify NO separate form.steer-form, push live stacked step with error, and steer via main composer!
-        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-card form.steer-form'))"), (
+        # 4 & 5. On Active Run Session: verify NO separate form.steer-form, push live Markdown reasoning + stacked step with error, and steer via main composer!
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('form.steer-form'))"), (
             "Separate steer-form under task bubble must be removed"
         )
+        core.post(
+            f"{sess}/v1/tasks/{t_run}/stream",
+            json={
+                "kind": "thinking",
+                "delta": "**Checking** *covenant headroom*:\n- Verify leverage ratio\n- Sort tickers",
+            },
+        ).raise_for_status()
         core.post(
             f"{sess}/v1/tasks/{t_run}/stream",
             json={
@@ -1569,40 +1593,47 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             },
         ).raise_for_status()
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .step-stack'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .step-stack'))")
-        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-stream-card .activity-rail'))")
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack'))")
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-stream-card\"] .activity-rail'))")
+        # Verify streaming reasoning renders real Markdown (<strong>, <em>, <li>) inside .thinking-md!
+        thinking_md_ok = _cdp_eval(
+            ws_url,
+            """(() => {
+              const box = document.querySelector('[data-testid="conclave-stream-card"] .thinking-md');
+              return Boolean(
+                box &&
+                box.querySelector('strong')?.textContent === 'Checking' &&
+                box.querySelector('em')?.textContent === 'covenant headroom' &&
+                box.querySelectorAll('li').length >= 2
+              );
+            })()""",
+        )
+        assert thinking_md_ok is True, "Streaming reasoning state did not render as Markdown!"
         # Click the failed step to expand its log box and verify the exact error text is visible!
-        _cdp_eval(ws_url, "document.querySelector('conclave-stream-card .step-stack-item-btn')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-stream-card\"] .step-stack-item-btn')?.click()")
         for _ in range(20):
-            if _cdp_eval(ws_url, "(document.querySelector('conclave-stream-card .step-log-box')?.innerText || '').includes('unsupported op')"):
+            if _cdp_eval(ws_url, "(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-log-box')?.innerText || '').includes('unsupported op')"):
                 break
             time.sleep(0.1)
-        assert _cdp_eval(ws_url, "(document.querySelector('conclave-stream-card .step-log-box')?.innerText || '').includes('unsupported op')")
+        assert _cdp_eval(ws_url, "(document.querySelector('[data-testid=\"conclave-stream-card\"] .step-log-box')?.innerText || '').includes('unsupported op')")
 
         # Steer via the main bottom chat composer -> verify greyed-out .steer-bubble.unread -> flip to .applied!
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer .steer-composer-bar'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-composer-bar'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer .steer-composer-bar'))")
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-composer-bar'))")
         # Empty composer while agent is running shows Stop button; typing switches to Steer + Stop!
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))")
-        _cdp_eval(
-            ws_url,
-            """(() => {
-              const ta = document.querySelector('conclave-composer textarea#msg');
-              ta.value = 'Also remove row borders';
-              ta.dispatchEvent(new Event('input', { bubbles: true }));
-            })()""",
-        )
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Stop running agent\"]'))")
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Also remove row borders")
         for _ in range(20):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer form button[type=\"submit\"]'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]'))"):
                 break
             time.sleep(0.05)
-        _cdp_eval(ws_url, "document.querySelector('conclave-composer form button[type=\"submit\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
         for _ in range(30):
             if _cdp_eval(ws_url, "Boolean(document.querySelector('.steer-bubble.unread'))"):
                 break
@@ -1622,13 +1653,13 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
 
         # 7. Open Task Details -> verify URL routes to /tasks/{t_run}, browser Back returns to /spaces/{active_sid}, and NO replay/VM subtext!
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
-        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-stream-card button')).find(b => b.textContent.trim() === 'Details')?.click()")
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-stream-card\"] button')).find(b => b.textContent.trim() === 'Details')?.click()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-detail h1'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-task-detail\"] h1'))"):
                 break
             time.sleep(0.15)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}"
-        td_text = _cdp_eval(ws_url, "document.querySelector('conclave-task-detail')?.innerText || ''") or ""
+        td_text = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-task-detail\"]')?.innerText || ''") or ""
         assert "Safe to replay after a crash" not in td_text
         assert "Not replayed after a crash" not in td_text
         assert "Its own VM" not in td_text
@@ -1637,22 +1668,22 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         # Browser Back from Task Details -> cleanly returns to Active Run Session space!
         _cdp_eval(ws_url, "window.history.back()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))"):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"]'))"):
                 break
             time.sleep(0.1)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))")
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"]'))")
 
         # Browser Forward returns back to /tasks/{t_run}, and clicking in-app Back returns to /spaces/{active_sid}!
         _cdp_eval(ws_url, "window.history.forward()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-task-detail h1'))"):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}" and _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-task-detail\"] h1'))"):
                 break
             time.sleep(0.1)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/tasks/{t_run}"
-        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-task-detail button')).find(b => b.textContent.includes('Back'))?.click()")
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-task-detail\"] button')).find(b => b.textContent.includes('Back'))?.click()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer'))"):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}" and _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"]'))"):
                 break
             time.sleep(0.1)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{active_sid}"
@@ -1676,7 +1707,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         assert not any(art_id in c for c in chips), f"Raw artifact ID leaked into citation chips: {chips}"
 
         # Legacy approval card must show human-readable wording!
-        appr_text = _cdp_eval(ws_url, "document.querySelector('conclave-approval-card')?.innerText || ''") or ""
+        appr_text = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-approval-card\"]')?.innerText || ''") or ""
         assert 'Run tool "Email Send"' in appr_text, f"Expected humanized approval title, got: {appr_text!r}"
         assert "actions.email_send" not in appr_text, f"Raw tool id leaked on approval card: {appr_text!r}"
 
@@ -1686,26 +1717,19 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             "Array.from(document.querySelectorAll('.answer-chips button.chip')).find(b => b.textContent.includes('Portfolio_Tracker.csv'))?.click()",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "document.querySelectorAll('conclave-citation-drawer [role=\"tab\"]').length === 4"):
+            if _cdp_eval(ws_url, "document.querySelectorAll('[data-testid=\"conclave-citation-drawer\"] [role=\"tab\"]').length === 4"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "document.querySelectorAll('conclave-citation-drawer [role=\"tab\"]').length === 4")
+        assert _cdp_eval(ws_url, "document.querySelectorAll('[data-testid=\"conclave-citation-drawer\"] [role=\"tab\"]').length === 4")
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-citation-drawer button')).find(b => b.textContent.includes('Open file'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-citation-drawer\"] button')).find(b => b.textContent.includes('Open file'))?.click()",
         )
         for _ in range(40):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer input.art-width-slider'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-artifact-drawer\"] input.art-width-slider'))"):
                 break
             time.sleep(0.15)
-        _cdp_eval(
-            ws_url,
-            """(() => {
-              const sl = document.querySelector('conclave-artifact-drawer input.art-width-slider');
-              sl.value = '840';
-              sl.dispatchEvent(new Event('input', { bubbles: true }));
-            })()""",
-        )
+        _cdp_set_value(ws_url, '[data-testid="conclave-artifact-drawer"] input.art-width-slider', "840")
         time.sleep(0.15)
         w = _cdp_eval(ws_url, "Math.round(document.querySelector('aside.artifact-drawer').getBoundingClientRect().width)")
         assert abs(w - 840) <= 4, f"Expected artifact drawer width ~840px after slider move, got {w}px"
@@ -1715,11 +1739,11 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
         # Browser Back closes the artifact drawer and restores /spaces/{idle_sid}!
         _cdp_eval(ws_url, "window.history.back()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}" and not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer'))"):
+            if _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}" and not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-artifact-drawer\"]'))"):
                 break
             time.sleep(0.1)
         assert _cdp_eval(ws_url, "window.location.pathname") == f"/spaces/{idle_sid}"
-        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-artifact-drawer'))")
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-artifact-drawer\"]'))")
 
         # 8. Working section label has NO redundant blue dot inside .nav-subsec!
         working_subsec_dot = _cdp_eval(
@@ -1738,14 +1762,14 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Active Run Session'))?.click()",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Stop running agent\"]'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]'))"), (
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Stop running agent\"]'))"), (
             "Expected Send button to become Stop button while agent is in flight"
         )
         cancelled_before = len(stack["agents_seen"]["cancelled"])
-        _cdp_eval(ws_url, "document.querySelector('conclave-composer button[aria-label=\"Stop running agent\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Stop running agent\"]')?.click()")
         for _ in range(30):
             if len(stack["agents_seen"]["cancelled"]) > cancelled_before:
                 break
@@ -1868,12 +1892,12 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         # Pick Claude Opus 4.6 and Thinking = Max on Thread Alpha
         _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.click()")
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).some(b => b.textContent.includes('Claude Opus 4.6'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-model-popover\"] button.model-opt')).some(b => b.textContent.includes('Claude Opus 4.6'))"):
                 break
             time.sleep(0.1)
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).find(b => b.textContent.includes('Claude Opus 4.6'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-model-popover\"] button.model-opt')).find(b => b.textContent.includes('Claude Opus 4.6'))?.click()",
         )
         _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Configure thinking level for this thread\"]')?.click()")
         for _ in range(20):
@@ -1887,15 +1911,8 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
 
         # Send a prompt on Thread Alpha and verify forwarded model_id + thinking_level + rendered turn badge!
         runs_cnt = len(stack["agents_seen"]["runs"])
-        _cdp_eval(
-            ws_url,
-            """(() => {
-              const ta = document.querySelector('conclave-composer textarea#msg');
-              ta.value = 'Deep credit stress test';
-              ta.dispatchEvent(new Event('input', { bubbles: true }));
-              document.querySelector('conclave-composer form button[type="submit"]')?.click();
-            })()""",
-        )
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Deep credit stress test")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
         for _ in range(40):
             if len(stack["agents_seen"]["runs"]) > runs_cnt:
                 break
@@ -1924,12 +1941,12 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         # On Thread Beta, select non-reasoning GPT-4.1 -> Thinking button must hide cleanly!
         _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.click()")
         for _ in range(25):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).some(b => b.textContent.includes('GPT-4.1'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-model-popover\"] button.model-opt')).some(b => b.textContent.includes('GPT-4.1'))"):
                 break
             time.sleep(0.1)
         _cdp_eval(
             ws_url,
-            "Array.from(document.querySelectorAll('conclave-model-popover button.model-opt')).find(b => b.textContent.includes('GPT-4.1'))?.click()",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-model-popover\"] button.model-opt')).find(b => b.textContent.includes('GPT-4.1'))?.click()",
         )
         time.sleep(0.15)
         assert _cdp_eval(ws_url, "Boolean(document.querySelector('button[aria-label=\"Configure thinking level for this thread\"]'))") is False
@@ -1951,10 +1968,10 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
             "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Equities Division'))?.click()",
         )
         for _ in range(30):
-            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-composer button')).some(b => b.textContent.includes('Send as regular message'))"):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Send as regular message'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-composer button')).some(b => b.textContent.includes('Send as regular message'))")
+        assert _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).some(b => b.textContent.includes('Send as regular message'))")
 
         # Drag-and-drop stages file in input bar without uploading yet, and clicking × removes it before agent consumes it!
         arts_before = len(client.get("/api/spaces/div-eq/artifacts", headers=h_chloe).json())
@@ -1968,27 +1985,23 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
             })()""",
         )
         for _ in range(20):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Remove staged file\"]'))"):
                 break
             time.sleep(0.1)
-        assert _cdp_eval(ws_url, "(document.querySelector('conclave-composer .chips')?.textContent || '').includes('staged-check.txt')")
+        assert _cdp_eval(ws_url, "(document.querySelector('[data-testid=\"conclave-composer\"] .chips')?.textContent || '').includes('staged-check.txt')")
         assert len(client.get("/api/spaces/div-eq/artifacts", headers=h_chloe).json()) == arts_before, (
             "Dropped file should NOT upload until user clicks Send"
         )
-        _cdp_eval(ws_url, "document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]')?.click()")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Remove staged file\"]')?.click()")
         time.sleep(0.15)
-        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-composer button[aria-label=\"Remove staged file\"]'))")
+        assert not _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Remove staged file\"]'))")
 
         # Regular message button posts plain chat without launching an agent run!
         runs_before_chat = len(stack["agents_seen"]["runs"])
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Hey team, checking in")
         _cdp_eval(
             ws_url,
-            """(() => {
-              const ta = document.querySelector('conclave-composer textarea#msg');
-              ta.value = 'Hey team, checking in';
-              ta.dispatchEvent(new Event('input', { bubbles: true }));
-              Array.from(document.querySelectorAll('conclave-composer button')).find(b => b.textContent.includes('Send as regular message'))?.click();
-            })()""",
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-composer\"] button')).find(b => b.textContent.includes('Send as regular message'))?.click()",
         )
         for _ in range(30):
             if "Hey team, checking in" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
@@ -1997,15 +2010,8 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         assert len(stack["agents_seen"]["runs"]) == runs_before_chat, "Regular message should not invoke the agent"
 
         # Submitting via primary Send/Enter in a shared space defaults to the agent!
-        _cdp_eval(
-            ws_url,
-            """(() => {
-              const ta = document.querySelector('conclave-composer textarea#msg');
-              ta.value = 'Summarize equities exposure';
-              ta.dispatchEvent(new Event('input', { bubbles: true }));
-              document.querySelector('conclave-composer form button[type="submit"]')?.click();
-            })()""",
-        )
+        _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Summarize equities exposure")
+        _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-composer\"] form button[type=\"submit\"]')?.click()")
         for _ in range(30):
             if len(stack["agents_seen"]["runs"]) > runs_before_chat:
                 break
@@ -2013,6 +2019,203 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
         assert len(stack["agents_seen"]["runs"]) == runs_before_chat + 1
         assert stack["agents_seen"]["runs"][-1]["prompt"] == "Summarize equities exposure"
     finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_redesigned_admin_config_filter_edit_simulate_and_guardrails(client, stack):
+    """Real Chrome verification of the redesigned Admin & Policy Console:
+    1. Live posture KPI strip displays active policy, playbook, bridge, division, and platform guardrail counts.
+    2. Approval Policies tab supports search, Active/Paused status filters, Edit (version bump), Test in Simulator,
+       and 2-step Delete.
+    3. Divisions & Spaces tab displays actual space admission rules (credit) and pre-populates the admission editor.
+    4. Platform & Kill-Switches tab exposes blocked tools, DLP regex, and config version history, and triggers
+       the cross-tab Active Safeguards Alert Banner when a guardrail is activated."""
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, sess = stack["core"], stack["session"]
+    # Seed a platform policy that we will filter, edit, pause, test, and delete via the UI.
+    seeded = core.post(
+        f"{sess}/v1/approval-policies",
+        json={
+            "actor": "frank",
+            "name": "Platform Email Audit Gate",
+            "description": "Require compliance review for external email sends.",
+            "owner_tier": "platform",
+            "tool_pattern": "actions.email_send",
+            "arg_rules": {"min_recipients": 2},
+            "stages": [{"role": "requester"}, {"role": "compliance"}],
+            "enabled": True,
+        },
+    ).json()
+
+    edge_srv = Served(edge_app, "edge-admin-redesign-chrome")
+    import socket
+
+    with socket.socket() as s_port:
+        s_port.bind(("127.0.0.1", 0))
+        cdp_port = s_port.getsockname()[1]
+    user_dir = tempfile.mkdtemp(prefix="conclave-admin-redesign-")
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1360,900",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            edge_srv.url,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        # Sign in as frank (platform_admin) and open Admin config.
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'frank')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'frank')?.click()")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
+
+        # 1. Verify KPI strip and our seeded rule with arg_rules chip rendered.
+        for _ in range(40):
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
+            if "Platform Email Audit Gate" in txt and "Recipients ≥ 2" in txt and "active" in txt.lower():
+                break
+            time.sleep(0.15)
+        admin_txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
+        assert "Platform Email Audit Gate" in admin_txt
+        assert "Recipients ≥ 2" in admin_txt
+        assert _cdp_eval(ws_url, "document.querySelectorAll('.admin-kpi').length >= 4")
+
+        # 2. Search filter narrows to just our rule, then Edit updates its name and increments version!
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-approvals-tab"] input[aria-label="Search approval policies"]',
+            "Email Audit Gate",
+        )
+        time.sleep(0.15)
+        assert _cdp_eval(ws_url, "document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card').length === 1")
+
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card button')).find(b => b.textContent.trim() === 'Edit')?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-admin-approvals-tab\"] .admin-modal'))"):
+                break
+            time.sleep(0.1)
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-approvals-tab"] .admin-modal input[placeholder*="Dual-approve"]',
+            "Platform Email Audit Gate v2",
+        )
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] .admin-modal button')).find(b => b.textContent.includes('Save changes'))?.click()",
+        )
+        for _ in range(30):
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
+            if "Platform Email Audit Gate v2" in txt and "v2" in txt:
+                break
+            time.sleep(0.15)
+        assert "Platform Email Audit Gate v2" in (_cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or "")
+
+        # Pause it — since Active filter is active by default, it leaves the Active list and shows under Paused!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card button')).find(b => b.textContent.trim() === 'Pause')?.click()",
+        )
+        for _ in range(30):
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin\"]')?.innerText || ''") or ""
+            if "Paused \"Platform Email Audit Gate v2\"" in txt:
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] .admin-seg-btn')).find(b => b.textContent.includes('Paused'))?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card.is-paused'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(ws_url, "document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card.is-paused').length === 1")
+
+        # 3. Divisions tab shows actual space admission rule ("credit")!
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin\"] .tab-strip button')).find(b => b.textContent.includes('Divisions'))?.click()")
+        for _ in range(30):
+            txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin-divisions-tab\"]')?.innerText || ''") or ""
+            if "Admission rule:" in txt and "credit" in txt:
+                break
+            time.sleep(0.15)
+        div_txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin-divisions-tab\"]')?.innerText || ''") or ""
+        assert "Admission rule:" in div_txt and "credit" in div_txt
+
+        # 4. Platform tab allows blocking a tool pattern, shows Active Safeguards alert bar, and renders config history!
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin\"] .tab-strip button')).find(b => b.textContent.includes('Platform'))?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-admin-platform-tab\"] input[aria-label=\"Add blocked tool pattern\"]'))"):
+                break
+            time.sleep(0.15)
+        _cdp_set_value(
+            ws_url,
+            '[data-testid="conclave-admin-platform-tab"] input[aria-label="Add blocked tool pattern"]',
+            "sandbox.exec",
+        )
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-platform-tab\"] button')).find(b => b.textContent.trim() === 'Block pattern')?.click()",
+        )
+        time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-admin-platform-tab\"] button')).find(b => b.textContent.includes('Apply guardrails'))?.click()",
+        )
+        for _ in range(30):
+            txt = _cdp_eval(ws_url, "document.querySelector('.admin-alert-bar')?.innerText || ''") or ""
+            if "1 blocked tool pattern" in txt:
+                break
+            time.sleep(0.15)
+        assert "1 blocked tool pattern" in (_cdp_eval(ws_url, "document.querySelector('.admin-alert-bar')?.innerText || ''") or "")
+        plat_txt = _cdp_eval(ws_url, "document.querySelector('[data-testid=\"conclave-admin-platform-tab\"]')?.innerText || ''") or ""
+        assert "Platform configuration version history" in plat_txt
+    finally:
+        # Clean up guardrail & seeded policy
+        core.post(
+            f"{sess}/v1/config/platform",
+            json={"actor": "frank", "reason": "Cleanup test guardrails", "disabled_tools": []},
+        )
+        core.delete(f"{sess}/v1/approval-policies/{seeded['policy_id']}", params={"actor": "frank"})
         edge_srv.server.should_exit = True
         proc.terminate()
         try:

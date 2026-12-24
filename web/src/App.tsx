@@ -1,0 +1,1108 @@
+import {
+  Archive,
+  ArchiveRestore,
+  Command as CommandIcon,
+  Hash,
+  Inbox,
+  Loader2,
+  Lock,
+  LogOut,
+  Menu,
+  Moon,
+  Pencil,
+  Plus,
+  Search,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  User,
+  Wand2,
+  X,
+} from "lucide-react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Toaster, toast } from "sonner";
+
+import {
+  api,
+  bearerToken,
+  clearClientCaches,
+  prefetchAdmin,
+  prefetchCompliance,
+  prefetchInbox,
+  prefetchSkills,
+  prefetchSpace,
+  setBearerToken,
+  setCacheOwner,
+  signedInAs,
+  signInAs,
+  type ModelsCatalog,
+  type Person,
+  type Space,
+} from "@/lib/api";
+import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
+import { useTheme } from "@/lib/theme";
+import { cn } from "@/lib/utils";
+import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
+import { CommandPalette } from "./components/ui/CommandPalette";
+import { Avatar, Button } from "./components/ui/primitives";
+import { SignIn } from "./components/views/SignIn";
+
+const AdminView = lazy(() =>
+  import("./components/admin/AdminView").then((m) => ({ default: m.AdminView })),
+);
+const ComplianceView = lazy(() =>
+  import("./components/views/ComplianceView").then((m) => ({ default: m.ComplianceView })),
+);
+const InboxView = lazy(() =>
+  import("./components/views/InboxView").then((m) => ({ default: m.InboxView })),
+);
+const NewRoomView = lazy(() =>
+  import("./components/views/NewRoomView").then((m) => ({ default: m.NewRoomView })),
+);
+const SkillsView = lazy(() =>
+  import("./components/views/SkillsView").then((m) => ({ default: m.SkillsView })),
+);
+const TaskDetailView = lazy(() =>
+  import("./components/views/TaskDetailView").then((m) => ({ default: m.TaskDetailView })),
+);
+
+const NAV_WIDTH_KEY = "conclave.navWidth";
+const SEEN_KEY_PREFIX = "conclave.seen.";
+
+function readNavWidth(): number {
+  try {
+    const raw = Number(localStorage.getItem(NAV_WIDTH_KEY));
+    if (Number.isFinite(raw) && raw >= 190 && raw <= 420) return raw;
+  } catch {
+    /* ignore */
+  }
+  return 244;
+}
+
+function readSeenMap(pid: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(`${SEEN_KEY_PREFIX}${pid}`);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSeenMap(pid: string, map: Record<string, string>) {
+  try {
+    localStorage.setItem(`${SEEN_KEY_PREFIX}${pid}`, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function App() {
+  const { isDark, toggle: toggleTheme } = useTheme();
+  const spaceViewRef = useRef<SpaceViewHandle>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const lastSpaceIdRef = useRef<string | null>(null);
+  const hoverTimerRef = useRef<number | undefined>(undefined);
+
+  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
+  const [authChecked, setAuthChecked] = useState(false);
+  const [me, setMe] = useState<Person | null>(null);
+  const [authError, setAuthError] = useState<string | undefined>(undefined);
+  const [reauthOverlay, setReauthOverlay] = useState(false);
+
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname),
+  );
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [showArchived, setShowArchived] = useState(false);
+  const [navFilter, setNavFilter] = useState("");
+  const [seenAt, setSeenAt] = useState<Record<string, string>>({});
+
+  // Resizable sidebar & overlays
+  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
+  const [navResizing, setNavResizing] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  // Inline rename in sidebar
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+
+  const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
+
+  const hasAdminRole = useMemo(() => {
+    if (!me) return false;
+    return Boolean(
+      me.is_compliance ||
+        (me.roles ?? []).some((r) =>
+          ["platform_admin", "division_admin", "compliance_admin"].includes(r.role),
+        ),
+    );
+  }, [me]);
+
+  const isPlatform = useMemo(
+    () => Boolean(me?.roles?.some((r) => r.role === "platform_admin")),
+    [me],
+  );
+  const canPlat = useMemo(
+    () =>
+      Boolean(
+        isPlatform ||
+          me?.is_compliance ||
+          me?.roles?.some((r) => r.role === "compliance_admin"),
+      ),
+    [me, isPlatform],
+  );
+
+  const navigate = useCallback(
+    (next: AppRoute, replace = false) => {
+      // Guard unsaved Office edits before navigating away from current space
+      if (
+        route.view === "space" &&
+        (next.view !== "space" || next.spaceId !== route.spaceId)
+      ) {
+        if (spaceViewRef.current && !spaceViewRef.current.confirmDiscardIfDirty()) {
+          return;
+        }
+      }
+      setRoute(next);
+      setMobileNavOpen(false);
+      const url = routePath(next);
+      if (window.location.pathname !== url) {
+        if (replace) window.history.replaceState(null, "", url);
+        else window.history.pushState(null, "", url);
+      }
+    },
+    [route],
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      setRoute(parseRoute(window.location.pathname));
+    };
+    const onResize = () => {
+      if (window.innerWidth > 740) setMobileNavOpen(false);
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mobileNavOpen) {
+      window.setTimeout(() => {
+        const firstBtn = navRef.current?.querySelector<HTMLElement>("button, input");
+        firstBtn?.focus();
+      }, 0);
+    }
+  }, [mobileNavOpen]);
+
+  const markSpaceSeen = useCallback(
+    (pid: string, spaceId: string, stamp?: string | null) => {
+      const ts = stamp || new Date().toISOString();
+      setSeenAt((prev) => {
+        if (prev[spaceId] && prev[spaceId]! >= ts) return prev;
+        const next = { ...prev, [spaceId]: ts };
+        writeSeenMap(pid, next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const refreshSpaces = useCallback(
+    async (archived = showArchived) => {
+      try {
+        const [spList, apprList] = await Promise.all([
+          api.spaces(archived),
+          api.approvals().catch(() => []),
+        ]);
+        setSpaces(spList);
+        setPendingApprovals(apprList.filter((a) => a.status === "pending").length);
+        return spList;
+      } catch (err: any) {
+        if (err?.status === 401) {
+          setReauthOverlay(true);
+        }
+        return null;
+      }
+    },
+    [showArchived],
+  );
+
+  const bootstrapSession = useCallback(
+    async (isReauthAttempt = false) => {
+      try {
+        const cfg = await api.authConfig().catch(() => ({ mode: "dev" as const }));
+        setAuthMode(cfg.mode);
+
+        // In dev/entra mode, if no credential is stored yet and not ALB, show SignIn immediately
+        if (cfg.mode === "dev" && !signedInAs() && !bearerToken()) {
+          setMe(null);
+          setAuthChecked(true);
+          return;
+        }
+        if (cfg.mode === "entra" && !bearerToken()) {
+          setMe(null);
+          setAuthChecked(true);
+          return;
+        }
+
+        const person = await api.me();
+        const prevPid = me?.principal_id ?? null;
+        const switchedPrincipal = Boolean(prevPid && prevPid !== person.principal_id);
+
+        if (switchedPrincipal) {
+          // B1 invariant: wipe ALL previous-user state on principal switch
+          clearClientCaches();
+          setSpaces([]);
+          setPendingApprovals(0);
+          setModelsCatalog(undefined);
+        }
+
+        setCacheOwner(person.principal_id);
+        setMe(person);
+        setAuthError(undefined);
+        setReauthOverlay(false);
+        setAuthChecked(true);
+        setSeenAt(readSeenMap(person.principal_id));
+
+        const [spList, models] = await Promise.all([
+          api.spaces(showArchived),
+          api.models(true).catch(() => undefined),
+        ]);
+        setSpaces(spList);
+        setModelsCatalog(models);
+        void api
+          .approvals()
+          .then((a) => setPendingApprovals(a.filter((x) => x.status === "pending").length))
+          .catch(() => undefined);
+
+        if (isReauthAttempt && !switchedPrincipal) {
+          // Same user signed back in: preserve mounted space + Office editor and reconnect live WS!
+          spaceViewRef.current?.reconnectLive();
+          return;
+        }
+
+        // Route resolution on fresh load or principal switch
+        const curRoute = switchedPrincipal
+          ? { view: "root" as const }
+          : parseRoute(window.location.pathname);
+        if (curRoute.view === "root") {
+          const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
+          const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
+          if (firstAny) {
+            setRoute({ view: "space", spaceId: firstAny.space_id });
+            window.history.replaceState(null, "", routePath({ view: "space", spaceId: firstAny.space_id }));
+          } else {
+            setRoute({ view: "inbox" });
+          }
+        } else {
+          setRoute(curRoute);
+        }
+      } catch (err: any) {
+        setAuthChecked(true);
+        if (isReauthAttempt) {
+          setAuthError((err as Error).message || "Sign-in failed.");
+          return;
+        }
+        if (err?.status === 401) {
+          setMe(null);
+          setAuthError(undefined);
+        } else {
+          setAuthError((err as Error).message || "Unable to connect to Conclave.");
+        }
+      }
+    },
+    [me?.principal_id, showArchived],
+  );
+
+  // Initial auth bootstrap
+  useEffect(() => {
+    void bootstrapSession(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-fetch spaces when showArchived toggles
+  useEffect(() => {
+    if (me) void refreshSpaces(showArchived);
+  }, [me, showArchived, refreshSpaces]);
+
+  // 5-second background polling
+  useEffect(() => {
+    if (!me || reauthOverlay) return;
+    const timer = window.setInterval(() => {
+      void refreshSpaces(showArchived);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [me, reauthOverlay, showArchived, refreshSpaces]);
+
+  // Mark active space as seen when viewing it or receiving updates
+  useEffect(() => {
+    if (!me || !activeSpaceId) return;
+    const sp = spaces.find((s) => s.space_id === activeSpaceId);
+    markSpaceSeen(me.principal_id, activeSpaceId, sp?.last_agent_at || sp?.last_activity_at);
+  }, [me, activeSpaceId, spaces, markSpaceSeen]);
+
+  const handleNewPersonalSession = async () => {
+    try {
+      const created = await api.newPersonalSession("New session");
+      await refreshSpaces(showArchived);
+      navigate({ view: "space", spaceId: created.space_id });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start new session");
+    }
+  };
+
+  const handleRenameSession = async (sp: Space) => {
+    const trimmed = renameText.trim();
+    setRenamingId(null);
+    if (!trimmed || trimmed === sp.name) return;
+    try {
+      await api.updateSpace(sp.space_id, { name: trimmed });
+      await refreshSpaces(showArchived);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not rename session");
+    }
+  };
+
+  const handleArchiveSession = async (sp: Space, archived: boolean) => {
+    if (
+      archived &&
+      !window.confirm(`Archive "${sp.name}"? You can restore it later from Archived sessions.`)
+    ) {
+      return;
+    }
+    try {
+      await api.updateSpace(sp.space_id, { archived });
+      const list = await refreshSpaces(showArchived);
+      toast.success(archived ? "Session archived" : "Session restored");
+      if (archived && activeSpaceId === sp.space_id && list) {
+        const next = list.find(
+          (s) => s.member && !s.archived_at && s.space_id !== sp.space_id,
+        );
+        if (next) navigate({ view: "space", spaceId: next.space_id });
+        else navigate({ view: "inbox" });
+      }
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update session");
+    }
+  };
+
+  const handleSignOut = () => {
+    if (spaceViewRef.current && !spaceViewRef.current.confirmDiscardIfDirty()) return;
+    signInAs(null);
+    setBearerToken(null);
+    clearClientCaches();
+    setMe(null);
+    setSpaces([]);
+    setPendingApprovals(0);
+    setReauthOverlay(false);
+    setAuthError(undefined);
+    setRoute({ view: "root" });
+    window.history.replaceState(null, "", "/");
+  };
+
+  const startNavResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = navWidth;
+    setNavResizing(true);
+    const onMove = (ev: PointerEvent) => {
+      const clamped = Math.max(190, Math.min(420, Math.round(startW + (ev.clientX - startX))));
+      setNavWidth(clamped);
+      try {
+        localStorage.setItem(NAV_WIDTH_KEY, String(clamped));
+      } catch {
+        /* ignore */
+      }
+    };
+    const onUp = () => {
+      setNavResizing(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  const scheduleHoverPrefetch = (fn: () => void) => {
+    window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(fn, 110);
+  };
+  const cancelHoverPrefetch = () => window.clearTimeout(hoverTimerRef.current);
+
+  const filterLower = navFilter.trim().toLowerCase();
+  const matchesFilter = (s: Space) =>
+    !filterLower || s.name.toLowerCase().includes(filterLower);
+
+  const personalIdle = useMemo(
+    () =>
+      spaces.filter(
+        (s) =>
+          s.member &&
+          s.kind === "personal" &&
+          !s.archived_at &&
+          s.activity_state !== "working" &&
+          s.activity_state !== "needs_input" &&
+          matchesFilter(s),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaces, filterLower],
+  );
+
+  const personalWorking = useMemo(
+    () =>
+      spaces.filter(
+        (s) =>
+          s.member &&
+          s.kind === "personal" &&
+          !s.archived_at &&
+          (s.activity_state === "working" || s.activity_state === "needs_input") &&
+          matchesFilter(s),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaces, filterLower],
+  );
+
+  const personalArchived = useMemo(
+    () =>
+      spaces.filter(
+        (s) => s.member && s.kind === "personal" && Boolean(s.archived_at) && matchesFilter(s),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaces, filterLower],
+  );
+
+  const privateSpaces = useMemo(
+    () =>
+      spaces.filter(
+        (s) => s.member && s.kind === "private" && !s.archived_at && matchesFilter(s),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaces, filterLower],
+  );
+
+  const divisionSpaces = useMemo(
+    () =>
+      spaces.filter(
+        (s) => s.member && s.kind === "division" && !s.archived_at && matchesFilter(s),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spaces, filterLower],
+  );
+
+  const isUnread = (s: Space) => {
+    if (s.space_id === activeSpaceId) return false;
+    if (!s.last_agent_at) return false;
+    const seen = seenAt[s.space_id];
+    return !seen || s.last_agent_at > seen;
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="signin">
+        <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Loader2 size={15} className="animate-spin" /> Connecting to Conclave…
+        </div>
+      </div>
+    );
+  }
+
+  if (!me) {
+    return (
+      <>
+        <SignIn
+          authMode={authMode}
+          error={authError}
+          onSignedIn={() => void bootstrapSession(false)}
+        />
+        <Toaster theme={isDark ? "dark" : "light"} position="bottom-right" richColors />
+      </>
+    );
+  }
+
+  return (
+    <div className="app">
+      {/* Mobile top bar */}
+      <div className="mobile-bar">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="mobile-menu-btn"
+          aria-label="Open navigation"
+          onClick={() => setMobileNavOpen(true)}
+        >
+          <Menu size={17} />
+        </Button>
+        <strong style={{ fontSize: 14 }}>Conclave</strong>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Open command palette"
+          onClick={() => setCmdOpen(true)}
+        >
+          <CommandIcon size={15} />
+        </Button>
+      </div>
+
+      {mobileNavOpen && (
+        <div
+          className="mobile-nav-scrim"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      {/* Left Sidebar */}
+      <nav
+        ref={navRef}
+        role={mobileNavOpen ? "dialog" : undefined}
+        aria-modal={mobileNavOpen ? true : undefined}
+        className={cn(
+          "nav",
+          navResizing && "sidebar-resizing",
+          mobileNavOpen && "mobile-open",
+        )}
+        style={{ "--nav-w": `${navWidth}px` } as React.CSSProperties}
+        aria-label="Workspace navigation"
+      >
+        <div
+          className="nav-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize navigation sidebar"
+          onPointerDown={startNavResize}
+        />
+
+        {/* Brand & Command Palette trigger */}
+        <div className="nav-brand-row">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="brand-mark sm">
+              <Sparkles size={13} />
+            </span>
+            <strong style={{ fontSize: 14.5, letterSpacing: "-0.02em" }}>Conclave</strong>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <button
+              type="button"
+              className="cmd-trigger-btn"
+              title="Command palette (⌘K)"
+              aria-label="Open command palette"
+              onClick={() => setCmdOpen(true)}
+            >
+              <CommandIcon size={11} />K
+            </button>
+            {mobileNavOpen && (
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Close navigation"
+                onClick={() => setMobileNavOpen(false)}
+              >
+                <X size={15} />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Quick sidebar filter */}
+        <div className="nav-search">
+          <Search size={12} className="nav-search-icon" />
+          <input
+            value={navFilter}
+            onChange={(e) => setNavFilter(e.target.value)}
+            placeholder="Filter spaces…"
+            aria-label="Filter spaces"
+          />
+          {navFilter && (
+            <button
+              type="button"
+              className="nav-search-clear"
+              aria-label="Clear filter"
+              onClick={() => setNavFilter("")}
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
+
+        {/* Top-level views */}
+        <div className="nav-group">
+          <button
+            type="button"
+            className={cn("ri", route.view === "inbox" && "on")}
+            onMouseEnter={() => scheduleHoverPrefetch(prefetchInbox)}
+            onMouseLeave={cancelHoverPrefetch}
+            onClick={() => navigate({ view: "inbox" })}
+          >
+            <Inbox size={14} />
+            <span className="ri-lbl">Inbox</span>
+            {pendingApprovals > 0 && (
+              <span className="ri-badge warn">{pendingApprovals}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={cn("ri", route.view === "skills" && "on")}
+            onMouseEnter={() => scheduleHoverPrefetch(prefetchSkills)}
+            onMouseLeave={cancelHoverPrefetch}
+            onClick={() => navigate({ view: "skills" })}
+          >
+            <Wand2 size={14} />
+            <span className="ri-lbl">Skills</span>
+          </button>
+
+          <button
+            type="button"
+            className={cn("ri", route.view === "compliance" && "on")}
+            onMouseEnter={() => scheduleHoverPrefetch(prefetchCompliance)}
+            onMouseLeave={cancelHoverPrefetch}
+            onClick={() => navigate({ view: "compliance" })}
+          >
+            <Shield size={14} />
+            <span className="ri-lbl">Compliance</span>
+          </button>
+
+          {hasAdminRole && (
+            <button
+              type="button"
+              className={cn("ri", route.view === "admin" && "on")}
+              onMouseEnter={() => scheduleHoverPrefetch(() => prefetchAdmin(canPlat, isPlatform))}
+              onMouseLeave={cancelHoverPrefetch}
+              onClick={() => navigate({ view: "admin", tab: "approvals" })}
+            >
+              <SlidersHorizontal size={14} />
+              <span className="ri-lbl">Admin config</span>
+            </button>
+          )}
+        </div>
+
+        {/* Personal Agent Sessions (Idle above Working) */}
+        <div className="nav-sec-head sec">
+          <span>Personal</span>
+          <button
+            type="button"
+            className="nav-sec-add"
+            title="New personal session"
+            aria-label="New personal session"
+            onClick={() => void handleNewPersonalSession()}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+
+        <div className="nav-group">
+          {personalIdle.length > 0 && (
+            <div className="nav-subsec">Idle ({personalIdle.length})</div>
+          )}
+          {personalIdle.map((s) => {
+            const active = activeSpaceId === s.space_id;
+            const unread = isUnread(s);
+            const isRenaming = renamingId === s.space_id;
+            return (
+              <div
+                key={s.space_id}
+                className={cn("session-item", active && "is-active")}
+                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
+                onMouseLeave={cancelHoverPrefetch}
+              >
+                {isRenaming ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleRenameSession(s);
+                    }}
+                    style={{ flex: 1, display: "flex", padding: "2px 4px" }}
+                  >
+                    <input
+                      autoFocus
+                      value={renameText}
+                      onChange={(e) => setRenameText(e.target.value)}
+                      onBlur={() => void handleRenameSession(s)}
+                      style={{
+                        width: "100%",
+                        height: 24,
+                        borderRadius: 5,
+                        border: "1px solid var(--ring)",
+                        background: "var(--card)",
+                        color: "var(--text)",
+                        padding: "0 6px",
+                        fontSize: 12.5,
+                      }}
+                    />
+                  </form>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={cn("ri", active && "on")}
+                      style={{ flex: 1, minWidth: 0 }}
+                      onClick={() => navigate({ view: "space", spaceId: s.space_id })}
+                    >
+                      <User size={13} className="shrink-0" />
+                      <span className="ri-lbl">{s.name}</span>
+                      {unread && <span className="unread-dot" aria-label="Unread update" />}
+                    </button>
+                    <div className="session-hover-acts">
+                      <button
+                        type="button"
+                        className="icon-tiny"
+                        title="Rename"
+                        aria-label={`Rename ${s.name}`}
+                        onClick={() => {
+                          setRenamingId(s.space_id);
+                          setRenameText(s.name);
+                        }}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-tiny"
+                        title="Archive session"
+                        aria-label="Archive session"
+                        onClick={() => void handleArchiveSession(s, true)}
+                      >
+                        <Archive size={11} />
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+          {personalWorking.length > 0 && (
+            <div className="nav-subsec">Working ({personalWorking.length})</div>
+          )}
+          {personalWorking.map((s) => {
+            const active = activeSpaceId === s.space_id;
+            return (
+              <div
+                key={s.space_id}
+                className={cn("session-item", active && "is-active")}
+                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
+                onMouseLeave={cancelHoverPrefetch}
+              >
+                <button
+                  type="button"
+                  className={cn("ri", active && "on")}
+                  style={{ flex: 1, minWidth: 0 }}
+                  onClick={() => navigate({ view: "space", spaceId: s.space_id })}
+                >
+                  <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
+                  <span className="ri-lbl">{s.name}</span>
+                  {s.activity_state === "needs_input" && (
+                    <span className="ri-badge warn">!</span>
+                  )}
+                </button>
+                <div className="session-hover-acts">
+                  <button
+                    type="button"
+                    className="icon-tiny"
+                    title="Archive session"
+                    aria-label="Archive session"
+                    onClick={() => void handleArchiveSession(s, true)}
+                  >
+                    <Archive size={11} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            className="link-btn"
+            style={{ padding: "4px 8px", fontSize: 11.5, textAlign: "left" }}
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            {showArchived ? "Hide archived sessions" : "Archived sessions"}
+          </button>
+
+          {showArchived &&
+            personalArchived.map((s) => (
+              <div key={s.space_id} className="session-item is-archived">
+                <button
+                  type="button"
+                  className={cn("ri", activeSpaceId === s.space_id && "on")}
+                  style={{ flex: 1, minWidth: 0 }}
+                  onClick={() => navigate({ view: "space", spaceId: s.space_id })}
+                >
+                  <Archive size={12} className="shrink-0" />
+                  <span className="ri-lbl">{s.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="link-btn"
+                  style={{ fontSize: 11, padding: "2px 6px" }}
+                  title="Restore session"
+                  onClick={() => void handleArchiveSession(s, false)}
+                >
+                  <ArchiveRestore size={11} style={{ marginRight: 2 }} />
+                  Restore
+                </button>
+              </div>
+            ))}
+        </div>
+
+        {/* Shared Private Spaces */}
+        <div className="nav-sec-head sec">
+          <span>Spaces</span>
+          <button
+            type="button"
+            className="nav-sec-add"
+            title="Start a shared space"
+            aria-label="Start a shared space"
+            onClick={() => navigate({ view: "new-room" })}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+
+        <div className="nav-group">
+          {privateSpaces.map((s) => {
+            const active = activeSpaceId === s.space_id;
+            const unread = isUnread(s);
+            return (
+              <button
+                key={s.space_id}
+                type="button"
+                className={cn("ri", active && "on")}
+                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
+                onMouseLeave={cancelHoverPrefetch}
+                onClick={() => navigate({ view: "space", spaceId: s.space_id })}
+              >
+                <Lock size={13} className="shrink-0" />
+                <span className="ri-lbl">{s.name}</span>
+                {s.activity_state === "working" && (
+                  <Loader2 size={11} className="animate-spin text-blue-500 shrink-0" />
+                )}
+                {unread && <span className="unread-dot" />}
+              </button>
+            );
+          })}
+          {privateSpaces.length === 0 && (
+            <div className="lbl" style={{ padding: "3px 8px" }}>
+              No shared rooms yet
+            </div>
+          )}
+        </div>
+
+        {/* Division Spaces */}
+        {divisionSpaces.length > 0 && (
+          <>
+            <div className="nav-sec-head">
+              <span>Division spaces</span>
+            </div>
+            <div className="nav-group">
+              {divisionSpaces.map((s) => {
+                const active = activeSpaceId === s.space_id;
+                const unread = isUnread(s);
+                return (
+                  <button
+                    key={s.space_id}
+                    type="button"
+                    className={cn("ri", active && "on")}
+                    onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
+                    onMouseLeave={cancelHoverPrefetch}
+                    onClick={() => navigate({ view: "space", spaceId: s.space_id })}
+                  >
+                    <Hash size={13} className="shrink-0" />
+                    <span className="ri-lbl">{s.name}</span>
+                    {unread && <span className="unread-dot" />}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* User Footer */}
+        <div className="me">
+          <Avatar pid={me.principal_id} name={me.display_name} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="truncate" style={{ fontSize: 12.5, fontWeight: 600 }}>
+              {me.display_name}
+            </div>
+            <div className="lbl truncate">{me.principal_id}</div>
+          </div>
+          <button
+            type="button"
+            className="icon-tiny"
+            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            aria-label="Toggle theme"
+            onClick={toggleTheme}
+          >
+            {isDark ? <Sun size={13} /> : <Moon size={13} />}
+          </button>
+          <button
+            type="button"
+            className="link-btn"
+            style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 3 }}
+            title="Switch user / Sign out"
+            aria-label="Sign out"
+            onClick={handleSignOut}
+          >
+            <LogOut size={12} />
+            Switch
+          </button>
+        </div>
+      </nav>
+
+      {/* Main Content Stage */}
+      <main className="main-stage">
+        {route.view === "space" ? (
+          <SpaceView
+            key={me.principal_id}
+            ref={spaceViewRef}
+            spaceId={route.spaceId}
+            initialArtifactId={route.artifactId}
+            me={me.principal_id}
+            allSpaces={spaces}
+            modelsCatalog={modelsCatalog}
+            onRefreshSpaces={() => void refreshSpaces(showArchived)}
+            onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+            onArtifactRouteChange={(aid) =>
+              navigate({ view: "space", spaceId: route.spaceId, artifactId: aid })
+            }
+            onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+            onLeftSpace={() => {
+              const fallback = spaces.find(
+                (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
+              );
+              if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
+              else navigate({ view: "inbox" });
+            }}
+            onAuthExpired={() => setReauthOverlay(true)}
+            onSpaceMissing={() => void refreshSpaces(showArchived)}
+          />
+        ) : (
+          <Suspense
+            fallback={
+              <div className="page-view">
+                <div className="page-inner">
+                  <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Loader2 size={14} className="animate-spin" /> Loading view…
+                  </div>
+                </div>
+              </div>
+            }
+          >
+            {route.view === "inbox" && (
+              <InboxView
+                onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+                onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+                onApprovalsChanged={() => void refreshSpaces(showArchived)}
+              />
+            )}
+            {route.view === "skills" && (
+              <SkillsView
+                me={me}
+                spaces={spaces}
+                onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+              />
+            )}
+            {route.view === "compliance" && <ComplianceView me={me} />}
+            {route.view === "admin" && hasAdminRole && (
+              <AdminView
+                me={me}
+                spaces={spaces}
+                initialTab={route.tab}
+                onTabChange={(t: AdminTab) =>
+                  navigate({ view: "admin", tab: t }, true)
+                }
+                onSpacesChanged={() => void refreshSpaces(showArchived)}
+              />
+            )}
+            {route.view === "admin" && !hasAdminRole && (
+              <div className="page-view">
+                <div className="page-inner">
+                  <div className="alert-box">
+                    You do not have an admin role in Conclave.
+                  </div>
+                </div>
+              </div>
+            )}
+            {route.view === "new-room" && (
+              <NewRoomView
+                me={me.principal_id}
+                spaces={spaces}
+                onCreated={(sid) => {
+                  void refreshSpaces(showArchived);
+                  navigate({ view: "space", spaceId: sid });
+                }}
+                onJoined={(sid) => {
+                  void refreshSpaces(showArchived);
+                  navigate({ view: "space", spaceId: sid });
+                }}
+              />
+            )}
+            {route.view === "task" && (
+              <TaskDetailView
+                taskId={route.taskId}
+                onBack={(sid) => {
+                  const target = sid || lastSpaceIdRef.current;
+                  if (target) navigate({ view: "space", spaceId: target });
+                  else navigate({ view: "inbox" });
+                }}
+              />
+            )}
+          </Suspense>
+        )}
+      </main>
+
+      {/* Global ⌘K Command Palette */}
+      <CommandPalette
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        spaces={spaces}
+        hasAdminRole={hasAdminRole}
+        pendingApprovals={pendingApprovals}
+        onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+        onNewPersonal={() => void handleNewPersonalSession()}
+        onNewRoom={() => navigate({ view: "new-room" })}
+        onOpenInbox={() => navigate({ view: "inbox" })}
+        onOpenSkills={() => navigate({ view: "skills" })}
+        onOpenCompliance={() => navigate({ view: "compliance" })}
+        onOpenAdmin={() => navigate({ view: "admin", tab: "approvals" })}
+      />
+
+      {/* In-place Re-Authentication Overlay (preserves workspace drafts & Office edits!) */}
+      {reauthOverlay && (
+        <div
+          className="overlay"
+          style={{ zIndex: 120 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Session expired — sign in again"
+        >
+          <SignIn
+            authMode={authMode}
+            error={authError}
+            isReauth
+            onSignedIn={() => void bootstrapSession(true)}
+          />
+        </div>
+      )}
+
+      <Toaster theme={isDark ? "dark" : "light"} position="bottom-right" richColors />
+    </div>
+  );
+}

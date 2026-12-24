@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -75,6 +77,7 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
         "status": task["status"],
         "requested_by": task["requested_by"],
         "role": task["agent_role"],
+        "usage": task.get("usage") or {},
         "workflow": state,
     }
 
@@ -92,14 +95,20 @@ async def run_details(task_id: str, user: str = Depends(current_user)) -> dict:
 
 class SteerIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    mode: Literal["steer", "follow_up"] | None = None
 
 
 @router.post("/api/runs/{task_id}/steer", status_code=202)
 async def steer_run(task_id: str, body: SteerIn, user: str = Depends(current_user)) -> dict:
-    """Any member of the room can steer a running task in that room."""
+    """Any member of the room can steer or queue a follow-up on a running task in that room."""
     await _task_for(task_id, user)
+    payload: dict[str, str] = {"author": user, "text": body.text}
+    if body.mode is not None:
+        payload["mode"] = body.mode
     return await svc.agents_call(
-        "POST", f"/v1/runs/{task_id}/steer", json={"author": user, "text": body.text}
+        "POST",
+        f"/v1/runs/{task_id}/steer",
+        json=payload,
     )
 
 
@@ -131,8 +140,8 @@ async def cancel_run(task_id: str, user: str = Depends(current_user)) -> dict:
 
 
 @router.get("/api/approvals")
-async def my_approvals(user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/approvals", params={"principal_id": user})
+async def my_approvals(status: str = "pending", user: str = Depends(current_user)) -> list[dict]:
+    return await svc.core("GET", "/v1/approvals", params={"principal_id": user, "status": status})
 
 
 @router.get("/api/approvals/{approval_id}")
@@ -144,9 +153,10 @@ async def get_approval(approval_id: str, user: str = Depends(current_user)) -> d
 @router.post("/api/approvals/{approval_id}")
 async def decide(approval_id: str, body: DecisionIn, user: str = Depends(current_user)) -> dict:
     """Core records the decision (enforcing stage role & separation of duties); wake agent only once final stage settles."""
-    decided = await svc.core(
-        "POST", f"/v1/approvals/{approval_id}/decide", json={"principal_id": user, "allow": body.allow}
-    )
+    payload: dict = {"principal_id": user, "allow": body.allow}
+    if body.reason is not None:
+        payload["reason"] = body.reason
+    decided = await svc.core("POST", f"/v1/approvals/{approval_id}/decide", json=payload)
     if decided.get("status") != "pending":
         try:
             await svc.agents_call("POST", f"/v1/approvals/{approval_id}/decided")

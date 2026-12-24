@@ -116,6 +116,11 @@ async def toggle_approval_policy(policy_id: str, body: dict, user: str = Depends
     return await svc.core("PATCH", f"/v1/approval-policies/{policy_id}", json={**body, "actor": user})
 
 
+@router.delete("/api/approval-policies/{policy_id}")
+async def delete_approval_policy(policy_id: str, user: str = Depends(current_user)) -> dict:
+    return await svc.core("DELETE", f"/v1/approval-policies/{policy_id}", params={"actor": user})
+
+
 @router.post("/api/policies/simulate-approval")
 async def simulate_approval(body: dict, user: str = Depends(current_user)) -> dict:
     await _require_any_admin(user)

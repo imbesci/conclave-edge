@@ -6,7 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..deps import DecisionIn, _require_compliance_user, _space_for, svc
+from ..deps import (
+    DecisionIn,
+    _require_compliance_user,
+    _require_platform_or_compliance_user,
+    _space_for,
+    svc,
+)
 
 router = APIRouter()
 
@@ -176,3 +182,114 @@ async def audit_export_now(user: str = Depends(current_user)) -> dict:
 async def audit_verify(user: str = Depends(current_user)) -> dict:
     await _require_compliance_user(user)
     return await svc.core("GET", "/v1/audit/verify")
+
+
+@router.get("/api/audit/events")
+async def audit_events(
+    stream: str | None = None,
+    op: str | None = None,
+    record_id: str | None = None,
+    q: str | None = None,
+    exported: bool | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    user: str = Depends(current_user),
+) -> dict:
+    await _require_compliance_user(user)
+    params: dict[str, object] = {"actor": user, "limit": limit, "offset": offset}
+    if stream:
+        params["stream"] = stream
+    if op:
+        params["op"] = op
+    if record_id:
+        params["record_id"] = record_id
+    if q:
+        params["q"] = q
+    if exported is not None:
+        params["exported"] = str(exported).lower()
+    return await svc.core("GET", "/v1/audit/events", params=params)
+
+
+@router.get("/api/audit/token-mints")
+async def audit_token_mints(
+    task_id: str | None = None,
+    tool: str | None = None,
+    decision: str | None = None,
+    principal_id: str | None = None,
+    space_id: str | None = None,
+    limit: int = 100,
+    user: str = Depends(current_user),
+) -> dict:
+    await _require_compliance_user(user)
+    params: dict[str, object] = {"actor": user, "limit": limit}
+    if task_id:
+        params["task_id"] = task_id
+    if tool:
+        params["tool"] = tool
+    if decision:
+        params["decision"] = decision
+    if principal_id:
+        params["principal_id"] = principal_id
+    if space_id:
+        params["space_id"] = space_id
+    return await svc.core("GET", "/v1/audit/token-mints", params=params)
+
+
+@router.get("/api/audit/entitlements")
+async def audit_entitlements(
+    principal_id: str | None = None,
+    group_id: str | None = None,
+    op: str | None = None,
+    limit: int = 100,
+    user: str = Depends(current_user),
+) -> dict:
+    await _require_compliance_user(user)
+    params: dict[str, object] = {"actor": user, "limit": limit}
+    if principal_id:
+        params["principal_id"] = principal_id
+    if group_id:
+        params["group_id"] = group_id
+    if op:
+        params["op"] = op
+    return await svc.core("GET", "/v1/audit/entitlements", params=params)
+
+
+class BarrierConflictBody(BaseModel):
+    barrier_a: str = Field(min_length=1, max_length=64)
+    barrier_b: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=500)
+
+
+@router.get("/api/barriers/conflicts")
+async def list_barrier_conflicts(user: str = Depends(current_user)) -> list[dict]:
+    await _require_platform_or_compliance_user(user)
+    return await svc.core("GET", "/v1/barriers/conflicts", params={"viewer": user})
+
+
+@router.post("/api/barriers/conflicts", status_code=201)
+async def upsert_barrier_conflict(
+    body: BarrierConflictBody, user: str = Depends(current_user)
+) -> dict:
+    await _require_compliance_user(user)
+    return await svc.core(
+        "POST",
+        "/v1/barriers/conflicts",
+        json={
+            "actor": user,
+            "barrier_a": body.barrier_a,
+            "barrier_b": body.barrier_b,
+            "description": body.description,
+        },
+    )
+
+
+@router.delete("/api/barriers/conflicts")
+async def delete_barrier_conflict(
+    barrier_a: str, barrier_b: str, user: str = Depends(current_user)
+) -> dict:
+    await _require_compliance_user(user)
+    return await svc.core(
+        "DELETE",
+        "/v1/barriers/conflicts",
+        params={"actor": user, "barrier_a": barrier_a, "barrier_b": barrier_b},
+    )
