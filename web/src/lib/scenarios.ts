@@ -177,6 +177,52 @@ export type ExportExcelResult = {
   saveReason: string;
 };
 
+export type SaveScenarioVersionPayload = {
+  document?: ScenarioDocument;
+  title?: string;
+  description?: string;
+  defaults?: Values;
+  cases?: ScenarioCaseDoc[];
+  note?: string;
+  post_message?: boolean;
+  base_version?: number;
+  overwrite_newer?: boolean;
+};
+
+export type ScenarioVersionConflict = {
+  code: "newer_version";
+  message: string;
+  version: number;
+  saved_by: string;
+  saved_at: string;
+  scenario_id?: string;
+};
+
+export function parseScenarioVersionConflict(err: unknown): ScenarioVersionConflict | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || !err.detail || typeof err.detail !== "object") {
+    return null;
+  }
+  const d = err.detail as Record<string, unknown>;
+  if (d.code !== "newer_version") return null;
+  const version = typeof d.version === "number" && Number.isFinite(d.version) ? d.version : Number(d.version);
+  if (!Number.isFinite(version) || version < 1) return null;
+  const savedBy = typeof d.saved_by === "string" ? d.saved_by : "";
+  const savedAt = typeof d.saved_at === "string" ? d.saved_at : "";
+  const message =
+    typeof d.message === "string" && d.message.trim()
+      ? d.message
+      : `${savedBy || "Someone"} saved version ${version} while you were editing.`;
+  const scenarioId = typeof d.scenario_id === "string" && d.scenario_id ? d.scenario_id : undefined;
+  return {
+    code: "newer_version",
+    message,
+    version,
+    saved_by: savedBy,
+    saved_at: savedAt,
+    ...(scenarioId ? { scenario_id: scenarioId } : {}),
+  };
+}
+
 async function parseError(r: Response): Promise<ApiError> {
   let message = r.statusText || "Request failed";
   let rawDetail: unknown;
@@ -233,15 +279,7 @@ export const scenariosApi = {
     req<ScenarioDetail>("GET", `/api/scenarios/${encodeURIComponent(scenarioId)}`),
   saveVersion: (
     scenarioId: string,
-    body: {
-      document?: ScenarioDocument;
-      title?: string;
-      description?: string;
-      defaults?: Values;
-      cases?: ScenarioCaseDoc[];
-      note?: string;
-      post_message?: boolean;
-    },
+    body: SaveScenarioVersionPayload,
   ) =>
     req<ScenarioDetail>(
       "POST",

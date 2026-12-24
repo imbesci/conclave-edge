@@ -32,6 +32,8 @@ class SaveScenarioVersionBody(BaseModel):
     cases: list[dict[str, Any]] | None = None
     note: str = Field(default="", max_length=500)
     post_message: bool = False
+    base_version: int | None = Field(default=None, ge=1)
+    overwrite_newer: bool = False
 
 
 class ExportExcelBody(BaseModel):

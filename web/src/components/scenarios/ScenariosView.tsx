@@ -2,6 +2,7 @@ import { Calculator, ExternalLink, Loader2, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import type { FeatureViewProps } from "@/lib/features";
 import { scenariosApi, type ScenarioSummary, type ScenarioTemplate } from "@/lib/scenarios";
 import { cn, dateTime } from "@/lib/utils";
@@ -26,12 +27,12 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
     [spaces],
   );
   const [defaultSpaceId, setDefaultSpaceId] = useState<string>(
-    () => memberSpaces[0]?.space_id ?? "",
+    () => pickDefaultSpace(memberSpaces),
   );
 
   useEffect(() => {
     if (!defaultSpaceId && memberSpaces[0]) {
-      setDefaultSpaceId(memberSpaces[0].space_id);
+      setDefaultSpaceId(pickDefaultSpace(memberSpaces));
     }
   }, [defaultSpaceId, memberSpaces]);
 
@@ -69,7 +70,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
   }, [items, query, spaceFilter]);
 
   const quickStartTemplate = async (templateId: string) => {
-    const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || memberSpaces[0]?.space_id;
+    const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || pickDefaultSpace(memberSpaces);
     if (!sid) {
       toast.error("Join or create a room first.");
       return;

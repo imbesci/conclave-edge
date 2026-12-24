@@ -115,6 +115,8 @@ export function SpaceThreadDrawer({
   const fetchSeqRef = useRef(0);
   const typingTimerRef = useRef<number | undefined>(undefined);
   const typingOnRef = useRef(false);
+  const latestReplyStampRef = useRef<string | null | undefined>(rootMessage.last_reply_at);
+  const loadedRepliesRef = useRef(false);
 
   const isPersonal = spaceKind === "personal";
 
@@ -201,6 +203,8 @@ export function SpaceThreadDrawer({
     setRootExpanded(false);
     setHiddenFrom([]);
     setThreadNotice("");
+    loadedRepliesRef.current = false;
+    latestReplyStampRef.current = rootMessage.last_reply_at;
     setAudience(loadRoomAudience(me, spaceId, spaceKind, people.length));
     inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,7 +247,11 @@ export function SpaceThreadDrawer({
       setLoadError(null);
       setLoading(false);
       const latest = filtered[filtered.length - 1]?.created_at ?? rootMessage.last_reply_at;
-      onThreadSeen?.(rootMessage.message_id, latest);
+      loadedRepliesRef.current = true;
+      latestReplyStampRef.current = latest;
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        onThreadSeen?.(rootMessage.message_id, latest);
+      }
 
       const answeredTasks = new Set(
         filtered.filter((m) => m.kind === "agent" && m.task_id).map((m) => m.task_id!),
@@ -271,6 +279,18 @@ export function SpaceThreadDrawer({
   useEffect(() => {
     void fetchReplies();
   }, [fetchReplies, replyCountHint, liveMessageTick]);
+
+  // Mark thread read when the browser tab becomes visible again (A59)
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => {
+      if (document.visibilityState === "visible" && loadedRepliesRef.current) {
+        onThreadSeen?.(rootMessage.message_id, latestReplyStampRef.current);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [onThreadSeen, rootMessage.message_id]);
 
   useEffect(() => {
     const intervalMs = hasActiveRun ? 1500 : 8000;

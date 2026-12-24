@@ -3,7 +3,6 @@ import {
   Bookmark,
   Check,
   Copy,
-  FileText,
   FolderPlus,
   Hash,
   Loader2,
@@ -27,33 +26,18 @@ import {
   type GridQuestion,
   type GridSummary,
   type QuestionSet,
-  type RoomFileItem,
 } from "@/lib/grids";
-import { cn, dateTime, formatBytes } from "@/lib/utils";
+import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { BulkUploader } from "./BulkUploader";
 import { QuestionListBuilder } from "./QuestionEditor";
+import { RoomFilePicker } from "./RoomFilePicker";
 import "./grids.css";
 
 function SpaceIcon({ kind }: { kind: Space["kind"] }) {
   if (kind === "division") return <Hash size={12} />;
   if (kind === "private") return <Lock size={12} />;
   return <User size={12} />;
-}
-
-function FileStateBadge({ file }: { file: RoomFileItem }) {
-  if (file.text_state === "waiting") return <Badge variant="secondary">Waiting</Badge>;
-  if (file.text_state === "reading") {
-    return (
-      <Badge variant="accent">
-        <Loader2 size={10} className="animate-spin" />
-        Reading{file.pages_read ? ` p. ${file.pages_read}` : "…"}
-      </Badge>
-    );
-  }
-  if (file.text_state === "no_text") return <Badge variant="warning">Scan (no text)</Badge>;
-  if (file.text_state === "failed") return <Badge variant="destructive">Couldn&apos;t read</Badge>;
-  return <Badge variant="success">Ready</Badge>;
 }
 
 export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
@@ -76,8 +60,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
   const [creatingRoom, setCreatingRoom] = useState(false);
 
-  const [roomFiles, setRoomFiles] = useState<RoomFileItem[]>([]);
-  const [loadingFiles, setLoadingFiles] = useState(false);
+  const [filesReload, setFilesReload] = useState(0);
   const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
 
   const [gridTitle, setGridTitle] = useState("");
@@ -134,33 +117,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [wizardOpen, editingSet]);
 
-  // Load room files for step 2 of wizard + poll while any file is reading
-  const refreshWizardFiles = useCallback(async (sid: string) => {
-    if (!sid) return;
-    setLoadingFiles(true);
-    try {
-      const res = await gridsApi.listRoomFiles(sid, { usable: true, limit: 200 });
-      setRoomFiles(res.files);
-    } catch {
-      /* ignore transient */
-    } finally {
-      setLoadingFiles(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!wizardOpen || wizardStep !== 2 || !chosenSpaceId) return;
-    void refreshWizardFiles(chosenSpaceId);
-  }, [wizardOpen, wizardStep, chosenSpaceId, refreshWizardFiles]);
-
-  useEffect(() => {
-    if (!wizardOpen || wizardStep !== 2 || !chosenSpaceId) return;
-    const stillReading = roomFiles.some((f) => f.text_state === "waiting" || f.text_state === "reading");
-    if (!stillReading) return;
-    const t = window.setInterval(() => void refreshWizardFiles(chosenSpaceId), 2500);
-    return () => window.clearInterval(t);
-  }, [wizardOpen, wizardStep, chosenSpaceId, roomFiles, refreshWizardFiles]);
-
   // Load directory people when creating a new private room
   useEffect(() => {
     if (!wizardOpen || roomMode !== "new") return;
@@ -176,7 +132,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     setChosenSpaceId(defaultSpace?.space_id ?? "");
     setNewRoomName("");
     setNewRoomMembers([]);
-    setRoomFiles([]);
     setSelectedFileIds([]);
     setGridTitle("");
     setWizardQuestions([]);
@@ -782,101 +737,18 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                     spaceId={chosenSpaceId}
                     onArtifactsAdded={(ids) => {
                       setSelectedFileIds((prev) => [...new Set([...prev, ...ids])]);
-                      void refreshWizardFiles(chosenSpaceId);
+                      setFilesReload((n) => n + 1);
                     }}
                   />
 
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>
-                      Files in this room ({selectedFileIds.length} selected of {roomFiles.length})
-                    </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setSelectedFileIds(roomFiles.map((f) => f.artifact_id))}
-                        disabled={roomFiles.length === 0}
-                      >
-                        Select all
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setSelectedFileIds([])}
-                        disabled={selectedFileIds.length === 0}
-                      >
-                        Clear
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={loadingFiles}
-                        onClick={() => void refreshWizardFiles(chosenSpaceId)}
-                      >
-                        <RefreshCw size={12} /> Refresh
-                      </Button>
-                    </div>
-                  </div>
-
-                  {roomFiles.length === 0 ? (
-                    <div className="lbl">
-                      {loadingFiles ? "Loading files…" : "No files in this room yet. Drop files above to start."}
-                    </div>
-                  ) : (
-                    <div className="bulk-queue" style={{ maxHeight: 240 }}>
-                      {roomFiles.map((f) => {
-                        const checked = selectedFileIds.includes(f.artifact_id);
-                        return (
-                          <div key={f.artifact_id} className="bulk-queue-row">
-                            <label
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 8,
-                                minWidth: 0,
-                                flex: 1,
-                                cursor: "pointer",
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setSelectedFileIds((prev) =>
-                                    checked
-                                      ? prev.filter((id) => id !== f.artifact_id)
-                                      : [...prev, f.artifact_id],
-                                  )
-                                }
-                              />
-                              <FileText size={13} className="shrink-0" style={{ color: "var(--muted-text)" }} />
-                              <span className="bulk-queue-name" title={f.name}>
-                                {f.name}
-                              </span>
-                            </label>
-                            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                              {f.page_count ? <span className="lbl">{f.page_count}p</span> : null}
-                              {f.size_bytes ? <span className="lbl">{formatBytes(f.size_bytes)}</span> : null}
-                              <FileStateBadge file={f} />
-                              {f.text_state === "failed" && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() =>
-                                    void gridsApi
-                                      .readFileAgain(chosenSpaceId, f.artifact_id)
-                                      .then(() => refreshWizardFiles(chosenSpaceId))
-                                  }
-                                >
-                                  Retry
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <RoomFilePicker
+                    spaceId={chosenSpaceId}
+                    heading="Files in this room"
+                    selected={selectedFileIds}
+                    onChange={setSelectedFileIds}
+                    emptyText="No files in this room yet. Drop files above to start."
+                    reloadKey={filesReload}
+                  />
                 </>
               )}
 

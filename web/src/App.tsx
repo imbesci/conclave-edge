@@ -182,7 +182,7 @@ export function App() {
   const revertingPopRef = useRef(false);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
-  const [searchDraft, setSearchDraft] = useState<string>("");
+  const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
   const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [pendingApprovals, setPendingApprovals] = useState(0);
@@ -530,7 +530,7 @@ export function App() {
 
   const handleOpenSearchPage = useCallback(
     ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
-      setSearchDraft(q);
+      setSearchDraft((prev) => ({ q, opened: prev.opened + 1 }));
       navigate({ view: "search", initialSpaceId: spaceId ?? undefined });
     },
     [navigate],
@@ -1337,9 +1337,17 @@ export function App() {
             )}
             {route.view === "search" && (
               <SearchView
+                key={JSON.stringify([
+                  me.principal_id,
+                  searchDraft.opened,
+                  route.initialQuery,
+                  route.initialPersonId,
+                  route.initialSpaceId,
+                ])}
                 me={me}
                 spaces={spaces}
-                initialQuery={route.initialQuery ?? searchDraft}
+                openedCount={searchDraft.opened}
+                initialQuery={route.initialQuery ?? searchDraft.q}
                 initialPersonId={route.initialPersonId}
                 initialSpaceId={route.initialSpaceId}
                 navigate={navigate}
