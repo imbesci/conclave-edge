@@ -30,10 +30,17 @@ from .routes import (
     admin_bridges,
     artifacts_files,
     compliance,
+    grids,
     memory_skills,
     messages_live,
+    monitors,
+    notifications,
+    reviews,
     runs_approvals,
+    scenarios,
+    search,
     spaces,
+    verification,
 )
 
 # Ensure self-hosted Extend-HQ WASM binaries always serve with application/wasm.
@@ -88,6 +95,13 @@ app.include_router(artifacts_files.router)
 app.include_router(compliance.router)
 app.include_router(memory_skills.router)
 app.include_router(admin_bridges.router)
+app.include_router(grids.router)
+app.include_router(verification.router)
+app.include_router(search.router)
+app.include_router(monitors.router)
+app.include_router(notifications.router)
+app.include_router(reviews.router)
+app.include_router(scenarios.router)
 
 
 # ---------------------------------------------------------------- the web app

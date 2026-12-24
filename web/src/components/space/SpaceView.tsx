@@ -76,6 +76,8 @@ export type SpaceViewHandle = {
 type SpaceViewProps = {
   spaceId: string;
   initialArtifactId?: string;
+  /** Open the feed at this message (a link from search, a notification or a monitor). */
+  focusMessageId?: string;
   me: string;
   allSpaces: Space[];
   modelsCatalog?: ModelsCatalog;

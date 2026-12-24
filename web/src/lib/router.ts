@@ -6,11 +6,16 @@ export type AdminTab =
   | "platform";
 
 export type AppRoute =
-  | { view: "space"; spaceId: string; artifactId?: string }
+  | { view: "space"; spaceId: string; artifactId?: string; messageId?: string }
   | { view: "new-room" }
   | { view: "task"; taskId: string }
   | { view: "inbox" }
   | { view: "skills" }
+  | { view: "grids" }
+  | { view: "grid"; gridId: string }
+  | { view: "monitors"; monitorId?: string }
+  | { view: "notifications"; settings?: boolean }
+  | { view: "scenario"; scenarioId: string }
   | { view: "compliance" }
   | { view: "admin"; tab: AdminTab }
   | { view: "root" };
@@ -40,13 +45,18 @@ export function parseRoute(pathname: string): AppRoute {
     if (segs[1]) {
       const artifactId =
         segs[2] === "artifacts" && segs[3] ? segs[3] : undefined;
-      return { view: "space", spaceId: segs[1], artifactId };
+      const messageId = segs[2] === "messages" && segs[3] ? segs[3] : undefined;
+      return { view: "space", spaceId: segs[1], artifactId, messageId };
     }
     return { view: "root" };
   }
   if (head === "tasks" && segs[1]) return { view: "task", taskId: segs[1] };
   if (head === "inbox") return { view: "inbox" };
   if (head === "skills") return { view: "skills" };
+  if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1] } : { view: "grids" };
+  if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
+  if (head === "notifications") return { view: "notifications", settings: segs[1] === "settings" };
+  if (head === "scenarios" && segs[1]) return { view: "scenario", scenarioId: segs[1] };
   if (head === "compliance") return { view: "compliance" };
   if (head === "admin") {
     const t = segs[1] as AdminTab | undefined;
@@ -58,6 +68,9 @@ export function parseRoute(pathname: string): AppRoute {
 export function routePath(route: AppRoute): string {
   switch (route.view) {
     case "space":
+      if (route.messageId) {
+        return `/spaces/${encodeURIComponent(route.spaceId)}/messages/${encodeURIComponent(route.messageId)}`;
+      }
       return route.artifactId
         ? `/spaces/${encodeURIComponent(route.spaceId)}/artifacts/${encodeURIComponent(route.artifactId)}`
         : `/spaces/${encodeURIComponent(route.spaceId)}`;
@@ -69,6 +82,16 @@ export function routePath(route: AppRoute): string {
       return "/inbox";
     case "skills":
       return "/skills";
+    case "grids":
+      return "/grids";
+    case "grid":
+      return `/grids/${encodeURIComponent(route.gridId)}`;
+    case "monitors":
+      return route.monitorId ? `/monitors/${encodeURIComponent(route.monitorId)}` : "/monitors";
+    case "notifications":
+      return route.settings ? "/notifications/settings" : "/notifications";
+    case "scenario":
+      return `/scenarios/${encodeURIComponent(route.scenarioId)}`;
     case "compliance":
       return "/compliance";
     case "admin":

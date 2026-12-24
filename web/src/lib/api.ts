@@ -1155,7 +1155,8 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
-async function req<T>(
+/** One JSON call to the edge API with sign-in and error handling. Feature modules in lib/ build on this. */
+export async function req<T>(
   method: string,
   path: string,
   body?: unknown,

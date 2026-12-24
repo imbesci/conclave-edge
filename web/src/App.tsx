@@ -48,6 +48,7 @@ import {
   type Person,
   type Space,
 } from "@/lib/api";
+import { FEATURE_NAV } from "@/lib/features";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -73,6 +74,22 @@ const SkillsView = lazy(() =>
 );
 const TaskDetailView = lazy(() =>
   import("./components/views/TaskDetailView").then((m) => ({ default: m.TaskDetailView })),
+);
+
+const GridsView = lazy(() =>
+  import("./components/grids/GridsView").then((m) => ({ default: m.GridsView })),
+);
+const GridView = lazy(() =>
+  import("./components/grids/GridView").then((m) => ({ default: m.GridView })),
+);
+const MonitorsView = lazy(() =>
+  import("./components/monitors/MonitorsView").then((m) => ({ default: m.MonitorsView })),
+);
+const NotificationsView = lazy(() =>
+  import("./components/notifications/NotificationsView").then((m) => ({ default: m.NotificationsView })),
+);
+const ScenarioView = lazy(() =>
+  import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
 );
 
 const NAV_WIDTH_KEY = "conclave.navWidth";
@@ -668,6 +685,18 @@ export function App() {
             <span className="ri-lbl">Skills</span>
           </button>
 
+          {FEATURE_NAV.filter((f) => f.ready).map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              className={cn("ri", f.views.includes(route.view) && "on")}
+              onClick={() => navigate(f.route)}
+            >
+              <f.icon size={14} />
+              <span className="ri-lbl">{f.label}</span>
+            </button>
+          ))}
+
           <button
             type="button"
             className={cn("ri", route.view === "compliance" && "on")}
@@ -974,6 +1003,7 @@ export function App() {
             ref={spaceViewRef}
             spaceId={route.spaceId}
             initialArtifactId={route.artifactId}
+            focusMessageId={route.messageId}
             me={me.principal_id}
             allSpaces={spaces}
             modelsCatalog={modelsCatalog}
@@ -1018,6 +1048,19 @@ export function App() {
                 spaces={spaces}
                 onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
               />
+            )}
+            {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
+            {route.view === "grid" && (
+              <GridView key={route.gridId} gridId={route.gridId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "monitors" && (
+              <MonitorsView monitorId={route.monitorId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "notifications" && (
+              <NotificationsView settings={route.settings} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "scenario" && (
+              <ScenarioView key={route.scenarioId} scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "compliance" && <ComplianceView me={me} />}
             {route.view === "admin" && hasAdminRole && (
