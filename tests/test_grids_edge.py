@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 import httpx
+import psycopg
 import pytest
 from openpyxl import load_workbook
 
@@ -465,8 +466,47 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     # Late joiner cannot see pre-join grid, and export after someone joins still downloads without saving to the room
     client.post(f"/api/spaces/{room}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
     assert client.get(f"/api/grids/{grid_id}", headers=as_("chloe")).status_code == 404
+    grid_after_join = client.get(f"/api/grids/{grid_id}", headers=as_("ana")).json()
+    expected_late = "Someone joined this room after this grid was created, so the Excel file can't be saved in the room."
+    assert grid_after_join["can_save_export"] is False and grid_after_join["export_save_reason"] == expected_late
     exp_after_join = client.post(f"/api/grids/{grid_id}/export", headers=as_("ana"))
-    assert exp_after_join.status_code == 200 and "x-conclave-artifact-id" not in exp_after_join.headers
+    assert exp_after_join.status_code == 200
+    assert exp_after_join.headers.get("x-conclave-saved") == "false"
+    assert "x-conclave-artifact-id" not in exp_after_join.headers
+    assert exp_after_join.headers.get("x-conclave-save-reason") == expected_late
+    assert exp_after_join.content[:2] == b"PK"
+
+    # Archived personal room: grid opens cleanly, surfaces archived export reason before click, and downloads with audit
+    client.post("/api/personal/sessions", json={"name": "Keep Active Grid"}, headers=as_("ana")).raise_for_status()
+    arch_room = client.post("/api/personal/sessions", json={"name": "Archived Grid Space"}, headers=as_("ana")).json()["space_id"]
+    arch_art = client.post(
+        f"/api/spaces/{arch_room}/files",
+        files={"file": ("Archived.pdf", pdf1, "application/pdf")},
+        data={"post_message": "false"},
+        headers=as_("ana"),
+    ).json()["artifact_id"]
+    arch_grid = client.post(
+        f"/api/spaces/{arch_room}/grids",
+        json={"title": "Archived Loan Review", "questions": questions[:1], "artifact_ids": [arch_art]},
+        headers=as_("ana"),
+    ).json()["grid_id"]
+    client.patch(f"/api/spaces/{arch_room}", json={"archived": True}, headers=as_("ana")).raise_for_status()
+    arch_det = client.get(f"/api/grids/{arch_grid}", headers=as_("ana")).json()
+    expected_arch = "This room is archived, so the Excel file can't be saved in the room."
+    assert arch_det["archived"] is True and arch_det["can_edit"] is False
+    assert arch_det["can_save_export"] is False and arch_det["export_save_reason"] == expected_arch
+    arch_exp = client.post(f"/api/grids/{arch_grid}/export", headers=as_("ana"))
+    assert arch_exp.status_code == 200
+    assert arch_exp.headers.get("x-conclave-saved") == "false"
+    assert "x-conclave-artifact-id" not in arch_exp.headers
+    assert arch_exp.headers.get("x-conclave-save-reason") == expected_arch
+    assert arch_exp.content[:2] == b"PK"
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"]) as conn:
+        cnt = conn.execute(
+            "select count(*) from audit_event where stream = 'grid_export' and record->>'grid_id' = %s",
+            (arch_grid,),
+        ).fetchone()[0]
+    assert cnt >= 1
 
     # Clean up question set and grid
     assert client.delete(f"/api/question-sets/{set_id}", headers=as_("ana")).status_code == 200

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import math
+import os
 
 import duke_sheets
+import psycopg
 from openpyxl import load_workbook
 from session_svc import scenario_templates
 from session_svc.scenario_model import load
@@ -102,19 +104,23 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     v2 = v2_r.json()
     assert v2["version"] == 2 and v2["saved_by"] == "ben"
 
-    # 6. Export to Excel with live slider override -> saved as artifact via save_generated, downloadable, recalculates!
+    # 6. Export to Excel with live slider override -> streams .xlsx download AND saves artifact into room!
     exp_r = client.post(
         f"/api/scenarios/{v2['scenario_id']}/export-excel",
         json={"values": {"exit_multiple": 11.5}, "note": "Exit at 11.5x"},
         headers=as_("ana"),
     )
-    assert exp_r.status_code == 201, exp_r.text
-    exp = exp_r.json()
-    assert exp["kind"] == "xlsx" and exp["name"].endswith(".xlsx") and exp["message_id"]
+    assert exp_r.status_code == 200, exp_r.text
+    assert "spreadsheetml" in exp_r.headers["content-type"]
+    assert exp_r.headers.get("x-conclave-saved") == "true"
+    assert "x-conclave-save-reason" not in exp_r.headers
+    saved_art_id = exp_r.headers.get("x-conclave-artifact-id")
+    assert saved_art_id and saved_art_id.startswith("art_")
+    assert exp_r.content[:2] == b"PK"  # valid zip/.xlsx
 
-    dl = client.get(f"/api/artifacts/{exp['artifact_id']}", headers=as_("ben"))
+    dl = client.get(f"/api/artifacts/{saved_art_id}", headers=as_("ben"))
     assert dl.status_code == 200
-    assert dl.content[:2] == b"PK"  # valid zip/.xlsx
+    assert dl.content == exp_r.content
 
     # Verify live formulas recalculate in duke_sheets and Inputs reflects the override (11.5)
     wb = load_workbook(io.BytesIO(dl.content), data_only=False)
@@ -125,7 +131,7 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
     assert irr_val.is_number and irr_val.as_number() > 0.15
 
     # Non-member cannot download the exported Excel file either
-    assert client.get(f"/api/artifacts/{exp['artifact_id']}", headers=as_("chloe")).status_code == 404
+    assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_("chloe")).status_code == 404
 
     # 7. Labelled scenario export keeps its labels: create a deal-falcon tainted scenario in Ana's personal room,
     #    and verify exported Excel file carries the same label.
@@ -155,5 +161,119 @@ def test_edge_scenarios_end_to_end_and_excel_export_governance(client, stack):
         json={"values": {"ebitda_change": -15}},
         headers=as_("ana"),
     )
-    assert exp_f.status_code == 201, exp_f.text
-    assert lbl_falcon in exp_f.json()["label_ids"]
+    assert exp_f.status_code == 200, exp_f.text
+    assert exp_f.headers.get("x-conclave-saved") == "true"
+    falcon_art_id = exp_f.headers.get("x-conclave-artifact-id")
+    assert falcon_art_id
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"]) as conn:
+        row = conn.execute("select label_ids from artifact where artifact_id = %s", (falcon_art_id,)).fetchone()
+    assert row and lbl_falcon in row[0]
+
+
+def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_and_archived_room(client, monkeypatch):
+    """When a late joiner or archived room prevents saving into the room, Excel export still streams a valid
+    live-formula download with one plain-English reason header, tells the person before they click, keeps
+    identical access checks, and writes the same scenario_export audit entry."""
+    # 1. Late joiner in private room
+    sid = client.post(
+        "/api/spaces",
+        json={"name": "Late Joiner Calc Export", "members": ["ben"]},
+        headers=as_("ana"),
+    ).json()["space_id"]
+    sc_id = client.post(
+        f"/api/spaces/{sid}/scenarios",
+        json={"template_id": "rate-shock", "title": "Pre-Join Rate Model"},
+        headers=as_("ana"),
+    ).json()["scenario_id"]
+
+    before = client.get(f"/api/scenarios/{sc_id}", headers=as_("ana")).json()
+    assert before["can_save_export"] is True and before["export_save_reason"] == ""
+
+    client.post(f"/api/spaces/{sid}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
+
+    # Known before clicking
+    after = client.get(f"/api/scenarios/{sc_id}", headers=as_("ana")).json()
+    assert after["can_save_export"] is False
+    expected_late = "Someone joined this room after this calculator was created, so the Excel file can't be saved in the room."
+    assert after["export_save_reason"] == expected_late
+
+    # Late joiner cannot export (404)
+    assert client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {}}, headers=as_("chloe")).status_code == 404
+
+    # Earlier member downloads valid live-formula .xlsx with plain reason + audit entry
+    exp = client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {"rate_shock": 250}}, headers=as_("ana"))
+    assert exp.status_code == 200, exp.text
+    assert "spreadsheetml" in exp.headers["content-type"]
+    assert exp.headers.get("x-conclave-saved") == "false"
+    assert "x-conclave-artifact-id" not in exp.headers
+    assert exp.headers.get("x-conclave-save-reason") == expected_late
+    assert exp.content[:2] == b"PK"
+    calc = duke_sheets.Workbook.from_bytes(exp.content)
+    calc.calculate()
+    assert calc.get_sheet(0).get_calculated_value("B5").is_number
+
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"]) as conn:
+        audit_cnt = conn.execute(
+            """select count(*) from audit_event
+               where stream = 'scenario_export'
+                 and record->>'scenario_id' = %s
+                 and record->>'exported_by' = 'ana'
+                 and record->>'artifact_id' is null""",
+            (sc_id,),
+        ).fetchone()[0]
+    assert audit_cnt >= 1
+
+    # 2. Race fallback: even if plan returned can_save=True before a concurrent join made save fail 409,
+    #    edge still returns 200 OK .xlsx download with X-Conclave-Saved: false and plain reason!
+    from edge_api import deps as edge_deps
+
+    real_core = edge_deps.svc.core
+
+    async def racing_core(method, path, **kw):
+        res = await real_core(method, path, **kw)
+        if path.endswith("/workbook-plan"):
+            res = {**res, "can_save": True, "save_reason": ""}
+        return res
+
+    monkeypatch.setattr(edge_deps.svc, "core", racing_core)
+    raced = client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {}}, headers=as_("ana"))
+    assert raced.status_code == 200, raced.text
+    assert raced.headers.get("x-conclave-saved") == "false"
+    assert "x-conclave-artifact-id" not in raced.headers
+    assert "Someone joined this room" in (raced.headers.get("x-conclave-save-reason") or "")
+    assert "Download it instead" not in (raced.headers.get("x-conclave-save-reason") or "")
+    assert raced.content[:2] == b"PK"
+    monkeypatch.undo()
+
+    # 3. Archived personal room: pre-click reason, valid .xlsx download, audit entry, read-only edit flag.
+    client.post("/api/personal/sessions", json={"name": "Keep Active Calc"}, headers=as_("ana")).raise_for_status()
+    arch_space = client.post(
+        "/api/personal/sessions", json={"name": "Archive Calc Space"}, headers=as_("ana")
+    ).json()["space_id"]
+    arch_sc = client.post(
+        f"/api/spaces/{arch_space}/scenarios",
+        json={"template_id": "rate-shock", "title": "Archived Rate Model"},
+        headers=as_("ana"),
+    ).json()["scenario_id"]
+    client.patch(f"/api/spaces/{arch_space}", json={"archived": True}, headers=as_("ana")).raise_for_status()
+
+    arch_det = client.get(f"/api/scenarios/{arch_sc}", headers=as_("ana")).json()
+    expected_arch = "This room is archived, so the Excel file can't be saved in the room."
+    assert arch_det["archived"] is True and arch_det["can_edit"] is False
+    assert arch_det["can_save_export"] is False and arch_det["export_save_reason"] == expected_arch
+
+    arch_exp = client.post(f"/api/scenarios/{arch_sc}/export-excel", json={"values": {}}, headers=as_("ana"))
+    assert arch_exp.status_code == 200, arch_exp.text
+    assert arch_exp.headers.get("x-conclave-saved") == "false"
+    assert "x-conclave-artifact-id" not in arch_exp.headers
+    assert arch_exp.headers.get("x-conclave-save-reason") == expected_arch
+    assert arch_exp.content[:2] == b"PK"
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"]) as conn:
+        arch_cnt = conn.execute(
+            """select count(*) from audit_event
+               where stream = 'scenario_export'
+                 and record->>'scenario_id' = %s
+                 and record->>'exported_by' = 'ana'""",
+            (arch_sc,),
+        ).fetchone()[0]
+    assert arch_cnt >= 1

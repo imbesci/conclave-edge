@@ -1,4 +1,4 @@
-import { req, type Artifact, type EvidenceRef } from "./api";
+import { ApiError, authHeaders, req, type Artifact, type EvidenceRef } from "./api";
 import type {
   EngineDoc,
   Format,
@@ -110,6 +110,10 @@ export type ScenarioDetail = {
   latest_scenario_id: string;
   space_id: string;
   space_name: string;
+  archived?: boolean;
+  can_edit?: boolean;
+  can_save_export?: boolean;
+  export_save_reason?: string;
   title: string;
   description: string;
   document: ScenarioDocument;
@@ -166,10 +170,28 @@ export type ScenarioTemplate = {
   document: ScenarioDocument;
 };
 
-export type ExportExcelResult = Artifact & {
-  space_id: string;
-  message_id?: string | null;
+export type ExportExcelResult = {
+  filename: string;
+  saved: boolean;
+  savedArtifactId: string | null;
+  saveReason: string;
 };
+
+async function parseError(r: Response): Promise<ApiError> {
+  let message = r.statusText || "Request failed";
+  let rawDetail: unknown;
+  try {
+    const d = await r.json();
+    rawDetail = d.detail;
+    if (typeof d.detail === "string") message = d.detail;
+    else if (Array.isArray(d.detail) && d.detail[0]?.msg) message = String(d.detail[0].msg);
+    else if (d.detail?.reason) message = String(d.detail.reason);
+    else if (d.detail) message = JSON.stringify(d.detail);
+  } catch {
+    /* keep statusText */
+  }
+  return new ApiError(r.status, message, rawDetail);
+}
 
 export type { Format, InputType, InputValue, Rule, Values };
 
@@ -226,13 +248,31 @@ export const scenariosApi = {
       `/api/scenarios/${encodeURIComponent(scenarioId)}/versions`,
       body,
     ),
-  exportExcel: (
+  async exportExcel(
     scenarioId: string,
-    body: { values?: Values; note?: string; post_message?: boolean },
-  ) =>
-    req<ExportExcelResult>(
-      "POST",
-      `/api/scenarios/${encodeURIComponent(scenarioId)}/export-excel`,
-      body,
-    ),
+    body: { values?: Values; note?: string; post_message?: boolean } = {},
+    save = true,
+  ): Promise<ExportExcelResult> {
+    const r = await fetch(
+      `/api/scenarios/${encodeURIComponent(scenarioId)}/export-excel?save=${save ? "true" : "false"}`,
+      {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!r.ok) throw await parseError(r);
+    const cd = r.headers.get("content-disposition") ?? "";
+    const match = /filename="([^"]+)"/.exec(cd);
+    const filename = match?.[1] ?? "calculator.xlsx";
+    const savedArtifactId = r.headers.get("x-conclave-artifact-id");
+    const saved = r.headers.get("x-conclave-saved") === "true" || Boolean(savedArtifactId);
+    const saveReason = r.headers.get("x-conclave-save-reason") ?? "";
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return { filename, saved, savedArtifactId, saveReason };
+  },
 };

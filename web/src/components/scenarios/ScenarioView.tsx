@@ -5,6 +5,7 @@ import {
   Calculator,
   Check,
   Copy,
+  Download,
   FileSpreadsheet,
   GitCompare,
   Loader2,
@@ -17,7 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
   CANT,
@@ -551,13 +552,21 @@ export function ScenarioView({
     if (!detail || exporting) return;
     setExporting(true);
     try {
-      const saved = await scenariosApi.exportExcel(detail.scenario_id, {
+      const res = await scenariosApi.exportExcel(detail.scenario_id, {
         values,
         note: activeCaseName !== "Base case" ? activeCaseName : hasChanges ? "Custom adjustments" : "",
         post_message: true,
       });
-      toast.success(`Saved ${saved.name} to ${detail.space_name}`);
-      await api.download(saved);
+      if (res.saved) {
+        toast.success(`Downloaded ${res.filename} and saved a copy in ${detail.space_name}`);
+      } else {
+        toast.success(res.saveReason ? `Downloaded ${res.filename}. ${res.saveReason}` : `Downloaded ${res.filename}`);
+        if (res.saveReason) {
+          setDetail((prev) =>
+            prev ? { ...prev, can_save_export: false, export_save_reason: res.saveReason } : prev,
+          );
+        }
+      }
     } catch (err) {
       toast.error((err as Error).message || "Could not export to Excel.");
     } finally {
@@ -650,6 +659,9 @@ export function ScenarioView({
 
   const doc = detail.document;
   const isOlderVersion = detail.latest_scenario_id && detail.latest_scenario_id !== detail.scenario_id;
+  const canEdit = detail.can_edit !== false && !detail.archived;
+  const exportSaveReason = detail.export_save_reason || "";
+  const canSaveExport = detail.can_save_export !== false && !exportSaveReason;
   const sens = doc.sensitivity;
   const sensRowInput = sens ? doc.inputs.find((i) => i.name === sens.rows.input) : undefined;
   const sensColInput = sens ? doc.inputs.find((i) => i.name === sens.columns.input) : undefined;
@@ -746,10 +758,12 @@ export function ScenarioView({
               <RotateCcw size={13} />
               Reset
             </Button>
-            <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
-              <BookmarkPlus size={13} />
-              Save case
-            </Button>
+            {canEdit && (
+              <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
+                <BookmarkPlus size={13} />
+                Save case
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -763,13 +777,31 @@ export function ScenarioView({
               size="sm"
               variant="accent"
               disabled={exporting}
+              title={exportSaveReason || "Export calculator to Excel with live formulas"}
+              data-testid="scenario-export-excel"
               onClick={() => void handleExportExcel()}
             >
-              {exporting ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />}
-              {exporting ? "Building Excel…" : "Save to Excel"}
+              {exporting ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : canSaveExport ? (
+                <FileSpreadsheet size={13} />
+              ) : (
+                <Download size={13} />
+              )}
+              {exporting ? "Building Excel…" : canSaveExport ? "Save to Excel" : "Download Excel"}
             </Button>
           </div>
         </header>
+
+        {/* Export-only notice when workbook can't be saved into the room */}
+        {exportSaveReason && (
+          <div className="sc-banner warn" role="status" data-testid="scenario-export-notice">
+            <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+              <AlertTriangle size={14} className="shrink-0" style={{ marginTop: 2 }} />
+              <span>{exportSaveReason}</span>
+            </span>
+          </div>
+        )}
 
         {/* Older version banner */}
         {isOlderVersion && (
@@ -789,17 +821,21 @@ export function ScenarioView({
         {hasChanges && (
           <div className="sc-banner" role="status">
             <span>
-              Your adjustments ({changedInputs.size} {changedInputs.size === 1 ? "input" : "inputs"} changed) are private to your screen until you save.
+              Your adjustments ({changedInputs.size} {changedInputs.size === 1 ? "input" : "inputs"} changed) are private to your screen{canEdit ? " until you save" : ""}.
             </span>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <Button size="sm" variant="accent" onClick={() => openSaveModal("case")}>
-                <BookmarkPlus size={12} />
-                Save as named case
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => openSaveModal("base")}>
-                <Save size={12} />
-                Save as new base
-              </Button>
+              {canEdit && (
+                <>
+                  <Button size="sm" variant="accent" onClick={() => openSaveModal("case")}>
+                    <BookmarkPlus size={12} />
+                    Save as named case
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => openSaveModal("base")}>
+                    <Save size={12} />
+                    Save as new base
+                  </Button>
+                </>
+              )}
               <Button size="sm" variant="ghost" onClick={resetToBase}>
                 Reset
               </Button>
@@ -934,10 +970,12 @@ export function ScenarioView({
                     <GitCompare size={13} />
                     {compareOpen ? "Hide comparison" : "Compare side by side"}
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
-                    <Plus size={12} />
-                    Save current as case
-                  </Button>
+                  {canEdit && (
+                    <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
+                      <Plus size={12} />
+                      Save current as case
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -961,15 +999,17 @@ export function ScenarioView({
                       >
                         {c.name}
                       </button>
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        aria-label={`Remove saved case ${c.name}`}
-                        title={`Remove "${c.name}"`}
-                        onClick={() => void handleDeleteCase(c.name)}
-                      >
-                        <Trash2 size={11} />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="icon-tiny"
+                          aria-label={`Remove saved case ${c.name}`}
+                          title={`Remove "${c.name}"`}
+                          onClick={() => void handleDeleteCase(c.name)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
                     </span>
                   );
                 })}

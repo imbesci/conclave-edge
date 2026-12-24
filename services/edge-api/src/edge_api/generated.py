@@ -11,7 +11,9 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from .clients import artifact_file_path, delete_artifact, write_artifact
+from fastapi import Response
+
+from .clients import Upstream, artifact_file_path, delete_artifact, write_artifact
 from .deps import svc
 from .file_reader import wake_reader
 from .uploads import (
@@ -111,3 +113,71 @@ async def save_generated(*, space_id: str, epoch: int, filename: str, data: byte
     if text_pending:
         wake_reader()
     return res
+
+
+def _header_reason(text: str) -> str:
+    """Keep HTTP header values single-line ASCII so download headers never fail to encode."""
+    clean = " ".join(str(text or "").split())
+    return clean.encode("ascii", "ignore").decode("ascii").strip()[:300]
+
+
+async def export_workbook_response(
+    *,
+    filename: str,
+    data: bytes,
+    space_id: str,
+    epoch: int,
+    save: bool,
+    can_save: bool,
+    save_reason: str,
+    save_path: str,
+    save_body: dict[str, Any],
+) -> Response:
+    """Save a generated Excel file in the room when permitted, and always return it as a download.
+
+    If saving isn't permitted (or a concurrent room change blocks it), returns the file anyway with
+    ``X-Conclave-Saved: false`` and a plain-English ``X-Conclave-Save-Reason`` header.
+    """
+    clean_name = sanitize_filename(filename)
+    if not clean_name.lower().endswith(".xlsx"):
+        clean_name = f"{clean_name}.xlsx"
+    saved_artifact_id = ""
+    reason = "" if can_save else save_reason
+    if save and can_save:
+        try:
+            saved = await save_generated(
+                space_id=space_id,
+                epoch=epoch,
+                filename=clean_name,
+                data=data,
+                path=save_path,
+                body=save_body,
+            )
+            if isinstance(saved, dict) and saved.get("artifact_id"):
+                saved_artifact_id = str(saved["artifact_id"])
+        except Upstream as exc:
+            if exc.status not in (403, 409):
+                raise
+            detail = (str(exc.detail) if isinstance(exc.detail, str) else "").removesuffix(" Download it instead.")
+            reason = detail or save_reason or "The Excel file couldn't be saved in the room."
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{clean_name}"',
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+        "X-Conclave-Saved": "true" if saved_artifact_id else "false",
+        "Access-Control-Expose-Headers": (
+            "Content-Disposition, X-Conclave-Artifact-Id, X-Conclave-Saved, X-Conclave-Save-Reason"
+        ),
+    }
+    if saved_artifact_id:
+        headers["X-Conclave-Artifact-Id"] = saved_artifact_id
+    elif reason:
+        safe_reason = _header_reason(reason)
+        if safe_reason:
+            headers["X-Conclave-Save-Reason"] = safe_reason
+    return Response(
+        data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
