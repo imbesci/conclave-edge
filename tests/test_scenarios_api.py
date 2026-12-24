@@ -277,3 +277,47 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
             (arch_sc,),
         ).fetchone()[0]
     assert arch_cnt >= 1
+
+
+def test_edge_passes_base_version_overwrite_newer_and_409_conflict_body(client):
+    room_r = client.post(
+        "/api/spaces",
+        json={"kind": "private", "name": "Conflict Edge Room", "members": ["ben"]},
+        headers=as_("ana"),
+    )
+    assert room_r.status_code == 201, room_r.text
+    space_id = room_r.json()["space_id"]
+
+    v1 = client.post(
+        f"/api/spaces/{space_id}/scenarios",
+        json={"template_id": "rate-shock", "title": "Edge Conflict Calc"},
+        headers=as_("ana"),
+    ).json()
+    v2_r = client.post(
+        f"/api/scenarios/{v1['scenario_id']}/versions",
+        json={"defaults": {"rate_shock": 100}, "base_version": 1},
+        headers=as_("ben"),
+    )
+    assert v2_r.status_code == 201 and v2_r.json()["version"] == 2
+
+    # Stale base_version=1 must reach core and edge must pass through the full 409 JSON detail.
+    conflict = client.post(
+        f"/api/scenarios/{v1['scenario_id']}/versions",
+        json={"defaults": {"rate_shock": 200}, "base_version": 1},
+        headers=as_("ana"),
+    )
+    assert conflict.status_code == 409, conflict.text
+    detail = conflict.json()["detail"]
+    assert detail["code"] == "newer_version"
+    assert detail["version"] == 2
+    assert detail["saved_by"]
+    assert detail["saved_at"]
+    assert "saved version 2 while you were editing." in detail["message"]
+
+    # overwrite_newer=True reaches core and saves v3.
+    v3_r = client.post(
+        f"/api/scenarios/{v1['scenario_id']}/versions",
+        json={"defaults": {"rate_shock": 200}, "base_version": 1, "overwrite_newer": True},
+        headers=as_("ana"),
+    )
+    assert v3_r.status_code == 201 and v3_r.json()["version"] == 3
