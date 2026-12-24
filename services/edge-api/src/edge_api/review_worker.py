@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ from .uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_uploa
 
 log = logging.getLogger("conclave.edge.review_worker")
 
-_wake = asyncio.Event()
+_wake_by_loop: dict[asyncio.AbstractEventLoop, asyncio.Event] = {}
 
 
 def parse_review_file(filename: str, data: bytes, fallback_kind: str = "text") -> ParsedUpload:
@@ -48,8 +48,13 @@ def parse_review_file(filename: str, data: bytes, fallback_kind: str = "text") -
 
 
 def wake_review_worker() -> None:
-    """Nudge the background worker immediately when a file review is ready or reapplied."""
-    _wake.set()
+    """Nudge active background worker loop(s) immediately when a file review is ready or reapplied."""
+    for loop, ev in list(_wake_by_loop.items()):
+        if not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(ev.set)
+            except RuntimeError:
+                pass
 
 
 async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
@@ -166,12 +171,19 @@ async def drain_reviews_once(limit: int = 4) -> int:
     return len(jobs)
 
 
-def start_review_worker() -> Callable[[], None]:
-    """Start the background loop in the running event loop; returns a stop callback."""
+def start_review_worker() -> Callable[[], Awaitable[None]]:
+    """Start the background loop in the running event loop; returns an async stop callback."""
+
+    async def _noop() -> None:
+        return None
+
     if os.environ.get("CONCLAVE_REVIEW_WORKER", "1") == "0":
-        return lambda: None
+        return _noop
     interval = float(os.environ.get("CONCLAVE_REVIEW_POLL_SECONDS", "1.5"))
+    loop_obj = asyncio.get_running_loop()
+    wake = asyncio.Event()
     stop = asyncio.Event()
+    _wake_by_loop[loop_obj] = wake
 
     async def loop() -> None:
         while not stop.is_set():
@@ -186,8 +198,8 @@ def start_review_worker() -> Callable[[], None]:
                 log.warning("review worker tick error: %s", exc)
             if processed >= 4:
                 continue
-            _wake.clear()
-            wake_task = asyncio.create_task(_wake.wait())
+            wake.clear()
+            wake_task = asyncio.create_task(wake.wait())
             stop_task = asyncio.create_task(stop.wait())
             try:
                 await asyncio.wait({wake_task, stop_task}, timeout=max(0.25, interval), return_when=asyncio.FIRST_COMPLETED)
@@ -196,11 +208,14 @@ def start_review_worker() -> Callable[[], None]:
                 stop_task.cancel()
                 await asyncio.gather(wake_task, stop_task, return_exceptions=True)
 
-    task = asyncio.create_task(loop())
+    task = asyncio.create_task(loop(), name="conclave-review-worker")
 
-    def shutdown() -> None:
+    async def shutdown() -> None:
+        _wake_by_loop.pop(loop_obj, None)
         stop.set()
-        _wake.set()
-        task.cancel()
+        wake.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
     return shutdown

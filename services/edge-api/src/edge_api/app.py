@@ -59,7 +59,7 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         await stop_file_reader()
-        stop_worker()
+        await stop_worker()
 
 
 app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)

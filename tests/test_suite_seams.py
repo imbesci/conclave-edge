@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from openpyxl import load_workbook
@@ -79,11 +80,12 @@ def test_save_generated_defers_large_files_to_background_reader(stack, monkeypat
         posted.append({"method": method, "path": path, "json": kwargs.get("json")})
         return {"artifact_id": "art_gen1"}
 
+    monkeypatch.setenv("CONCLAVE_REVIEW_WORKER", "0")
     monkeypatch.setattr(generated, "INLINE_PARSE_BYTES", 10)
     monkeypatch.setattr(generated, "write_artifact", fake_write)
     monkeypatch.setattr(generated, "delete_artifact", fake_delete)
     monkeypatch.setattr(generated, "wake_reader", lambda: woke.append(True))
-    monkeypatch.setattr(generated.svc, "core", AsyncMock(side_effect=fake_core))
+    monkeypatch.setattr(generated, "svc", SimpleNamespace(core=AsyncMock(side_effect=fake_core)))
 
     res = asyncio.run(
         generated.save_generated(

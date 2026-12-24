@@ -13,14 +13,12 @@ import shutil
 import socket
 import subprocess
 import tempfile
-import threading
 import time
 import zipfile
 from pathlib import Path
 
 import httpx
 import pytest
-import uvicorn
 from openpyxl import load_workbook
 
 
@@ -574,17 +572,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-class _Served:
-    def __init__(self, app, name: str) -> None:
-        self.port = _free_port()
-        self.url = f"http://127.0.0.1:{self.port}"
-        self.server = uvicorn.Server(
-            uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
-        )
-        self.thread = threading.Thread(target=self.server.run, name=name, daemon=True)
-        self.thread.start()
-        while not self.server.started:
-            time.sleep(0.02)
+from conftest import Served as _Served
 
 
 def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):

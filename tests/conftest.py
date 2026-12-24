@@ -7,6 +7,7 @@ import socket
 import tempfile
 import threading
 import time
+from typing import Self
 
 import httpx
 import psycopg
@@ -25,17 +26,44 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+_ACTIVE_SERVERS: list[Served] = []
+
+
 class Served:
-    def __init__(self, app, name: str) -> None:
+    def __init__(self, app, name: str, *, session_scoped: bool = False) -> None:
         self.port = _free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
         )
+        self._stopped = False
         self.thread = threading.Thread(target=self.server.run, name=name, daemon=True)
         self.thread.start()
         while not self.server.started:
             time.sleep(0.02)
+        if not session_scoped:
+            _ACTIVE_SERVERS.append(self)
+
+    def stop(self, timeout: float = 5.0) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        self.server.should_exit = True
+        self.thread.join(timeout=timeout)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.stop()
+
+
+@pytest.fixture(autouse=True)
+def _stop_test_servers():
+    """Ensure any uvicorn test server started inside a test (and its background workers) stops before the next test."""
+    yield
+    while _ACTIVE_SERVERS:
+        _ACTIVE_SERVERS.pop().stop()
 
 
 def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
@@ -224,9 +252,10 @@ def stack(tmp_path_factory):
     from policy_svc.app import app as policy_app
     from session_svc.app import app as session_app
 
-    session, policy = Served(session_app, "session"), Served(policy_app, "policy")
+    session = Served(session_app, "session", session_scoped=True)
+    policy = Served(policy_app, "policy", session_scoped=True)
     agents_app, seen = fake_agents(session.url)
-    agents = Served(agents_app, "agents")
+    agents = Served(agents_app, "agents", session_scoped=True)
     os.environ.update(CONCLAVE_SESSION_URL=session.url, CONCLAVE_POLICY_URL=policy.url, CONCLAVE_AGENTS_URL=agents.url)
 
     core = httpx.Client(headers={"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "tests"}, timeout=30)
@@ -295,7 +324,12 @@ def stack(tmp_path_factory):
         f"{session.url}/v1/agent-definitions",
         json={"role": "analyst", "version": 1, "tools": ["sandbox.*", "artifacts.*", "store1.export", "docs.export"]},
     ).raise_for_status()
-    return {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
+    try:
+        yield {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
+    finally:
+        core.close()
+        for srv in (agents, policy, session):
+            srv.stop()
 
 
 @pytest.fixture(scope="session")
