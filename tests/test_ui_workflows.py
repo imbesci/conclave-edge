@@ -201,7 +201,7 @@ class _CDP:
         cid = self.seq
         self.conn.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
         while True:
-            msg = json.loads(self.conn.recv())
+            msg = json.loads(self.conn.recv(timeout=60))  # a page showing a question never answers
             if msg.get("id") == cid:
                 if "error" in msg:
                     raise RuntimeError(f"CDP {method}: {msg['error']}")
@@ -1264,7 +1264,8 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     assert cdp.wait_for("!document.querySelector('[aria-label=\"Side-by-side diff viewer\"]')")
     assert cdp.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), "Evidence panel should stay open after closing DiffDrawer with Escape"
 
-    # 4. Navigating to another page (clicking Monitors in sidebar) closes evidence-panel
+    # 4. Navigating to another page asks about the text that isn't saved, then closes evidence-panel
+    cdp.eval("window.confirm = (m) => { window.__asked = [...(window.__asked || []), m]; return true; }")
     cdp.eval(
         """(() => {
           const nav = [...document.querySelectorAll('nav button, aside button, a')].find(el => el.textContent?.trim() === 'Monitors');
@@ -1272,6 +1273,7 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
         })()"""
     )
     assert cdp.wait_for("!document.querySelector('[data-testid=\"evidence-panel\"]')"), "Evidence panel stayed open after navigating to Monitors"
+    assert cdp.eval("(window.__asked || []).length") == 1, "Leaving with unsaved text must ask, once"
 
 
 def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env):
