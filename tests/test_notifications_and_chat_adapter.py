@@ -813,42 +813,61 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
         assert tc.post("/teams/messages", json=code_act, headers=make_jwt()).status_code == 200
         assert "Connected as Chloe Park" in teams_calls[-1][2]["text"]
 
-        # Enable Teams decisions, create an approval for Chloe in div-eq, and test proactive DM + Action.Submit!
+        # Enable Teams decisions + opted-in approval policy, create an approval for Chloe in div-eq, and test proactive DM + Action.Submit!
         client.patch("/api/notification-channels/teams", json={"allow_decisions": True}, headers=as_("frank"))
-        apr_task = core.post(
-            f"{sess}/v1/tasks",
-            json={"space_id": "div-eq", "requested_by": "chloe", "agent_role": "lead"},
-        ).json()["task_id"]
-        apr_id = core.post(
-            f"{sess}/v1/approvals",
+        teams_pol = client.post(
+            "/api/approval-policies",
             json={
-                "task_id": apr_task,
-                "tool": "actions.email_send",
-                "args_digest": "d-teams-apr-1",
-                "summary": {"action": "Send email", "to": ["client@firm.example"], "subject": "Equities"},
+                "name": "Teams Equities Email",
+                "owner_tier": "compliance",
+                "tool_pattern": "actions.email_send",
+                "space_id": "div-eq",
+                "stages": [{"role": "requester"}],
             },
-        ).json()["approval_id"]
-        _fanout_core()
-        assert asyncio.run(chat_app.state.teams.drain_outbox()) >= 1
-        proactive = [c for c in teams_calls if c[0] == "POST" and c[1] == "a:personal-chloe"]
-        assert proactive, "expected proactive DM to stored Teams conversation reference"
-        proactive_card = json.dumps(proactive[-1][2])
-        assert '"Approve"' in proactive_card and apr_id in proactive_card
+            headers=as_("elena"),
+        )
+        assert teams_pol.status_code == 201, teams_pol.text
+        teams_pol_id = teams_pol.json()["policy_id"]
+        assert (
+            client.put(f"/api/approval-policies/{teams_pol_id}/outside", json={"allowed": True}, headers=as_("elena")).status_code
+            == 200
+        )
+        try:
+            apr_task = core.post(
+                f"{sess}/v1/tasks",
+                json={"space_id": "div-eq", "requested_by": "chloe", "agent_role": "lead"},
+            ).json()["task_id"]
+            apr_id = core.post(
+                f"{sess}/v1/approvals",
+                json={
+                    "task_id": apr_task,
+                    "tool": "actions.email_send",
+                    "args_digest": "d-teams-apr-1",
+                    "summary": {"action": "Send email", "to": ["client@firm.example"], "subject": "Equities"},
+                },
+            ).json()["approval_id"]
+            _fanout_core()
+            assert asyncio.run(chat_app.state.teams.drain_outbox()) >= 1
+            proactive = [c for c in teams_calls if c[0] == "POST" and c[1] == "a:personal-chloe"]
+            assert proactive, "expected proactive DM to stored Teams conversation reference"
+            proactive_card = json.dumps(proactive[-1][2])
+            assert '"Approve"' in proactive_card and apr_id in proactive_card
 
-        # Adaptive Card Action.Submit press decides approval and replaces original card via PUT!
-        decide_act = {
-            **base_act,
-            "id": "t-act-decide-1",
-            "replyToId": "act-card-original",
-            "text": "",
-            "value": {"action": "approval_decide", "approval_id": apr_id, "allow": False},
-        }
-        assert tc.post("/teams/messages", json=decide_act, headers=make_jwt()).status_code == 200
-        puts = [c for c in teams_calls if c[0] == "PUT" and c[1].endswith("/act-card-original")]
-        assert puts and "Declined by Chloe Park" in json.dumps(puts[-1][2])
-        assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
-
-        client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
+            # Adaptive Card Action.Submit press decides approval and replaces original card via PUT!
+            decide_act = {
+                **base_act,
+                "id": "t-act-decide-1",
+                "replyToId": "act-card-original",
+                "text": "",
+                "value": {"action": "approval_decide", "approval_id": apr_id, "allow": False},
+            }
+            assert tc.post("/teams/messages", json=decide_act, headers=make_jwt()).status_code == 200
+            puts = [c for c in teams_calls if c[0] == "PUT" and c[1].endswith("/act-card-original")]
+            assert puts and "Declined by Chloe Park" in json.dumps(puts[-1][2])
+            assert core.get(f"{sess}/v1/approvals/{apr_id}").json()["status"] == "declined"
+        finally:
+            client.delete(f"/api/approval-policies/{teams_pol_id}", headers=as_("elena"))
+            client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_("frank"))
 
 
 def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
