@@ -1585,7 +1585,9 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     const atBottomRef = useRef(true);
     const suppressUntilRef = useRef(0);
     const programmaticRef = useRef(false);
+    const programmaticTargetRef = useRef(0);
     const progTimerRef = useRef<number | undefined>(undefined);
+    const bottomRafRef = useRef<number | null>(null);
     const rafScrollRef = useRef<number | null>(null);
     const rafMeasureRef = useRef<number | null>(null);
     const callbacksRef = useRef({ onNearTop, onNearBottom });
@@ -1599,15 +1601,24 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     const virtualizedRef = useRef(virtualized);
     virtualizedRef.current = virtualized;
 
+    const cancelPendingBottomScroll = useCallback(() => {
+      if (bottomRafRef.current !== null) {
+        cancelAnimationFrame(bottomRafRef.current);
+        bottomRafRef.current = null;
+      }
+    }, []);
+
     // Reset measurements when switching rooms
     useEffect(() => {
+      cancelPendingBottomScroll();
       heightMapRef.current.clear();
       anchorRef.current = null;
       pendingPrependRef.current = null;
       pendingFocusRef.current = null;
       atBottomRef.current = true;
       setViewport({ scrollTop: 0, clientHeight: feedRef.current?.clientHeight || 800 });
-    }, [spaceId, feedRef]);
+      return () => cancelPendingBottomScroll();
+    }, [spaceId, feedRef, cancelPendingBottomScroll]);
 
     const findVisibleAnchor = useCallback((): { id: string; offsetFromTop: number } | null => {
       const feedEl = feedRef.current;
@@ -1629,13 +1640,17 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       (nextTop: number, suppressMs = 200) => {
         const feedEl = feedRef.current;
         if (!feedEl) return;
+        const maxTop = Math.max(0, feedEl.scrollHeight - feedEl.clientHeight);
+        const clamped = Math.min(maxTop, Math.max(0, nextTop));
         programmaticRef.current = true;
+        programmaticTargetRef.current = clamped;
         window.clearTimeout(progTimerRef.current);
         suppressUntilRef.current = Math.max(
           suppressUntilRef.current,
           performance.now() + suppressMs,
         );
-        feedEl.scrollTop = Math.max(0, nextTop);
+        feedEl.scrollTop = clamped;
+        programmaticTargetRef.current = feedEl.scrollTop;
         progTimerRef.current = window.setTimeout(() => {
           programmaticRef.current = false;
         }, 16);
@@ -1652,9 +1667,11 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     }, [virtualized, feedRef]);
 
     const captureAnchor = useCallback(() => {
+      cancelPendingBottomScroll();
       const feedEl = feedRef.current;
       if (!feedEl) return;
       const anchor = findVisibleAnchor();
+      if (anchor) anchorRef.current = anchor;
       pendingPrependRef.current = {
         id: anchor?.id ?? "",
         offsetFromTop: anchor?.offsetFromTop ?? 0,
@@ -1663,13 +1680,17 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         attempts: 0,
       };
       atBottomRef.current = false;
-    }, [feedRef, findVisibleAnchor]);
+    }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
 
-    const scrollToMessage = useCallback((messageId: string) => {
-      atBottomRef.current = false;
-      pendingFocusRef.current = { id: messageId, attempts: 0 };
-      setLayoutTick((t) => t + 1);
-    }, []);
+    const scrollToMessage = useCallback(
+      (messageId: string) => {
+        cancelPendingBottomScroll();
+        atBottomRef.current = false;
+        pendingFocusRef.current = { id: messageId, attempts: 0 };
+        setLayoutTick((t) => t + 1);
+      },
+      [cancelPendingBottomScroll],
+    );
 
     const scrollToBottom = useCallback(
       (force = false) => {
@@ -1677,9 +1698,12 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         if (!feedEl) return;
         const dist = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
         if (force || dist < 160) {
+          cancelPendingBottomScroll();
           atBottomRef.current = true;
           pendingFocusRef.current = null;
-          requestAnimationFrame(() => {
+          bottomRafRef.current = requestAnimationFrame(() => {
+            bottomRafRef.current = null;
+            if (!atBottomRef.current) return;
             const cur = feedRef.current;
             if (!cur) return;
             setScrollTopProgrammatic(cur.scrollHeight, 120);
@@ -1689,7 +1713,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           });
         }
       },
-      [feedRef, setScrollTopProgrammatic],
+      [feedRef, setScrollTopProgrammatic, cancelPendingBottomScroll],
     );
 
     useImperativeHandle(
@@ -1823,7 +1847,12 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       if (!feedEl) return;
       const handleScroll = () => {
         const distFromBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
-        if (!programmaticRef.current) {
+        const isOurProgrammaticScroll =
+          programmaticRef.current &&
+          Math.abs(feedEl.scrollTop - programmaticTargetRef.current) <= 4;
+        if (!isOurProgrammaticScroll) {
+          programmaticRef.current = false;
+          cancelPendingBottomScroll();
           atBottomRef.current = distFromBottom < 80;
           const visible = findVisibleAnchor();
           if (visible) anchorRef.current = visible;
@@ -1863,7 +1892,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           rafScrollRef.current = null;
         }
       };
-    }, [feedRef, findVisibleAnchor]);
+    }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
 
     // Synchronous pre-paint scroll restoration on prepend and jump-to-message
     useLayoutEffect(() => {

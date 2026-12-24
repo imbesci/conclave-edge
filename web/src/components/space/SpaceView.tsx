@@ -1078,15 +1078,20 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const firstUnreadMessageId = useMemo(() => {
       if (!newSinceAt) return null;
-      const hit = messages.find(
+      const feedMsgs = messages.filter(
         (m) =>
           !m.thread_root_id &&
-          (m.kind === "chat" || m.kind === "task" || m.kind === "agent") &&
-          m.author !== me &&
-          m.created_at > newSinceAt,
+          (m.kind === "chat" || m.kind === "task" || m.kind === "agent"),
       );
+      if (feedMsgs.length === 0) return null;
+      // When older pages remain and the very first loaded message is already newer than last_read_at,
+      // the true unread boundary sits higher up in history — avoid placing a moving divider on page top.
+      if (olderCursor !== null && feedMsgs[0]!.created_at > newSinceAt) {
+        return null;
+      }
+      const hit = feedMsgs.find((m) => m.author !== me && m.created_at > newSinceAt);
       return hit?.message_id ?? null;
-    }, [messages, newSinceAt, me]);
+    }, [messages, newSinceAt, me, olderCursor]);
 
     // Jump to a different message within the already-open room (e.g. from ⌘K)
     useEffect(() => {
