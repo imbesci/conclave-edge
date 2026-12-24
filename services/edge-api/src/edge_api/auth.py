@@ -22,7 +22,6 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
 
@@ -197,6 +196,9 @@ class Auth:
                 raise RuntimeError(
                     "CONCLAVE_ALB_ARN must be set in alb auth mode (or temporarily set oidc.allowAnyAlbBootstrap=true during first deploy)"
                 )
+            # Without it, anyone the sign-in provider knows whose name starts like an employee's would be that employee.
+            if not self.email_domains:
+                raise RuntimeError("CONCLAVE_EMAIL_DOMAIN must be set in alb auth mode (e.g. 'firm.example.com')")
             if not self.alb_arn and self.allow_any_alb:
                 log.warning(
                     "CONCLAVE_ALB_ARN_ALLOW_ANY=1 is enabled; pin CONCLAVE_ALB_ARN to the Ingress ALB ARN immediately after first deploy"
@@ -459,22 +461,7 @@ class Auth:
         raw_who_str = str(raw_who or "").strip()
         if not raw_who_str:
             raise HTTPException(403, "human user identity claim missing from sign-in token")
-        if "@" not in raw_who_str:
-            raise HTTPException(401, "principal domain not allowed")
-        local, _, domain = raw_who_str.partition("@")
-        norm_domain = domain.strip().lower()
-        if norm_domain not in self.email_domains:
-            raise HTTPException(401, "principal domain not allowed")
-        norm_local = local.strip().lower()
-        norm_upn = f"{norm_local}@{norm_domain}"
-        # C1 multi-domain safety: when multiple domains are allowed, keep the domain in principal_id so
-        # `chloe@subsidiary.example` can never collide with or hijack `chloe@firm.example` (or unbound `chloe`).
-        principal_id = norm_local if len(self.email_domains) == 1 else norm_upn
-
-        if not principal_id or len(principal_id) > 120 or any(c.isspace() or ord(c) < 32 for c in principal_id):
-            raise HTTPException(401, "invalid principal in sign-in")
-        if principal_id.startswith("svc:"):
-            raise HTTPException(403, "service principals cannot sign in via Entra ID")
+        principal_id, norm_upn = self._principal_of(raw_who_str)
 
         display_name = str(claims.get("name") or principal_id).strip()[:160] or principal_id
         token_iat = int(claims["iat"])
@@ -632,25 +619,35 @@ class Auth:
             self._sync_cache[cache_key] = (canonical_pid, now + self.entra_sync_cache_ttl)
         return canonical_pid
 
-    def principal(self, headers, query) -> str:
-        if self.mode == "dev":
-            who = headers.get("x-conclave-user") or query.get("as")
-            if not who:
-                raise HTTPException(401, "sign in")
-            return who
-        if self.mode == "alb":
-            token = headers.get("x-amzn-oidc-data")
-            if not token:
-                raise HTTPException(401, "sign in")
-            return self._verify_alb(token)
-        raise HTTPException(500, "use authenticate() for entra mode")
+    def _principal_of(self, username: str) -> tuple[str, str]:
+        """``(principal id, username)`` for a signed-in ``name@domain``, only for the firm's own domains."""
+        local, at, domain = username.partition("@")
+        local, domain = local.strip().lower(), domain.strip().lower()
+        if not at or domain not in self.email_domains:
+            raise HTTPException(401, "principal domain not allowed")
+        # With several domains the id keeps its domain, so `chloe@subsidiary.example` is never taken for
+        # `chloe@firm.example` (or a plain `chloe`).
+        principal_id = local if len(self.email_domains) == 1 else f"{local}@{domain}"
+        if not local or len(principal_id) > 120 or any(c.isspace() or ord(c) < 32 for c in principal_id):
+            raise HTTPException(401, "invalid principal in sign-in")
+        if principal_id.startswith("svc:"):
+            raise HTTPException(403, "service principals cannot sign in here")
+        return principal_id, f"{local}@{domain}"
 
     async def authenticate(
         self, headers, query, core_call, *, is_websocket: bool = False
     ) -> tuple[str, str | None, int | None]:
         """Authenticate an HTTP or WebSocket caller. Returns ``(principal_id, accepted_ws_subprotocol, token_exp)``."""
-        if self.mode != "entra":
-            return self.principal(headers, query), None, None
+        if self.mode == "dev":
+            who = headers.get("x-conclave-user") or query.get("as")
+            if not who:
+                raise HTTPException(401, "sign in")
+            return who, None, None
+        if self.mode == "alb":
+            alb_token = headers.get("x-amzn-oidc-data")
+            if not alb_token:
+                raise HTTPException(401, "sign in")
+            return await self._verify_alb(alb_token), None, None
         token, subproto = self.extract_entra_token(headers, query, is_websocket=is_websocket)
         if not token:
             raise HTTPException(401, "sign in")
@@ -658,7 +655,7 @@ class Auth:
         pid = await self.sync_entra_identity(ident, core_call)
         return pid, subproto, ident.token_exp
 
-    def _verify_alb(self, token: str) -> str:
+    async def _verify_alb(self, token: str) -> str:
         parts = token.split(".")
         if len(parts) != 3:
             raise HTTPException(401, "invalid sign-in")
@@ -674,26 +671,39 @@ class Auth:
         if not isinstance(kid, str) or not _KID_RE.fullmatch(kid):
             raise HTTPException(401, "invalid sign-in key id")
         try:
-            key = _alb_key(self.region, kid)
+            key = await _alb_key(self.region, kid)
             claims = jwt.decode(token, key, algorithms=["ES256"], options={"verify_aud": False})
         except (jwt.PyJWTError, httpx.HTTPError) as exc:
             raise HTTPException(401, "invalid sign-in") from exc
         who = claims.get(self.claim)
         if not who:
             raise HTTPException(401, "no principal in sign-in")
-        principal = str(who).strip()
-        if "@" in principal:
-            local, _, domain = principal.partition("@")
-            if self.email_domains and domain.lower() not in self.email_domains:
-                raise HTTPException(401, "principal domain not allowed")
-            return local
-        return principal
+        return self._principal_of(str(who).strip())[0]
 
 
-@lru_cache(maxsize=32)
-def _alb_key(region: str, kid: str) -> str:
-    resp = httpx.get(f"https://public-keys.auth.elb.{region}.amazonaws.com/{kid}", timeout=5)
-    resp.raise_for_status()
+_alb_keys: dict[tuple[str, str], str] = {}
+_alb_misses: dict[tuple[str, str], float] = {}
+
+
+async def _alb_key(region: str, kid: str) -> str:
+    """The load balancer's public key. A key that can't be had is not asked for again for a moment."""
+    at = (region, kid)
+    if at in _alb_keys:
+        return _alb_keys[at]
+    if time.monotonic() < _alb_misses.get(at, 0.0):
+        raise HTTPException(401, "unknown sign-in key id")
+    try:
+        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as c:
+            resp = await c.get(f"https://public-keys.auth.elb.{region}.amazonaws.com/{kid}")
+            resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        if len(_alb_misses) >= 256:
+            _alb_misses.clear()
+        _alb_misses[at] = time.monotonic() + (60 if isinstance(exc, httpx.HTTPStatusError) else 5)
+        raise
+    if len(_alb_keys) >= 32:
+        _alb_keys.clear()
+    _alb_keys[at] = resp.text
     return resp.text
 
 

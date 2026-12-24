@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -110,7 +111,7 @@ def test_files_download_only_for_people_who_can_read_them(client, stack, room):
     core, s, p = stack["core"], stack["session"], stack["policy"]
     shared = core.post(f"{p}/v1/labels:intern", json={"all_of": ["credit"]}).json()["label_id"]
     falcon = core.post(f"{p}/v1/labels:intern", json={"all_of": ["deal-falcon"]}).json()["label_id"]
-    folder = Path(tempfile.mkdtemp())
+    folder = Path(tempfile.mkdtemp(dir=os.environ["CONCLAVE_ARTIFACT_BASE"].removeprefix("file://")))
     (folder / "x.csv").write_text("a,b\n1,2\n")
     epoch = client.get(f"/api/spaces/{room}", headers=as_("ana")).json()["current_epoch"]
 
@@ -232,7 +233,7 @@ def test_share_to_room_threads_steer_details_and_inbox(client, stack, room):
     assert "approvals" in inbox and "finished" in inbox and "mentions" in inbox
 
 
-def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
+async def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     import base64
     import json
 
@@ -246,6 +247,7 @@ def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     with pytest.raises(RuntimeError, match="CONCLAVE_ALB_ARN"):
         Auth()
     monkeypatch.setenv("CONCLAVE_ALB_ARN_ALLOW_ANY", "1")
+    monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", "corp.com")
     a_boot = Auth()
     assert a_boot.alb_arn == ""
     monkeypatch.delenv("CONCLAVE_ALB_ARN_ALLOW_ANY", raising=False)
@@ -255,7 +257,7 @@ def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     )
     a = Auth()
     with pytest.raises(HTTPException) as exc:
-        a._verify_alb("not-a-jwt")
+        await a._verify_alb("not-a-jwt")
     assert exc.value.status_code == 401
 
     bad_head = (
@@ -264,10 +266,10 @@ def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
         .rstrip("=")
     )
     with pytest.raises(HTTPException) as exc2:
-        a._verify_alb(f"{bad_head}.e30.sig")
+        await a._verify_alb(f"{bad_head}.e30.sig")
     assert exc2.value.status_code == 401
 
-    # Email claims map cleanly to local-part by default (and enforce domain when CONCLAVE_EMAIL_DOMAIN is set).
+    # Email claims map to their local part, for the firm's own domain only.
     import jwt
     from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -279,13 +281,16 @@ def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
         algorithm="ES256",
         headers={"kid": "kid-1", "signer": a.alb_arn},
     )
-    monkeypatch.setattr("edge_api.auth._alb_key", lambda _r, _k: pub)
-    assert a._verify_alb(tok) == "ana"
+    async def key(_region, _kid):
+        return pub
+
+    monkeypatch.setattr("edge_api.auth._alb_key", key)
+    assert await a._verify_alb(tok) == "ana"
 
     monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", "example.com")
     a_dom = Auth()
     with pytest.raises(HTTPException) as exc3:
-        a_dom._verify_alb(tok)
+        await a_dom._verify_alb(tok)
     assert exc3.value.status_code == 401
 
 
