@@ -415,6 +415,15 @@ export function App() {
     setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
   }, [me, activeSpaceId]);
 
+  const handleNotificationsChanged = useCallback(() => {
+    void unread.refreshUnread();
+  }, [unread.refreshUnread]);
+
+  const handleInboxApprovalsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+    void unread.refreshUnread();
+  }, [refreshSpaces, showArchived, unread.refreshUnread]);
+
   const handleOpenSearchPage = useCallback(
     ({ q, spaceId }: { q: string; spaceId?: string | null }) => {
       setSearchDraft(q);
@@ -1215,11 +1224,8 @@ export function App() {
                 focusApprovalId={route.approvalId}
                 onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
                 onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
-                onApprovalsChanged={() => {
-                  void refreshSpaces(showArchived);
-                  void unread.refreshUnread();
-                }}
-                onNotificationsChanged={() => void unread.refreshUnread()}
+                onApprovalsChanged={handleInboxApprovalsChanged}
+                onNotificationsChanged={handleNotificationsChanged}
               />
             )}
             {route.view === "search" && (
@@ -1256,7 +1262,7 @@ export function App() {
                 liveVersion={unread.liveVersion}
                 unreadCount={unread.notificationCount}
                 cap={unread.cap}
-                onChanged={() => void unread.refreshUnread()}
+                onChanged={handleNotificationsChanged}
                 me={me}
                 spaces={spaces}
                 navigate={navigate}
