@@ -251,6 +251,7 @@ export function CommentsPanel({
   const [applyInstruction, setApplyInstruction] = useState("");
   const [applyRole, setApplyRole] = useState<ReviewRole>("lead");
   const [applying, setApplying] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
 
   // PDF source documents
@@ -472,18 +473,23 @@ export function CommentsPanel({
   };
 
   const cancelReview = async (reviewId: string) => {
+    if (cancellingId === reviewId) return;
+    setCancellingId(reviewId);
     try {
       const res = await reviewApi.cancelReview(spaceId, reviewId);
       onReviewsChanged();
-      if (res.status === "cancelled") {
-        toast.success(res.outcome || "Stopped before a new version was saved.");
-      } else if (res.status === "done") {
+      if (res.status === "done") {
+        onCommentsChanged();
         toast.info(res.outcome || `The new version (v${res.new_version ?? ""}) had already been saved.`);
+      } else if (res.status === "cancelled") {
+        toast.success(res.outcome || "Stopped before a new version was saved.");
       } else {
         toast.info(res.outcome || `Already finished (${res.status}).`);
       }
     } catch (err) {
       toast.error((err as Error).message || "Could not stop review");
+    } finally {
+      setCancellingId((cur) => (cur === reviewId ? null : cur));
     }
   };
 
@@ -596,9 +602,14 @@ export function CommentsPanel({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               {["running", "ready", "applying"].includes(latestReview.status) && latestReview.requested_by === me && (
-                <Button size="sm" variant="outline" onClick={() => void cancelReview(latestReview.review_id)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={cancellingId === latestReview.review_id}
+                  onClick={() => void cancelReview(latestReview.review_id)}
+                >
                   <Square size={11} />
-                  Stop
+                  {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
                 </Button>
               )}
               {latestReview.status === "stale" && (
