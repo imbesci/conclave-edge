@@ -208,16 +208,23 @@ export class AdminApprovalsTabComponent {
     effect(() => {
       const simList = this.simSpaces();
       const mine = this.myDivisions();
+      const isPlat = this.isPlatform();
       const isComp = this.isCompliance();
       untracked(() => {
         if (simList.length && !simList.some((s) => s.space_id === this.simSpace())) {
           this.simSpace.set(simList[0]!.space_id);
         }
-        if (mine.length && !this.polDivision()) {
+        if (mine.length && !mine.some((d) => d.division_id === this.polDivision())) {
           this.polDivision.set(mine[0]!.division_id);
         }
-        if (!mine.length && this.polTier() === "division") {
-          this.polTier.set(isComp ? "compliance" : "platform");
+        // MEDIUM-1: Only change polTier when the user has a non-empty list of allowed tiers
+        // and the current tier isn't permitted — never flip division -> platform while divisions are still loading!
+        const allowedTiers: string[] = [];
+        if (mine.length) allowedTiers.push("division");
+        if (isPlat) allowedTiers.push("platform");
+        if (isComp) allowedTiers.push("compliance");
+        if (allowedTiers.length && !allowedTiers.includes(this.polTier())) {
+          this.polTier.set(allowedTiers[0]!);
         }
       });
     });

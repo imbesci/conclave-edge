@@ -191,6 +191,7 @@ export class AdminPlaybooksTabComponent {
 
   protected readonly openRunsFor = signal<string | undefined>(undefined);
   protected readonly runsForSelected = signal<PlaybookRun[]>([]);
+  private pbSpaceSeeded = false;
 
   protected readonly playbookDivisions = computed(() =>
     this.isPlatform() ? this.divisions() : this.myDivisions(),
@@ -206,28 +207,46 @@ export class AdminPlaybooksTabComponent {
   });
 
   constructor() {
+    // MEDIUM-2: Only enforce a division default for division-only admins (where "Firmwide" is not permitted).
+    // For platform_admin (including dual platform + division admins), "" ("Firmwide") is valid and never overwritten!
     effect(() => {
       const mine = this.myDivisions();
+      const isPlat = this.isPlatform();
+      untracked(() => {
+        if (!mine.length) return;
+        if (!isPlat && !mine.some((d) => d.division_id === this.pbDiv())) {
+          this.pbDiv.set(mine[0]!.division_id);
+        }
+      });
+    });
+    // Seed initial target space once without clobbering an explicit "Any space (manual only)" selection.
+    effect(() => {
       const pbList = this.pbSpaces();
+      untracked(() => {
+        if (!this.pbSpaceSeeded && pbList.length) {
+          this.pbSpaceSeeded = true;
+          if (!this.pbSpace()) this.pbSpace.set(pbList[0]!.space_id);
+        } else if (this.pbSpace() && !pbList.some((s) => s.space_id === this.pbSpace())) {
+          this.pbSpace.set(pbList[0]?.space_id ?? "");
+        }
+      });
+    });
+    // LOW-C: Refresh open runs ONLY when `playbooks()` itself reloads (not on every 5s space poll!).
+    effect(() => {
       const pbs = this.playbooks();
       untracked(() => {
-        if (mine.length && !this.pbDiv()) this.pbDiv.set(mine[0]!.division_id);
-        if (pbList.length && !pbList.some((s) => s.space_id === this.pbSpace())) {
-          this.pbSpace.set(pbList[0]!.space_id);
-        }
         const openId = this.openRunsFor();
-        if (openId) {
-          if (pbs.some((p) => p.playbook_id === openId)) {
-            void api
-              .playbookRuns(openId)
-              .then((runs) => {
-                if (this.openRunsFor() === openId) this.runsForSelected.set(runs);
-              })
-              .catch(() => undefined);
-          } else {
-            this.openRunsFor.set(undefined);
-            this.runsForSelected.set([]);
-          }
+        if (!openId) return;
+        if (pbs.some((p) => p.playbook_id === openId)) {
+          void api
+            .playbookRuns(openId)
+            .then((runs) => {
+              if (this.openRunsFor() === openId) this.runsForSelected.set(runs);
+            })
+            .catch(() => undefined);
+        } else {
+          this.openRunsFor.set(undefined);
+          this.runsForSelected.set([]);
         }
       });
     });

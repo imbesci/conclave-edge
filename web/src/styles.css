@@ -1075,6 +1075,14 @@
     gap: 6px;
     align-items: center;
   }
+  .admin-tab-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .admin-tab-pane[hidden] {
+    display: none !important;
+  }
   .search-responsive {
     max-width: 280px;
     width: 100%;

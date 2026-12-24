@@ -122,10 +122,12 @@ export class SpaceShareDrawerComponent {
   });
 
   constructor() {
+    // HIGH-1: Track ONLY message_id (never shareTargets/allSpaces) so 5s background space polling
+    // never resets the user's chosen target room, compliance release draft, or "Shared to..." state!
     effect(() => {
-      this.message();
-      const firstTarget = this.shareTargets()[0]?.space_id;
+      this.message().message_id;
       untracked(() => {
+        const firstTarget = this.shareTargets()[0]?.space_id;
         this.shareBlocked.set(undefined);
         this.shareDone.set(false);
         this.releaseOpen.set(false);
@@ -134,6 +136,15 @@ export class SpaceShareDrawerComponent {
         this.releaseStatus.set(undefined);
         this.releaseError.set(undefined);
         this.shareTargetId.set(firstTarget);
+      });
+    });
+    // If allSpaces arrives slightly after mount (when shareTargetId is still unset), seed the first target without overriding a user pick.
+    effect(() => {
+      const targets = this.shareTargets();
+      untracked(() => {
+        if (!this.shareTargetId() && targets.length) {
+          this.shareTargetId.set(targets[0]!.space_id);
+        }
       });
     });
   }

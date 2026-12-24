@@ -1023,3 +1023,309 @@ def test_mobile_overlay_zindex_skills_head_and_lineage_button(client, stack):
         except subprocess.TimeoutExpired:
             proc.kill()
         shutil.rmtree(user_dir, ignore_errors=True)
+
+
+def test_share_drawer_survives_poll_and_uncached_admin_tabs(client, stack):
+    """Pass 3 Opus 5.6 regressions in real headless Chrome:
+    - HIGH-1: Share drawer keeps chosen room & compliance release draft across 5s background space polling.
+    - MEDIUM-1: Division admin (`ana`) opening Admin uncached saves a division approval rule without tier corruption.
+    - MEDIUM-2: Dual platform+division admin saving a Firmwide playbook keeps `division_id = None`."""
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome_bin()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, sess, pol = stack["core"], stack["session"], stack["policy"]
+    lbl_pub = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["research"], "any_of": []}).json()["label_id"]
+    lbl_falcon = core.post(f"{pol}/v1/labels:intern", json={"all_of": ["deal-falcon"], "any_of": []}).json()["label_id"]
+
+    # Create personal room for ana with a shareable answer + a deal-falcon blocked answer, plus two target rooms.
+    src_sp = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "personal", "name": "Share Stability Src", "created_by": "ana", "members": ["ana"]},
+    ).json()["space_id"]
+    gamma_sp = core.post(
+        f"{sess}/v1/spaces",
+        json={"kind": "private", "name": "Gamma Target Room", "created_by": "ana", "members": ["ana", "ben"]},
+    ).json()["space_id"]
+    t_pub = core.post(
+        f"{sess}/v1/tasks",
+        json={"space_id": src_sp, "requested_by": "ana", "agent_role": "lead"},
+    ).json()["task_id"]
+    core.post(
+        f"{sess}/v1/tasks/{t_pub}/reads",
+        json={"server": "docs", "items": [{"label_id": lbl_pub, "object_ref": "doc-pub-share"}]},
+    ).raise_for_status()
+    core.post(
+        f"{sess}/v1/tasks/{t_pub}/deliver",
+        json={"body": {"text": "SHAREABLE-GAMMA-PAYLOAD"}},
+    ).raise_for_status()
+
+    t_falc = core.post(
+        f"{sess}/v1/tasks",
+        json={"space_id": src_sp, "requested_by": "ana", "agent_role": "lead"},
+    ).json()["task_id"]
+    core.post(
+        f"{sess}/v1/tasks/{t_falc}/reads",
+        json={"server": "docs", "items": [{"label_id": lbl_falcon, "object_ref": "doc-falcon-share"}]},
+    ).raise_for_status()
+    core.post(
+        f"{sess}/v1/tasks/{t_falc}/deliver",
+        json={"body": {"text": "FALCON-BLOCKED-PAYLOAD"}},
+    ).raise_for_status()
+
+    # Grant frank dual platform_admin + division_admin so we can also verify MEDIUM-2 ("Firmwide" stays null).
+    core.post(
+        f"{sess}/v1/roles",
+        json={"principal_id": "frank", "role": "division_admin", "scope_id": "credit"},
+    ).raise_for_status()
+
+    edge_srv = Served(edge_app, "edge-pass3-chrome")
+    import socket
+
+    with socket.socket() as s_port:
+        s_port.bind(("127.0.0.1", 0))
+        cdp_port = s_port.getsockname()[1]
+    user_dir = tempfile.mkdtemp(prefix="conclave-pass3-chrome-")
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1280,800",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            edge_srv.url,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        # 1. Sign in as ana (division_admin for credit only) and immediately click Admin config WITHOUT hover/prefetch!
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'ana')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"):
+                break
+            time.sleep(0.15)
+        # Click Admin config directly (zero pointerenter/hover prefetch) — MEDIUM-1!
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-admin-approvals-tab input[placeholder*=\"Dual-approve\"]'))"):
+                break
+            time.sleep(0.15)
+        # Wait for divisions to load into the Division select so button submits against loaded data
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin-approvals-tab select option')).some(o => o.value === 'credit')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const inp = document.querySelector('conclave-admin-approvals-tab input[placeholder*="Dual-approve"]');
+              inp.value = 'Uncached Div Rule Pass3';
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+            })()""",
+        )
+        time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-admin-approvals-tab button')).find(b => b.textContent.includes('Save approval rule'))?.click()",
+        )
+        saved_ok = False
+        for _ in range(40):
+            txt = _cdp_eval(ws_url, "document.querySelector('conclave-admin')?.innerText || ''") or ""
+            if "Approval rule saved" in txt:
+                saved_ok = True
+                break
+            if "platform_admin role required" in txt:
+                pytest.fail("MEDIUM-1 regression: division admin POSTed owner_tier='platform'!")
+            time.sleep(0.15)
+        assert saved_ok, "MEDIUM-1: Division admin could not save approval rule when opening Admin uncached"
+
+        # 2. HIGH-1: Open Share Stability Src, pick Gamma Target Room, wait > 5.5s past poll, then click Share!
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Share Stability Src'))?.click()",
+        )
+        for _ in range(40):
+            if "SHAREABLE-GAMMA-PAYLOAD" in (_cdp_eval(ws_url, "document.querySelector('section.feed')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const art = Array.from(document.querySelectorAll('article.ai-turn')).find(a => a.innerText.includes('SHAREABLE-GAMMA-PAYLOAD'));
+              Array.from(art.querySelectorAll('button.ai-act-btn')).find(b => b.textContent.includes('Share'))?.click();
+            })()""",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              lbl.querySelector('input')?.click();
+            })()""",
+        )
+        # Wait 5.8s (> 5s app.ts spaces poll interval!) and assert Gamma Target Room is STILL checked!
+        time.sleep(5.8)
+        still_gamma = _cdp_eval(
+            ws_url,
+            """(() => {
+              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              return Boolean(lbl && lbl.querySelector('input')?.checked);
+            })()""",
+        )
+        assert still_gamma is True, "HIGH-1 regression: Share drawer target reset on 5s poll!"
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-share-drawer button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
+        )
+        for _ in range(30):
+            if "Shared to Gamma Target Room" in (_cdp_eval(ws_url, "document.querySelector('conclave-share-drawer')?.innerText || ''") or ""):
+                break
+            time.sleep(0.15)
+        gamma_msgs = core.get(f"{sess}/v1/spaces/{gamma_sp}/messages", params={"viewer": "ana"}).json()
+        assert any("SHAREABLE-GAMMA-PAYLOAD" in str(m.get("body", {}).get("text", "")) for m in gamma_msgs)
+
+        # Now open Share on the blocked deal-falcon message, open Compliance Release form, type draft, and survive > 5.5s poll!
+        _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer button[aria-label=\"Close\"]')?.click()")
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const art = Array.from(document.querySelectorAll('article.ai-turn')).find(a => a.innerText.includes('FALCON-BLOCKED-PAYLOAD'));
+              Array.from(art.querySelectorAll('button.ai-act-btn')).find(b => b.textContent.includes('Share'))?.click();
+            })()""",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).some(l => l.textContent.includes('Gamma Target Room'))"):
+                break
+            time.sleep(0.1)
+        # Explicitly select Gamma Target Room (ben lacks deal-falcon -> guaranteed 403 blocked share!)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const lbl = Array.from(document.querySelectorAll('conclave-share-drawer label.opt')).find(l => l.textContent.includes('Gamma Target Room'));
+              lbl.querySelector('input')?.click();
+            })()""",
+        )
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-share-drawer button.primary')).find(b => b.textContent.trim() === 'Share')?.click()",
+        )
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-share-drawer button')).some(b => b.textContent.includes('Request compliance release'))"):
+                break
+            time.sleep(0.15)
+        assert _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-share-drawer button')).some(b => b.textContent.includes('Request compliance release'))",
+        ), "Expected blocked share to show Request compliance release button"
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-share-drawer button')).find(b => b.textContent.includes('Request compliance release'))?.click()",
+        )
+        for _ in range(20):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('conclave-share-drawer textarea.field-area'))"):
+                break
+            time.sleep(0.1)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const ta = document.querySelector('conclave-share-drawer textarea.field-area');
+              ta.value = 'REDACTED-RELEASE-DRAFT-SURVIVES-POLL';
+              ta.dispatchEvent(new Event('input', { bubbles: true }));
+            })()""",
+        )
+        assert (
+            _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer textarea.field-area')?.value || ''")
+            == "REDACTED-RELEASE-DRAFT-SURVIVES-POLL"
+        )
+        time.sleep(5.8)
+        kept_draft = _cdp_eval(ws_url, "document.querySelector('conclave-share-drawer textarea.field-area')?.value || ''")
+        assert kept_draft == "REDACTED-RELEASE-DRAFT-SURVIVES-POLL", f"HIGH-1 regression: release draft wiped by 5s poll: {kept_draft!r}"
+
+        # 3. MEDIUM-2: Switch to frank (dual platform_admin + division_admin), select Firmwide on Playbooks, and save!
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('.me button')).find(b => b.textContent.includes('Switch'))?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'frank')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'frank')?.click()")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
+        for _ in range(40):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin .tab-strip button')).some(b => b.textContent.includes('Playbooks'))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin .tab-strip button')).find(b => b.textContent.includes('Playbooks'))?.click()")
+        for _ in range(30):
+            if _cdp_eval(ws_url, "Array.from(document.querySelectorAll('conclave-admin-playbooks-tab select option')).some(o => o.textContent.trim() === 'Firmwide')"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(
+            ws_url,
+            """(() => {
+              const tab = document.querySelector('conclave-admin-playbooks-tab');
+              const slug = tab.querySelector('input[placeholder="morning-brief"]');
+              slug.value = 'firmwide-pass3';
+              slug.dispatchEvent(new Event('input', { bubbles: true }));
+              const name = tab.querySelector('input[placeholder="Morning Brief"]');
+              name.value = 'Firmwide Pass3 Brief';
+              name.dispatchEvent(new Event('input', { bubbles: true }));
+              const prompt = tab.querySelector('textarea.field-area');
+              prompt.value = 'Summarize firmwide risk for {input}.';
+              prompt.dispatchEvent(new Event('input', { bubbles: true }));
+              const divSel = Array.from(tab.querySelectorAll('select')).find(s => Array.from(s.options).some(o => o.textContent.trim() === 'Firmwide'));
+              divSel.value = '';
+              divSel.dispatchEvent(new Event('change', { bubbles: true }));
+            })()""",
+        )
+        time.sleep(0.2)
+        _cdp_eval(
+            ws_url,
+            "Array.from(document.querySelectorAll('conclave-admin-playbooks-tab button')).find(b => b.textContent.includes('Save playbook'))?.click()",
+        )
+        for _ in range(30):
+            txt = _cdp_eval(ws_url, "document.querySelector('conclave-admin')?.innerText || ''") or ""
+            if "Playbook saved" in txt:
+                break
+            time.sleep(0.15)
+        pbs = core.get(f"{sess}/v1/playbooks", params={"viewer": "frank"}).json()
+        fw = next((p for p in pbs if p["slug"] == "firmwide-pass3"), None)
+        assert fw is not None, "MEDIUM-2: Firmwide playbook was not saved"
+        assert fw["division_id"] is None, f"MEDIUM-2 regression: Firmwide playbook saved under division {fw['division_id']!r}!"
+    finally:
+        edge_srv.server.should_exit = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)

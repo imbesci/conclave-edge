@@ -165,6 +165,7 @@ export class AdminPlatformTabComponent {
   protected readonly platBusy = signal(false);
   protected readonly openrouterKeyInput = signal("");
   protected readonly secretBusy = signal(false);
+  private lastSyncedVersion = -1;
 
   protected readonly openrouterSecret = computed(() => this.providerSecrets()["openrouter"]);
 
@@ -197,7 +198,12 @@ export class AdminPlatformTabComponent {
   constructor() {
     effect(() => {
       const pc = this.platform();
-      if (!pc) return;
+      if (!pc) {
+        this.lastSyncedVersion = -1;
+        return;
+      }
+      if (pc.version === this.lastSyncedVersion) return;
+      this.lastSyncedVersion = pc.version;
       untracked(() => {
         this.modelProvider.set(pc.model_provider ?? "");
         this.leadModel.set(pc.lead_model);
@@ -235,7 +241,7 @@ export class AdminPlatformTabComponent {
   private looksLikeBedrockModel(id: string): boolean {
     const v = id.trim();
     if (!v) return false;
-    return /^(us|eu|ap|global|anthropic|amazon|meta|mistral|cohere)\.|^arn:aws:bedrock:/i.test(v);
+    return /^(us|eu|ap|global|anthropic|amazon|meta|mistral|cohere)\.|^arn:aws(?:-[a-z0-9-]+)?:bedrock:/i.test(v);
   }
 
   protected onProviderChange(next: string) {

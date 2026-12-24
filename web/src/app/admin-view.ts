@@ -91,7 +91,9 @@ import { IconComponent } from "./ui";
         <div class="alert-box" role="alert">{{ error() }}</div>
       }
 
-      @if (tab() === "approvals") {
+      <!-- LOW-A & LOW-B: Keep admin tabs mounted with [hidden] so in-flight mutations (like freeze/unfreeze)
+           never drop outputs (NG0953), and one-time HMAC bridge secrets & draft forms survive tab round trips. -->
+      <div class="admin-tab-pane" [hidden]="tab() !== 'approvals'">
         <conclave-admin-approvals-tab
           [policies]="policies()"
           [myDivisions]="myDivisions()"
@@ -101,7 +103,8 @@ import { IconComponent } from "./ui";
           (reload)="loadAll()"
           (notice)="notice.set($event)"
           (error)="error.set($event)" />
-      } @else if (tab() === "playbooks") {
+      </div>
+      <div class="admin-tab-pane" [hidden]="tab() !== 'playbooks'">
         <conclave-admin-playbooks-tab
           [playbooks]="playbooks()"
           [schedules]="schedules()"
@@ -115,34 +118,41 @@ import { IconComponent } from "./ui";
           (error)="error.set($event)"
           (openSpace)="openSpace.emit($event)"
           (compareRuns)="comparingRun.set($event)" />
-      } @else if (tab() === "bridges") {
+      </div>
+      <div class="admin-tab-pane" [hidden]="tab() !== 'bridges'">
         <conclave-admin-bridges-tab
           [bindings]="bindings()"
           [bridgeableSpaces]="bridgeableSpaces()"
           (reload)="loadAll()"
           (notice)="notice.set($event)"
           (error)="error.set($event)" />
-      } @else if (tab() === "divisions") {
-        <conclave-admin-divisions-tab
-          [divisions]="divisions()"
-          [myDivisions]="myDivisions()"
-          [divisionSpaces]="divisionSpaces()"
-          [isPlatform]="isPlatform()"
-          [isCompliance]="isCompliance()"
-          (reload)="loadAll()"
-          (spacesChanged)="spacesChanged.emit()"
-          (notice)="notice.set($event)"
-          (error)="error.set($event)" />
-      } @else if (tab() === "platform") {
-        <conclave-admin-platform-tab
-          [platform]="platform()"
-          [connectors]="connectors()"
-          [providerSecrets]="providerSecrets()"
-          [isPlatform]="isPlatform()"
-          (reload)="loadAll()"
-          (secretUpdated)="onSecretUpdated($event)"
-          (notice)="notice.set($event)"
-          (error)="error.set($event)" />
+      </div>
+      @if (divisions().length) {
+        <div class="admin-tab-pane" [hidden]="tab() !== 'divisions'">
+          <conclave-admin-divisions-tab
+            [divisions]="divisions()"
+            [myDivisions]="myDivisions()"
+            [divisionSpaces]="divisionSpaces()"
+            [isPlatform]="isPlatform()"
+            [isCompliance]="isCompliance()"
+            (reload)="loadAll()"
+            (spacesChanged)="spacesChanged.emit()"
+            (notice)="notice.set($event)"
+            (error)="error.set($event)" />
+        </div>
+      }
+      @if (isPlatform() || isCompliance()) {
+        <div class="admin-tab-pane" [hidden]="tab() !== 'platform'">
+          <conclave-admin-platform-tab
+            [platform]="platform()"
+            [connectors]="connectors()"
+            [providerSecrets]="providerSecrets()"
+            [isPlatform]="isPlatform()"
+            (reload)="loadAll()"
+            (secretUpdated)="onSecretUpdated($event)"
+            (notice)="notice.set($event)"
+            (error)="error.set($event)" />
+        </div>
       }
     </div>
     @if (comparingRun(); as req) {

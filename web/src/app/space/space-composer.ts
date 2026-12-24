@@ -323,6 +323,13 @@ export class SpaceComposerComponent {
         this.localError.set(undefined);
       });
     });
+    // LOW-D: Clear older composer error whenever parent emits a fresher error (e.g. failed pin or Leave).
+    effect(() => {
+      const ext = this.externalError();
+      if (ext) {
+        untracked(() => this.localError.set(undefined));
+      }
+    });
   }
 
   /** Called by parent SpaceView when user clicks "Open in Analyst sandbox" on an artifact. */
