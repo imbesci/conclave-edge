@@ -424,6 +424,29 @@ def _open_ooxml_zip(source: Path | io.BytesIO | bytes | bytearray, label: str) -
     return zf
 
 
+def _format_page_ranges(pages: list[int], max_ranges: int = 12) -> str:
+    """Format 1-based page numbers compactly, e.g. ``page 2`` or ``pages 2-4, 7``."""
+    if not pages:
+        return ""
+    spans: list[tuple[int, int]] = []
+    start = prev = pages[0]
+    for p in pages[1:]:
+        if p == prev + 1:
+            prev = p
+        else:
+            spans.append((start, prev))
+            start = prev = p
+    spans.append((start, prev))
+    shown = spans[:max_ranges]
+    parts = [f"{a}-{b}" if b > a else str(a) for a, b in shown]
+    label = "page" if len(pages) == 1 else "pages"
+    text = f"{label} {', '.join(parts)}"
+    if len(spans) > max_ranges:
+        shown_count = sum(b - a + 1 for a, b in shown)
+        text += f" (and {len(pages) - shown_count:,} more)"
+    return text
+
+
 def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     if isinstance(source, Path):
         with open(source, "rb") as fh:
@@ -450,6 +473,7 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
 
     extracted_pages = 0
     empty_pages = 0
+    unreadable_pages: list[int] = []
     last_page_read = 0
     notices: list[str] = []
     page_limit = min(total_pages, MAX_PDF_PAGES)
@@ -457,8 +481,12 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     for idx in range(1, page_limit + 1):
         try:
             txt = (reader.pages[idx - 1].extract_text() or "").strip()
-        except Exception as exc:
-            raise ValueError(f"could not extract text from PDF page {idx}: {exc}") from exc
+        except Exception:  # noqa: BLE001
+            unreadable_pages.append(idx)
+            last_page_read = idx
+            if idx % 25 == 0:
+                sink.heartbeat(idx)
+            continue
         last_page_read = idx
         if txt:
             extracted_pages += 1
@@ -473,9 +501,11 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
             notices.append(f"Only the first {idx:,} of {total_pages:,} pages fit in the text limit.")
             break
 
+    if unreadable_pages:
+        notices.append(f"Could not read text from {_format_page_ranges(unreadable_pages)}.")
     if not sink.capped and total_pages > MAX_PDF_PAGES:
         notices.append(f"Pages {MAX_PDF_PAGES + 1:,} to {total_pages:,} were not read.")
-    if extracted_pages == 0:
+    if extracted_pages == 0 and not unreadable_pages:
         notices.append(
             f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text. It looks like a scan."
         )
@@ -488,6 +518,9 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
         "pages_read": last_page_read,
         "truncated": truncated,
     }
+    if unreadable_pages:
+        meta["unreadable_pages"] = unreadable_pages[:200]
+        meta["unreadable_page_count"] = len(unreadable_pages)
     if extracted_pages == 0:
         meta["no_text"] = True
     if notice:

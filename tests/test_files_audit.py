@@ -200,3 +200,86 @@ def test_a37_xlsx_1904_date_system():
     data = _raw_xlsx(rows, styles_xml=styles, workbook_pr='<workbookPr date1904="1"/>')
     parsed = parse_upload("mac1904.xlsx", data)
     assert _all_text(parsed) == "1904-01-01 | 2029-01-01 | 2029-01-01T14:30:00"
+
+
+# ---------------------------------------------------------------------------
+# A35: Unreadable PDF page should not fail the whole file
+# ---------------------------------------------------------------------------
+
+
+def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
+    """Build a valid multi-page PDF where ``None`` pages raise PdfStreamError during text extraction."""
+    objs: list[bytes] = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"",
+        b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    ]
+    kids = []
+    oid = 4
+    for content in pages:
+        p_id, c_id = oid, oid + 1
+        oid += 2
+        kids.append(f"{p_id} 0 R")
+        objs.append(
+            f"{p_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {c_id} 0 R >> endobj\n".encode()
+        )
+        if content is None:
+            bad_stream = b"ZZZZZZ>"
+            objs.append(
+                f"{c_id} 0 obj << /Filter /ASCIIHexDecode /Length {len(bad_stream)} >> stream\n".encode()
+                + bad_stream
+                + b"\nendstream endobj\n"
+            )
+        else:
+            esc = content.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            stream = f"BT /F1 11 Tf 72 720 Td ({esc}) Tj ET".encode("latin-1") if esc else b""
+            objs.append(
+                f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode()
+                + stream
+                + b"\nendstream endobj\n"
+            )
+    objs[1] = f"2 0 obj << /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >> endobj\n".encode()
+    buf = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for o in objs:
+        offs.append(len(buf))
+        buf.extend(o)
+    xref = len(buf)
+    buf.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
+    for off in offs[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode())
+    buf.extend(f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(buf)
+
+
+def test_a35_pdf_unreadable_page_does_not_fail_whole_file():
+    pdf = _make_pdf_with_bad_pages(["Credit Agreement Page One", None, "Covenant Schedule Page Three"])
+    parsed = parse_upload("agreement.pdf", pdf)
+    assert parsed.page_count == 3
+    text = _all_text(parsed)
+    assert "Credit Agreement Page One" in text
+    assert "Covenant Schedule Page Three" in text
+    assert "page 2" in parsed.notice.lower()
+    assert parsed.meta["extracted_pages"] == 2
+    assert parsed.meta["unreadable_pages"] == [2]
+
+
+def test_a35_pdf_multiple_unreadable_pages_listed_compactly():
+    pdf = _make_pdf_with_bad_pages(["P1", None, None, None, "P5", "P6", None, "P8"])
+    parsed = parse_upload("mixed.pdf", pdf)
+    assert parsed.page_count == 8
+    assert parsed.meta["extracted_pages"] == 4
+    assert parsed.meta["unreadable_pages"] == [2, 3, 4, 7]
+    assert "2-4" in parsed.notice and "7" in parsed.notice
+
+
+def test_a35_pdf_all_pages_unreadable_keeps_file_and_reports_pages():
+    pdf = _make_pdf_with_bad_pages([None, None])
+    parsed = parse_upload("broken_pages.pdf", pdf)
+    assert parsed.page_count == 2
+    assert parsed.meta["extracted_pages"] == 0
+    assert parsed.meta["no_text"] is True
+    assert "1-2" in parsed.notice
+    assert "scan" not in parsed.notice.lower()
+
