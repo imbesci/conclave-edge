@@ -2341,6 +2341,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             liveMessageTick={liveMessageTick}
             people={space?.people ?? []}
             files={files}
+            approvals={approvals}
+            taskStatuses={taskStatusMap}
+            modelsCatalog={modelsCatalog}
+            pinnedByMessageId={pinnedByMessageId}
             typingInThread={threadTyping}
             modelPref={modelPref}
             streams={threadStreams}
@@ -2355,6 +2359,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onInspectCitation={openCitation}
             onOpenTask={onOpenTask}
             onCancelTask={(tid) => void handleCancelTask(tid)}
+            onPin={stablePin}
+            onUnpin={stableUnpin}
+            onShare={stableShare}
+            onLineage={stableLineage}
+            onApprovalDecided={stableApprovalDecided}
           />
         ) : space && (asideOpen || mobileAsideOpen) ? (
           <SpaceAside

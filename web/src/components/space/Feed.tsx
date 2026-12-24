@@ -395,12 +395,14 @@ export function TaskCard({
   taskId,
   message,
   knownStatus,
+  inThread = false,
   onOpenTask,
   onCancel,
 }: {
   taskId: string;
   message: Message;
   knownStatus?: string;
+  inThread?: boolean;
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
@@ -432,7 +434,7 @@ export function TaskCard({
       }
     };
 
-    if (isKnownFinished) {
+    if (isKnownFinished && !inThread) {
       poll = window.setTimeout(() => void load(), 180);
     } else {
       void load();
@@ -442,15 +444,16 @@ export function TaskCard({
       alive = false;
       window.clearTimeout(poll);
     };
-  }, [taskId, isKnownFinished]);
+  }, [taskId, isKnownFinished, inThread]);
 
   const status = run?.status ?? knownStatus ?? "running";
   const steps: TaskStep[] = run?.workflow?.steps ?? [];
+  const hasPythonSteps = steps.some((s) => s.tool.startsWith("sandbox."));
   const isActive = !["done", "completed", "failed", "cancelled", "canceled"].includes(status);
   const label = String(message.body?.prompt || message.body?.text || `Agent task`);
 
   return (
-    <div className="task-card">
+    <div className={cn("task-card", inThread && "in-thread")}>
       <div className="task-card-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
           <span
@@ -504,6 +507,12 @@ export function TaskCard({
         </div>
       </div>
 
+      {hasPythonSteps && (
+        <div className="task-card-foot">
+          <ResetPythonButton spaceId={spaceId} threadRootId={message.thread_root_id} compact />
+        </div>
+      )}
+
       {expanded && steps.length > 0 && (
         <div className="step-stack" style={{ marginTop: 8 }}>
           <div className="step-stack-list">
@@ -522,9 +531,6 @@ export function TaskCard({
                 }}
               />
             ))}
-            {steps.some((s) => s.tool.startsWith("sandbox.")) && (
-              <ResetPythonButton spaceId={spaceId} threadRootId={message.thread_root_id} compact />
-            )}
           </div>
         </div>
       )}
@@ -825,6 +831,7 @@ export function AgentCard({
   pinnedMemory,
   focused,
   threadUnread,
+  inThread = false,
   onInspectCitation,
   onOpenArtifact,
   onOpenThread,
@@ -842,14 +849,15 @@ export function AgentCard({
   pinnedMemory?: RoomMemory;
   focused?: boolean;
   threadUnread?: boolean;
-  onInspectCitation: (target: CitationTarget) => void;
-  onOpenArtifact: (artifactId: string) => void;
-  onOpenThread: (message: Message) => void;
-  onPin: (message: Message) => void;
+  inThread?: boolean;
+  onInspectCitation?: (target: CitationTarget) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+  onOpenThread?: (message: Message) => void;
+  onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void;
-  onShare: (message: Message) => void;
+  onShare?: (message: Message) => void;
   onDiverge?: (message: Message) => void;
-  onLineage: (message: Message) => void;
+  onLineage?: (message: Message) => void;
   onRerun?: (message: Message) => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -972,8 +980,8 @@ export function AgentCard({
   return (
     <MessageVerificationScope message={message}>
     <article
-      id={`msg-${message.message_id}`}
-      className={cn("ai-turn", focused && "msg-focus-ring")}
+      id={inThread ? undefined : `msg-${message.message_id}`}
+      className={cn("ai-turn", inThread && "in-thread", focused && "msg-focus-ring")}
     >
       <div className="ai-turn-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1021,7 +1029,7 @@ export function AgentCard({
               key={img.artifact_id}
               artifactId={img.artifact_id}
               name={img.title || img.name}
-              onOpen={onOpenArtifact}
+              onOpen={onOpenArtifact ?? (() => undefined)}
             />
           ))}
         </div>
@@ -1045,7 +1053,7 @@ export function AgentCard({
                 type="button"
                 className="artifact-chip-main"
                 title={a.title || a.name}
-                onClick={() => onOpenArtifact(a.artifact_id)}
+                onClick={() => onOpenArtifact?.(a.artifact_id)}
               >
                 <FileText size={13} className="text-blue-500 shrink-0" />
                 <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>
@@ -1071,7 +1079,7 @@ export function AgentCard({
       )}
 
       {/* Click-to-verify grouped citations */}
-      {groupedCitations.length > 0 && (
+      {groupedCitations.length > 0 && onInspectCitation && (
         <div className="cite-strip answer-chips">
           <span className="lbl" style={{ marginRight: 4 }}>
             Sources:
@@ -1103,12 +1111,14 @@ export function AgentCard({
 
       <MessageStatusSlots message={message} />
 
-      <ThreadSummaryBar
-        message={message}
-        people={people}
-        unread={threadUnread}
-        onOpen={onOpenThread}
-      />
+      {!inThread && onOpenThread && (
+        <ThreadSummaryBar
+          message={message}
+          people={people}
+          unread={threadUnread}
+          onOpen={onOpenThread}
+        />
+      )}
 
       {/* Action bar */}
       <div className="ai-actions">
@@ -1116,23 +1126,27 @@ export function AgentCard({
           {copied ? <Check size={12} /> : <Copy size={12} />}
           {copied ? "Copied" : "Copy"}
         </button>
-        <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
-          <MessageSquare size={12} />
-          Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-        </button>
-        <button
-          type="button"
-          className={cn("ai-act-btn", pinnedMemory && "is-active")}
-          title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
-          onClick={() => {
-            if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
-            else onPin(message);
-          }}
-        >
-          <Pin size={12} />
-          {pinnedMemory ? "Pinned" : "Pin"}
-        </button>
-        {onDiverge && (
+        {!inThread && onOpenThread && (
+          <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
+            <MessageSquare size={12} />
+            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+          </button>
+        )}
+        {onPin && (
+          <button
+            type="button"
+            className={cn("ai-act-btn", pinnedMemory && "is-active")}
+            title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
+            onClick={() => {
+              if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
+              else onPin(message);
+            }}
+          >
+            <Pin size={12} />
+            {pinnedMemory ? "Pinned" : "Pin"}
+          </button>
+        )}
+        {!inThread && onDiverge && (
           <button
             type="button"
             className="ai-act-btn"
@@ -1143,15 +1157,19 @@ export function AgentCard({
             Diverge from here
           </button>
         )}
-        <button type="button" className="ai-act-btn" onClick={() => onShare(message)}>
-          <Share2 size={12} />
-          Share
-        </button>
-        <button type="button" className="ai-act-btn" onClick={() => onLineage(message)}>
-          <GitFork size={12} />
-          Lineage
-        </button>
-        {onRerun && (message.task_id || message.body?.origin_prompt) && (
+        {onShare && (
+          <button type="button" className="ai-act-btn" onClick={() => onShare(message)}>
+            <Share2 size={12} />
+            Share
+          </button>
+        )}
+        {onLineage && (
+          <button type="button" className="ai-act-btn" onClick={() => onLineage(message)}>
+            <GitFork size={12} />
+            Lineage
+          </button>
+        )}
+        {!inThread && onRerun && (message.task_id || message.body?.origin_prompt) && (
           <button type="button" className="ai-act-btn" onClick={() => onRerun(message)}>
             <RotateCcw size={12} />
             {message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
@@ -1170,12 +1188,13 @@ export function MessageRow({
   me,
   people,
   files,
-  approvals,
-  taskStatuses,
+  approvals = [],
+  taskStatuses = {},
   modelsCatalog,
   pinnedMemory,
   focused,
   threadUnread,
+  inThread = false,
   onInspectCitation,
   onOpenArtifact,
   onOpenThread,
@@ -1193,23 +1212,24 @@ export function MessageRow({
   me: string;
   people: Person[];
   files: Artifact[];
-  approvals: Approval[];
-  taskStatuses: Record<string, string>;
+  approvals?: Approval[];
+  taskStatuses?: Record<string, string>;
   modelsCatalog?: ModelsCatalog;
   pinnedMemory?: RoomMemory;
   focused?: boolean;
   threadUnread?: boolean;
-  onInspectCitation: (target: CitationTarget) => void;
-  onOpenArtifact: (artifactId: string) => void;
-  onOpenThread: (message: Message) => void;
-  onOpenTask: (taskId: string) => void;
-  onCancelTask: (taskId: string) => void;
-  onPin: (message: Message) => void;
+  inThread?: boolean;
+  onInspectCitation?: (target: CitationTarget) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+  onOpenThread?: (message: Message) => void;
+  onOpenTask?: (taskId: string) => void;
+  onCancelTask?: (taskId: string) => void;
+  onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void;
-  onShare: (message: Message) => void;
+  onShare?: (message: Message) => void;
   onDiverge?: (message: Message) => void;
-  onLineage: (message: Message) => void;
-  onApprovalDecided: (updated: Approval) => void;
+  onLineage?: (message: Message) => void;
+  onApprovalDecided?: (updated: Approval) => void;
   onRerun?: (message: Message) => void;
 }) {
   if (message.kind === "event") {
@@ -1218,7 +1238,7 @@ export function MessageRow({
     return (
       <div className="msg-event">
         <span>{text}</span>
-        {artifactId && (
+        {artifactId && onOpenArtifact && (
           <button
             type="button"
             className="link-btn"
@@ -1245,27 +1265,34 @@ export function MessageRow({
       .filter(Boolean)
       .join(" · ");
     return (
-      <div id={`msg-${message.message_id}`} className={cn(focused && "msg-focus-ring")}>
+      <div id={inThread ? undefined : `msg-${message.message_id}`} className={cn(focused && "msg-focus-ring")}>
         <TaskCard
           taskId={message.task_id}
           message={message}
           knownStatus={taskStatuses[message.task_id]}
+          inThread={inThread}
           onOpenTask={onOpenTask}
           onCancel={onCancelTask}
         />
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-          {meta && <div className="turn-model-meta">{meta}</div>}
-          <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
-            <MessageSquare size={11} />
-            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-          </button>
-        </div>
-        <ThreadSummaryBar
-          message={message}
-          people={people}
-          unread={threadUnread}
-          onOpen={onOpenThread}
-        />
+        {(meta || (!inThread && onOpenThread)) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+            {meta && <div className="turn-model-meta">{meta}</div>}
+            {!inThread && onOpenThread && (
+              <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
+                <MessageSquare size={11} />
+                Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+              </button>
+            )}
+          </div>
+        )}
+        {!inThread && onOpenThread && (
+          <ThreadSummaryBar
+            message={message}
+            people={people}
+            unread={threadUnread}
+            onOpen={onOpenThread}
+          />
+        )}
       </div>
     );
   }
@@ -1289,6 +1316,7 @@ export function MessageRow({
     return (
       <ApprovalCard
         approval={effectiveApproval}
+        compact={inThread}
         onDecided={onApprovalDecided}
       />
     );
@@ -1304,6 +1332,7 @@ export function MessageRow({
         pinnedMemory={pinnedMemory}
         focused={focused}
         threadUnread={threadUnread}
+        inThread={inThread}
         onInspectCitation={onInspectCitation}
         onOpenArtifact={onOpenArtifact}
         onOpenThread={onOpenThread}
@@ -1327,9 +1356,13 @@ export function MessageRow({
     ? (message.body.attachments as { artifact_id?: string; name?: string; title?: string }[])
     : [];
   const hasError = Boolean(message.body?.error);
+  const showChatActions = Boolean((!inThread && onOpenThread) || onPin || (!inThread && onDiverge));
 
   return (
-    <div id={`msg-${message.message_id}`} className={cn("msg-chat", isMe && "is-me", focused && "msg-focus-ring")}>
+    <div
+      id={inThread ? undefined : `msg-${message.message_id}`}
+      className={cn("msg-chat", isMe && "is-me", inThread && "in-thread", focused && "msg-focus-ring")}
+    >
       <Avatar pid={message.author} name={displayName} />
       <div className="msg-chat-body">
         <div className="msg-chat-meta">
@@ -1343,7 +1376,7 @@ export function MessageRow({
           </div>
         )}
         {text && <div className="msg-chat-text">{text}</div>}
-        {attachedArtifactId && (
+        {attachedArtifactId && onOpenArtifact && (
           <button
             type="button"
             className="chip"
@@ -1376,7 +1409,7 @@ export function MessageRow({
                   className="chip"
                   style={{ alignSelf: "flex-start" }}
                   title={att.title || att.name || "Open attachment"}
-                  onClick={() => onOpenArtifact(att.artifact_id!)}
+                  onClick={() => onOpenArtifact?.(att.artifact_id!)}
                 >
                   <FileText size={12} />
                   <span>{att.title || att.name || "Open attachment"}</span>
@@ -1385,45 +1418,53 @@ export function MessageRow({
             })}
           </div>
         )}
-        <ThreadSummaryBar
-          message={message}
-          people={people}
-          unread={threadUnread}
-          onOpen={onOpenThread}
-        />
-        <div className="msg-chat-actions">
-          <button
-            type="button"
-            className="ai-act-btn"
-            onClick={() => onOpenThread(message)}
-          >
-            <MessageSquare size={11} />
-            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-          </button>
-          <button
-            type="button"
-            className={cn("ai-act-btn", pinnedMemory && "is-active")}
-            title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
-            onClick={() => {
-              if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
-              else onPin(message);
-            }}
-          >
-            <Pin size={11} />
-            {pinnedMemory ? "Pinned" : "Pin"}
-          </button>
-          {onDiverge && (
-            <button
-              type="button"
-              className="ai-act-btn"
-              title="Fork this session up to this message into a new personal session"
-              onClick={() => onDiverge(message)}
-            >
-              <GitBranch size={11} />
-              Diverge from here
-            </button>
-          )}
-        </div>
+        {!inThread && onOpenThread && (
+          <ThreadSummaryBar
+            message={message}
+            people={people}
+            unread={threadUnread}
+            onOpen={onOpenThread}
+          />
+        )}
+        {showChatActions && (
+          <div className="msg-chat-actions">
+            {!inThread && onOpenThread && (
+              <button
+                type="button"
+                className="ai-act-btn"
+                onClick={() => onOpenThread(message)}
+              >
+                <MessageSquare size={11} />
+                Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+              </button>
+            )}
+            {onPin && (
+              <button
+                type="button"
+                className={cn("ai-act-btn", pinnedMemory && "is-active")}
+                title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
+                onClick={() => {
+                  if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
+                  else onPin(message);
+                }}
+              >
+                <Pin size={11} />
+                {pinnedMemory ? "Pinned" : "Pin"}
+              </button>
+            )}
+            {!inThread && onDiverge && (
+              <button
+                type="button"
+                className="ai-act-btn"
+                title="Fork this session up to this message into a new personal session"
+                onClick={() => onDiverge(message)}
+              >
+                <GitBranch size={11} />
+                Diverge from here
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
