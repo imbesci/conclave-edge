@@ -1,0 +1,604 @@
+/* Verification, Excel formula checks, desk approvals, bad citations, and model quality */
+
+/* ---- In-text marked unsupported claims ---- */
+mark.verif-claim-mark {
+  background: var(--warn-bg);
+  color: inherit;
+  border-bottom: 2px dotted var(--warn-ink);
+  border-radius: 3px;
+  padding: 0 2px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+mark.verif-claim-mark[data-verdict="unsupported"] {
+  background: var(--alert-bg);
+  border-bottom-color: var(--alert-ink);
+}
+
+mark.verif-claim-mark:hover,
+mark.verif-claim-mark:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 1px;
+}
+
+/* ---- Quiet verification strip under an agent answer ---- */
+.verif-wrap {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.verif-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 12px;
+  color: var(--muted-text);
+}
+
+.verif-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  max-width: 100%;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.verif-trigger:hover,
+.verif-trigger:focus-visible {
+  border-color: var(--brand-accent);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.verif-trigger.is-ok {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+
+.verif-trigger.is-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.verif-trigger.is-err {
+  border-color: var(--alert-line);
+  background: var(--alert-bg);
+  color: var(--alert-ink);
+}
+
+.verif-quiet-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.verif-quiet-btn:hover,
+.verif-quiet-btn:focus-visible {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.verif-quiet-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.verif-signoff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  max-width: 100%;
+}
+
+/* ---- Expandable claim list panel ---- */
+.verif-panel {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.verif-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.verif-claim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.verif-claim-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.verif-claim-row.is-flagged {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.verif-claim-row.is-unsupported {
+  border-color: var(--alert-line);
+  background: var(--alert-bg);
+}
+
+.verif-claim-row.is-focused {
+  box-shadow: 0 0 0 2px var(--brand-accent);
+}
+
+.verif-claim-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.verif-claim-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.verif-claim-context {
+  font-size: 11px;
+  color: var(--muted-text);
+  font-weight: 500;
+}
+
+.verif-claim-note {
+  font-size: 12px;
+  color: var(--soft);
+  line-height: 1.45;
+}
+
+.verif-evidence-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.verif-calc-box {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.verif-calc-expr {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.verif-calc-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+
+.verif-calc-inp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--soft);
+}
+
+/* ---- Inline signoff / report / accept forms ---- */
+.verif-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.verif-inline-input {
+  width: 100%;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--text);
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.verif-inline-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---- Composer per-run toggle ---- */
+.verif-run-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.verif-run-toggle:hover,
+.verif-run-toggle:focus-visible {
+  border-color: var(--brand-accent);
+  color: var(--text);
+}
+
+.verif-run-toggle.is-on {
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+
+.verif-run-toggle.is-auto {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+  cursor: default;
+}
+
+/* ---- Room setting segmented control in SpaceAside ---- */
+.verif-setting-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.verif-setting-opt {
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--soft);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+  line-height: 1.25;
+}
+
+.verif-setting-opt:hover:not(:disabled) {
+  border-color: var(--brand-accent);
+  color: var(--text);
+}
+
+.verif-setting-opt.is-active {
+  border-color: var(--brand-accent);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.verif-setting-opt:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ---- Send-gate check box on approvals & releases ---- */
+.verif-gate-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.verif-gate-box.is-passed {
+  border-color: var(--ok-line);
+  background: var(--ok-bg);
+}
+
+.verif-gate-box.is-needs-look {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.verif-gate-box.is-failed {
+  border-color: var(--alert-line);
+  background: var(--alert-bg);
+}
+
+.verif-gate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.verif-gate-claim {
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---- Excel workbook formula check panel ---- */
+.verif-wb-panel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.verif-wb-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.verif-wb-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.verif-wb-finding {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.verif-wb-finding.sev-high {
+  border-left: 3px solid var(--alert-ink);
+}
+
+.verif-wb-finding.sev-medium {
+  border-left: 3px solid var(--warn-ink);
+}
+
+.verif-wb-finding.sev-low {
+  border-left: 3px solid var(--muted-text);
+}
+
+.verif-cell-tag {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ---- Artifact desk-approval popover ---- */
+.verif-desk-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.verif-desk-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  width: min(320px, 90vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---- Model quality admin tab ---- */
+.verif-mq-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.verif-mq-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.verif-mq-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.verif-mq-kpi {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.verif-mq-kpi-val {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.verif-mq-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  overflow-x: auto;
+}
+
+.verif-mq-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.verif-mq-table th,
+.verif-mq-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.verif-mq-table th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-text);
+  background: var(--panel);
+  white-space: nowrap;
+}
+
+.verif-mq-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.verif-mq-table th.num,
+.verif-mq-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.verif-mq-bar-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.verif-mq-bar {
+  width: 56px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.verif-mq-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ok);
+}
+
+.verif-mq-bar-fill.is-mid {
+  background: var(--warn-ink);
+}
+
+.verif-mq-bar-fill.is-low {
+  background: var(--alert-ink);
+}
+
+.verif-mq-cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .verif-mq-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .verif-mq-table-wrap {
+    display: none;
+  }
+
+  .verif-mq-cards {
+    display: flex;
+  }
+
+  .verif-desk-pop {
+    right: auto;
+    left: 0;
+  }
+}

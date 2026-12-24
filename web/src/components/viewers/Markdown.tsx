@@ -6,6 +6,7 @@ import { parseChartSpec } from "@/lib/chart-spec";
 import { cn } from "@/lib/utils";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { MarkClaims } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
@@ -72,11 +73,12 @@ export function Markdown({ content, streaming = false }: { content: string; stre
           h2: ({ children }) => <h3 className="md-h2">{children}</h3>,
           h3: ({ children }) => <h4 className="md-h3">{children}</h4>,
           h4: ({ children }) => <h4 className="md-h3">{children}</h4>,
-          p: ({ children }) => <p className="md-p">{children}</p>,
-          blockquote: ({ children }) => <blockquote className="md-quote">{children}</blockquote>,
+          p: ({ children }) => <p className="md-p"><MarkClaims>{children}</MarkClaims></p>,
+          blockquote: ({ children }) => <blockquote className="md-quote"><MarkClaims>{children}</MarkClaims></blockquote>,
           hr: () => <hr className="md-hr" />,
           ul: ({ children }) => <ul className="md-list">{children}</ul>,
           ol: ({ children }) => <ol className="md-list">{children}</ol>,
+          li: ({ children }) => <li><MarkClaims>{children}</MarkClaims></li>,
           a: ({ href, children }) => {
             const safe = href && /^https?:\/\//i.test(href) ? href : undefined;
             if (!safe) return <span>{children}</span>;
@@ -92,11 +94,11 @@ export function Markdown({ content, streaming = false }: { content: string; stre
             </div>
           ),
           th: ({ children, style }) => (
-            <th className={style?.textAlign === "right" ? "num" : undefined}>{children}</th>
+            <th className={style?.textAlign === "right" ? "num" : undefined}><MarkClaims>{children}</MarkClaims></th>
           ),
           td: ({ children, style }) => (
             <td className={style?.textAlign === "right" || isNumericChild(children) ? "num" : undefined}>
-              {children}
+              <MarkClaims>{children}</MarkClaims>
             </td>
           ),
           pre: ({ children }) => <>{children}</>,

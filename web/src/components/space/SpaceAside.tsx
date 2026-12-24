@@ -33,6 +33,7 @@ import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@
 import { cn, formatApprovalAction, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
+import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
 
@@ -288,6 +289,9 @@ export function SpaceAside({
             </div>
           </section>
         )}
+
+        {/* Answer checking mode for this room */}
+        <RoomVerificationSetting spaceId={space.space_id} />
 
         {/* Pinned context notes */}
         <section className="aside-sec">

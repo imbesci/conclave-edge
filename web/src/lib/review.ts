@@ -460,6 +460,7 @@ export const reviewApi = {
       artifact_ids?: string[];
       model_id?: string | null;
       thinking_level?: ThinkingLevel | null;
+      check_answer?: boolean;
     },
   ) => req<SendResult>("POST", `/api/spaces/${enc(spaceId)}/send`, payload),
 

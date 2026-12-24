@@ -1240,6 +1240,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       role: AgentRole;
       files: File[];
       existingArtifactIds: string[];
+      checkAnswer?: boolean;
     }): Promise<boolean> => {
       setSending(true);
       try {
@@ -1265,6 +1266,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
             model_id: modelPref.modelId,
             thinking_level: modelPref.thinkingLevel,
+            check_answer: payload.checkAnswer,
           });
         }
         if (newerCursorRef.current !== null) {

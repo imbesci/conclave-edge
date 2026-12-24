@@ -24,6 +24,7 @@ class RunIn(BaseModel):
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
+    check_answer: bool = False
 
 
 class DecisionIn(BaseModel):
@@ -73,6 +74,7 @@ async def _launch_room_run(
     artifact_ids: list[str] | None = None,
     model_id: str | None = None,
     thinking_level: ThinkingLevel | None = None,
+    check_answer: bool = False,
     extra_msg_body: dict | None = None,
 ) -> dict:
     """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
@@ -126,6 +128,8 @@ async def _launch_room_run(
         run_payload["model_id"] = clean_model
     if thinking_level:
         run_payload["thinking_level"] = thinking_level
+    if check_answer:
+        run_payload["check_answer"] = True
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
     msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
     if clean_model:

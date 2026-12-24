@@ -35,9 +35,10 @@ import { AdminBridgesTab } from "./AdminBridgesTab";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
+import { ModelQualityTab } from "../verification/ModelQualityTab";
 import "./admin.css";
 
-type AdminTab = "approvals" | "playbooks" | "bridges" | "divisions" | "platform";
+type AdminTab = "approvals" | "playbooks" | "bridges" | "divisions" | "platform" | "quality";
 
 type AdminViewProps = {
   me: Person;
@@ -438,6 +439,17 @@ export function AdminView({
                 Platform &amp; Guardrails
               </button>
             )}
+            {isPlatform && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "quality"}
+                className={cn("admin-tab-btn", tab === "quality" && "is-active")}
+                onClick={() => setTab("quality")}
+              >
+                Model quality
+              </button>
+            )}
           </div>
         </div>
 
@@ -503,6 +515,8 @@ export function AdminView({
             />
           </div>
         )}
+
+        {isPlatform && tab === "quality" && <ModelQualityTab />}
       </div>
 
       {citation && (

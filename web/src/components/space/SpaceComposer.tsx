@@ -38,6 +38,7 @@ import {
 } from "@/lib/review";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
+import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 
 export type AgentRole = "lead" | "analyst" | "researcher" | "reviewer";
@@ -117,6 +118,7 @@ type SpaceComposerProps = {
     role: AgentRole;
     files: File[];
     existingArtifactIds: string[];
+    checkAnswer?: boolean;
   }) => Promise<boolean>;
   onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean>;
   onCancelActive?: () => void;
@@ -162,6 +164,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
     );
     const [role, setRole] = useState<AgentRole>("lead");
+    const [checkAnswer, setCheckAnswer] = useState(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
 
@@ -203,6 +206,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSkillNote("");
       setSuggest(null);
       setStagedArtifacts([]);
+      setCheckAnswer(false);
     }, [space?.space_id]);
 
     // Load remembered or default audience whenever room or member count resolves
@@ -524,12 +528,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         role: effectiveRole,
         files: stagedFiles,
         existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
+        checkAnswer: willAskAgent && checkAnswer,
       });
       if (ok) {
         setDraft("");
         setStagedFiles([]);
         setStagedArtifacts([]);
         setSuggest(null);
+        setCheckAnswer(false);
       }
     };
 
@@ -934,6 +940,18 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
             <div className="composer-right-tools">
               {willAskAgent && (
+                <div className="composer-verify-slot" data-slot="composer-verify">
+                  {!activeTaskId && (
+                    <CheckAnswerToggle
+                      spaceId={space?.space_id}
+                      checked={checkAnswer}
+                      onChange={setCheckAnswer}
+                      disabled={sending || uploading}
+                    />
+                  )}
+                </div>
+              )}
+              {willAskAgent && (
                 <ModelPickerPopover
                   me={me}
                   catalog={modelsCatalog}
@@ -941,9 +959,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   onChange={onModelPrefChange}
                 />
               )}
-
-              {/* Room left for the verification track's "Check this answer" control */}
-              <div className="composer-verify-slot" data-slot="composer-verify" />
 
               <div className="composer-submit-group">
                 {activeTaskId && !hasInput && onCancelActive ? (

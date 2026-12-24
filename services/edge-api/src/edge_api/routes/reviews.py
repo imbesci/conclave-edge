@@ -567,6 +567,7 @@ class SendIn(BaseModel):
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
+    check_answer: bool = False
 
 
 @router.post("/api/spaces/{space_id}/address")
@@ -610,6 +611,7 @@ async def send_message(
             artifact_ids=body.artifact_ids,
             model_id=body.model_id,
             thinking_level=body.thinking_level,
+            check_answer=body.check_answer,
         )
         return {
             "to": "agent",
