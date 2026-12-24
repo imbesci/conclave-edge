@@ -368,11 +368,33 @@ export function App() {
     [showArchived],
   );
 
+  const handleAuthExpired = useCallback(() => {
+    setReauthOverlay(true);
+  }, []);
+
+  const handleRoomsChanged = useCallback(() => {
+    void refreshSpaces(showArchived);
+  }, [refreshSpaces, showArchived]);
+
+  const handleSelectSpace = useCallback(
+    (sid: string) => navigate({ view: "space", spaceId: sid }),
+    [navigate],
+  );
+  const handleOpenTask = useCallback(
+    (tid: string) => navigate({ view: "task", taskId: tid }),
+    [navigate],
+  );
+  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
+  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
+  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "approvals" }), [navigate]);
+  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+
   const unread = useUnread({
     me,
     reauthOverlay,
-    onAuthExpired: () => setReauthOverlay(true),
-    onRoomsChanged: () => void refreshSpaces(showArchived),
+    onAuthExpired: handleAuthExpired,
+    onRoomsChanged: handleRoomsChanged,
     navigate,
   });
 
@@ -1244,8 +1266,8 @@ export function App() {
               onMarkRoomUnread={unread.markRoomUnread}
               onToggleRoomMute={unread.toggleRoomMute}
               onMarkThreadRead={unread.markThreadRead}
-              onRefreshSpaces={() => void refreshSpaces(showArchived)}
-              onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+              onRefreshSpaces={handleRoomsChanged}
+              onSelectSpace={handleSelectSpace}
               onArtifactRouteChange={(aid, page, highlight, opts) =>
                 navigate(
                   {
@@ -1264,7 +1286,7 @@ export function App() {
                   navigate({ view: "space", spaceId: route.spaceId }, true);
                 }
               }}
-              onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+              onOpenTask={handleOpenTask}
               onLeftSpace={() => {
                 const fallback = spaces.find(
                   (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
@@ -1272,7 +1294,7 @@ export function App() {
                 if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
                 else navigate({ view: "inbox" });
               }}
-              onAuthExpired={() => setReauthOverlay(true)}
+              onAuthExpired={handleAuthExpired}
               onSpaceMissing={() => {
                 const missingId = route.spaceId;
                 invalidateSpaceCache(missingId);
@@ -1307,8 +1329,8 @@ export function App() {
             {route.view === "inbox" && (
               <InboxView
                 focusApprovalId={route.approvalId}
-                onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
-                onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
+                onOpenSpace={handleSelectSpace}
+                onOpenTask={handleOpenTask}
                 onApprovalsChanged={handleInboxApprovalsChanged}
                 onNotificationsChanged={handleNotificationsChanged}
               />
@@ -1322,7 +1344,7 @@ export function App() {
                 initialSpaceId={route.initialSpaceId}
                 navigate={navigate}
                 onAskAgent={handleAskAgent}
-                onAuthExpired={() => setReauthOverlay(true)}
+                onAuthExpired={handleAuthExpired}
               />
             )}
             {route.view === "skills" && (
@@ -1420,17 +1442,17 @@ export function App() {
         currentSpace={activeSpace}
         hasAdminRole={hasAdminRole}
         pendingApprovals={pendingApprovals}
-        onNavigate={(next) => navigate(next)}
-        onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+        onNavigate={navigate}
+        onSelectSpace={handleSelectSpace}
         onNewPersonal={() => void handleNewPersonalSession()}
-        onNewRoom={() => navigate({ view: "new-room" })}
-        onOpenInbox={() => navigate({ view: "inbox" })}
-        onOpenSkills={() => navigate({ view: "skills" })}
-        onOpenCompliance={() => navigate({ view: "compliance" })}
-        onOpenAdmin={() => navigate({ view: "admin", tab: "approvals" })}
+        onNewRoom={handleOpenNewRoom}
+        onOpenInbox={handleOpenInbox}
+        onOpenSkills={handleOpenSkills}
+        onOpenCompliance={handleOpenCompliance}
+        onOpenAdmin={handleOpenAdmin}
         onOpenSearchPage={handleOpenSearchPage}
         onAskAgent={handleAskAgent}
-        onAuthExpired={() => setReauthOverlay(true)}
+        onAuthExpired={handleAuthExpired}
       />
 
       {/* In-place Re-Authentication Overlay (preserves workspace drafts & Office edits!) */}
