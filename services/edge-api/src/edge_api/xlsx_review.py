@@ -7,6 +7,8 @@ cleared, never left showing the old figure: Excel and the viewer work them out a
 
 from __future__ import annotations
 
+import copy
+import math
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -14,7 +16,21 @@ from datetime import date, datetime, timedelta
 
 from lxml import etree
 
-from .office_xml import GONE, OVERLAP, SAME, CannotEdit, Package, applied, clean_text, find_spans, refuse
+from .office_xml import (
+    BAD_ACTION,
+    BAD_EDIT,
+    GONE,
+    OVERLAP,
+    SAME,
+    VALID_ACTIONS,
+    CannotEdit,
+    Package,
+    applied,
+    clean_text,
+    edit_str,
+    find_spans,
+    refuse,
+)
 from .xlsx_formulas import cell_name, problem, shifted, split_cell, stale_cells
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -23,6 +39,7 @@ _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 WORKBOOK = "xl/workbook.xml"
 MAX_BLOCKS = 5_000
 NEAR_ROWS = 15
+_MAX_EXCEL_NUMBER = 1e308
 
 
 def _s(name: str) -> str:
@@ -85,7 +102,7 @@ class Workbook:
         targets = {}
         for rel in self.package.xml(rels) if rels in self.package.names else ():
             target = rel.get("Target", "")
-            if str(rel.get("Type", "")).endswith("/worksheet"):
+            if rel.get("TargetMode") != "External" and str(rel.get("Type", "")).endswith("/worksheet"):
                 targets[rel.get("Id")] = target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"xl/{target}")
         out = {}
         for el in self.root.iter(_s("sheet")):
@@ -206,14 +223,18 @@ def _string(si: etree._Element) -> str:
 def _plain(v: str) -> str:
     """A number the way a person would type it: files hold 0.18 as 0.17999999999999999."""
     try:
-        return format(float(v), ".15g")
+        num = float(v)
+        return format(num, ".15g") if math.isfinite(num) else v
     except ValueError:
         return v
 
 
 def _from_serial(v: str, epoch: date) -> str:
     try:
-        return (epoch + timedelta(days=int(float(v)))).isoformat()
+        num = float(v)
+        if not math.isfinite(num):
+            return ""
+        return (epoch + timedelta(days=int(num))).isoformat()
     except (ValueError, OverflowError):
         return ""
 
@@ -221,22 +242,30 @@ def _from_serial(v: str, epoch: date) -> str:
 def _to_serial(text: str, epoch: date) -> int | None:
     for pattern in ("%Y-%m-%d", "%d %b %Y", "%d %B %Y", "%b %d, %Y", "%B %d, %Y"):
         try:
-            return (datetime.strptime(text.strip(), pattern).date() - epoch).days
+            days = (datetime.strptime(text.strip(), pattern).date() - epoch).days
+            return days if days >= 0 else None
         except ValueError:
             continue
     return None
 
 
-def parse_number(text: str) -> float | None:
-    """A typed figure as a number: ``1,250``, ``$4.2``, ``(3.1)``, ``18%``, ``4.8x``."""
+def _parse_number_raw(text: str) -> tuple[bool, float | None]:
+    """``(looks like a number, finite value within Excel's range or None)``."""
     plain = re.sub(r"[,\s$\u20ac\u00a3]", "", text)
     negative = plain.startswith("(") and plain.endswith(")")
     plain = plain[1:-1] if negative else plain
     m = re.fullmatch(r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d{1,3})?)(%|x)?", plain)
     if not m:
-        return None
+        return False, None
     value = float(m[1]) / (100 if m[2] == "%" else 1)
-    return -value if negative else value
+    if not math.isfinite(value) or abs(value) >= _MAX_EXCEL_NUMBER:
+        return True, None
+    return True, (-value if negative else value)
+
+
+def parse_number(text: str) -> float | None:
+    """A typed figure as a number: ``1,250``, ``$4.2``, ``(3.1)``, ``18%``, ``4.8x``."""
+    return _parse_number_raw(text)[1]
 
 
 def list_blocks(data: bytes, near: list[tuple[str, str]] = ()) -> tuple[list[dict], bool]:
@@ -279,7 +308,7 @@ def _table_headings(book: Workbook, sheet: Sheet) -> list[tuple[int, int, int]]:
     rels = f"{folder}/_rels/{leaf}.rels"
     out = []
     for rel in book.package.xml(rels) if rels in book.package.names else ():
-        if not str(rel.get("Type", "")).endswith("/table"):
+        if rel.get("TargetMode") == "External" or not str(rel.get("Type", "")).endswith("/table"):
             continue
         target = rel.get("Target", "")
         part = target.lstrip("/") if target.startswith("/") else posixpath.normpath(f"{folder}/{target}")
@@ -293,6 +322,8 @@ def _table_headings(book: Workbook, sheet: Sheet) -> list[tuple[int, int, int]]:
 
 def _why_not(book: Workbook, sheet: Sheet, row: int, col: int, cell: Cell | None) -> str:
     """Why this cell can't be changed, or an empty string."""
+    if cell is None and sheet.root.find(_s("sheetData")) is None:
+        return "This sheet can't be changed here."
     guard = sheet.root.find(_s("sheetProtection"))
     if guard is not None and guard.get("sheet") in ("1", "true") and (cell is None or book.style(cell.node)[1]):
         return "This sheet is protected. Unprotect it in Excel first."
@@ -392,9 +423,9 @@ def _write(book: Workbook, node: etree._Element, new: str, was: Cell | None) -> 
         return Cell(row, col, node, "bool", new.upper())
     elif kind != "text":
         number = parse_number(new)
-    if number is not None:
+    if number is not None and math.isfinite(number) and abs(number) < _MAX_EXCEL_NUMBER:
         value = etree.Element(_s("v"))
-        value.text = repr(number) if number != int(number) else str(int(number))
+        value.text = str(int(number)) if abs(number) < 1e15 and float(number).is_integer() else repr(float(number))
         node.insert(0, value)
         return Cell(row, col, node, "date" if kind == "date" else "number", new if kind == "date" else _plain(value.text))
     node.set("t", "inlineStr")
@@ -410,6 +441,16 @@ def _names(book: Workbook) -> set[str]:
     return {n.get("name", "").upper() for n in book.root.iter(_s("definedName"))}
 
 
+def _restore_node(node: etree._Element, backup: etree._Element) -> None:
+    node.attrib.clear()
+    node.attrib.update(backup.attrib)
+    node.text, node.tail = backup.text, backup.tail
+    for child in list(node):
+        node.remove(child)
+    for child in backup:
+        node.append(child)
+
+
 def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw) -> tuple[bytes, list[dict]]:
     """Write ``edits`` into their cells. ``(new file, outcome per edit)``."""
     book = Workbook(data)
@@ -420,51 +461,78 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
     changed: set[tuple[str, int, int]] = set()
     formulas_changed = False
     for e in edits:
-        sheet_name, _, ref = str(e.get("ref") or "").rpartition("!")
-        sheet_name = sheet_name.strip("'").replace("''", "'") if sheet_name not in book.parts else sheet_name
-        at = split_cell(ref)
-        if at is None or not book.parts.get(sheet_name, ("", False))[1]:
-            outcomes.append(refuse(e, GONE))
+        if not isinstance(e, dict):
+            outcomes.append(refuse(e, BAD_EDIT))
             continue
-        sheet, place = book.sheet(sheet_name), f"{sheet_name}!{cell_name(*at)}"
-        cell = sheet.cells.get(at)
-        old, new = str(e.get("old") or ""), clean_text(str(e.get("new") or "")).strip()
-        if e.get("action") == "insert_after":
-            outcomes.append(refuse(e, "Rows and cells can't be added in between. Add them in Excel.", place))
-            continue
-        if (sheet_name, *at) in changed:
-            outcomes.append(refuse(e, OVERLAP, place))
-            continue
-        span = _matches(cell, clean_text(old))
-        if span is None:
-            outcomes.append(refuse(e, GONE, place))
-            continue
-        before = cell.text if cell else ""
-        entry = before[: span[0]] + new + before[span[1] :] if span != (0, len(before)) else new
-        reason = _why_not(book, sheet, *at, cell)
-        if not reason and entry == before:
-            reason = SAME
-        if not reason and len(entry) > 32_000:
-            reason = "The new text is longer than a cell can hold."
-        if not reason and entry.startswith("="):
-            reason = problem(entry, sheets, names)
-        if reason:
-            outcomes.append(refuse(e, reason, place))
-            continue
-        if cell is not None:
-            f = cell.node.find(_s("f"))
-            if f is not None and f.get("t") == "shared":
-                try:
+        place = ""
+        try:
+            sheet_name, _, ref = edit_str(e, "ref").rpartition("!")
+            sheet_name = sheet_name.strip("'").replace("''", "'") if sheet_name not in book.parts else sheet_name
+            at = split_cell(ref)
+            if at is None or not book.parts.get(sheet_name, ("", False))[1]:
+                outcomes.append(refuse(e, GONE))
+                continue
+            sheet, place = book.sheet(sheet_name), f"{sheet_name}!{cell_name(*at)}"
+            cell = sheet.cells.get(at)
+            old, new = edit_str(e, "old"), clean_text(edit_str(e, "new")).strip()
+            action = e.get("action")
+            if action == "insert_after":
+                outcomes.append(refuse(e, "Rows and cells can't be added in between. Add them in Excel.", place))
+                continue
+            if action is not None and action not in VALID_ACTIONS:
+                outcomes.append(refuse(e, BAD_ACTION, place))
+                continue
+            if (sheet_name, *at) in changed:
+                outcomes.append(refuse(e, OVERLAP, place))
+                continue
+            span = _matches(cell, clean_text(old))
+            if span is None:
+                outcomes.append(refuse(e, GONE, place))
+                continue
+            before = cell.text if cell else ""
+            entry = before[: span[0]] + new + before[span[1] :] if span != (0, len(before)) else new
+            reason = _why_not(book, sheet, *at, cell)
+            if not reason and entry == before:
+                reason = SAME
+            if not reason and len(entry) > 32_000:
+                reason = "The new text is longer than a cell can hold."
+            if not reason and entry.startswith("="):
+                reason = problem(entry, sheets, names)
+            if not reason and entry and not entry.startswith("=") and (cell is None or cell.kind != "text"):
+                looks_num, parsed = _parse_number_raw(entry)
+                if looks_num and parsed is None:
+                    reason = "This number is too large for an Excel cell."
+            if reason:
+                outcomes.append(refuse(e, reason, place))
+                continue
+            if cell is not None:
+                f = cell.node.find(_s("f"))
+                if f is not None and f.get("t") == "shared":
                     _unshare(sheet, f.get("si"))
-                except CannotEdit as exc:
-                    outcomes.append(refuse(e, str(exc), place))
-                    continue
-        formulas_changed |= bool(cell and cell.formula) or entry.startswith("=")
-        node = cell.node if cell else _place_cell(sheet, *at)
-        sheet.cells[at] = _write(book, node, entry, cell)
-        changed.add((sheet_name, *at))
-        book.package.touch(sheet.part)
-        outcomes.append(applied(e, place, _shown(cell), entry))
+            had_row = at[0] in sheet.rows
+            backup = copy.deepcopy(cell.node) if cell is not None else None
+            node = cell.node if cell is not None else _place_cell(sheet, *at)
+            try:
+                written = _write(book, node, entry, cell)
+            except Exception:
+                if backup is not None:
+                    _restore_node(node, backup)
+                else:
+                    parent = node.getparent()
+                    if parent is not None:
+                        parent.remove(node)
+                    if not had_row and at[0] in sheet.rows:
+                        line = sheet.rows.pop(at[0])
+                        if line.getparent() is not None:
+                            line.getparent().remove(line)
+                raise
+            sheet.cells[at] = written
+            formulas_changed |= bool(cell and cell.formula) or entry.startswith("=")
+            changed.add((sheet_name, *at))
+            book.package.touch(sheet.part)
+            outcomes.append(applied(e, place, _shown(cell), entry))
+        except (CannotEdit, ValueError, OverflowError, TypeError, KeyError, IndexError) as exc:
+            outcomes.append(refuse(e, str(exc) or "This edit couldn't be applied.", place))
     if changed:
         _clear_results(book, changed)
         _recalculate_on_open(book)
@@ -507,6 +575,9 @@ def _recalculate_on_open(book: Workbook) -> None:
             "externalReferences", "definedNames",
         )}  # fmt: skip
         last = [n for n in book.root if n.tag in before]
-        last[-1].addnext(calc)
+        if last:
+            last[-1].addnext(calc)
+        else:
+            book.root.append(calc)
     calc.set("fullCalcOnLoad", "1")
     book.package.touch(WORKBOOK)

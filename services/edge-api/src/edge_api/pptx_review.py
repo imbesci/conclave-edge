@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 
-from .office_xml import CannotEdit, Package, applied, clean_text, pick_spans, refuse
+from .office_xml import SAME, CannotEdit, Package, applied, clean_text, edit_str, pick_spans, refuse
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -167,6 +167,16 @@ def _insert_after(p: etree._Element, text: str) -> list[etree._Element]:
     return made
 
 
+def _restore_element(target: etree._Element, snapshot: etree._Element) -> None:
+    target.attrib.clear()
+    target.attrib.update(snapshot.attrib)
+    target.text, target.tail = snapshot.text, snapshot.tail
+    for child in list(target):
+        target.remove(child)
+    for child in snapshot:
+        target.append(child)
+
+
 def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = None, **_kw) -> tuple[bytes, list[dict]]:
     """Write ``edits`` into their slide paragraphs. ``(new file, outcome per edit)``."""
     _ = comments
@@ -177,7 +187,7 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
     texts = {ref: _text(pl.node) for ref, pl in places.items()}
 
     def find(e: dict) -> tuple[str, str] | None:
-        pl = places.get(str(e.get("ref") or ""))
+        pl = places.get(edit_str(e, "ref"))
         return (texts[pl.ref], pl.name) if pl else None
 
     checked = pick_spans(edits, find)
@@ -192,22 +202,41 @@ def apply_edits(data: bytes, edits: list[dict], comments: list[dict] | None = No
         if e["refused"]:
             outcomes[i] = refuse(e, e["refused"], e["place"])
             continue
-        pl = places[e["ref"]]
-        new = clean_text(str(e.get("new") or ""))
+        pl = places[edit_str(e, "ref")]
+        new = clean_text(edit_str(e, "new"))
+        if len(new) > 100_000:
+            outcomes[i] = refuse(e, "The new text is too long to add here.", e["place"])
+            continue
         if e.get("action") == "insert_after":
-            made = _insert_after(pl.node, new)
-            if not made:
-                outcomes[i] = refuse(e, "There is no text to add.", e["place"])
-                continue
-            package.touch(pl.part)
-            touched_any = True
-            outcomes[i] = applied(e, f"After {e['place']}", "", new)
+            made: list[etree._Element] = []
+            try:
+                made = _insert_after(pl.node, new)
+                if not made:
+                    outcomes[i] = refuse(e, "There is no text to add.", e["place"])
+                    continue
+                package.touch(pl.part)
+                touched_any = True
+                outcomes[i] = applied(e, f"After {e['place']}", "", new)
+            except (CannotEdit, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                for node in made:
+                    parent = node.getparent()
+                    if parent is not None:
+                        parent.remove(node)
+                outcomes[i] = refuse(e, str(exc) or "This edit couldn't be applied.", e["place"])
             continue
         start, end = e["span"]
         old = texts[pl.ref][start:end]
-        _replace_span(pl.node, start, end, new)
-        package.touch(pl.part)
-        touched_any = True
-        outcomes[i] = applied(e, e["place"], old, new)
+        if new == old:
+            outcomes[i] = refuse(e, SAME, e["place"])
+            continue
+        snapshot = copy.deepcopy(pl.node)
+        try:
+            _replace_span(pl.node, start, end, new)
+            package.touch(pl.part)
+            touched_any = True
+            outcomes[i] = applied(e, e["place"], old, new)
+        except (CannotEdit, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            _restore_element(pl.node, snapshot)
+            outcomes[i] = refuse(e, str(exc) or "This edit couldn't be applied.", e["place"])
     done = [o for o in outcomes if o]
     return (package.save() if touched_any else data), done

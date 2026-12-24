@@ -310,3 +310,31 @@ def test_documents_from_the_office_tools(path):
     ours = {c["id"] for c in dr.list_changes(new) if c["author"].startswith(dr.AGENT)}
     assert _texts(dr.settle_changes(new, accept=lambda i: False if i in ours else None)[0]) == [b["text"] for b in blocks]
     assert _texts(_all(new, True)) == [b["text"] + " (checked)" for b in blocks]
+
+
+def test_bad_edit_in_word_batch_is_refused_without_sinking_the_rest(memo, monkeypatch):
+    """Malformed edits, unsupported actions, overlong text, and unexpected single-edit failures leave other edits intact."""
+    real_insert = dr._insert
+
+    def flaky_insert(p, at, text, mark, after):
+        if "BOOM" in text:
+            raise ValueError("simulated edit error")
+        return real_insert(p, at, text, mark, after)
+
+    monkeypatch.setattr(dr, "_insert", flaky_insert)
+    new, out = _apply(
+        memo,
+        "not-a-dict",  # type: ignore[arg-type]
+        _edit("p1", "4.2x", "4.9x", action="unknown_action"),
+        _edit("p2", "First risk", "First risk\x07"),
+        _edit("p3", "Second risk", "x" * 100_001),
+        _edit("p1", "below the covenant", "BOOM"),
+        _edit("p1", "Net leverage", "Gross leverage"),
+        _edit("p5", "Closing words.", "Final words."),
+    )
+    assert [o["status"] for o in out] == ["refused", "refused", "refused", "refused", "refused", "applied", "applied"], out
+    assert all(o["reason"] for o in out[:5])
+    check_word_rules(new)
+    assert _texts(_all(new, True))[1] == "Gross leverage was 4.2x at close, below the covenant."
+    assert _texts(_all(new, True))[-1] == "Final words."
+    assert _texts(_all(new, False)) == _texts(memo)

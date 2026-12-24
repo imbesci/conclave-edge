@@ -179,17 +179,27 @@ GONE = "The text to change is no longer there."
 AMBIGUOUS = "The text to change appears more than once, so it isn't clear which one was meant."
 OVERLAP = "This overlaps with another change to the same text."
 SAME = "The text already says this."
+BAD_ACTION = "This kind of edit isn't supported."
+BAD_EDIT = "This edit couldn't be read."
+VALID_ACTIONS = frozenset({"replace", "insert_after"})
 
 
-def refuse(edit: dict, reason: str, place: str = "") -> dict:
+def edit_str(edit: dict, key: str) -> str:
+    value = edit.get(key)
+    return "" if value is None else str(value)
+
+
+def refuse(edit: object, reason: str, place: str = "") -> dict:
+    if not isinstance(edit, dict):
+        return {"comment_id": "", "status": "refused", "place": place, "reason": reason, "before": "", "after": ""}
     return {
-        "comment_id": edit["comment_id"], "status": "refused", "place": place, "reason": reason,
-        "before": str(edit.get("old") or ""), "after": str(edit.get("new") or ""),
+        "comment_id": edit_str(edit, "comment_id"), "status": "refused", "place": place, "reason": reason,
+        "before": edit_str(edit, "old"), "after": edit_str(edit, "new"),
     }
 
 
 def applied(edit: dict, place: str, before: str, after: str) -> dict:
-    return {"comment_id": edit["comment_id"], "status": "applied", "place": place, "reason": "", "before": before, "after": after}
+    return {"comment_id": edit_str(edit, "comment_id"), "status": "applied", "place": place, "reason": "", "before": before, "after": after}
 
 
 def pick_spans(edits: list[dict], find: Callable[[dict], tuple[str, str] | None]) -> list[dict]:
@@ -201,19 +211,27 @@ def pick_spans(edits: list[dict], find: Callable[[dict], tuple[str, str] | None]
     taken: dict[str, list[tuple[int, int]]] = {}
     out = []
     for e in edits:
+        if not isinstance(e, dict):
+            out.append({"comment_id": "", "old": "", "new": "", "span": None, "refused": BAD_EDIT, "place": ""})
+            continue
         place = find(e)
         row = {**e, "span": None, "refused": "", "place": place[1] if place else ""}
         out.append(row)
-        spans = find_spans(place[0], str(e.get("old") or "")) if place else []
+        action = e.get("action")
+        if action is not None and action not in VALID_ACTIONS:
+            row["refused"] = BAD_ACTION
+            continue
+        spans = find_spans(place[0], edit_str(e, "old")) if place else []
         if len(spans) != 1:
             row["refused"] = AMBIGUOUS if spans else GONE
             continue
         start, end = spans[0]
-        if e.get("action") != "insert_after":
-            if place[0][start:end] == str(e.get("new") or ""):
+        if action != "insert_after":
+            new = edit_str(e, "new")
+            if place[0][start:end] == new or clean_text(place[0][start:end]) == clean_text(new):
                 row["refused"] = SAME
                 continue
-            mine = taken.setdefault(str(e["ref"]), [])
+            mine = taken.setdefault(edit_str(e, "ref"), [])
             if any(start < b and a < end for a, b in mine):
                 row["refused"] = OVERLAP
                 continue

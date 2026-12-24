@@ -83,3 +83,36 @@ def test_damaged_and_signed_decks_are_refused():
         zf.writestr("_xmlsignatures/sig1.xml", b"<sig/>")
     with pytest.raises(CannotEdit, match="digitally signed"):
         pr.apply_edits(buf.getvalue(), [])
+
+
+def test_bad_edit_in_powerpoint_batch_is_refused_without_sinking_the_rest(monkeypatch):
+    """Malformed edits, unsupported actions, overlong text, and single-edit failures never sink valid slide edits."""
+    data = FIXTURE.read_bytes()
+    blocks = pr.list_blocks(data)
+    assert len(blocks) >= 2
+    first, second = blocks[0], blocks[1]
+
+    real_replace = pr._replace_span
+
+    def flaky_replace(p, start, end, new):
+        if "BOOM" in new:
+            raise ValueError("simulated slide error")
+        return real_replace(p, start, end, new)
+
+    monkeypatch.setattr(pr, "_replace_span", flaky_replace)
+    new, out = pr.apply_edits(
+        data,
+        [
+            "not-a-dict",  # type: ignore[list-item]
+            _edit(first["ref"], first["text"], "changed", action="unknown_action"),
+            _edit(first["ref"], first["text"], first["text"] + "\x07"),
+            _edit(first["ref"], first["text"], "x" * 100_001),
+            _edit(first["ref"], first["text"], "BOOM"),
+            _edit(second["ref"], second["text"], "Updated slide text"),
+        ],
+    )
+    assert [o["status"] for o in out] == ["refused", "refused", "refused", "refused", "refused", "applied"], out
+    assert all(o["reason"] for o in out[:5])
+    after = {b["ref"]: b["text"] for b in pr.list_blocks(new)}
+    assert after[first["ref"]] == first["text"]
+    assert after[second["ref"]] == "Updated slide text"
