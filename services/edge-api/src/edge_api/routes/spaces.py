@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -169,7 +170,7 @@ async def invite(space_id: str, body: Invite, user: str = Depends(current_user))
 @router.delete("/api/spaces/{space_id}/members/me")
 async def leave(space_id: str, user: str = Depends(current_user)) -> dict:
     await _space_for(space_id, user)
-    return await svc.core("DELETE", f"/v1/spaces/{space_id}/members/{user}")
+    return await svc.core("DELETE", f"/v1/spaces/{space_id}/members/{quote(user, safe='')}")
 
 
 class ResetPythonIn(BaseModel):

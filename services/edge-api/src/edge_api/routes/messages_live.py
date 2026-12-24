@@ -9,7 +9,6 @@ import os
 import time
 import uuid
 from typing import Annotated, Any
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -18,6 +17,7 @@ from pydantic import BaseModel, Field
 from ..auth import auth, current_user, ws_user
 from ..clients import Upstream
 from ..deps import _space_for, svc
+from ..middleware import same_host
 
 router = APIRouter()
 
@@ -90,9 +90,7 @@ def _ws_origin_ok(ws: WebSocket) -> bool:
     origin = ws.headers.get("origin")
     if not origin:
         return True
-    host = ws.headers.get("host", "")
-    parsed = urlparse(origin)
-    return bool(parsed.netloc) and parsed.netloc.lower() == host.lower()
+    return same_host(origin, ws.headers.get("host", ""))
 
 
 @router.websocket("/api/spaces/{space_id}/live")
@@ -121,7 +119,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
     memories_sig: tuple[str, ...] = ()
     last_presence: list[dict] = []
     last_typing: list[dict] = []
-    interval = float(os.environ.get("CONCLAVE_LIVE_INTERVAL", "1.0"))
+    # Core says when something changed; this is only how long a missed word from it can go unnoticed.
+    interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL", "15")), 0.25)
     send_lock = asyncio.Lock()
     wake = asyncio.Event()
     initial_sent = asyncio.Event()
@@ -227,7 +226,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
         try:
             while not stop_flag.is_set():
                 try:
-                    async for ev in svc.core_sse(f"/v1/spaces/{space_id}/live-stream", params={"viewer": user}):
+                    async for ev in svc.core_sse(
+                        f"/v1/spaces/{space_id}/live-stream", params={"viewer": user}, on_open=wake.set
+                    ):
                         if stop_flag.is_set():
                             return
                         if ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew:
@@ -251,6 +252,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
                         if etype == "stream":
                             if not await send_safe({"stream": ev}):
                                 return
+                            if ev.get("status") in ("waiting", "done", "failed"):
+                                wake.set()  # a step that waits has just put an approval in the room
                         elif etype == "presence":
                             viewers = ev.get("viewers") or []
                             if viewers != last_presence:
@@ -293,11 +296,14 @@ async def live(ws: WebSocket, space_id: str) -> None:
             if not await sync_snapshot(initial=True):
                 return
             while not stop_flag.is_set():
+                wait = interval
+                if ws_token_exp is not None:  # the next look also closes the page when the sign-in has run out
+                    wait = max(0.05, min(wait, ws_token_exp + auth().entra_clock_skew - time.time()))
                 try:
-                    await asyncio.wait_for(wake.wait(), timeout=max(interval, 0.25))
-                    wake.clear()
+                    await asyncio.wait_for(wake.wait(), timeout=wait)
                 except TimeoutError:
                     pass
+                wake.clear()
                 if stop_flag.is_set():
                     return
                 if not await sync_snapshot():

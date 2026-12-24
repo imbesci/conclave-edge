@@ -190,148 +190,128 @@ async def upload_zip_archive(
     if not (file.filename or "").lower().endswith(".zip"):
         raise HTTPException(400, "Upload a .zip archive to this endpoint.")
 
-    fd, raw_zip = tempfile.mkstemp(prefix="conclave-zip-", suffix=".zip")
-    os.close(fd)
-    zip_path = Path(raw_zip)
-    total_zip_bytes = 0
+    # The upload is already a file on disk here: read the archive from it rather than from a second copy.
+    total_zip_bytes = await asyncio.to_thread(file.file.seek, 0, os.SEEK_END)
+    if total_zip_bytes > MAX_ZIP_UPLOAD_BYTES:
+        raise HTTPException(413, f"zip archive exceeds {MAX_ZIP_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+    if total_zip_bytes == 0:
+        raise HTTPException(400, "uploaded zip archive is empty")
     try:
-        fh = await asyncio.to_thread(open, zip_path, "wb")
-        try:
-            while True:
-                blk = await file.read(262_144)
-                if not blk:
-                    break
-                total_zip_bytes += len(blk)
-                if total_zip_bytes > MAX_ZIP_UPLOAD_BYTES:
-                    raise HTTPException(
-                        413,
-                        f"zip archive exceeds {MAX_ZIP_UPLOAD_BYTES // (1024 * 1024)} MB limit",
-                    )
-                await asyncio.to_thread(fh.write, blk)
-        finally:
-            await asyncio.to_thread(fh.close)
+        zf = await asyncio.to_thread(zipfile.ZipFile, file.file)
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+        raise HTTPException(400, "file is not a valid zip archive") from exc
 
-        if total_zip_bytes == 0:
-            raise HTTPException(400, "uploaded zip archive is empty")
+    uploaded: list[dict] = []
+    already_here: list[dict] = []
+    skipped: list[dict] = []
+    total_budget = [MAX_ZIP_TOTAL_UNCOMPRESSED]
 
-        try:
-            zf = await asyncio.to_thread(zipfile.ZipFile, zip_path)
-        except (zipfile.BadZipFile, OSError, ValueError) as exc:
-            raise HTTPException(400, "file is not a valid zip archive") from exc
-
-        uploaded: list[dict] = []
-        already_here: list[dict] = []
-        skipped: list[dict] = []
-        total_budget = [MAX_ZIP_TOTAL_UNCOMPRESSED]
-
-        try:
-            infos = zf.infolist()
-            file_entries = [i for i in infos if not i.is_dir() and not _is_macos_junk(i.filename)]
-            if len(file_entries) > MAX_ZIP_ENTRIES:
-                raise HTTPException(
-                    400,
-                    f"This zip contains {len(file_entries):,} files; upload at most {MAX_ZIP_ENTRIES} files per zip.",
+    try:
+        infos = zf.infolist()
+        file_entries = [i for i in infos if not i.is_dir() and not _is_macos_junk(i.filename)]
+        if len(file_entries) > MAX_ZIP_ENTRIES:
+            raise HTTPException(
+                400,
+                f"This zip contains {len(file_entries):,} files; upload at most {MAX_ZIP_ENTRIES} files per zip.",
+            )
+        # Everything that refuses the whole archive comes first, so that a refusal never leaves half of it in the room.
+        if any(i.filename.startswith("/") or ".." in Path(i.filename).parts for i in file_entries):
+            raise HTTPException(400, "zip archive contains unsafe paths")
+        if sum(i.file_size for i in file_entries) > MAX_ZIP_TOTAL_UNCOMPRESSED:
+            raise HTTPException(400, "zip archive uncompressed size exceeds safety limit")
+        leaves = distinct_names([i.filename for i in file_entries])
+        for info, leaf_name in zip(file_entries, leaves, strict=True):
+            if _is_zip_symlink(info):
+                skipped.append({"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."})
+                continue
+            leaf = sanitize_filename(leaf_name)
+            ext = Path(leaf).suffix.lower()
+            if ext == ".zip":
+                skipped.append({"name": leaf, "reason": "Nested zip archives are not expanded."})
+                continue
+            if ext not in ALLOWED_EXTENSIONS:
+                skipped.append({"name": leaf, "reason": f"Unsupported file type ({ext or 'none'})."})
+                continue
+            if info.file_size > MAX_UPLOAD_BYTES:
+                skipped.append(
+                    {"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."}
                 )
-            # Everything that refuses the whole archive comes first, so that a refusal never leaves half of it in the room.
-            if any(i.filename.startswith("/") or ".." in Path(i.filename).parts for i in file_entries):
-                raise HTTPException(400, "zip archive contains unsafe paths")
-            if sum(i.file_size for i in file_entries) > MAX_ZIP_TOTAL_UNCOMPRESSED:
-                raise HTTPException(400, "zip archive uncompressed size exceeds safety limit")
-            leaves = distinct_names([i.filename for i in file_entries])
-            for info, leaf_name in zip(file_entries, leaves, strict=True):
-                if _is_zip_symlink(info):
-                    skipped.append({"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."})
-                    continue
-                leaf = sanitize_filename(leaf_name)
-                ext = Path(leaf).suffix.lower()
-                if ext == ".zip":
-                    skipped.append({"name": leaf, "reason": "Nested zip archives are not expanded."})
-                    continue
-                if ext not in ALLOWED_EXTENSIONS:
-                    skipped.append({"name": leaf, "reason": f"Unsupported file type ({ext or 'none'})."})
-                    continue
-                if info.file_size > MAX_UPLOAD_BYTES:
-                    skipped.append(
-                        {"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."}
-                    )
-                    continue
+                continue
 
-                try:
-                    entry_tmp, entry_size, sha, head = await asyncio.to_thread(
-                        _extract_zip_entry_to_temp, zf, info, total_budget
-                    )
-                except (ValueError, OverflowError) as exc:
-                    skipped.append({"name": leaf, "reason": str(exc)})
-                    continue
-                except RuntimeError:  # what zipfile raises for a password, or a method it doesn't know
-                    skipped.append({"name": leaf, "reason": "Protected by a password, or packed in a way that can't be read."})
-                    continue
-                except (zipfile.BadZipFile, zlib.error, EOFError):
-                    skipped.append({"name": leaf, "reason": "Damaged in the zip."})
-                    continue
+            try:
+                entry_tmp, entry_size, sha, head = await asyncio.to_thread(
+                    _extract_zip_entry_to_temp, zf, info, total_budget
+                )
+            except (ValueError, OverflowError) as exc:
+                skipped.append({"name": leaf, "reason": str(exc)})
+                continue
+            except RuntimeError:  # what zipfile raises for a password, or a method it doesn't know
+                skipped.append({"name": leaf, "reason": "Protected by a password, or packed in a way that can't be read."})
+                continue
+            except (zipfile.BadZipFile, zlib.error, EOFError):
+                skipped.append({"name": leaf, "reason": "Damaged in the zip."})
+                continue
 
-                uri = ""
-                try:
-                    clean_name, kind = check_upload_head(leaf, head, entry_size)
-                    if kind in ("docx", "xlsx", "pptx"):
-                        await asyncio.to_thread(validate_ooxml_header, entry_tmp, kind)
-                    if skip_known:
-                        known_res = await svc.core(
-                            "POST",
-                            f"/v1/spaces/{space_id}/files/known",
-                            json={"viewer": user, "sha256s": [sha]},
-                        )
-                        known_list = (known_res or {}).get("known") or []
-                        if known_list:
-                            entry_tmp.unlink(missing_ok=True)
-                            already_here.append(
-                                {
-                                    "artifact_id": known_list[0]["artifact_id"],
-                                    "name": known_list[0]["name"],
-                                    "already_here": True,
-                                }
-                            )
-                            continue
-                    uri = await write_artifact_from_path(space_id, epoch, clean_name, entry_tmp)
-                    reg = await svc.core(
+            uri = ""
+            try:
+                clean_name, kind = check_upload_head(leaf, head, entry_size)
+                if kind in ("docx", "xlsx", "pptx"):
+                    await asyncio.to_thread(validate_ooxml_header, entry_tmp, kind)
+                if skip_known:
+                    known_res = await svc.core(
                         "POST",
-                        f"/v1/spaces/{space_id}/uploads",
-                        json={
-                            "uploaded_by": user,
-                            "uri": uri,
-                            "name": clean_name,
-                            "kind": kind,
-                            "size_bytes": entry_size,
-                            "meta": {"raw_sha256": sha},
-                            "chunks": [],
-                            "text_pending": True,
-                            "skip_known": skip_known,
-                            "post_message": post_message,
-                        },
+                        f"/v1/spaces/{space_id}/files/known",
+                        json={"viewer": user, "sha256s": [sha]},
                     )
-                    if isinstance(reg, dict) and reg.get("already_here"):
-                        await delete_artifact(uri)
-                        already_here.append(reg)
-                    else:
-                        uploaded.append(reg)
-                except ValueError as exc:
-                    entry_tmp.unlink(missing_ok=True)
-                    if uri:
-                        await delete_artifact(uri)
-                    skipped.append({"name": leaf, "reason": str(exc)})
-                except BaseException:
-                    entry_tmp.unlink(missing_ok=True)
-                    if uri:
-                        await delete_artifact(uri)
-                    raise
-        finally:
-            await asyncio.to_thread(zf.close)
-
-        if uploaded:
-            wake_reader()
-        return {"uploaded": uploaded, "already_here": already_here, "skipped": skipped}
+                    known_list = (known_res or {}).get("known") or []
+                    if known_list:
+                        entry_tmp.unlink(missing_ok=True)
+                        already_here.append(
+                            {
+                                "artifact_id": known_list[0]["artifact_id"],
+                                "name": known_list[0]["name"],
+                                "already_here": True,
+                            }
+                        )
+                        continue
+                uri = await write_artifact_from_path(space_id, epoch, clean_name, entry_tmp)
+                reg = await svc.core(
+                    "POST",
+                    f"/v1/spaces/{space_id}/uploads",
+                    json={
+                        "uploaded_by": user,
+                        "uri": uri,
+                        "name": clean_name,
+                        "kind": kind,
+                        "size_bytes": entry_size,
+                        "meta": {"raw_sha256": sha},
+                        "chunks": [],
+                        "text_pending": True,
+                        "skip_known": skip_known,
+                        "post_message": post_message,
+                    },
+                )
+                if isinstance(reg, dict) and reg.get("already_here"):
+                    await delete_artifact(uri)
+                    already_here.append(reg)
+                else:
+                    uploaded.append(reg)
+            except ValueError as exc:
+                entry_tmp.unlink(missing_ok=True)
+                if uri:
+                    await delete_artifact(uri)
+                skipped.append({"name": leaf, "reason": str(exc)})
+            except BaseException:
+                entry_tmp.unlink(missing_ok=True)
+                if uri:
+                    await delete_artifact(uri)
+                raise
     finally:
-        zip_path.unlink(missing_ok=True)
+        await asyncio.to_thread(zf.close)
+
+    if uploaded:
+        wake_reader()
+    return {"uploaded": uploaded, "already_here": already_here, "skipped": skipped}
 
 
 # ------------------------------------------------------------------ Question sets

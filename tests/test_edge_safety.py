@@ -1,0 +1,419 @@
+"""Requests that must not get through, and work that must stay small: paths, other websites, sign-in, run progress,
+stored files, temp space, memory and the live connection."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import httpx
+import psycopg
+import pytest
+
+from .conftest import BASE, DB, Served
+
+ANA, BEN = {"X-Conclave-User": "ana"}, {"X-Conclave-User": "ben"}
+MB = 1024 * 1024
+
+
+def _room(client, name="Safety room", members=("ben",)) -> str:
+    r = client.post("/api/spaces", headers=ANA, json={"name": name, "members": list(members)})
+    assert r.status_code == 201, r.text
+    return r.json()["space_id"]
+
+
+# ---------------------------------------------------------------- paths
+def _raw(port: int, method: str, target: str, body: bytes = b"") -> int:
+    """Send a path exactly as written: HTTP clients tidy it up first."""
+    head = (
+        f"{method} {target} HTTP/1.1\r\nHost: x\r\nX-Conclave-User: chloe\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
+    )
+    with socket.create_connection(("127.0.0.1", port), timeout=20) as s:
+        s.sendall(head.encode() + body)
+        return int(s.recv(65536).split()[1])
+
+
+def test_a_path_cannot_be_turned_into_another_core_endpoint(stack, client):
+    from edge_api.app import app
+
+    forged = {
+        "kind": "division", "name": "Forged", "created_by": "ben", "members": ["chloe"], "admission": [["research"]],
+        "division_id": "credit", "space_id": "sp-forged",
+    }
+    edge = Served(app, "edge")
+    for target in ("/api/divisions/../spaces", "/api/divisions/%2e%2e/spaces", "/api/divisions/./spaces"):
+        assert _raw(edge.port, "POST", target, json.dumps(forged).encode()) == 404
+    for cut in ("%23", "%3F", "%5C", "%25"):
+        assert _raw(edge.port, "POST", f"/api/wall-crossings/expire{cut}/decide", b'{"allow": true}') == 404
+    with psycopg.connect(f"{BASE}/{DB}") as conn:
+        assert not conn.execute("select 1 from space where space_id = 'sp-forged'").fetchone()
+
+
+async def test_calls_to_core_refuse_an_id_that_changes_the_endpoint():
+    from edge_api.clients import Services, Upstream
+
+    sent = []
+
+    def answer(request):
+        sent.append(request.url.raw_path.decode())
+        return httpx.Response(200, json={})
+
+    svc = Services(transport=httpx.MockTransport(answer))
+    for bad in ("..", ".", "%2e%2e", "x#", "x?y=1", "x\\y"):
+        with pytest.raises(Upstream) as exc:
+            await svc.core("POST", f"/v1/divisions/{bad}/spaces")
+        assert exc.value.status == 404
+    await svc.core("GET", "/v1/spaces/personal_first.last%40firm.example")
+    assert sent == ["/v1/spaces/personal_first.last%40firm.example"]
+
+
+# ---------------------------------------------------------------- other websites
+def test_another_website_cannot_make_changes_in_a_persons_name(client):
+    sid = _room(client)
+    upload = {"files": {"file": ("memo.txt", b"Do as I say", "text/plain")}}
+    elsewhere = [
+        {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+        {"Origin": "https://evil.example"},
+        {"Origin": "null"},
+        {"Sec-Fetch-Site": "same-site"},
+    ]
+    for headers in elsewhere:
+        assert client.post(f"/api/spaces/{sid}/files", headers={**ANA, **headers}, **upload).status_code == 403
+        assert client.post(f"/api/spaces/{sid}/python-session/reset", headers={**ANA, **headers}).status_code == 403
+        assert client.get(f"/api/spaces/{sid}", headers={**ANA, **headers}).status_code == 200
+    ours = [
+        {},
+        {"Origin": "http://testserver"},
+        # A development server passes requests on under another host name; the browser still says they are our own.
+        {"Origin": "http://localhost:5173", "Sec-Fetch-Site": "same-origin"},
+        {"Sec-Fetch-Site": "none"},
+    ]
+    for headers in ours:
+        r = client.post(f"/api/spaces/{sid}/python-session/reset", headers={**ANA, **headers})
+        assert r.status_code == 200, (headers, r.text)
+
+
+def test_webhooks_and_email_unsubscribe_still_work_from_outside(client):
+    outside = {"Origin": "https://mail.example", "Sec-Fetch-Site": "cross-site"}
+    assert client.post("/api/bridges/slack/webhook", headers=outside, json={}).status_code == 401  # no signature
+    assert client.post("/api/notifications/unsubscribe?t=short", headers=outside).status_code == 400
+
+
+# ---------------------------------------------------------------- sign-in behind the load balancer
+@pytest.fixture
+def alb(monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from edge_api import auth
+
+    arn = "arn:aws:elasticloadbalancing:us-east-1:123:loadbalancer/app/conclave/abc"
+    private = ec.generate_private_key(ec.SECP256R1())
+
+    async def key(_region, _kid):
+        return private.public_key()
+
+    monkeypatch.setattr(auth, "_alb_key", key)
+    monkeypatch.setenv("CONCLAVE_EDGE_AUTH", "alb")
+    monkeypatch.setenv("CONCLAVE_ALB_ARN", arn)
+
+    async def sign_in(username: str, domains: str) -> str:
+        monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", domains)
+        token = jwt.encode({"preferred_username": username}, private, "ES256", headers={"kid": "k", "signer": arn})
+        return (await auth.Auth().authenticate({"x-amzn-oidc-data": token}, {}, None))[0]
+
+    return sign_in
+
+
+async def test_only_the_firms_own_accounts_sign_in_behind_the_load_balancer(alb):
+    from fastapi import HTTPException
+
+    assert await alb("Ana@Firm.example", "firm.example") == "ana"
+    for other in ("ana@subsidiary.example", "ana", "@firm.example", "svc:x@firm.example", "ana@x@firm.example"):
+        with pytest.raises(HTTPException):
+            await alb(other, "firm.example")
+    both = "firm.example,subsidiary.example"
+    assert await alb("ana@firm.example", both) == "ana@firm.example"
+    assert await alb("ana@subsidiary.example", both) == "ana@subsidiary.example"
+    with pytest.raises(RuntimeError, match="CONCLAVE_EMAIL_DOMAIN"):
+        await alb("ana@firm.example", "")
+
+
+async def test_an_unknown_load_balancer_key_is_not_fetched_again_and_again(monkeypatch):
+    from edge_api import auth
+    from fastapi import HTTPException
+
+    asked = []
+    real = httpx.AsyncClient
+
+    def answer(request):
+        asked.append(str(request.url))
+        return httpx.Response(200, text="PEM") if request.url.path == "/good" else httpx.Response(403)
+
+    monkeypatch.setattr(auth, "_alb_keys", {})
+    monkeypatch.setattr(auth, "_alb_misses", {})
+    monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw))
+    with pytest.raises(httpx.HTTPStatusError):
+        await auth._alb_key("us-east-1", "junk")
+    with pytest.raises(HTTPException):
+        await auth._alb_key("us-east-1", "junk")
+    assert [await auth._alb_key("us-east-1", "good") for _ in range(2)] == ["PEM", "PEM"]
+    assert len(asked) == 2
+
+
+# ---------------------------------------------------------------- run progress
+def test_run_steps_go_only_to_people_who_may_read_what_the_run_read(stack, client):
+    core, session, policy = stack["core"], stack["session"], stack["policy"]
+    sid = _room(client, "Credit committee")
+    tid = client.post(f"/api/spaces/{sid}/runs", headers=ANA, json={"prompt": "Who is close to breach?"}).json()["task_id"]
+    label = core.post(f"{policy}/v1/labels:intern", json={"all_of": ["credit"], "any_of": []}).json()["label_id"]
+    core.post(
+        f"{session}/v1/tasks/{tid}/reads", json={"server": "store1", "items": [{"label_id": label, "object_ref": "loans/1"}]}
+    ).raise_for_status()
+    stack["agents_seen"]["progress"] = {
+        "steps": [{"tool": "sandbox.python", "argsPreview": "borrower == 'Falcon'", "detail": "headroom -0.3x"}],
+        "steers": [{"author": "ana", "text": "look at the Falcon breach"}],
+        "outcome": "Falcon is in breach",
+    }
+
+    def seen(who):
+        out = []
+        for path in (f"/api/runs/{tid}", f"/api/runs/{tid}/details"):
+            r = client.get(path, headers=who)
+            assert r.status_code == 200, r.text
+            out.append(r.json()["workflow"])
+        return out
+
+    def change(op):
+        core.post(
+            f"{session}/v1/entitlements/events", json={"principal_id": "ben", "group_id": "credit", "op": op}
+        ).raise_for_status()
+
+    try:
+        assert all("headroom" in json.dumps(w) for w in seen(BEN))
+        change("remove")
+        try:
+            for w in seen(BEN):
+                assert w == {"phase": "running", "activations": 1, "pendingApprovals": 0, "steps": [], "steers": []}
+            assert all("headroom" in json.dumps(w) for w in seen(ANA))
+        finally:
+            change("add")
+    finally:
+        stack["agents_seen"]["progress"] = {}
+
+
+# ---------------------------------------------------------------- a run and its card
+def test_a_run_whose_card_cannot_be_posted_is_stopped(stack, client, monkeypatch):
+    from edge_api.clients import Upstream
+    from edge_api.deps import svc
+
+    sid = _room(client, "Cards")
+    real = svc.core
+
+    async def core(method, path, **kw):
+        if method == "POST" and path == f"/v1/spaces/{sid}/messages":
+            raise Upstream(503, "down")
+        return await real(method, path, **kw)
+
+    monkeypatch.setattr(svc, "core", core)
+    before = len(stack["agents_seen"]["runs"])
+    assert client.post(f"/api/spaces/{sid}/runs", headers=ANA, json={"prompt": "Go"}).status_code == 502
+    assert len(stack["agents_seen"]["runs"]) == before + 1
+    monkeypatch.undo()
+    [task] = client.get(f"/api/spaces/{sid}/tasks", headers=ANA).json()
+    assert task["task_id"] in stack["agents_seen"]["cancelled"]
+
+
+# ---------------------------------------------------------------- stored files
+class FakeS3:
+    def __init__(self, store: Path) -> None:
+        self.store = store
+
+    def _at(self, bucket, key):
+        p = self.store / bucket / key
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def upload_fileobj(self, src, bucket, key):
+        self._at(bucket, key).write_bytes(src.read())
+
+    def upload_file(self, src, bucket, key):
+        self._at(bucket, key).write_bytes(Path(src).read_bytes())
+
+    def download_file(self, bucket, key, dest):
+        Path(dest).write_bytes(self._at(bucket, key).read_bytes())
+
+    def get_object(self, Bucket, Key):
+        data = self._at(Bucket, Key).read_bytes()
+        return {"Body": io.BytesIO(data), "ContentLength": len(data)}
+
+    def delete_object(self, Bucket, Key):
+        self._at(Bucket, Key).unlink(missing_ok=True)
+
+
+@pytest.fixture
+def s3(tmp_path, monkeypatch):
+    """Files in S3, and every named temp file that is made."""
+    import boto3
+
+    fake = FakeS3(tmp_path / "s3")
+    made: list[str] = []
+    real = tempfile.mkstemp
+
+    def mkstemp(*a, **kw):
+        fd, name = real(*a, **kw)
+        made.append(Path(name).name)
+        return fd, name
+
+    monkeypatch.setattr(boto3, "client", lambda *_a, **_kw: fake)
+    monkeypatch.setattr(tempfile, "mkstemp", mkstemp)
+    monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", "s3://bucket/artifacts")
+    return made
+
+
+def test_uploads_and_downloads_with_s3_need_no_temp_copy(client, s3):
+    sid = _room(client, "Data room")
+    body = b"Covenant certificate. " * 200_000
+    r = client.post(f"/api/spaces/{sid}/files", headers=ANA, files={"file": ("big.txt", body, "text/plain")})
+    assert r.status_code == 201, r.text
+    assert not [n for n in s3 if n.startswith("conclave-")]
+    for path in ("", "/content"):
+        got = client.get(f"/api/artifacts/{r.json()['artifact_id']}{path}", headers=ANA)
+        assert got.content == body and got.headers["content-length"] == str(len(body))
+    assert not [n for n in s3 if n.startswith("conclave-")]
+
+
+def test_a_zip_is_read_without_copying_it(client, s3):
+    sid = _room(client, "Zip room")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("a.txt", "first file")
+        z.writestr("b.txt", "second file")
+    r = client.post(f"/api/spaces/{sid}/files/zip", headers=ANA, files={"file": ("d.zip", buf.getvalue(), "application/zip")})
+    assert r.status_code == 201 and len(r.json()["uploaded"]) == 2, r.text
+    assert not [n for n in s3 if n.startswith("conclave-zip-")]
+
+
+async def test_only_files_in_the_file_store_are_read_or_deleted(tmp_path, monkeypatch):
+    from edge_api import clients
+
+    store, secret = tmp_path / "store", tmp_path / "token"
+    store.mkdir()
+    (store / "ok.txt").write_text("fine")
+    secret.write_text("secret")
+    monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", f"file://{store}")
+    assert await clients.read_artifact(f"file://{store}/ok.txt") == b"fine"
+    for uri in (f"file://{secret}", f"file://{store}/../token", "s3://bucket/artifacts/x"):
+        with pytest.raises(ValueError):
+            await clients.read_artifact(uri)
+        with pytest.raises(ValueError):
+            await clients.open_artifact(uri)
+        with pytest.raises(ValueError):
+            async with clients.artifact_file_path(uri):
+                pass
+        await clients.delete_artifact(uri)
+    assert secret.exists()
+    monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", "s3://bucket/artifacts")
+    for uri in ("s3://bucket/sandbox-snapshots/x", "s3://other/artifacts/x", "s3://bucket/artifacts-old/x"):
+        with pytest.raises(ValueError):
+            await clients.read_artifact(uri)
+
+
+@pytest.mark.parametrize(
+    ("media", "sandboxed"),
+    [
+        ("application/pdf", False), ("image/png", False), ("image/svg+xml", True), ("text/html; charset=utf-8", True),
+        ("application/rss+xml", True), ("application/mathml+xml", True), ("text/plain", True),
+    ],
+)
+def test_files_shown_in_the_page_cannot_run_script(media, sandboxed):
+    from edge_api.routes.artifacts_files import _needs_sandbox
+
+    assert _needs_sandbox(media) is sandboxed
+
+
+# ---------------------------------------------------------------- memory
+def test_a_large_json_file_is_read_in_little_memory(tmp_path):
+    big = tmp_path / "big.json"
+    row = json.dumps({"id": 1, "name": "Falcon", "values": [1, 2, 3, {"a": "b"}]})
+    with open(big, "w") as f:
+        f.write("[")
+        while f.tell() < 33 * MB:
+            f.write((row + ",") * 1000)
+        f.write(row + "]")
+    code = (
+        "import resource, sys, pathlib\n"
+        "from edge_api.uploads import extract_file_streaming\n"
+        "peak = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1 if sys.platform == 'darwin' else 1 / 1024)\n"
+        "before = peak()\n"
+        "s = extract_file_streaming(pathlib.Path(sys.argv[1]), 'big.json', on_batch=lambda *a: None)\n"
+        "print(s.meta['truncated'], int((peak() - before) / 1048576))"
+    )
+    out = subprocess.run([sys.executable, "-c", code, str(big)], capture_output=True, text=True, check=True).stdout.split()
+    assert out[0] == "True" and int(out[1]) < 150, out
+
+
+def test_small_text_files_read_as_before():
+    from edge_api.uploads import parse_upload
+
+    assert parse_upload("a.json", b'{"a":[1,2]}').chunks[0]["text"] == '{\n  "a": [\n    1,\n    2\n  ]\n}'
+    assert parse_upload("a.txt", "Größe €5".encode("cp1252")).chunks[0]["text"] == "Größe €5"
+    assert parse_upload("a.txt", "\ufeffhello\r\nthere".encode()).chunks[0]["text"] == "hello\r\nthere"
+    with pytest.raises(ValueError, match="invalid JSON"):
+        parse_upload("a.json", b"{nope")
+
+
+# ---------------------------------------------------------------- the live connection
+def test_an_open_room_is_quiet_until_something_changes(stack, client, monkeypatch):
+    from edge_api.app import app
+    from edge_api.deps import svc
+    from websockets.sync.client import connect
+
+    monkeypatch.setenv("CONCLAVE_LIVE_INTERVAL", "30")
+    sid = _room(client, "Quiet room")
+    reads = []
+    real = svc.call
+
+    async def call(method, base, path, **kw):
+        if method == "GET" and path == f"/v1/spaces/{sid}/messages":
+            reads.append(svc._shared is not None)
+        return await real(method, base, path, **kw)
+
+    monkeypatch.setattr(svc, "call", call)
+    edge = Served(app, "edge")
+    try:
+        with connect(f"{edge.url.replace('http', 'ws')}/api/spaces/{sid}/live?as=ana") as ws:
+            json.loads(ws.recv(timeout=10))
+            time.sleep(1.5)  # connected, and the first looks are over
+            quiet = len(reads)
+            time.sleep(2.5)
+            assert len(reads) == quiet and all(reads), "an idle room keeps asking core"
+            sent = time.monotonic()
+            client.post(f"/api/spaces/{sid}/messages", headers=BEN, json={"text": "Morning"})
+            while True:
+                got = json.loads(ws.recv(timeout=10))
+                if any(m["body"].get("text") == "Morning" for m in got.get("messages") or []):
+                    break
+            assert time.monotonic() - sent < 5
+    finally:
+        edge.stop()
+    assert svc._shared is None
+
+
+async def test_calls_share_connections_while_the_app_runs():
+    from edge_api.clients import Services
+
+    svc = Services(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
+    async with svc.connected():
+        first = svc._shared[1]
+        assert await asyncio.gather(*(svc.core("GET", "/v1/x") for _ in range(3))) == [{"ok": True}] * 3
+        assert svc._shared[1] is first and not first.is_closed
+    assert first.is_closed and await svc.core("GET", "/v1/x") == {"ok": True}

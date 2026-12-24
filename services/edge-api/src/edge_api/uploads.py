@@ -68,6 +68,7 @@ MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
 MAX_TEXT_CHARS = 20_000_000
+MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024  # a larger JSON file is read as it is written: parsing takes many times its size
 
 MAX_INLINE_SECTIONS = 2_000
 MAX_SECTIONS = 60_000
@@ -1464,20 +1465,33 @@ def _check_json_depth(value: Any) -> None:
     raise ValueError(f"nested more than {MAX_JSON_DEPTH} levels deep")
 
 
+def _pretty_json(value: Any) -> str:
+    """Indented JSON, no further than is kept: many small values deep inside others grow a hundredfold."""
+    out, chars = io.StringIO(), 0
+    for part in json.JSONEncoder(indent=2, ensure_ascii=False).iterencode(value):
+        out.write(part)
+        chars += len(part)
+        if chars > MAX_TEXT_CHARS:
+            break
+    return out.getvalue()
+
+
 def _stream_text(source: Path | io.BytesIO, kind: str, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
-    raw = source.read_bytes() if isinstance(source, Path) else source.getvalue()
-    decoded = raw.decode(_text_encoding([raw], "text file"), errors="replace")
+    with open(source, "rb") if isinstance(source, Path) else io.BytesIO(source.getvalue()) as raw:
+        encoding = _text_encoding(iter(lambda: raw.read(262_144), b""), "text file")
+        size = raw.tell()
+        raw.seek(0)
+        # One more character than is kept tells whether there was more.
+        text = io.TextIOWrapper(raw, encoding=encoding, errors="replace", newline="").read(MAX_TEXT_CHARS + 1)
     notices: list[str] = []
     truncated = False
-    if kind == "json":
+    if kind == "json" and size <= MAX_PRETTY_JSON_BYTES:
         try:
-            parsed = json.loads(decoded)
+            parsed = json.loads(text)
             _check_json_depth(parsed)
-            text = json.dumps(parsed, indent=2, ensure_ascii=False)
+            text = _pretty_json(parsed)
         except (json.JSONDecodeError, RecursionError, ValueError) as exc:
             raise ValueError(f"invalid JSON file: {exc}") from exc
-    else:
-        text = decoded
     if len(text) > MAX_TEXT_CHARS:
         text = text[:MAX_TEXT_CHARS]
         truncated = True

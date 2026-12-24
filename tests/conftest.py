@@ -76,6 +76,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         "steer_records": [],
         "schedules": {},
         "triggered_schedules": [],
+        "progress": {},  # what a test wants the run's state to add
     }
     headers = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}
 
@@ -147,7 +148,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
 
     @app.get("/v1/runs/{task_id}")
     def state(task_id: str) -> dict:
-        return {"phase": "running", "activations": 1, "pendingApprovals": 0, "steps": [], "steers": []}
+        return {"phase": "running", "activations": 1, "pendingApprovals": 0, "steps": [], "steers": [], **seen["progress"]}
 
     @app.post("/v1/runs/{task_id}/steer", status_code=202)
     def steer(task_id: str, body: dict) -> dict:

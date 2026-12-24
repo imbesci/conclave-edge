@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _require_any_admin, _require_platform_or_compliance_user, _space_for, svc
+from ..deps import _require_any_admin, _require_platform_or_compliance_user, _space_for, post_run_card, svc
 
 router = APIRouter()
 
@@ -376,10 +376,10 @@ async def bridge_webhook(
                 "role": "lead",
             },
         )
-        await svc.core(
-            "POST",
-            f"/v1/spaces/{res['space_id']}/messages",
-            json={
+        await post_run_card(
+            res["space_id"],
+            run,
+            {
                 "author": res["principal_id"],
                 "kind": "task",
                 "body": {"prompt": res["prompt"], "role": "lead", "via_bridge": provider},

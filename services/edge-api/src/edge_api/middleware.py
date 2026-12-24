@@ -6,7 +6,7 @@ import json
 import math
 import re
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 from fastapi.responses import JSONResponse
 
@@ -71,6 +71,63 @@ class _UploadSizeLimitMiddleware:
 
 class _UploadTooLargeError(Exception):
     pass
+
+
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Called from outside the app on purpose; each carries its own proof (a signature, or the token in the email).
+_CROSS_SITE_RE = re.compile(r"^/api/(?:bridges/[^/]+/webhook|notifications/unsubscribe)$")
+
+
+def same_host(origin: str, host: str) -> bool:
+    netloc = urlparse(origin).netloc
+    return bool(netloc) and netloc.lower() == host.lower()
+
+
+class _SameSiteMiddleware:
+    """Refuse changes that a page on another website makes a signed-in browser send.
+
+    Behind the load balancer a person is known by a cookie that browsers also send with such requests. Browsers say where
+    a request comes from in ``Sec-Fetch-Site`` (on https and localhost), and in ``Origin`` otherwise.
+    """
+
+    def __init__(self, asgi_app) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope.get("method") not in _SAFE_METHODS
+            and not _CROSS_SITE_RE.match(scope.get("path", ""))
+        ):
+            headers = {k.lower(): v.decode("latin-1").strip() for k, v in scope.get("headers", [])}
+            site, origin = headers.get(b"sec-fetch-site"), headers.get(b"origin")
+            if site:
+                refused = site.lower() not in ("same-origin", "none")
+            else:
+                refused = origin is not None and not same_host(origin, headers.get(b"host", ""))
+            if refused:
+                resp = JSONResponse({"detail": "This request came from another website."}, status_code=403)
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class _PlainPathMiddleware:
+    """Answer 404 to paths whose parts could change meaning when they are put into the address of an internal service."""
+
+    def __init__(self, asgi_app) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            path = scope.get("path", "")
+            if any(c in path for c in "?#\\%") or any(part in (".", "..") for part in path.split("/")):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 4404})
+                    return
+                await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 MAX_JSON_DEPTH = 32

@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 from typing import Annotated, Literal
 from urllib.parse import quote
 
+import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from .clients import Services, Upstream
+
+log = logging.getLogger("conclave.edge.deps")
 
 svc = Services()
 
@@ -41,7 +46,7 @@ _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
 
 async def _space_for(space_id: str, me: str) -> dict:
     try:
-        space = await svc.core("GET", f"/v1/spaces/{space_id}", params={"viewer": me})
+        space = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}", params={"viewer": me})
     except Upstream as exc:
         if exc.status == 404:
             raise HTTPException(404, "no such space") from exc
@@ -55,7 +60,7 @@ async def _space_for(space_id: str, me: str) -> dict:
 
 async def _require_active_user(user: str) -> dict:
     try:
-        p = await svc.core("GET", f"/v1/principals/{user}")
+        p = await svc.core("GET", f"/v1/principals/{quote(user, safe='')}")
     except Upstream as exc:
         if exc.status == 404:
             raise HTTPException(403, "unknown principal") from exc
@@ -77,6 +82,22 @@ async def _task_for(task_id: str, user: str) -> dict:
         raise
     await _space_for(task["space_id"], user)
     return task
+
+
+async def post_run_card(space_id: str, run: dict, message: dict) -> None:
+    """Post the room's card for a run that has just started. If that fails, stop the run: nobody could follow or stop it
+    without its card, and the person will ask again."""
+    try:
+        await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=message)
+    except Exception:
+        for wait in (0, 1, 3):
+            await asyncio.sleep(wait)
+            try:
+                await svc.agents_call("POST", f"/v1/runs/{run['task_id']}/cancel")
+                break
+            except (Upstream, httpx.HTTPError, OSError) as exc:
+                log.warning("run %s has no card in its room and could not be stopped yet: %s", run["task_id"], exc)
+        raise
 
 
 async def _launch_room_run(
@@ -164,7 +185,7 @@ async def _launch_room_run(
         msg_payload["artifact_ids"] = [a["artifact_id"] for a in attached]
     if thread_root_id:
         msg_payload["thread_root_id"] = thread_root_id
-    await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
+    await post_run_card(space_id, run, msg_payload)
     return run
 
 

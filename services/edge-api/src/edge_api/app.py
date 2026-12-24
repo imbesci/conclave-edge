@@ -23,7 +23,9 @@ from .deps import svc
 from .file_reader import start_file_reader, stop_file_reader
 from .middleware import (
     _JsonSafetyMiddleware,
+    _PlainPathMiddleware,
     _redact_validation_errors,
+    _SameSiteMiddleware,
     _scrub_surrogates,
     _UploadSizeLimitMiddleware,
 )
@@ -53,18 +55,21 @@ mimetypes.add_type("application/wasm", ".wasm")
 async def _lifespan(_app: FastAPI):
     # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
     auth()
-    stop_worker = start_review_worker()
-    start_file_reader()
-    try:
-        yield
-    finally:
-        await stop_file_reader()
-        await stop_worker()
+    async with svc.connected():
+        stop_worker = start_review_worker()
+        start_file_reader()
+        try:
+            yield
+        finally:
+            await stop_file_reader()
+            await stop_worker()
 
 
 app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)
 app.add_middleware(_UploadSizeLimitMiddleware)
 app.add_middleware(_JsonSafetyMiddleware)
+app.add_middleware(_SameSiteMiddleware)
+app.add_middleware(_PlainPathMiddleware)
 bind_core_call(svc.core)
 
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -60,6 +62,25 @@ async def space_tasks(space_id: str, user: str = Depends(current_user)) -> list[
     return await svc.core("GET", f"/v1/spaces/{space_id}/tasks", params={"viewer": user})
 
 
+async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | None:
+    """The agents' account of a run. Its steps and notes quote what the run read, so they go only to people who may read
+    all of that, as core decides for the run's sources."""
+    if not isinstance(state, dict):
+        return None
+    try:
+        # Asked after the steps were fetched: whatever a step shows was recorded as read before it.
+        read = await svc.core("GET", f"/v1/tasks/{task_id}/label-set")
+        check = await svc.policy_call(
+            "POST", "/v1/flow-check", json={"label_ids": read["label_ids"], "readers": [user]}
+        )
+        if check["allowed"] is True:
+            return state
+    except (Upstream, httpx.HTTPError, KeyError, TypeError):
+        pass
+    counts = {k: state[k] for k in ("phase", "activations", "pendingApprovals") if k in state}
+    return {**counts, "steps": [], "steers": []}
+
+
 @router.get("/api/runs/{task_id}")
 async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
     task = await _task_for(task_id, user)
@@ -79,7 +100,7 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
         "requested_by": task["requested_by"],
         "role": task["agent_role"],
         "usage": task.get("usage") or {},
-        "workflow": state,
+        "workflow": await _progress_for(task_id, user, state),
     }
 
 
@@ -91,7 +112,7 @@ async def run_details(task_id: str, user: str = Depends(current_user)) -> dict:
         wf = await svc.agents_call("GET", f"/v1/runs/{task_id}")
     except Upstream:
         wf = None
-    return {**details, "workflow": wf}
+    return {**details, "workflow": await _progress_for(task_id, user, wf)}
 
 
 class SteerIn(BaseModel):
@@ -118,7 +139,7 @@ async def cancel_run(task_id: str, user: str = Depends(current_user)) -> dict:
     task = await _task_for(task_id, user)
     if task["requested_by"] != user:
         if task["requested_by"].startswith("svc:"):
-            p = await svc.core("GET", f"/v1/principals/{user}")
+            p = await svc.core("GET", f"/v1/principals/{quote(user, safe='')}")
             if not p.get("active", True):
                 raise HTTPException(403, "account is inactive")
             space = await svc.core("GET", f"/v1/spaces/{task['space_id']}")

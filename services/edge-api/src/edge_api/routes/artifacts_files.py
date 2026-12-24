@@ -7,14 +7,16 @@ import mimetypes
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import (
+    OutsideStorageError,
     Upstream,
     artifact_file_path,
     delete_artifact,
+    open_artifact,
     read_artifact,
     stream_upload_to_storage,
 )
@@ -64,7 +66,7 @@ async def upload_file(
             space_id,
             int(sp["current_epoch"]),
             raw_name,
-            file.read,
+            file,
             max_bytes=MAX_UPLOAD_BYTES,
         )
     except OverflowError as exc:
@@ -174,11 +176,14 @@ async def preview_uploaded_file(
     return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}", params=params)
 
 
-_SCRIPTABLE_MIME_PREFIXES = ("text/html", "image/svg", "application/xhtml", "application/xml", "text/xml")
+def _needs_sandbox(media: str) -> bool:
+    """Whether a file opened on its own page could run script there: anything but a PDF or a plain picture."""
+    kind = media.split(";", 1)[0].strip().lower()
+    return kind != "application/pdf" and (not kind.startswith("image/") or "svg" in kind or "xml" in kind)
 
 
-async def _load_authorized_artifact_bytes(artifact_id: str, user: str) -> tuple[dict, bytes, str, str]:
-    """Fetch artifact metadata + live flow-check + raw bytes (or UTF-8 inline_content)."""
+async def _authorized_artifact(artifact_id: str, user: str) -> tuple[dict, bytes | None, str, str]:
+    """Fetch artifact metadata + live flow-check: ``(row, its text when kept in the row, file name, media type)``."""
     if not _ART_ID_RE.match(artifact_id):
         raise HTTPException(404, "no such file")
     try:
@@ -194,24 +199,45 @@ async def _load_authorized_artifact_bytes(artifact_id: str, user: str) -> tuple[
     if not allowed:
         raise HTTPException(404, "no such file")
     uri = art.get("uri") or ""
-    if (not uri or uri.startswith("inline://")) and art.get("inline_content") is not None:
+    data = None
+    if not uri or uri.startswith("inline://"):
+        if art.get("inline_content") is None:
+            raise HTTPException(404, "artifact content unavailable")
         data = str(art["inline_content"]).encode("utf-8")
-    elif uri and not uri.startswith("inline://"):
-        data = await read_artifact(uri)
-    else:
-        raise HTTPException(404, "artifact content unavailable")
     fname = sanitize_filename(art["name"], "download")
     media = (art.get("mime_type") or "").strip() or mimetypes.guess_type(fname)[0] or "application/octet-stream"
     return art, data, fname, media
 
 
+async def _load_authorized_artifact_bytes(artifact_id: str, user: str) -> tuple[dict, bytes, str, str]:
+    """The same, with the file's bytes in memory, for looking into or changing a document."""
+    art, data, fname, media = await _authorized_artifact(artifact_id, user)
+    if data is None:
+        try:
+            data = await read_artifact(art["uri"])
+        except OutsideStorageError as exc:
+            raise HTTPException(404, "artifact content unavailable") from exc
+    return art, data, fname, media
+
+
+async def _send_artifact(art: dict, data: bytes | None, media: str, headers: dict[str, str]) -> Response:
+    if data is not None:
+        return Response(data, media_type=media, headers=headers)
+    try:
+        size, blocks = await open_artifact(art["uri"])
+    except OutsideStorageError as exc:
+        raise HTTPException(404, "artifact content unavailable") from exc
+    return StreamingResponse(blocks, media_type=media, headers={**headers, "Content-Length": str(size)})
+
+
 @router.get("/api/artifacts/{artifact_id}")
 async def download(artifact_id: str, user: str = Depends(current_user)) -> Response:
-    _art, data, fname, media = await _load_authorized_artifact_bytes(artifact_id, user)
-    return Response(
+    art, data, fname, media = await _authorized_artifact(artifact_id, user)
+    return await _send_artifact(
+        art,
         data,
-        media_type=media,
-        headers={
+        media,
+        {
             "Content-Disposition": content_disposition("attachment", fname),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
@@ -224,17 +250,17 @@ async def artifact_inline_content(artifact_id: str, user: str = Depends(current_
     """Serve authorized artifact bytes inline for Extend-HQ Office viewers, PDF iframes, and image previews.
 
     Enforces membership, private-room joined_epoch, viewer_permitted, and live flow-check; forces a
-    sandboxed `default-src 'none'` CSP on HTML/SVG/XML so direct navigation can never run script in Edge's origin.
+    sandboxed `default-src 'none'` CSP on all but PDFs and pictures so direct navigation can never run script in Edge's origin.
     """
-    _art, data, fname, media = await _load_authorized_artifact_bytes(artifact_id, user)
+    art, data, fname, media = await _authorized_artifact(artifact_id, user)
     headers = {
         "Content-Disposition": content_disposition("inline", fname),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
     }
-    if any(media.lower().startswith(pfx) for pfx in _SCRIPTABLE_MIME_PREFIXES):
+    if _needs_sandbox(media):
         headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
-    return Response(data, media_type=media, headers=headers)
+    return await _send_artifact(art, data, media, headers)
 
 
 @router.get("/api/spaces/{space_id}/artifacts/{artifact_id}")
@@ -287,7 +313,7 @@ async def save_artifact_version(
             space_id,
             store_epoch,
             raw_name,
-            file.read,
+            file,
             max_bytes=MAX_UPLOAD_BYTES,
         )
     except OverflowError as exc:

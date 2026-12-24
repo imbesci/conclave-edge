@@ -42,6 +42,7 @@ EDGE_ACCESS_HELPERS = frozenset(
         "_require_compliance_user",
         "_require_platform_or_compliance_user",
         "_launch_room_run",
+        "_authorized_artifact",
         "_load_authorized_artifact_bytes",
     }
 )
