@@ -1028,7 +1028,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
 
           {!loading && !error && artifact && tab === "formulas" && mode === "xlsx" && (
-            <WorkbookCheckPanel artifactId={artifact.artifact_id} />
+            <WorkbookCheckPanel
+              artifactId={artifact.artifact_id}
+              onJumpToCell={(sheet, cell) => {
+                setFocusAnchor({
+                  kind: "cell",
+                  ...(sheet ? { sheet } : {}),
+                  range: cell || "",
+                });
+                setTab("preview");
+              }}
+            />
           )}
 
           {!loading && !error && artifact && tab === "comments" && (
