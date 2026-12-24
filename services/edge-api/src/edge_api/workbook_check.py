@@ -622,6 +622,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         hidden_rows: dict[str, set[int]] = {}
         hidden_cols: dict[str, set[int]] = {}
         sheet_bounds: dict[str, tuple[int, int]] = {}
+        row_cols: dict[str, dict[int, list[int]]] = {s: defaultdict(list) for s in sheet_names}
 
         total_cells = 0
         formula_count = 0
@@ -649,33 +650,43 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                         pass
             hidden_cols[sname] = hcols
 
-            max_r = min(ws_f.max_row or 0, MAX_ROWS)
-            max_c = min(ws_f.max_column or 0, MAX_COLS)
+            f_cells_map = getattr(ws_f, "_cells", {})
+            v_cells_map = getattr(ws_v, "_cells", {}) if ws_v is not None else {}
+            coords = sorted(set(f_cells_map) | set(v_cells_map))
+            actual_max_r = 0
+            actual_max_c = 0
             if (ws_f.max_row or 0) > MAX_ROWS or (ws_f.max_column or 0) > MAX_COLS:
                 truncated = True
-            sheet_bounds[sname] = (max_r, max_c)
 
-            for r in range(1, max_r + 1):
-                for c in range(1, max_c + 1):
-                    v_f = ws_f.cell(r, c).value
-                    v_c = ws_v.cell(r, c).value if ws_v is not None else None
-                    if v_f is None and v_c is None:
-                        continue
-                    total_cells += 1
-                    if total_cells > MAX_CELLS:
-                        truncated = True
-                        break
-                    f_str = _extract_formula_str(v_f)
-                    if f_str is not None:
-                        formulas[sname][(r, c)] = f_str
-                        formula_count += 1
-                        if v_c is not None:
-                            cached_vals[sname][(r, c)] = v_c
-                    else:
-                        raw_vals[sname][(r, c)] = v_f
-                        cached_vals[sname][(r, c)] = v_c if v_c is not None else v_f
+            for r, c in coords:
+                if r < 1 or c < 1:
+                    continue
+                if r > MAX_ROWS or c > MAX_COLS:
+                    truncated = True
+                    continue
+                cell_f = f_cells_map.get((r, c))
+                cell_v = v_cells_map.get((r, c))
+                v_f = cell_f.value if cell_f is not None else None
+                v_c = cell_v.value if cell_v is not None else None
+                if v_f is None and v_c is None:
+                    continue
+                total_cells += 1
                 if total_cells > MAX_CELLS:
+                    truncated = True
                     break
+                actual_max_r = max(actual_max_r, r)
+                actual_max_c = max(actual_max_c, c)
+                row_cols[sname][r].append(c)
+                f_str = _extract_formula_str(v_f)
+                if f_str is not None:
+                    formulas[sname][(r, c)] = f_str
+                    formula_count += 1
+                    if v_c is not None:
+                        cached_vals[sname][(r, c)] = v_c
+                else:
+                    raw_vals[sname][(r, c)] = v_f
+                    cached_vals[sname][(r, c)] = v_c if v_c is not None else v_f
+            sheet_bounds[sname] = (actual_max_r, actual_max_c)
             if total_cells > MAX_CELLS:
                 break
 
@@ -772,7 +783,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                 )
 
         # -------------------------------- 4. Pattern breaks & 5. Typed-over numbers
-        def _is_header_row(sname: str, r: int, max_c: int) -> bool:
+        def _is_header_row(sname: str, r: int, _max_c: int = 0) -> bool:
             texts = 0
             years = 0
             nums: list[float] = []
@@ -780,7 +791,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             other_formulas = 0
             cached_years = 0
             has_switch_label = False
-            for cc in range(1, max_c + 1):
+            for cc in row_cols[sname].get(r, ()):
                 f_str = formulas[sname].get((r, cc))
                 if f_str is not None:
                     m_step = _STEP_ONE_FORMULA_RE.match(f_str)
@@ -971,7 +982,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                     # Intentional total/summary row or column at the end of a non-summary block.
                     if idx in (0, len(f_cells) - 1) and _SUMMARY_START_RE.match(f_str) and not dom_is_summary:
                         continue
-                    # Opening balance / period-1 seed of a same-row or cross-row roll-forward.
+                    # Opening balance / period-1 seed of a same-row, cross-row, or cumulative roll-forward.
                     if idx == 0:
                         next_refs = parsed_cache.get((sname, *f_cells[1]), [])
                         if any(
@@ -991,6 +1002,39 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             and any(rs == sname and r1 <= r <= r2 for rs, r1, _c1, r2, _c2, _ in next_refs)
                         ):
                             continue
+                        c0_refs = parsed_cache.get((sname, r, c), [])
+                        if dom_is_summary and len(c0_refs) == 1:
+                            rs0, r0a, c0a, r0b, c0b, _ = c0_refs[0]
+                            if (
+                                is_horizontal
+                                and r0a == r0b
+                                and c0a == c0b == c
+                                and any(
+                                    rs == rs0 and r1 == r0a == r2 and c1 == c < c2
+                                    for rs, r1, c1, r2, c2, _ in next_refs
+                                )
+                            ):
+                                continue
+                            if (
+                                not is_horizontal
+                                and r0a == r0b == r
+                                and c0a == c0b
+                                and any(
+                                    rs == rs0 and c1 == c0a == c2 and r1 == r < r2
+                                    for rs, r1, c1, r2, c2, _ in next_refs
+                                )
+                            ):
+                                continue
+                    # Blended ratio/margin/advance-rate cell in a total row (e.g. =F6/D6 alongside SUM columns).
+                    if is_horizontal and dom_is_summary and "/" in _strip_strings(f_str):
+                        c_refs = parsed_cache.get((sname, r, c), [])
+                        peer_sum_cells = {rc for rc in f_cells if sigs[rc] == dom_sig}
+                        if (
+                            c_refs
+                            and all(rs == sname and r1 == r2 == r for rs, r1, _c1, r2, _c2, _ in c_refs)
+                            and any((r, c1) in peer_sum_cells for _rs, _r1, c1, _r2, c2, _ in c_refs if c1 == c2)
+                        ):
+                            continue
                     cell_lbl = _coord(r, c)
                     add(
                         "pattern_break",
@@ -1002,28 +1046,40 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
 
         for sname in sheet_names:
             max_r, max_c = sheet_bounds[sname]
-            # Vertical runs per column
-            for c in range(1, max_c + 1):
-                run: list[tuple[int, int]] = []
-                for r in range(1, max_r + 1):
-                    if (r, c) in formulas[sname] or _is_number(raw_vals[sname].get((r, c))):
+            by_col: dict[int, list[int]] = defaultdict(list)
+            by_row: dict[int, list[int]] = defaultdict(list)
+            active_cells = set(formulas[sname]) | {rc for rc, v in raw_vals[sname].items() if _is_number(v)}
+            for r, c in active_cells:
+                by_col[c].append(r)
+                by_row[r].append(c)
+            # Vertical runs per column from populated cells only
+            for c, rows in by_col.items():
+                if len(rows) < 4:
+                    continue
+                rows.sort()
+                run: list[tuple[int, int]] = [(rows[0], c)]
+                for r in rows[1:]:
+                    if r == run[-1][0] + 1:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
                             _check_run(sname, run, max_r, max_c, is_horizontal=False)
-                        run = []
+                        run = [(r, c)]
                 if len(run) >= 4:
                     _check_run(sname, run, max_r, max_c, is_horizontal=False)
-            # Horizontal runs per row
-            for r in range(1, max_r + 1):
-                run = []
-                for c in range(1, max_c + 1):
-                    if (r, c) in formulas[sname] or _is_number(raw_vals[sname].get((r, c))):
+            # Horizontal runs per row from populated cells only
+            for r, cols in by_row.items():
+                if len(cols) < 4:
+                    continue
+                cols.sort()
+                run = [(r, cols[0])]
+                for c in cols[1:]:
+                    if c == run[-1][1] + 1:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
                             _check_run(sname, run, max_r, max_c, is_horizontal=True)
-                        run = []
+                        run = [(r, c)]
                 if len(run) >= 4:
                     _check_run(sname, run, max_r, max_c, is_horizontal=True)
 
@@ -1038,6 +1094,82 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             if _is_number(v) and float(v) != 0.0:
                 return True
             return bool((r, c) in formulas[sname] and v is None)
+
+        # Pre-index multi-cell aggregate ranges so partial/rolling/cumulative/split sums
+        # (LTM, cumulative cash flow, H1/H2) are not flagged when a peer sum covers the adjacent cells.
+        agg_by_row: dict[tuple[str, str, bool, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_by_col: dict[tuple[str, str, bool, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_on_target_row: dict[tuple[str, str, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_on_target_col: dict[tuple[str, str, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+
+        def _agg_family_and_args(func: str, args: list[str]) -> tuple[str, bool, list[str]] | None:
+            if func == "SUBTOTAL":
+                if len(args) < 2:
+                    return None
+                try:
+                    code = int(args[0].strip())
+                except ValueError:
+                    return None
+                if code in (9, 109):
+                    return ("sum", code >= 100, args[1:])
+                if code in (1, 101):
+                    return ("avg", code >= 100, args[1:])
+                return None
+            if func == "SUM":
+                return ("sum", False, args)
+            if func == "AVERAGE":
+                return ("avg", False, args)
+            return None
+
+        for sname in sheet_names:
+            for (r, c), f_str in formulas[sname].items():
+                for func, args in _iter_agg_calls(f_str):
+                    parsed_agg = _agg_family_and_args(func, args)
+                    if parsed_agg is None:
+                        continue
+                    family, _skip_h, range_args = parsed_agg
+                    for arg in range_args:
+                        for rs, r1, c1, r2, c2, raw_ref in _parse_refs(arg, sname, valid_sheets):
+                            if ":" not in raw_ref:
+                                continue
+                            rng = (rs, r1, c1, r2, c2)
+                            if c1 == c2 and r2 > r1:
+                                agg_by_row[(sname, family, False, r)].append(rng)
+                                agg_by_col[(sname, family, False, c)].append(rng)
+                                if rs == sname and c == c1:
+                                    agg_on_target_col[(sname, family, c1)].append(rng)
+                            elif r1 == r2 and c2 > c1:
+                                agg_by_row[(sname, family, True, r)].append(rng)
+                                agg_by_col[(sname, family, True, c)].append(rng)
+                                if rs == sname and r == r1:
+                                    agg_on_target_row[(sname, family, r1)].append(rng)
+
+        def _covered_by_peer_agg(
+            sname: str,
+            family: str,
+            is_horiz: bool,
+            r: int,
+            c: int,
+            this_rng: tuple[str, int, int, int, int],
+            rs: str,
+            tr: int,
+            tc: int,
+        ) -> bool:
+            for rng in agg_by_row.get((sname, family, is_horiz, r), ()):
+                if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                    return True
+            for rng in agg_by_col.get((sname, family, is_horiz, c), ()):
+                if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                    return True
+            if is_horiz and (rs != sname or r != this_rng[1]):
+                for rng in agg_on_target_row.get((rs, family, this_rng[1]), ()):
+                    if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                        return True
+            if not is_horiz and (rs != sname or c != this_rng[2]):
+                for rng in agg_on_target_col.get((rs, family, this_rng[2]), ()):
+                    if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                        return True
+            return False
 
         for sname in sheet_names:
             max_r, max_c = sheet_bounds[sname]
@@ -1055,34 +1187,29 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             f"{cell_lbl} pulls values from hidden sheet '{rs}'.",
                         )
                 for func, args in _iter_agg_calls(f_str):
-                    skip_hidden_rows = False
-                    range_args = args
-                    if func == "SUBTOTAL":
-                        if len(args) < 2:
-                            continue
-                        try:
-                            code = int(args[0].strip())
-                        except ValueError:
-                            continue
-                        if code not in (1, 9, 101, 109):
-                            continue
-                        skip_hidden_rows = code >= 100
-                        range_args = args[1:]
+                    parsed_agg = _agg_family_and_args(func, args)
+                    if parsed_agg is None:
+                        continue
+                    agg_family, skip_hidden_rows, range_args = parsed_agg
 
                     for arg in range_args:
                         arg_refs = _parse_refs(arg, sname, valid_sheets)
                         for rs, r1, c1, r2, c2, raw_ref in arg_refs:
                             # 8b. Hidden rows/columns with non-zero values feeding total
                             if not skip_hidden_rows and func in ("SUM", "SUBTOTAL"):
-                                h_rows = [
-                                    rr
-                                    for rr in range(r1, min(r2, r1 + MAX_RANGE_EXPAND) + 1)
-                                    if rr in hidden_rows[rs]
-                                    and any(
-                                        _cell_nonzero_numeric(rs, rr, cc)
-                                        for cc in range(c1, min(c2, c1 + 50) + 1)
-                                    )
-                                ]
+                                h_rows = (
+                                    [
+                                        rr
+                                        for rr in range(r1, min(r2, r1 + MAX_RANGE_EXPAND) + 1)
+                                        if rr in hidden_rows[rs]
+                                        and any(
+                                            _cell_nonzero_numeric(rs, rr, cc)
+                                            for cc in range(c1, min(c2, c1 + 50) + 1)
+                                        )
+                                    ]
+                                    if hidden_rows[rs]
+                                    else []
+                                )
                                 if h_rows:
                                     shown = ", ".join(str(x) for x in h_rows[:5]) + ("..." if len(h_rows) > 5 else "")
                                     add(
@@ -1092,15 +1219,19 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                         cell_lbl,
                                         f"{cell_lbl} includes hidden row(s) {shown} in its total.",
                                     )
-                                h_cols = [
-                                    cc
-                                    for cc in range(c1, min(c2, c1 + MAX_RANGE_EXPAND) + 1)
-                                    if cc in hidden_cols[rs]
-                                    and any(
-                                        _cell_nonzero_numeric(rs, rr, cc)
-                                        for rr in range(r1, min(r2, r1 + 50) + 1)
-                                    )
-                                ]
+                                h_cols = (
+                                    [
+                                        cc
+                                        for cc in range(c1, min(c2, c1 + MAX_RANGE_EXPAND) + 1)
+                                        if cc in hidden_cols[rs]
+                                        and any(
+                                            _cell_nonzero_numeric(rs, rr, cc)
+                                            for rr in range(r1, min(r2, r1 + 50) + 1)
+                                        )
+                                    ]
+                                    if hidden_cols[rs]
+                                    else []
+                                )
                                 if h_cols:
                                     shown = ", ".join(get_column_letter(x) for x in h_cols[:5]) + (
                                         "..." if len(h_cols) > 5 else ""
@@ -1117,6 +1248,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             if ":" not in raw_ref:
                                 continue
                             t_max_r, t_max_c = sheet_bounds[rs]
+                            this_rng = (rs, r1, c1, r2, c2)
                             missed: list[str] = []
                             if c1 == c2 and r2 > r1:
                                 range_has_formulas = any((rr_i, c1) in formulas[rs] for rr_i in range(r1, r2 + 1))
@@ -1138,7 +1270,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, False, r, c, this_rng, rs, rr, c1):
                                         missed.append(_coord(rr, c1))
                                     rr += 1
                                 # Check rows immediately above r1 (skip header rows, sensitivity axes, and prior derived subtotal rows)
@@ -1161,7 +1293,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, False, r, c, this_rng, rs, rr, c1):
                                         missed.append(_coord(rr, c1))
                                     rr -= 1
                             elif r1 == r2 and c2 > c1:
@@ -1173,7 +1305,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= r1 <= o_r2 and o_c1 <= cc <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, True, r, c, this_rng, rs, r1, cc):
                                         missed.append(_coord(r1, cc))
                                     cc += 1
                                 cc = c1 - 1
@@ -1187,7 +1319,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= r1 <= o_r2 and o_c1 <= cc <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, True, r, c, this_rng, rs, r1, cc):
                                         missed.append(_coord(r1, cc))
                                     cc -= 1
 
