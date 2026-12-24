@@ -1,4 +1,5 @@
 import {
+  Calculator,
   CheckCircle2,
   Code2,
   Cpu,
@@ -15,7 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -28,7 +29,9 @@ import {
   type SpaceDetail,
   type SpaceTaskSummary,
 } from "@/lib/api";
+import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
 import { cn, formatApprovalAction, formatBytes } from "@/lib/utils";
+import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
@@ -101,6 +104,20 @@ export function SpaceAside({
   const [compareMode, setCompareMode] = useState(false);
   const [compareLeft, setCompareLeft] = useState("");
   const [compareRight, setCompareRight] = useState("");
+  const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
+
+  const roomScenarios = useMemo(() => {
+    const bySeries = new Map<string, Artifact>();
+    for (const f of files) {
+      if (!isScenarioArtifact(f)) continue;
+      const key = f.series_id || f.artifact_id;
+      const prev = bySeries.get(key);
+      if (!prev || (f.version ?? 1) > (prev.version ?? 1)) {
+        bySeries.set(key, f);
+      }
+    }
+    return [...bySeries.values()];
+  }, [files]);
 
   const persistWidth = useCallback((w: number) => {
     const clamped = Math.max(240, Math.min(520, Math.round(w)));
@@ -370,6 +387,61 @@ export function SpaceAside({
           )}
         </section>
 
+        {/* Calculators (Scenario models) */}
+        <section className="aside-sec">
+          <div className="aside-sec-head">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+              <Calculator size={13} />
+              Calculators ({roomScenarios.length})
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setScenarioPickerOpen(true)}
+            >
+              <Plus size={12} /> New
+            </button>
+          </div>
+          {roomScenarios.length === 0 ? (
+            <div className="lbl">
+              Start from a template or ask an agent for a rate shock, buyout, or covenant calculator.
+            </div>
+          ) : (
+            <div className="aside-list">
+              {roomScenarios.map((sc) => {
+                const hl = Array.isArray(sc.meta?.headline)
+                  ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
+                  : [];
+                return (
+                  <button
+                    key={sc.artifact_id}
+                    type="button"
+                    className="aside-card"
+                    style={{ textAlign: "left", cursor: "pointer", width: "100%" }}
+                    onClick={() => navigateToScenario(sc.artifact_id)}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <strong className="truncate" style={{ fontSize: 12.5 }}>
+                        {sc.title || sc.name}
+                      </strong>
+                      {sc.version ? <Badge variant="outline">v{sc.version}</Badge> : null}
+                    </div>
+                    {hl.length > 0 && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                        {hl.map((h, i) => (
+                          <span key={i} className="lbl" style={{ fontVariantNumeric: "tabular-nums" }}>
+                            {h.label}: <strong style={{ color: "var(--text)" }}>{h.text}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Files & artifacts */}
         <section className="aside-sec">
           <div className="aside-sec-head">
@@ -616,6 +688,12 @@ export function SpaceAside({
           </section>
         )}
       </div>
+      {scenarioPickerOpen && (
+        <TemplatePickerModal
+          spaceId={space.space_id}
+          onClose={() => setScenarioPickerOpen(false)}
+        />
+      )}
     </aside>
   );
 }

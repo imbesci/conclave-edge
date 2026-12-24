@@ -15,6 +15,7 @@ export type AppRoute =
   | { view: "grid"; gridId: string }
   | { view: "monitors"; monitorId?: string }
   | { view: "notifications"; settings?: boolean }
+  | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
   | { view: "compliance" }
   | { view: "admin"; tab: AdminTab }
@@ -56,7 +57,7 @@ export function parseRoute(pathname: string): AppRoute {
   if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1] } : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
   if (head === "notifications") return { view: "notifications", settings: segs[1] === "settings" };
-  if (head === "scenarios" && segs[1]) return { view: "scenario", scenarioId: segs[1] };
+  if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
   if (head === "compliance") return { view: "compliance" };
   if (head === "admin") {
     const t = segs[1] as AdminTab | undefined;
@@ -90,6 +91,8 @@ export function routePath(route: AppRoute): string {
       return route.monitorId ? `/monitors/${encodeURIComponent(route.monitorId)}` : "/monitors";
     case "notifications":
       return route.settings ? "/notifications/settings" : "/notifications";
+    case "scenarios":
+      return "/scenarios";
     case "scenario":
       return `/scenarios/${encodeURIComponent(route.scenarioId)}`;
     case "compliance":

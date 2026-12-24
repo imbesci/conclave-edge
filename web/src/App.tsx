@@ -90,6 +90,9 @@ const MonitorsView = lazy(() =>
 const NotificationsView = lazy(() =>
   import("./components/notifications/NotificationsView").then((m) => ({ default: m.NotificationsView })),
 );
+const ScenariosView = lazy(() =>
+  import("./components/scenarios/ScenariosView").then((m) => ({ default: m.ScenariosView })),
+);
 const ScenarioView = lazy(() =>
   import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
 );
@@ -1080,6 +1083,9 @@ export function App() {
             )}
             {route.view === "notifications" && (
               <NotificationsView settings={route.settings} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "scenarios" && (
+              <ScenariosView me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "scenario" && (
               <ScenarioView key={route.scenarioId} scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
