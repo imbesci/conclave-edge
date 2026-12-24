@@ -53,6 +53,7 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
+import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import "../search/search.css";
@@ -237,6 +238,8 @@ function mergeIncrementalMessages(
       changed = true;
     } else if (
       existing.reply_count !== m.reply_count ||
+      existing.last_reply_at !== m.last_reply_at ||
+      existing.last_reply_by !== m.last_reply_by ||
       existing.created_at !== m.created_at ||
       existing.body !== m.body
     ) {
@@ -432,18 +435,32 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       id: string;
       page?: number | null;
       highlight?: string | null;
-    } | null>(
-      initialArtifactId
-        ? {
-            id: initialArtifactId,
-            page: initialArtifactPage ?? null,
-            highlight: initialArtifactHighlight ?? null,
-          }
-        : null,
-    );
+      commentId?: string | null;
+      reviewId?: string | null;
+    } | null>(() => {
+      if (!initialArtifactId) return null;
+      const urlParams = new URLSearchParams(window.location.search);
+      return {
+        id: initialArtifactId,
+        page: initialArtifactPage ?? null,
+        highlight: initialArtifactHighlight ?? null,
+        commentId: urlParams.get("comment"),
+        reviewId: urlParams.get("review"),
+      };
+    });
     const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
     const [shareMessage, setShareMessage] = useState<Message | null>(null);
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
+    const [liveReviewTick, setLiveReviewTick] = useState(0);
+    const [liveMessageTick, setLiveMessageTick] = useState(0);
+    const [threadSeen, setThreadSeen] = useState<Record<string, string>>(() => {
+      try {
+        const raw = localStorage.getItem(`conclave.threadSeen.${me}`);
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    });
     const [divergeMessage, setDivergeMessage] = useState<Message | null>(null);
     const [divergePrompt, setDivergePrompt] = useState("");
     const [divergeName, setDivergeName] = useState("");
@@ -577,6 +594,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               const feedTarget = page.thread_root_id ?? page.focus_id ?? aroundId;
               flashHighlight(feedTarget);
               feedListRef.current?.scrollToMessage(feedTarget);
+              const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
               if (page.thread_root_id) {
                 const rootMsg = page.messages.find(
                   (m) => m.message_id === page.thread_root_id,
@@ -587,6 +605,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   setShareMessage(null);
                   setThreadRoot(rootMsg);
                   setFocusThreadReplyId(page.focus_id ?? aroundId);
+                }
+              } else if (wantThread) {
+                const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
+                if (rootMsg) {
+                  setActiveArtifact(null);
+                  setCitationTarget(null);
+                  setShareMessage(null);
+                  setThreadRoot(rootMsg);
+                  setFocusThreadReplyId(null);
                 }
               }
               loadSecondaryData(sid, ep);
@@ -777,6 +804,34 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
     }, []);
 
+    const markThreadSeen = useCallback(
+      (rootId: string, stamp?: string | null) => {
+        const ts = stamp || new Date().toISOString();
+        setThreadSeen((prev) => {
+          if (prev[rootId] && prev[rootId]! >= ts) return prev;
+          const next = { ...prev, [rootId]: ts };
+          try {
+            localStorage.setItem(`conclave.threadSeen.${me}`, JSON.stringify(next));
+          } catch {
+            /* ignore */
+          }
+          return next;
+        });
+      },
+      [me],
+    );
+
+    const isThreadUnread = useCallback(
+      (m: Message) => {
+        if (!m.reply_count || !m.last_reply_at) return false;
+        if (threadRoot?.message_id === m.message_id) return false;
+        if (m.last_reply_by === me) return false;
+        const seen = threadSeen[m.message_id];
+        return !seen || m.last_reply_at > seen;
+      },
+      [me, threadRoot?.message_id, threadSeen],
+    );
+
     // Hydrate + load + subscribe to live WebSocket when spaceId changes
     useEffect(() => {
       lastSpaceIdRef.current = spaceId;
@@ -806,12 +861,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setStreams({});
       setLoadingSpace(!cached?.space);
       setLoadError(undefined);
+      const urlParams = new URLSearchParams(window.location.search);
       setActiveArtifact(
         initialArtifactId
           ? {
               id: initialArtifactId,
               page: initialArtifactPage ?? null,
               highlight: initialArtifactHighlight ?? null,
+              commentId: urlParams.get("comment"),
+              reviewId: urlParams.get("review"),
             }
           : null,
       );
@@ -857,6 +915,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.messages && u.messages.length > 0) {
+          setLiveMessageTick((n) => n + 1);
           if (newerCursorRef.current !== null) {
             // Viewing older history: update matching rows in place, and notify about newer messages
             setMessages((prev) => {
@@ -942,6 +1001,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
           if (newerCursorRef.current === null) scrollToBottom();
         }
+        if (u.event === "comment" || u.event === "review") {
+          setLiveReviewTick((n) => n + 1);
+        }
       });
 
       liveRef.current = handle;
@@ -964,6 +1026,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         setFocusNotice(null);
         flashHighlight(focusMessageId);
         feedListRef.current?.scrollToMessage(focusMessageId);
+        const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
+        if (wantThread) {
+          const targetMsg = messagesRef.current.find((m) => m.message_id === focusMessageId);
+          if (targetMsg) {
+            setActiveArtifact(null);
+            setCitationTarget(null);
+            setShareMessage(null);
+            setThreadRoot(targetMsg);
+            setFocusThreadReplyId(null);
+            markThreadSeen(targetMsg.message_id, targetMsg.last_reply_at);
+          }
+        }
         return;
       }
       const sid = spaceId;
@@ -983,6 +1057,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           const feedTarget = page.thread_root_id ?? page.focus_id ?? focusMessageId;
           flashHighlight(feedTarget);
           feedListRef.current?.scrollToMessage(feedTarget);
+          const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
           if (page.thread_root_id) {
             const rootMsg = page.messages.find(
               (m) => m.message_id === page.thread_root_id,
@@ -993,6 +1068,17 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               setShareMessage(null);
               setThreadRoot(rootMsg);
               setFocusThreadReplyId(page.focus_id ?? focusMessageId);
+              markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
+            }
+          } else if (wantThread) {
+            const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
+            if (rootMsg) {
+              setActiveArtifact(null);
+              setCitationTarget(null);
+              setShareMessage(null);
+              setThreadRoot(rootMsg);
+              setFocusThreadReplyId(null);
+              markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
             }
           }
         })
@@ -1021,12 +1107,17 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     // Sync artifact drawer when URL changes (e.g., search result jump or Back/Forward)
     useEffect(() => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const commentId = urlParams.get("comment");
+      const reviewId = urlParams.get("review");
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
         if (
           prev?.id === initialArtifactId &&
           (prev.page ?? null) === (initialArtifactPage ?? null) &&
-          (prev.highlight ?? null) === (initialArtifactHighlight ?? null)
+          (prev.highlight ?? null) === (initialArtifactHighlight ?? null) &&
+          (prev.commentId ?? null) === (commentId ?? null) &&
+          (prev.reviewId ?? null) === (reviewId ?? null)
         ) {
           return prev;
         }
@@ -1034,6 +1125,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           id: initialArtifactId,
           page: initialArtifactPage ?? null,
           highlight: initialArtifactHighlight ?? null,
+          commentId,
+          reviewId,
         };
       });
     }, [initialArtifactId, initialArtifactPage, initialArtifactHighlight]);
@@ -1142,6 +1235,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const handleSend = async (payload: {
       text: string;
+      to: AudienceMode;
       asAgent: boolean;
       role: AgentRole;
       files: File[];
@@ -1164,21 +1258,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         const allArtifactIds = [...payload.existingArtifactIds, ...uploadedIds];
 
         if (payload.text) {
-          if (payload.asAgent) {
-            await api.startRun(
-              spaceId,
-              payload.text,
-              undefined,
-              allArtifactIds.length ? allArtifactIds : undefined,
-              payload.role !== "lead" ? payload.role : undefined,
-              {
-                model_id: modelPref.modelId,
-                thinking_level: modelPref.thinkingLevel,
-              },
-            );
-          } else {
-            await api.post(spaceId, payload.text);
-          }
+          await reviewApi.sendMessage(spaceId, {
+            text: payload.text,
+            to: payload.to,
+            role: payload.role,
+            artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
+            model_id: modelPref.modelId,
+            thinking_level: modelPref.thinkingLevel,
+          });
         }
         if (newerCursorRef.current !== null) {
           await jumpToLatest();
@@ -1545,6 +1632,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setMobileAsideOpen(false);
       setFocusThreadReplyId(null);
       setThreadRoot(m);
+      markThreadSeen(m.message_id, m.last_reply_at);
     };
 
     // Stable callback wrappers so memoized MessageRow skips re-renders during scrolling/streaming
@@ -1630,6 +1718,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       [],
     );
     const stablePeople = useMemo(() => space?.people ?? [], [space?.people]);
+
+    const mainTyping = useMemo(() => typing.filter((p) => !p.thread_root_id), [typing]);
+    const threadTyping = useMemo(
+      () =>
+        liveThreadRoot
+          ? typing.filter((p) => p.thread_root_id === liveThreadRoot.message_id)
+          : [],
+      [typing, liveThreadRoot],
+    );
 
     const kindIcon =
       space?.kind === "personal" ? (
@@ -1932,6 +2029,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 feedRef={feedRef}
                 messages={messages}
                 highlightedMessageId={highlightedMessageId}
+                isThreadUnread={isThreadUnread}
                 me={me}
                 people={stablePeople}
                 files={files}
@@ -1984,10 +2082,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   />
                 ))}
 
-              {newerCursor === null && typing.length > 0 && (
+              {newerCursor === null && mainTyping.length > 0 && (
                 <div className="lbl" style={{ padding: "4px 6px" }}>
-                  {typing.map((p) => p.display_name).join(", ")}{" "}
-                  {typing.length === 1 ? "is" : "are"} typing…
+                  {mainTyping.map((p) => p.display_name).join(", ")}{" "}
+                  {mainTyping.length === 1 ? "is" : "are"} typing…
                 </div>
               )}
 
@@ -2069,6 +2167,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
             highlight={activeArtifact.highlight}
+            initialCommentId={activeArtifact.commentId}
+            initialReviewId={activeArtifact.reviewId}
+            people={space?.people ?? []}
+            modelPref={modelPref}
+            liveRefreshTick={liveReviewTick}
             escapeDisabled={Boolean(
               diffReq ||
                 lineageReq ||
@@ -2083,6 +2186,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onCompareVersions={({ leftId, rightId }) =>
               setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
             }
+            onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
             onRevised={() => {
               void refreshSpaceData(spaceId);
               onRefreshSpaces();
@@ -2109,19 +2213,24 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <SpaceThreadDrawer
             key={liveThreadRoot.message_id}
             spaceId={spaceId}
+            me={me}
             spaceKind={space?.kind}
             rootMessage={liveThreadRoot}
             focusMessageId={focusThreadReplyId}
             replyCountHint={liveThreadRoot.reply_count ?? 0}
+            liveMessageTick={liveMessageTick}
             people={space?.people ?? []}
             files={files}
+            typingInThread={threadTyping}
             modelPref={modelPref}
             streams={threadStreams}
+            onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
             onClose={() => {
               setThreadRoot(null);
               setFocusThreadReplyId(null);
             }}
             onReplied={() => void refreshSpaceData(spaceId)}
+            onThreadSeen={markThreadSeen}
             onOpenArtifact={(id) => openArtifact(id)}
             onInspectCitation={openCitation}
             onOpenTask={onOpenTask}

@@ -99,6 +99,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
                 "space_id": body["space_id"],
                 "requested_by": body["requested_by"],
                 "agent_role": body["role"],
+                **({"thread_root_id": body["thread_root_id"]} if body.get("thread_root_id") else {}),
                 **({"source_artifact_ids": body["source_artifact_ids"]} if body.get("source_artifact_ids") else {}),
             },
         )

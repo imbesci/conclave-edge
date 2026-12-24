@@ -749,12 +749,56 @@ export function ApprovalCard({
   );
 }
 
+/* ---------- Thread summary bar on parent messages ---------- */
+function ThreadSummaryBar({
+  message,
+  people,
+  unread,
+  onOpen,
+}: {
+  message: Message;
+  people: Person[];
+  unread?: boolean;
+  onOpen: (m: Message) => void;
+}) {
+  const count = message.reply_count ?? 0;
+  if (count <= 0) return null;
+  const lastAuthor = message.last_reply_by
+    ? message.last_reply_by.startsWith("agent")
+      ? "Agent"
+      : nameOf(people, message.last_reply_by)
+    : null;
+  return (
+    <button
+      type="button"
+      className="thread-summary-bar"
+      data-testid={`thread-summary-${message.message_id}`}
+      onClick={() => onOpen(message)}
+    >
+      <MessageSquare size={12} style={{ color: "var(--brand-accent)" }} />
+      <strong>
+        {count} {count === 1 ? "reply" : "replies"}
+      </strong>
+      {lastAuthor && (
+        <span className="lbl">
+          Last reply by {lastAuthor}
+          {message.last_reply_at ? ` · ${time(message.last_reply_at)}` : ""}
+        </span>
+      )}
+      {unread && <span className="unread-dot" aria-label="Unread replies" />}
+    </button>
+  );
+}
+
 /* ---------- Agent Answer Card ---------- */
 export function AgentCard({
   message,
+  people = [],
   files,
   modelsCatalog,
   pinnedMemory,
+  focused,
+  threadUnread,
   onInspectCitation,
   onOpenArtifact,
   onOpenThread,
@@ -766,9 +810,12 @@ export function AgentCard({
   onRerun,
 }: {
   message: Message;
+  people?: Person[];
   files: Artifact[];
   modelsCatalog?: ModelsCatalog;
   pinnedMemory?: RoomMemory;
+  focused?: boolean;
+  threadUnread?: boolean;
   onInspectCitation: (target: CitationTarget) => void;
   onOpenArtifact: (artifactId: string) => void;
   onOpenThread: (message: Message) => void;
@@ -897,7 +944,10 @@ export function AgentCard({
   }, [rawModel, rawThinking, rawUsage, modelsCatalog]);
 
   return (
-    <article className="ai-turn">
+    <article
+      id={`msg-${message.message_id}`}
+      className={cn("ai-turn", focused && "msg-focus-ring")}
+    >
       <div className="ai-turn-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span className="ai-avatar">
@@ -1026,6 +1076,13 @@ export function AgentCard({
 
       <MessageStatusSlots message={message} />
 
+      <ThreadSummaryBar
+        message={message}
+        people={people}
+        unread={threadUnread}
+        onOpen={onOpenThread}
+      />
+
       {/* Action bar */}
       <div className="ai-actions">
         <button type="button" className="ai-act-btn" onClick={() => void copyAnswer()}>
@@ -1089,6 +1146,8 @@ export function MessageRow({
   taskStatuses,
   modelsCatalog,
   pinnedMemory,
+  focused,
+  threadUnread,
   onInspectCitation,
   onOpenArtifact,
   onOpenThread,
@@ -1110,6 +1169,8 @@ export function MessageRow({
   taskStatuses: Record<string, string>;
   modelsCatalog?: ModelsCatalog;
   pinnedMemory?: RoomMemory;
+  focused?: boolean;
+  threadUnread?: boolean;
   onInspectCitation: (target: CitationTarget) => void;
   onOpenArtifact: (artifactId: string) => void;
   onOpenThread: (message: Message) => void;
@@ -1156,7 +1217,7 @@ export function MessageRow({
       .filter(Boolean)
       .join(" · ");
     return (
-      <div>
+      <div id={`msg-${message.message_id}`} className={cn(focused && "msg-focus-ring")}>
         <TaskCard
           taskId={message.task_id}
           message={message}
@@ -1164,11 +1225,19 @@ export function MessageRow({
           onOpenTask={onOpenTask}
           onCancel={onCancelTask}
         />
-        {meta && (
-          <div className="turn-model-meta" style={{ marginTop: 4 }}>
-            {meta}
-          </div>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+          {meta && <div className="turn-model-meta">{meta}</div>}
+          <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
+            <MessageSquare size={11} />
+            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
+          </button>
+        </div>
+        <ThreadSummaryBar
+          message={message}
+          people={people}
+          unread={threadUnread}
+          onOpen={onOpenThread}
+        />
       </div>
     );
   }
@@ -1200,9 +1269,12 @@ export function MessageRow({
     return (
       <AgentCard
         message={message}
+        people={people}
         files={files}
         modelsCatalog={modelsCatalog}
         pinnedMemory={pinnedMemory}
+        focused={focused}
+        threadUnread={threadUnread}
         onInspectCitation={onInspectCitation}
         onOpenArtifact={onOpenArtifact}
         onOpenThread={onOpenThread}
@@ -1228,7 +1300,7 @@ export function MessageRow({
   const hasError = Boolean(message.body?.error);
 
   return (
-    <div className={cn("msg-chat", isMe && "is-me")}>
+    <div id={`msg-${message.message_id}`} className={cn("msg-chat", isMe && "is-me", focused && "msg-focus-ring")}>
       <Avatar pid={message.author} name={displayName} />
       <div className="msg-chat-body">
         <div className="msg-chat-meta">
@@ -1284,6 +1356,12 @@ export function MessageRow({
             })}
           </div>
         )}
+        <ThreadSummaryBar
+          message={message}
+          people={people}
+          unread={threadUnread}
+          onOpen={onOpenThread}
+        />
         <div className="msg-chat-actions">
           <button
             type="button"
@@ -1366,6 +1444,7 @@ type MessageFeedListProps = {
   feedRef: RefObject<HTMLDivElement | null>;
   messages: Message[];
   highlightedMessageId?: string | null;
+  isThreadUnread?: (message: Message) => boolean;
   me: string;
   people: Person[];
   files: Artifact[];
@@ -1401,6 +1480,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       feedRef,
       messages,
       highlightedMessageId,
+      isThreadUnread,
       me,
       people,
       files,
@@ -1845,6 +1925,8 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
                   taskStatuses={taskStatuses}
                   modelsCatalog={modelsCatalog}
                   pinnedMemory={pinnedByMessageId.get(m.message_id)}
+                  focused={isHighlighted}
+                  threadUnread={isThreadUnread?.(m)}
                   onInspectCitation={onInspectCitation}
                   onOpenArtifact={onOpenArtifact}
                   onOpenThread={onOpenThread}

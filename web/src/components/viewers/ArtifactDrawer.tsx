@@ -1,14 +1,14 @@
 import {
-  ArrowDownUp,
-  Check,
   Download,
+  FileDiff,
   FileText,
   GitCompare,
   GitFork,
   Maximize2,
   MessageSquare,
+  MessageSquarePlus,
   Minimize2,
-  RotateCcw,
+  Pencil,
   Sparkles,
   X,
 } from "lucide-react";
@@ -29,15 +29,31 @@ import {
   type ArtifactComment,
   type ArtifactDetail,
   type ChartSpec,
+  type DiffResult,
+  type Person,
+  type ThreadModelPref,
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
+import { findQuote, WithQuote } from "@/lib/quote";
+import {
+  reviewApi,
+  type ArtifactReview,
+  type DocumentBlock,
+  type ReviewAnchor,
+  type TrackedChange,
+} from "@/lib/review";
+import { useSpace } from "@/lib/space-context";
 import { cn, dateTime, formatBytes } from "@/lib/utils";
+import { CommentsPanel } from "../review/CommentsPanel";
+import { DirectEditor, type DirectEditorHandle } from "../review/DirectEditor";
+import { PdfReviewViewer } from "../review/PdfReviewViewer";
+import { TextReviewViewer } from "../review/TextReviewViewer";
+import { TrackedChangesPanel } from "../review/TrackedChangesPanel";
+import "../review/review.css";
 import { ArtifactActionSlots } from "../slots/artifact-slots";
 import { Badge, Button } from "../ui/primitives";
 import { InlineChart } from "./InlineChart";
-import { Markdown } from "./Markdown";
 import { MermaidDiagram } from "./MermaidDiagram";
-import { findQuote, WithQuote } from "@/lib/quote";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
 
@@ -49,20 +65,38 @@ type ArtifactDrawerProps = {
   spaceId: string;
   artifactId: string;
   initialPage?: number | null;
+  initialCommentId?: string | null;
+  initialReviewId?: string | null;
   /** Words to mark in the extracted text, when a citation opened this file. */
   highlight?: string | null;
+  people?: Person[];
+  modelPref?: ThreadModelPref;
+  /** Incremented by SpaceView when live WS receives a comment/review event so open drawers refresh immediately. */
+  liveRefreshTick?: number;
   escapeDisabled?: boolean;
   onClose: () => void;
   onSelectArtifact: (artifactId: string) => void;
   onCompareVersions?: (pair: { leftId: string; rightId: string }) => void;
+  onShowDiffResult?: (diff: DiffResult) => void;
   onRevised?: (ev: { task_id: string }) => void;
   onVersionSaved?: (created: Artifact) => void;
   onLineage?: (artifactId: string) => void;
 };
 
 const WIDTH_STORAGE_KEY = "conclave.artifactWidth";
-const DEFAULT_WIDTH = 640;
+const DEFAULT_WIDTH = 660;
 const MIN_WIDTH = 380;
+
+const DIRECT_EDIT_MODES = new Set([
+  "markdown",
+  "chart",
+  "html",
+  "svg",
+  "mermaid",
+  "text",
+  "csv",
+  "json",
+]);
 
 const QUICK_REVISIONS = [
   { label: "Tighten summary", prompt: "Tighten the executive summary to be punchier and decision-ready." },
@@ -70,45 +104,6 @@ const QUICK_REVISIONS = [
   { label: "Add sensitivity", prompt: "Add a downside / base / upside sensitivity breakdown with clear assumptions." },
   { label: "Polish formatting", prompt: "Improve structure, tables, and visual hierarchy for an executive audience." },
 ];
-
-function parseCsvRows(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else if (ch !== "\r") {
-      field += ch;
-    }
-  }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((c) => c.trim().length > 0));
-}
 
 function effectiveRenderMode(artifact?: Artifact): string {
   if (!artifact) return "file";
@@ -154,46 +149,54 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       spaceId,
       artifactId,
       initialPage = null,
+      initialCommentId = null,
+      initialReviewId = null,
       highlight = null,
+      people = [],
+      modelPref,
+      liveRefreshTick = 0,
       escapeDisabled = false,
       onClose,
       onSelectArtifact,
       onCompareVersions,
+      onShowDiffResult,
       onRevised,
       onVersionSaved,
       onLineage,
     },
     ref,
   ) {
+    const { me } = useSpace();
     const drawerRef = useRef<HTMLElement>(null);
     const officeRef = useRef<OfficeViewerHandle>(null);
+    const directEditorRef = useRef<DirectEditorHandle>(null);
     const loadSeqRef = useRef(0);
 
     const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | undefined>(undefined);
-    const [tab, setTab] = useState<"preview" | "extracted" | "comments">("preview");
+    const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "comments">("preview");
 
     const [textContent, setTextContent] = useState<string>("");
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const [contentLoading, setContentLoading] = useState(false);
 
-    // Resizable drawer width (clamped to keep >= 360px chat column or overlay cleanly)
+    // Co-review state: blocks, tracked changes, reviews, anchored comment flow
+    const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
+    const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
+    const [trackedLoading, setTrackedLoading] = useState(false);
+    const [reviews, setReviews] = useState<ArtifactReview[]>([]);
+    const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
+    const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
+    const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
+
+    // Resizable drawer width
     const [drawerWidth, setDrawerWidth] = useState<number>(readInitialWidth);
     const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
     const [overlayMode, setOverlayMode] = useState<boolean>(false);
     const [resizing, setResizing] = useState(false);
 
-    // CSV sorting
-    const [csvSortCol, setCsvSortCol] = useState<number | null>(null);
-    const [csvSortDir, setCsvSortDir] = useState<"asc" | "desc">("asc");
-
-    // Comments
-    const [commentText, setCommentText] = useState("");
-    const [commentAnchor, setCommentAnchor] = useState("");
-    const [postingComment, setPostingComment] = useState(false);
-
-    // Agent revise bar
+    // Agent quick-revise bar (existing flow preserved)
     const [reviseOpen, setReviseOpen] = useState(false);
     const [revisePrompt, setRevisePrompt] = useState("");
     const [reviseRole, setReviseRole] = useState<"lead" | "analyst" | "reviewer">("analyst");
@@ -202,9 +205,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
     const confirmDiscardIfDirty = useCallback((): boolean => {
       if (officeRef.current?.hasUnsavedChanges()) {
-        return window.confirm(
-          "You have unsaved edits in the Office document. Discard your changes?",
-        );
+        return window.confirm("You have unsaved edits in the Office document. Discard your changes?");
+      }
+      if (directEditorRef.current?.hasUnsavedChanges()) {
+        return window.confirm("You have unsaved edits to this document. Discard your changes?");
       }
       return true;
     }, []);
@@ -238,7 +242,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       [computeBounds],
     );
 
-    // Re-clamp drawer width when window or parent space-shell resizes (e.g., nav sidebar drag)
     useEffect(() => {
       const syncBounds = () => {
         const { maxW, shouldOverlay } = computeBounds();
@@ -249,10 +252,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       syncBounds();
       window.addEventListener("resize", syncBounds);
       const parent = drawerRef.current?.parentElement;
-      const ro =
-        typeof ResizeObserver !== "undefined" && parent
-          ? new ResizeObserver(syncBounds)
-          : null;
+      const ro = typeof ResizeObserver !== "undefined" && parent ? new ResizeObserver(syncBounds) : null;
       if (ro && parent) ro.observe(parent);
       return () => {
         window.removeEventListener("resize", syncBounds);
@@ -265,9 +265,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       const startX = e.clientX;
       const startW = drawerWidth;
       setResizing(true);
-      const onMove = (ev: PointerEvent) => {
-        persistWidth(startW + (startX - ev.clientX));
-      };
+      const onMove = (ev: PointerEvent) => persistWidth(startW + (startX - ev.clientX));
       const onUp = () => {
         setResizing(false);
         window.removeEventListener("pointermove", onMove);
@@ -282,7 +280,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       onClose();
     }, [confirmDiscardIfDirty, onClose]);
 
-    // Escape key handling (ignore inside Office editor canvas so editor Escape stays intact)
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
         if (escapeDisabled) return;
@@ -295,7 +292,31 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => window.removeEventListener("keydown", onKey);
     }, [escapeDisabled, requestClose]);
 
-    // Load artifact detail + binary/text content
+    const refreshComments = useCallback(async () => {
+      try {
+        const fresh = await reviewApi.listComments(spaceId, artifactId);
+        setDetail((d) => (d ? { ...d, comments: fresh } : d));
+      } catch {
+        /* ignore transient */
+      }
+    }, [spaceId, artifactId]);
+
+    const refreshReviews = useCallback(async () => {
+      try {
+        const fresh = await reviewApi.listReviews(spaceId, artifactId);
+        setReviews(fresh);
+        // When a review finishes, also refresh artifact detail so versions & resolved comments update immediately
+        const done = fresh[0];
+        if (done && (done.status === "done" || done.status === "stale")) {
+          const d = await api.artifactDetail(spaceId, artifactId);
+          setDetail(d);
+        }
+      } catch {
+        /* ignore transient */
+      }
+    }, [spaceId, artifactId]);
+
+    // Load artifact detail, binary/text content, Office blocks, tracked changes, and review history
     useEffect(() => {
       if (!spaceId || !artifactId) return;
       const seq = ++loadSeqRef.current;
@@ -304,12 +325,18 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setLoading(true);
       setError(undefined);
       setTextContent("");
-      setCsvSortCol(null);
+      setBlocks([]);
+      setTrackedChanges([]);
+      setPendingAnchor(null);
+      setFocusAnchor(null);
+      setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      if ((initialPage && initialPage >= 1) || highlight) {
+      if (initialCommentId || initialReviewId) {
+        setTab("comments");
+      } else if ((initialPage && initialPage >= 1) || highlight) {
         setTab("extracted");
       } else {
         setTab("preview");
@@ -322,29 +349,56 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           setDetail(d);
           setLoading(false);
 
-          const mode = effectiveRenderMode(d.artifact);
-          if (mode === "docx" || mode === "xlsx" || mode === "pptx") {
-            return; // OfficeViewer loads bytes directly
+          const m = effectiveRenderMode(d.artifact);
+          // Load reviews in parallel
+          void reviewApi
+            .listReviews(spaceId, artifactId)
+            .then((rv) => {
+              if (loadSeqRef.current === seq) setReviews(rv);
+            })
+            .catch(() => undefined);
+
+          if (m === "docx" || m === "xlsx" || m === "pptx") {
+            void reviewApi
+              .blocks(spaceId, artifactId)
+              .then((res) => {
+                if (loadSeqRef.current === seq) setBlocks(res.blocks);
+              })
+              .catch(() => undefined);
+            if (m === "docx") {
+              setTrackedLoading(true);
+              void reviewApi
+                .trackedChanges(spaceId, artifactId)
+                .then((res) => {
+                  if (loadSeqRef.current === seq) setTrackedChanges(res.changes);
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  if (loadSeqRef.current === seq) setTrackedLoading(false);
+                });
+            }
+            return;
           }
-          if (d.artifact.inline_content && ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(mode)) {
+
+          if (
+            d.artifact.inline_content != null &&
+            ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
+          ) {
             setTextContent(d.artifact.inline_content);
             return;
           }
-          if (["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(mode)) {
+          if (["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
             setContentLoading(true);
             try {
               const { bytes, contentType } = await api.artifactBytes(artifactId);
               if (loadSeqRef.current !== seq) return;
-              if (mode === "pdf" || mode === "image") {
+              if (m === "pdf" || m === "image") {
                 const mime =
-                  mode === "pdf"
-                    ? "application/pdf"
-                    : d.artifact.mime_type || contentType || "image/png";
+                  m === "pdf" ? "application/pdf" : d.artifact.mime_type || contentType || "image/png";
                 createdBlobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
                 setBlobUrl(createdBlobUrl);
               } else {
-                const decoded = new TextDecoder("utf-8").decode(bytes);
-                setTextContent(decoded);
+                setTextContent(new TextDecoder("utf-8").decode(bytes));
               }
             } finally {
               if (loadSeqRef.current === seq) setContentLoading(false);
@@ -353,7 +407,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         } catch (err) {
           if (loadSeqRef.current === seq) {
             setLoading(false);
-            setError((err as Error).message || "Could not load artifact.");
+            setError((err as Error).message || "You can't open this document.");
           }
         }
       })();
@@ -361,73 +415,70 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => {
         if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
       };
-    }, [spaceId, artifactId, initialPage, highlight]);
+    }, [spaceId, artifactId, initialPage, initialCommentId, initialReviewId, highlight]);
+
+    // Live refresh when WebSocket receives comment/review events
+    useEffect(() => {
+      if (liveRefreshTick === 0 || !detail) return;
+      void refreshComments();
+      void refreshReviews();
+    }, [liveRefreshTick, detail, refreshComments, refreshReviews]);
+
+    // Poll while an apply-comments review is running/applying
+    const hasActiveReview = reviews.some((r) => ["running", "ready", "applying"].includes(r.status));
+    useEffect(() => {
+      if (!hasActiveReview) return;
+      const timer = window.setInterval(() => {
+        void refreshReviews();
+        void refreshComments();
+      }, 2000);
+      return () => window.clearInterval(timer);
+    }, [hasActiveReview, refreshReviews, refreshComments]);
 
     const artifact = detail?.artifact;
     const versions = detail?.versions ?? [];
     const chunks = detail?.chunks ?? [];
     const comments = detail?.comments ?? [];
+
     const targetChunkId = useMemo(() => {
       if (!initialPage && !highlight) return undefined;
       const onPage = initialPage ? chunks.filter((c) => c.page === initialPage) : chunks;
-      return (onPage.find((c) => findQuote(c.text, highlight)) ?? chunks.find((c) => findQuote(c.text, highlight)) ?? (initialPage ? onPage[0] : undefined))
-        ?.chunk_id;
-    }, [detail, initialPage, highlight]);
+      return (
+        onPage.find((c) => findQuote(c.text, highlight)) ??
+        chunks.find((c) => findQuote(c.text, highlight)) ??
+        (initialPage ? onPage[0] : undefined)
+      )?.chunk_id;
+    }, [chunks, initialPage, highlight]);
+
     const targetChunkRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
       if (tab === "extracted") targetChunkRef.current?.scrollIntoView({ block: "center" });
     }, [tab, targetChunkId]);
+
     const openComments = useMemo(
-      () => comments.filter((c) => c.status === "open"),
+      () => comments.filter((c) => c.status === "open" && !c.deleted_at),
       [comments],
     );
     const mode = effectiveRenderMode(artifact);
     const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
+    const canDirectEdit = DIRECT_EDIT_MODES.has(mode) && !contentLoading;
 
     const chartSpec: ChartSpec | undefined = useMemo(() => {
       if (mode !== "chart" || !textContent) return undefined;
       return parseChartSpec(textContent) ?? undefined;
     }, [mode, textContent]);
 
-    const csvData = useMemo(() => {
-      if (mode !== "csv" || !textContent) return null;
-      const rows = parseCsvRows(textContent);
-      if (!rows.length) return null;
-      const header = rows[0]!;
-      const body = rows.slice(1);
-      if (csvSortCol !== null) {
-        const col = csvSortCol;
-        const dir = csvSortDir === "asc" ? 1 : -1;
-        body.sort((a, b) => {
-          const av = (a[col] ?? "").trim();
-          const bv = (b[col] ?? "").trim();
-          const an = Number(av.replace(/[$,%]/g, ""));
-          const bn = Number(bv.replace(/[$,%]/g, ""));
-          if (Number.isFinite(an) && Number.isFinite(bn) && av !== "" && bv !== "") {
-            return (an - bn) * dir;
-          }
-          return av.localeCompare(bv) * dir;
-        });
-      }
-      return { header, body };
-    }, [mode, textContent, csvSortCol, csvSortDir]);
-
-    const prettyJson = useMemo(() => {
-      if (mode !== "json" || !textContent) return textContent;
-      try {
-        return JSON.stringify(JSON.parse(textContent), null, 2);
-      } catch {
-        return textContent;
-      }
-    }, [mode, textContent]);
-
     const prevVersion = useMemo(() => {
       if (!artifact || versions.length < 2) return undefined;
       const sorted = [...versions].sort((a, b) => a.version - b.version);
       const idx = sorted.findIndex((v) => v.artifact_id === artifact.artifact_id);
-      if (idx > 0) return sorted[idx - 1];
-      return undefined;
+      return idx > 0 ? sorted[idx - 1] : undefined;
     }, [artifact, versions]);
+
+    const handleSwitchTab = (next: typeof tab) => {
+      if (tab === "edit" && next !== "edit" && !confirmDiscardIfDirty()) return;
+      setTab(next);
+    };
 
     const handleSwitchVersion = (nextId: string) => {
       if (nextId === artifactId) return;
@@ -435,52 +486,26 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       onSelectArtifact(nextId);
     };
 
-    const handleAddComment = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!commentText.trim() || postingComment) return;
-      setPostingComment(true);
-      try {
-        const anchor = commentAnchor.trim() ? { ref: commentAnchor.trim() } : {};
-        const created = await api.addArtifactComment(
-          spaceId,
-          artifactId,
-          commentText.trim(),
-          anchor,
-        );
-        setDetail((d) => (d ? { ...d, comments: [...d.comments, created] } : d));
-        setCommentText("");
-        setCommentAnchor("");
-        toast.success("Comment added");
-      } catch (err) {
-        toast.error((err as Error).message || "Could not add comment");
-      } finally {
-        setPostingComment(false);
-      }
-    };
+    // Viewer -> open Comments tab pre-anchored to clicked/selected place
+    const handleRequestComment = useCallback((anchor: ReviewAnchor) => {
+      setPendingAnchor(anchor);
+      setTab("comments");
+    }, []);
 
-    const toggleCommentStatus = async (c: ArtifactComment) => {
-      const next = c.status === "open" ? "resolved" : "open";
-      try {
-        const updated = await api.updateArtifactComment(
-          spaceId,
-          artifactId,
-          c.comment_id,
-          next,
-        );
-        setDetail((d) =>
-          d
-            ? {
-                ...d,
-                comments: d.comments.map((x) =>
-                  x.comment_id === c.comment_id ? updated : x,
-                ),
-              }
-            : d,
-        );
-      } catch (err) {
-        toast.error((err as Error).message || "Could not update comment");
+    // Viewer mark clicked -> highlight and open that comment
+    const handleClickCommentMark = useCallback((commentId: string) => {
+      setSelectedCommentId(commentId);
+      setTab("comments");
+    }, []);
+
+    // Comment clicked -> jump/scroll to its place in Preview
+    const handleSelectComment = useCallback((comment: ArtifactComment) => {
+      setSelectedCommentId(comment.comment_id);
+      if (comment.anchor && Object.keys(comment.anchor).length > 0) {
+        setFocusAnchor({ ...comment.anchor });
+        setTab("preview");
       }
-    };
+    }, []);
 
     const submitRevision = async (instructionOverride?: string) => {
       const instruction = (instructionOverride ?? revisePrompt).trim();
@@ -494,7 +519,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         });
         setRevisePrompt("");
         setReviseOpen(false);
-        toast.success("Revision task started");
+        toast.success("Revision started");
         onRevised?.(res);
       } catch (err) {
         toast.error((err as Error).message || "Could not start revision");
@@ -525,13 +550,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             width: drawerWidth,
           } as React.CSSProperties
         }
-        aria-label="Artifact workspace"
+        aria-label="Document workspace"
       >
         <div
           className="aside-resizer"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize artifact viewer"
+          aria-label="Resize document viewer"
           onPointerDown={startResize}
           title="Drag to resize viewer"
         />
@@ -551,13 +576,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 }}
                 title={artifact?.title || artifact?.name}
               >
-                {artifact?.title || artifact?.name || "Loading artifact…"}
+                {artifact?.title || artifact?.name || "Loading document…"}
               </strong>
               {artifact?.version && (
-                <Badge variant="accent" className="shrink-0">v{artifact.version}</Badge>
+                <Badge variant="accent" className="shrink-0">
+                  v{artifact.version}
+                </Badge>
               )}
               {artifact && (
-                <Badge variant="outline" className="shrink-0">{mode.toUpperCase()}</Badge>
+                <Badge variant="outline" className="shrink-0">
+                  {mode.toUpperCase()}
+                </Badge>
               )}
             </div>
             {artifact && (
@@ -573,7 +602,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <input
               type="range"
               className="art-width-slider hide-sm"
-              aria-label="Artifact preview width"
+              aria-label="Document preview width"
               min={MIN_WIDTH}
               max={Math.max(MIN_WIDTH + 20, maxDrawerWidth)}
               step={10}
@@ -611,15 +640,37 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 <button
                   type="button"
                   className={cn(tab === "preview" && "on")}
-                  onClick={() => setTab("preview")}
+                  onClick={() => handleSwitchTab("preview")}
                 >
                   Preview
                 </button>
+                {canDirectEdit && (
+                  <button
+                    type="button"
+                    className={cn(tab === "edit" && "on")}
+                    onClick={() => handleSwitchTab("edit")}
+                    data-testid="artifact-edit-tab"
+                  >
+                    <Pencil size={12} />
+                    Edit
+                  </button>
+                )}
+                {mode === "docx" && trackedChanges.length > 0 && (
+                  <button
+                    type="button"
+                    className={cn(tab === "changes" && "on")}
+                    onClick={() => handleSwitchTab("changes")}
+                    data-testid="artifact-tracked-tab"
+                  >
+                    <FileDiff size={12} />
+                    Tracked ({trackedChanges.length})
+                  </button>
+                )}
                 {chunks.length > 0 && (
                   <button
                     type="button"
                     className={cn(tab === "extracted" && "on")}
-                    onClick={() => setTab("extracted")}
+                    onClick={() => handleSwitchTab("extracted")}
                   >
                     Extracted text ({chunks.length})
                   </button>
@@ -627,7 +678,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 <button
                   type="button"
                   className={cn(tab === "comments" && "on")}
-                  onClick={() => setTab("comments")}
+                  onClick={() => handleSwitchTab("comments")}
+                  data-testid="artifact-comments-tab"
                 >
                   <MessageSquare size={12} />
                   Comments{openComments.length ? ` (${openComments.length})` : ""}
@@ -636,7 +688,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
               {versions.length > 1 && (
                 <select
-                  aria-label="Select artifact version"
+                  aria-label="Select document version"
                   className="version-select"
                   value={artifact.artifact_id}
                   onChange={(e) => handleSwitchVersion(e.target.value)}
@@ -677,21 +729,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 </Button>
               )}
               {onLineage && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => onLineage(artifact.artifact_id)}
-                >
+                <Button size="sm" variant="ghost" onClick={() => onLineage(artifact.artifact_id)}>
                   <GitFork size={13} />
                   Lineage
                 </Button>
               )}
               <ArtifactActionSlots artifact={artifact} />
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void api.download(artifact)}
-              >
+              <Button size="sm" variant="ghost" onClick={() => void api.download(artifact)}>
                 <Download size={13} />
                 Download
               </Button>
@@ -727,18 +771,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 rows={2}
                 value={revisePrompt}
                 onChange={(e) => setRevisePrompt(e.target.value)}
-                placeholder="Tell the agent how to revise this artifact (creates a new version)…"
-                style={{
-                  width: "100%",
-                  borderRadius: 8,
-                  border: "1px solid var(--input)",
-                  background: "var(--card)",
-                  color: "var(--text)",
-                  padding: "7px 10px",
-                  fontSize: 13,
-                  fontFamily: "inherit",
-                  resize: "vertical",
-                }}
+                placeholder="Tell the agent how to revise this document (creates a new version)…"
+                className="review-textarea"
               />
               <div
                 style={{
@@ -773,12 +807,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     </label>
                   )}
                 </div>
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="accent"
-                  disabled={!revisePrompt.trim() || revising}
-                >
+                <Button type="submit" size="sm" variant="accent" disabled={!revisePrompt.trim() || revising}>
                   {revising ? "Starting…" : "Run revision"}
                 </Button>
               </div>
@@ -791,7 +820,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           {loading && (
             <div className="office-loading">
               <span className="dot running" />
-              <span>Loading artifact…</span>
+              <span>Loading document…</span>
             </div>
           )}
           {error && (
@@ -810,11 +839,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   fileName={artifact.name}
                   kind={mode as OfficeKind}
                   version={artifact.version ?? 1}
+                  comments={comments}
+                  blocks={blocks}
+                  focusAnchor={focusAnchor}
                   onSaved={(created) => {
                     toast.success(`Saved ${created.name} as v${created.version ?? ""}`);
                     onVersionSaved?.(created);
                     onSelectArtifact(created.artifact_id);
                   }}
+                  onOpenVersion={handleSwitchVersion}
+                  onRequestComment={handleRequestComment}
+                  onClickCommentMark={handleClickCommentMark}
                 />
               ) : contentLoading ? (
                 <div className="office-loading">
@@ -824,7 +859,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               ) : mode === "chart" ? (
                 <div style={{ padding: 14 }}>
                   {chartSpec ? (
-                    <InlineChart spec={chartSpec} />
+                    <InlineChart
+                      spec={chartSpec}
+                      comments={comments}
+                      activeCommentId={selectedCommentId}
+                      onRequestComment={handleRequestComment}
+                      onClickCommentMark={handleClickCommentMark}
+                    />
                   ) : (
                     <pre className="mono">{textContent}</pre>
                   )}
@@ -839,100 +880,44 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     content={textContent}
                     mode={mode === "svg" ? "svg" : "html"}
                     title={artifact.title || artifact.name}
+                    comments={comments}
+                    focusAnchor={focusAnchor}
+                    onRequestComment={handleRequestComment}
+                    onClickCommentMark={handleClickCommentMark}
                   />
                 </div>
-              ) : mode === "markdown" ? (
-                <div style={{ padding: "14px 18px" }}>
-                  <Markdown content={textContent} />
-                </div>
+              ) : mode === "markdown" || mode === "text" || mode === "json" || mode === "csv" ? (
+                <TextReviewViewer
+                  mode={mode}
+                  content={textContent}
+                  comments={comments}
+                  selectedCommentId={selectedCommentId}
+                  focusAnchor={focusAnchor}
+                  onRequestComment={handleRequestComment}
+                  onClickCommentMark={handleClickCommentMark}
+                />
               ) : mode === "pdf" && blobUrl ? (
-                <iframe
-                  className="pdf-iframe artifact-pdf-frame"
-                  src={initialPage ? `${blobUrl}#page=${initialPage}` : blobUrl}
-                  title={artifact.name}
-                  style={{ width: "100%", height: "100%", minHeight: 540, border: 0 }}
+                <PdfReviewViewer
+                  blobUrl={blobUrl}
+                  name={artifact.name}
+                  pageCount={artifact.page_count}
+                  initialPage={initialPage}
+                  comments={comments}
+                  focusAnchor={focusAnchor}
+                  onRequestComment={handleRequestComment}
+                  onClickCommentMark={handleClickCommentMark}
                 />
               ) : mode === "image" && blobUrl ? (
-                <div
-                  style={{
-                    padding: 16,
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "flex-start",
-                  }}
-                >
+                <div style={{ padding: 16, display: "flex", justifyContent: "center", alignItems: "flex-start" }}>
                   <img
                     src={blobUrl}
                     alt={artifact.title || artifact.name}
-                    style={{
-                      maxWidth: "100%",
-                      borderRadius: 10,
-                      border: "1px solid var(--line)",
-                    }}
+                    style={{ maxWidth: "100%", borderRadius: 10, border: "1px solid var(--line)" }}
                   />
                 </div>
-              ) : mode === "csv" && csvData ? (
-                <div style={{ padding: 12, overflowX: "auto" }}>
-                  <table className="md-table data-table">
-                    <thead>
-                      <tr>
-                        {csvData.header.map((col, idx) => (
-                          <th key={idx}>
-                            <button
-                              type="button"
-                              className="link-btn"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                fontWeight: 600,
-                                color: "inherit",
-                              }}
-                              onClick={() => {
-                                if (csvSortCol === idx) {
-                                  setCsvSortDir((d) => (d === "asc" ? "desc" : "asc"));
-                                } else {
-                                  setCsvSortCol(idx);
-                                  setCsvSortDir("asc");
-                                }
-                              }}
-                            >
-                              {col}
-                              <ArrowDownUp size={11} />
-                            </button>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {csvData.body.slice(0, 500).map((row, ri) => (
-                        <tr key={ri}>
-                          {csvData.header.map((_, ci) => (
-                            <td key={ci}>{row[ci] ?? ""}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {csvData.body.length > 500 && (
-                    <div className="lbl" style={{ marginTop: 8 }}>
-                      Showing first 500 of {csvData.body.length} rows. Download CSV for full data.
-                    </div>
-                  )}
-                </div>
-              ) : mode === "json" ? (
-                <pre className="mono" style={{ padding: 14, margin: 0 }}>
-                  {prettyJson}
-                </pre>
-              ) : mode === "text" ? (
-                <pre className="mono" style={{ padding: 14, margin: 0 }}>
-                  {textContent}
-                </pre>
               ) : chunks.length > 0 ? (
                 <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div className="safe-note">
-                    Showing extracted text passages for this {artifact.kind} file.
-                  </div>
+                  <div className="safe-note">Showing extracted text passages for this {artifact.kind} file.</div>
                   {chunks.map((c) => (
                     <div key={c.chunk_id} className="cite-passage">
                       <div className="lbl" style={{ marginBottom: 4 }}>
@@ -951,10 +936,46 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </>
           )}
 
+          {!loading && !error && artifact && tab === "edit" && canDirectEdit && (
+            <DirectEditor
+              ref={directEditorRef}
+              spaceId={spaceId}
+              artifact={artifact}
+              mode={mode}
+              initialContent={textContent}
+              onSaved={(created) => {
+                onVersionSaved?.(created);
+                onSelectArtifact(created.artifact_id);
+                setTab("preview");
+              }}
+              onCancel={() => setTab("preview")}
+              onOpenVersion={handleSwitchVersion}
+              onShowDiff={(diff) => onShowDiffResult?.(diff)}
+            />
+          )}
+
+          {!loading && !error && artifact && tab === "changes" && mode === "docx" && (
+            <TrackedChangesPanel
+              spaceId={spaceId}
+              artifactId={artifact.artifact_id}
+              version={artifact.version ?? 1}
+              changes={trackedChanges}
+              loading={trackedLoading}
+              onSettled={(created) => {
+                onVersionSaved?.(created);
+                onSelectArtifact(created.artifact_id);
+                setTab("preview");
+              }}
+              onOpenVersion={handleSwitchVersion}
+            />
+          )}
+
           {!loading && !error && artifact && tab === "extracted" && (
             <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
               {chunks.map((c) => {
-                const isTargetPage = targetChunkId ? c.chunk_id === targetChunkId : initialPage != null && c.page === initialPage;
+                const isTargetPage = targetChunkId
+                  ? c.chunk_id === targetChunkId
+                  : initialPage != null && c.page === initialPage;
                 return (
                   <div
                     key={c.chunk_id}
@@ -966,10 +987,39 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                         : undefined
                     }
                   >
-                    <div className="lbl" style={{ marginBottom: 4 }}>
-                      {c.heading ? <b>{c.heading}</b> : `Passage ${c.ord + 1}`}
-                      {c.page ? ` · Page ${c.page}` : ""}
-                      {isTargetPage && " · Jumped here"}
+                    <div
+                      className="lbl"
+                      style={{
+                        marginBottom: 4,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <span>
+                        {c.heading ? <b>{c.heading}</b> : `Passage ${c.ord + 1}`}
+                        {c.page ? ` · Page ${c.page}` : ""}
+                        {isTargetPage && " · Jumped here"}
+                      </span>
+                      {mode === "pdf" && c.page && (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+                          onClick={() => {
+                            const sel = window.getSelection()?.toString()?.trim();
+                            handleRequestComment({
+                              kind: "page",
+                              page: c.page!,
+                              ...(sel ? { quote: sel.slice(0, 400) } : { quote: c.text.slice(0, 180) }),
+                            });
+                          }}
+                        >
+                          <MessageSquarePlus size={11} />
+                          Comment on Page {c.page}
+                        </button>
+                      )}
                     </div>
                     <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.55 }}>
                       {c.chunk_id === targetChunkId ? <WithQuote text={c.text} quote={highlight} /> : c.text}
@@ -977,146 +1027,33 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   </div>
                 );
               })}
-              {!chunks.length && (
-                <div className="lbl">No extracted text chunks available for this artifact.</div>
-              )}
+              {!chunks.length && <div className="lbl">No extracted text passages available for this document.</div>}
             </div>
           )}
 
           {!loading && !error && artifact && tab === "comments" && (
-            <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-              {openComments.length > 0 && (
-                <div
-                  className="safe-note"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span>
-                    {openComments.length} open comment{openComments.length === 1 ? "" : "s"} ready for revision.
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="accent"
-                    disabled={revising}
-                    onClick={() =>
-                      void submitRevision(
-                        "Address all open review comments on this artifact and publish an updated version.",
-                      )
-                    }
-                  >
-                    <Sparkles size={12} />
-                    Send {openComments.length} open to agent
-                  </Button>
-                </div>
-              )}
-
-              <form
-                onSubmit={(e) => void handleAddComment(e)}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                  padding: 12,
-                  borderRadius: 10,
-                  border: "1px solid var(--line)",
-                  background: "var(--surface-subtle)",
-                }}
-              >
-                <input
-                  value={commentAnchor}
-                  onChange={(e) => setCommentAnchor(e.target.value)}
-                  placeholder="Optional section / page / cell reference (e.g. Page 3, B14)"
-                  style={{
-                    height: 32,
-                    borderRadius: 6,
-                    border: "1px solid var(--input)",
-                    background: "var(--card)",
-                    color: "var(--text)",
-                    padding: "0 10px",
-                    fontSize: 12.5,
-                  }}
-                />
-                <textarea
-                  rows={2}
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="Leave feedback or a revision request on this artifact…"
-                  style={{
-                    borderRadius: 6,
-                    border: "1px solid var(--input)",
-                    background: "var(--card)",
-                    color: "var(--text)",
-                    padding: "7px 10px",
-                    fontSize: 13,
-                    fontFamily: "inherit",
-                  }}
-                />
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="default"
-                    disabled={!commentText.trim() || postingComment}
-                  >
-                    {postingComment ? "Posting…" : "Add comment"}
-                  </Button>
-                </div>
-              </form>
-
-              {comments.length === 0 ? (
-                <div className="lbl">No comments on this artifact yet.</div>
-              ) : (
-                comments.map((c) => (
-                  <div
-                    key={c.comment_id}
-                    className="cite-passage"
-                    style={{ opacity: c.status === "resolved" ? 0.65 : 1 }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                        marginBottom: 4,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: 12.5 }}>
-                          {c.author_name || c.author}
-                        </strong>
-                        {c.anchor?.ref && <Badge variant="outline">{c.anchor.ref}</Badge>}
-                        <Badge variant={c.status === "open" ? "warning" : "success"}>
-                          {c.status}
-                        </Badge>
-                        <span className="lbl">{dateTime(c.created_at)}</span>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void toggleCommentStatus(c)}
-                      >
-                        {c.status === "open" ? (
-                          <>
-                            <Check size={12} /> Resolve
-                          </>
-                        ) : (
-                          <>
-                            <RotateCcw size={12} /> Reopen
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    <div style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{c.body}</div>
-                  </div>
-                ))
-              )}
-            </div>
+            <CommentsPanel
+              spaceId={spaceId}
+              me={me}
+              artifact={artifact}
+              mode={mode}
+              versions={versions}
+              comments={comments}
+              reviews={reviews}
+              people={people}
+              textContent={textContent}
+              blocks={blocks}
+              chartSpec={chartSpec}
+              modelPref={modelPref}
+              pendingAnchor={pendingAnchor}
+              selectedCommentId={selectedCommentId}
+              onClearPendingAnchor={() => setPendingAnchor(null)}
+              onSelectComment={handleSelectComment}
+              onCommentsChanged={() => void refreshComments()}
+              onReviewsChanged={() => void refreshReviews()}
+              onOpenVersion={handleSwitchVersion}
+              onCompareVersions={onCompareVersions}
+            />
           )}
         </div>
       </aside>

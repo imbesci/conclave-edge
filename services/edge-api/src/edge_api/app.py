@@ -26,6 +26,7 @@ from .middleware import (
     _scrub_surrogates,
     _UploadSizeLimitMiddleware,
 )
+from .review_worker import start_review_worker
 from .routes import (
     admin_bridges,
     artifacts_files,
@@ -51,7 +52,11 @@ mimetypes.add_type("application/wasm", ".wasm")
 async def _lifespan(_app: FastAPI):
     # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
     auth()
-    yield
+    stop_worker = start_review_worker()
+    try:
+        yield
+    finally:
+        stop_worker()
 
 
 app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)

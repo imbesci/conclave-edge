@@ -24,7 +24,15 @@ conclave-contracts = { path = "../conclave-core/packages/conclave-contracts", ed
 conclave-labels = { path = "../conclave-core/packages/conclave-labels", editable = true }
 
 [dependency-groups]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "httpx>=0.28", "duke-sheets>=0.1.20"]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "httpx>=0.28",
+    "duke-sheets>=0.1.20",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+]
 core = ["session-svc", "policy-svc", "broker-svc", "conclave-db", "conclave-policy", "conclave-service"]
 
 [tool.pytest.ini_options]

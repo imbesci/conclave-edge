@@ -1,0 +1,193 @@
+"""Background worker in the edge that writes claimed review edits into stored Office and text files.
+
+Core owns the review state machine and applies edits to inline text/chart artifacts directly. For stored files (Word,
+Excel, PowerPoint, and uploaded text files), core marks the review ``ready``; this worker claims it, applies the exact
+edits to the stored bytes, saves the new bytes, and reports the outcome back to core.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from . import docx_review, pptx_review, xlsx_review
+from .clients import Upstream, delete_artifact, read_artifact, write_artifact
+from .deps import svc
+from .office_xml import CannotEdit
+from .uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_upload, sanitize_filename
+
+log = logging.getLogger("conclave.edge.review_worker")
+
+_wake = asyncio.Event()
+
+
+def parse_review_file(filename: str, data: bytes, fallback_kind: str = "text") -> ParsedUpload:
+    """Parse bytes with ``parse_upload`` for standard upload extensions, or pack UTF-8 text for HTML/SVG/Markdown."""
+    ext = Path(filename or "").suffix.lower()
+    if ext in ALLOWED_EXTENSIONS:
+        return parse_upload(filename, data)
+    text = data.decode("utf-8", errors="replace")
+    sha = "sha256:" + hashlib.sha256(data).hexdigest()
+    chunks = _pack_chunks(text, heading=sanitize_filename(filename))
+    return ParsedUpload(
+        name=sanitize_filename(filename),
+        kind=fallback_kind or "text",
+        page_count=None,
+        meta={"raw_sha256": sha},
+        chunks=chunks,
+    )
+
+
+def wake_review_worker() -> None:
+    """Nudge the background worker immediately when a file review is ready or reapplied."""
+    _wake.set()
+
+
+async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
+    """Apply one claimed review job to its stored file and report back to core."""
+    review_id = str(job["review_id"])
+    attempt = int(job["attempt"])
+    mode = str(job.get("render_mode") or "")
+    edits = list(job.get("edits") or [])
+    refused = list(job.get("refused") or [])
+    comments = list(job.get("comments") or [])
+
+    try:
+        data = await read_artifact(str(job["uri"]))
+        if mode == "docx":
+            new_bytes, outcomes = await asyncio.to_thread(
+                docx_review.apply_edits,
+                data,
+                edits,
+                comments,
+                asked_by=str(job.get("requested_by_name") or job.get("requested_by") or "Someone"),
+            )
+            all_changes = outcomes + refused
+        elif mode == "xlsx":
+            new_bytes, outcomes = await asyncio.to_thread(
+                xlsx_review.apply_edits,
+                data,
+                edits,
+                comments,
+            )
+            all_changes = outcomes + refused
+        elif mode == "pptx":
+            new_bytes, outcomes = await asyncio.to_thread(
+                pptx_review.apply_edits,
+                data,
+                edits,
+                comments,
+            )
+            all_changes = outcomes + refused
+        else:
+            # Stored text file (Markdown, HTML, SVG, Mermaid, CSV, JSON, plain text): core computes the text edits.
+            text = data.decode("utf-8", errors="replace")
+            applied_res = await svc.core(
+                "POST",
+                f"/v1/reviews/{review_id}/apply-text",
+                json={"attempt": attempt, "content": text},
+            )
+            new_bytes = str(applied_res["content"]).encode("utf-8")
+            all_changes = list(applied_res.get("changes") or [])
+    except (CannotEdit, ValueError, OSError) as exc:
+        return await svc.core(
+            "POST",
+            f"/v1/reviews/{review_id}/applied",
+            json={"attempt": attempt, "changes": refused, "error": str(exc)[:600]},
+        )
+
+    if not any(c.get("status") == "applied" for c in all_changes):
+        return await svc.core(
+            "POST",
+            f"/v1/reviews/{review_id}/applied",
+            json={"attempt": attempt, "changes": all_changes, "file": None},
+        )
+
+    try:
+        parsed = await asyncio.to_thread(parse_review_file, str(job["name"]), new_bytes, mode or "text")
+    except ValueError as exc:
+        return await svc.core(
+            "POST",
+            f"/v1/reviews/{review_id}/applied",
+            json={"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]},
+        )
+
+    uri = await write_artifact(str(job["space_id"]), int(job["epoch"]), parsed.name, new_bytes)
+    file_payload = {
+        "uri": uri,
+        "name": parsed.name,
+        "kind": parsed.kind,
+        "size_bytes": len(new_bytes),
+        "page_count": parsed.page_count,
+        "meta": parsed.meta,
+        "chunks": parsed.chunks,
+    }
+    try:
+        return await svc.core(
+            "POST",
+            f"/v1/reviews/{review_id}/applied",
+            json={"attempt": attempt, "changes": all_changes, "file": file_payload},
+        )
+    except BaseException:
+        await delete_artifact(uri)
+        raise
+
+
+async def drain_reviews_once(limit: int = 4) -> int:
+    """Claim up to ``limit`` waiting file reviews from core and apply them. Returns how many were processed."""
+    jobs = await svc.core("POST", "/v1/reviews/claim", json={"limit": limit})
+    if not jobs:
+        return 0
+    for job in jobs:
+        try:
+            await process_review_job(job)
+        except (Upstream, httpx.HTTPError, OSError) as exc:
+            log.warning("review worker failed for %s: %s", job.get("review_id"), exc)
+    return len(jobs)
+
+
+def start_review_worker() -> Callable[[], None]:
+    """Start the background loop in the running event loop; returns a stop callback."""
+    if os.environ.get("CONCLAVE_REVIEW_WORKER", "1") == "0":
+        return lambda: None
+    interval = float(os.environ.get("CONCLAVE_REVIEW_POLL_SECONDS", "1.5"))
+    stop = asyncio.Event()
+
+    async def loop() -> None:
+        while not stop.is_set():
+            processed = 0
+            try:
+                processed = await drain_reviews_once()
+            except (Upstream, httpx.HTTPError, OSError):
+                pass
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:  # noqa: BLE001 - worker must stay alive
+                log.warning("review worker tick error: %s", exc)
+            if processed >= 4:
+                continue
+            _wake.clear()
+            wake_task = asyncio.create_task(_wake.wait())
+            stop_task = asyncio.create_task(stop.wait())
+            try:
+                await asyncio.wait({wake_task, stop_task}, timeout=max(0.25, interval), return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                wake_task.cancel()
+                stop_task.cancel()
+                await asyncio.gather(wake_task, stop_task, return_exceptions=True)
+
+    task = asyncio.create_task(loop())
+
+    def shutdown() -> None:
+        stop.set()
+        _wake.set()
+        task.cancel()
+
+    return shutdown
