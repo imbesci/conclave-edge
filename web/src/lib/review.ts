@@ -128,6 +128,8 @@ export type ArtifactReview = {
   version?: number | null;
   new_version?: number | null;
   error: string | null;
+  cancelled?: boolean;
+  outcome?: string;
   created_at: string;
   updated_at: string;
 };

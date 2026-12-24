@@ -473,9 +473,15 @@ export function CommentsPanel({
 
   const cancelReview = async (reviewId: string) => {
     try {
-      await reviewApi.cancelReview(spaceId, reviewId);
+      const res = await reviewApi.cancelReview(spaceId, reviewId);
       onReviewsChanged();
-      toast.success("Stopped applying comments");
+      if (res.status === "cancelled") {
+        toast.success(res.outcome || "Stopped before a new version was saved.");
+      } else if (res.status === "done") {
+        toast.info(res.outcome || `The new version (v${res.new_version ?? ""}) had already been saved.`);
+      } else {
+        toast.info(res.outcome || `Already finished (${res.status}).`);
+      }
     } catch (err) {
       toast.error((err as Error).message || "Could not stop review");
     }
@@ -589,7 +595,7 @@ export function CommentsPanel({
               </strong>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              {latestReview.status === "running" && latestReview.requested_by === me && (
+              {["running", "ready", "applying"].includes(latestReview.status) && latestReview.requested_by === me && (
                 <Button size="sm" variant="outline" onClick={() => void cancelReview(latestReview.review_id)}>
                   <Square size={11} />
                   Stop

@@ -652,3 +652,60 @@ def test_chrome_co_review_threads_audience_and_editors(client, stack):
         shutil.rmtree(user_dir, ignore_errors=True)
 
 
+def test_cancel_while_worker_is_saving_deletes_stray_file_and_leaves_comments_open(client, stack, monkeypatch):
+    """If the user stops a review while the edge worker is applying it, the worker's newly written bytes are deleted,
+    no version is created, and comments remain open."""
+    from edge_api import review_worker
+
+    room = client.post(
+        "/api/spaces", json={"name": "Cancel Mid-Save", "members": ["ben"]}, headers=as_("ana")
+    ).json()["space_id"]
+    doc_bytes = (FIXTURES / "tool-memo.docx").read_bytes()
+    art_id = client.post(
+        f"/api/spaces/{room}/files",
+        files={"file": ("memo.docx", doc_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        headers=as_("ana"),
+    ).json()["artifact_id"]
+    blocks = client.get(f"/api/spaces/{room}/artifacts/{art_id}/blocks", headers=as_("ana")).json()["blocks"]
+    target = next(b for b in blocks if "4.2x" in b["text"])
+    cid = client.post(
+        f"/api/spaces/{room}/artifacts/{art_id}/comments",
+        json={"body": "Change 4.2x to 4.8x", "anchor": {"kind": "paragraph", "ref": target["ref"], "quote": target["text"]}},
+        headers=as_("ana"),
+    ).json()["comment_id"]
+    rid = client.post(
+        f"/api/spaces/{room}/artifacts/{art_id}/reviews",
+        json={"comment_ids": [cid]},
+        headers=as_("ana"),
+    ).json()["review_id"]
+    _answer_review(stack["session"], rid, [{"comment": 1, "edits": [{"ref": target["ref"], "old": "4.2x", "new": "4.8x"}]}])
+
+    # Claim the job directly (status -> 'applying')
+    jobs = httpx.post(f"{stack['session']}/v1/reviews/claim", headers=CORE_HEADERS, json={"limit": 10}).json()
+    job = next(j for j in jobs if j["review_id"] == rid)
+
+    written_uris: list[str] = []
+    real_store = review_worker.store_file_payload
+
+    async def store_then_cancel(**kw):
+        uri, file_payload, text_pending = await real_store(**kw)
+        written_uris.append(uri)
+        assert uri.startswith("file://") and Path(uri.removeprefix("file://")).exists()
+        # User clicks Stop right after the worker wrote the file to disk, before /applied runs
+        stop_resp = client.post(f"/api/spaces/{room}/reviews/{rid}/cancel", headers=as_("ana"))
+        assert stop_resp.status_code == 200
+        assert stop_resp.json()["status"] == "cancelled" and stop_resp.json()["cancelled"] is True
+        return uri, file_payload, text_pending
+
+    monkeypatch.setattr(review_worker, "store_file_payload", store_then_cancel)
+    result = asyncio.run(review_worker.process_review_job(job))
+    assert result["status"] == "cancelled" and result["artifact_id"] is None
+
+    # Stray stored file must have been deleted, no v2 exists, and comment stays open
+    assert len(written_uris) == 1
+    assert not Path(written_uris[0].removeprefix("file://")).exists(), "stray file was left behind after cancel!"
+    detail = client.get(f"/api/spaces/{room}/artifacts/{art_id}", headers=as_("ana")).json()
+    assert len(detail["versions"]) == 1
+    assert detail["comments"][0]["status"] == "open" and detail["comments"][0]["settled_by_artifact_id"] is None
+
+
