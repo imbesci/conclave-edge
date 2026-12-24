@@ -6,6 +6,7 @@ import {
   FileText,
   GitCompare,
   Link2,
+  Loader2,
   LogOut,
   Pin,
   Plus,
@@ -29,6 +30,7 @@ import {
   type SpaceDetail,
   type SpaceTaskSummary,
 } from "@/lib/api";
+import { gridsApi, type RoomFileItem } from "@/lib/grids";
 import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
 import { cn, formatApprovalAction, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
@@ -134,6 +136,44 @@ export function SpaceAside({
     }
     return [...bySeries.values()];
   }, [files]);
+
+  const nonScenarioFiles = useMemo(
+    () => files.filter((f) => !isScenarioArtifact(f)),
+    [files],
+  );
+
+  // Track background text-reading state for uploaded room files (P8).
+  const [fileTextStates, setFileTextStates] = useState<Map<string, RoomFileItem>>(() => new Map());
+
+  const loadFileStates = useCallback(async () => {
+    if (nonScenarioFiles.length === 0) {
+      setFileTextStates(new Map());
+      return;
+    }
+    try {
+      const page = await gridsApi.listRoomFiles(space.space_id, { limit: 200 });
+      setFileTextStates(new Map(page.files.map((item) => [item.artifact_id, item])));
+    } catch {
+      /* ignore transient fetch failures */
+    }
+  }, [space.space_id, nonScenarioFiles.length]);
+
+  useEffect(() => {
+    void loadFileStates();
+  }, [loadFileStates, nonScenarioFiles]);
+
+  const anyFileReading = useMemo(() => {
+    for (const st of fileTextStates.values()) {
+      if (st.text_state === "waiting" || st.text_state === "reading") return true;
+    }
+    return false;
+  }, [fileTextStates]);
+
+  useEffect(() => {
+    if (!anyFileReading) return;
+    const timer = window.setInterval(() => void loadFileStates(), 3000);
+    return () => window.clearInterval(timer);
+  }, [anyFileReading, loadFileStates]);
 
   const persistWidth = useCallback((w: number) => {
     const clamped = Math.max(240, Math.min(520, Math.round(w)));
@@ -467,21 +507,21 @@ export function SpaceAside({
         </section>
 
         {/* Files & artifacts */}
-        <section className="aside-sec">
+        <section className="aside-sec" data-testid="conclave-aside-files">
           <div className="aside-sec-head">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
               <FileText size={13} />
-              Files &amp; artifacts ({files.length})
+              Files &amp; artifacts ({nonScenarioFiles.length})
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {files.length >= 2 && (
+              {nonScenarioFiles.length >= 2 && (
                 <button
                   type="button"
                   className="link-btn"
                   onClick={() => {
                     setCompareMode((m) => !m);
-                    if (!compareLeft && files[0]) setCompareLeft(files[0].artifact_id);
-                    if (!compareRight && files[1]) setCompareRight(files[1].artifact_id);
+                    if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
+                    if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
                   }}
                 >
                   <GitCompare size={11} /> Diff
@@ -502,7 +542,7 @@ export function SpaceAside({
             </div>
           </div>
 
-          {compareMode && files.length >= 2 && (
+          {compareMode && nonScenarioFiles.length >= 2 && (
             <div
               className="aside-card"
               style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
@@ -512,7 +552,7 @@ export function SpaceAside({
                 onChange={(e) => setCompareLeft(e.target.value)}
                 className="version-select"
               >
-                {files.map((f) => (
+                {nonScenarioFiles.map((f) => (
                   <option key={f.artifact_id} value={f.artifact_id}>
                     {f.title || f.name}
                   </option>
@@ -523,7 +563,7 @@ export function SpaceAside({
                 onChange={(e) => setCompareRight(e.target.value)}
                 className="version-select"
               >
-                {files.map((f) => (
+                {nonScenarioFiles.map((f) => (
                   <option key={f.artifact_id} value={f.artifact_id}>
                     {f.title || f.name}
                   </option>
@@ -543,42 +583,76 @@ export function SpaceAside({
             </div>
           )}
 
-          {files.length === 0 ? (
+          {nonScenarioFiles.length === 0 ? (
             <div className="lbl">
               Drop files anywhere in this space to index them for Q&amp;A and sandbox analysis.
             </div>
           ) : (
             <div className="aside-list">
-              {files.map((f) => (
-                <div key={f.artifact_id} className="aside-file-row">
-                  <button
-                    type="button"
-                    className="aside-file-main link-btn"
-                    onClick={() => onOpenArtifact(f.artifact_id)}
-                  >
-                    <FileText size={13} className="text-muted-foreground shrink-0" />
-                    <div style={{ minWidth: 0, textAlign: "left" }}>
-                      <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                        {f.title || f.name}
+              {nonScenarioFiles.map((f) => {
+                const rf = fileTextStates.get(f.artifact_id);
+                const state = rf?.text_state;
+                return (
+                  <div key={f.artifact_id} className="aside-file-row">
+                    <button
+                      type="button"
+                      className="aside-file-main link-btn"
+                      onClick={() => onOpenArtifact(f.artifact_id)}
+                    >
+                      <FileText size={13} className="text-muted-foreground shrink-0" />
+                      <div style={{ minWidth: 0, textAlign: "left" }}>
+                        <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                          {f.title || f.name}
+                        </div>
+                        <div
+                          className="lbl"
+                          style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+                        >
+                          <span className="art-mini-tag">{f.kind}</span>
+                          {f.version ? `· v${f.version}` : ""}
+                          {f.size_bytes ? `· ${formatBytes(f.size_bytes)}` : ""}
+                          {state === "waiting" && (
+                            <Badge variant="secondary" title="Waiting to read text">
+                              Waiting
+                            </Badge>
+                          )}
+                          {state === "reading" && (
+                            <Badge variant="accent" title="Reading text in the background">
+                              <Loader2 size={10} className="animate-spin" />
+                              Reading{rf?.pages_read ? ` p. ${rf.pages_read}` : "…"}
+                            </Badge>
+                          )}
+                          {state === "no_text" && (
+                            <Badge
+                              variant="warning"
+                              title={rf?.notice || "No readable text found (looks like a scan)"}
+                            >
+                              Scan (no text)
+                            </Badge>
+                          )}
+                          {state === "failed" && (
+                            <Badge
+                              variant="destructive"
+                              title={rf?.error || "File text could not be read"}
+                            >
+                              Couldn&apos;t read
+                            </Badge>
+                          )}
+                        </div>
                       </div>
-                      <div className="lbl">
-                        <span className="art-mini-tag">{f.kind}</span>
-                        {f.version ? ` · v${f.version}` : ""}
-                        {f.size_bytes ? ` · ${formatBytes(f.size_bytes)}` : ""}
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-tiny"
-                    title="Attach to next prompt for Python sandbox analysis"
-                    aria-label={`Use ${f.name} in sandbox`}
-                    onClick={() => onAttachArtifactToSandbox(f)}
-                  >
-                    <Code2 size={12} />
-                  </button>
-                </div>
-              ))}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-tiny"
+                      title="Attach to next prompt for Python sandbox analysis"
+                      aria-label={`Use ${f.name} in sandbox`}
+                      onClick={() => onAttachArtifactToSandbox(f)}
+                    >
+                      <Code2 size={12} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
