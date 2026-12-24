@@ -971,7 +971,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                     # Intentional total/summary row or column at the end of a non-summary block.
                     if idx in (0, len(f_cells) - 1) and _SUMMARY_START_RE.match(f_str) and not dom_is_summary:
                         continue
-                    # Opening balance / period-1 seed of a same-row or cross-row roll-forward.
+                    # Opening balance / period-1 seed of a same-row, cross-row, or cumulative roll-forward.
                     if idx == 0:
                         next_refs = parsed_cache.get((sname, *f_cells[1]), [])
                         if any(
@@ -989,6 +989,39 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             not is_horizontal
                             and "R[-1]" in dom_sig
                             and any(rs == sname and r1 <= r <= r2 for rs, r1, _c1, r2, _c2, _ in next_refs)
+                        ):
+                            continue
+                        c0_refs = parsed_cache.get((sname, r, c), [])
+                        if dom_is_summary and len(c0_refs) == 1:
+                            rs0, r0a, c0a, r0b, c0b, _ = c0_refs[0]
+                            if (
+                                is_horizontal
+                                and r0a == r0b
+                                and c0a == c0b == c
+                                and any(
+                                    rs == rs0 and r1 == r0a == r2 and c1 == c < c2
+                                    for rs, r1, c1, r2, c2, _ in next_refs
+                                )
+                            ):
+                                continue
+                            if (
+                                not is_horizontal
+                                and r0a == r0b == r
+                                and c0a == c0b
+                                and any(
+                                    rs == rs0 and c1 == c0a == c2 and r1 == r < r2
+                                    for rs, r1, c1, r2, c2, _ in next_refs
+                                )
+                            ):
+                                continue
+                    # Blended ratio/margin/advance-rate cell in a total row (e.g. =F6/D6 alongside SUM columns).
+                    if is_horizontal and dom_is_summary and "/" in _strip_strings(f_str):
+                        c_refs = parsed_cache.get((sname, r, c), [])
+                        peer_sum_cells = {rc for rc in f_cells if sigs[rc] == dom_sig}
+                        if (
+                            c_refs
+                            and all(rs == sname and r1 == r2 == r for rs, r1, _c1, r2, _c2, _ in c_refs)
+                            and any((r, c1) in peer_sum_cells for _rs, _r1, c1, _r2, c2, _ in c_refs if c1 == c2)
                         ):
                             continue
                     cell_lbl = _coord(r, c)
@@ -1039,6 +1072,82 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                 return True
             return bool((r, c) in formulas[sname] and v is None)
 
+        # Pre-index multi-cell aggregate ranges so partial/rolling/cumulative/split sums
+        # (LTM, cumulative cash flow, H1/H2) are not flagged when a peer sum covers the adjacent cells.
+        agg_by_row: dict[tuple[str, str, bool, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_by_col: dict[tuple[str, str, bool, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_on_target_row: dict[tuple[str, str, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+        agg_on_target_col: dict[tuple[str, str, int], list[tuple[str, int, int, int, int]]] = defaultdict(list)
+
+        def _agg_family_and_args(func: str, args: list[str]) -> tuple[str, bool, list[str]] | None:
+            if func == "SUBTOTAL":
+                if len(args) < 2:
+                    return None
+                try:
+                    code = int(args[0].strip())
+                except ValueError:
+                    return None
+                if code in (9, 109):
+                    return ("sum", code >= 100, args[1:])
+                if code in (1, 101):
+                    return ("avg", code >= 100, args[1:])
+                return None
+            if func == "SUM":
+                return ("sum", False, args)
+            if func == "AVERAGE":
+                return ("avg", False, args)
+            return None
+
+        for sname in sheet_names:
+            for (r, c), f_str in formulas[sname].items():
+                for func, args in _iter_agg_calls(f_str):
+                    parsed_agg = _agg_family_and_args(func, args)
+                    if parsed_agg is None:
+                        continue
+                    family, _skip_h, range_args = parsed_agg
+                    for arg in range_args:
+                        for rs, r1, c1, r2, c2, raw_ref in _parse_refs(arg, sname, valid_sheets):
+                            if ":" not in raw_ref:
+                                continue
+                            rng = (rs, r1, c1, r2, c2)
+                            if c1 == c2 and r2 > r1:
+                                agg_by_row[(sname, family, False, r)].append(rng)
+                                agg_by_col[(sname, family, False, c)].append(rng)
+                                if rs == sname and c == c1:
+                                    agg_on_target_col[(sname, family, c1)].append(rng)
+                            elif r1 == r2 and c2 > c1:
+                                agg_by_row[(sname, family, True, r)].append(rng)
+                                agg_by_col[(sname, family, True, c)].append(rng)
+                                if rs == sname and r == r1:
+                                    agg_on_target_row[(sname, family, r1)].append(rng)
+
+        def _covered_by_peer_agg(
+            sname: str,
+            family: str,
+            is_horiz: bool,
+            r: int,
+            c: int,
+            this_rng: tuple[str, int, int, int, int],
+            rs: str,
+            tr: int,
+            tc: int,
+        ) -> bool:
+            for rng in agg_by_row.get((sname, family, is_horiz, r), ()):
+                if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                    return True
+            for rng in agg_by_col.get((sname, family, is_horiz, c), ()):
+                if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                    return True
+            if is_horiz and (rs != sname or r != this_rng[1]):
+                for rng in agg_on_target_row.get((rs, family, this_rng[1]), ()):
+                    if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                        return True
+            if not is_horiz and (rs != sname or c != this_rng[2]):
+                for rng in agg_on_target_col.get((rs, family, this_rng[2]), ()):
+                    if rng != this_rng and rng[0] == rs and rng[1] <= tr <= rng[3] and rng[2] <= tc <= rng[4]:
+                        return True
+            return False
+
         for sname in sheet_names:
             max_r, max_c = sheet_bounds[sname]
             for (r, c), f_str in formulas[sname].items():
@@ -1055,19 +1164,10 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             f"{cell_lbl} pulls values from hidden sheet '{rs}'.",
                         )
                 for func, args in _iter_agg_calls(f_str):
-                    skip_hidden_rows = False
-                    range_args = args
-                    if func == "SUBTOTAL":
-                        if len(args) < 2:
-                            continue
-                        try:
-                            code = int(args[0].strip())
-                        except ValueError:
-                            continue
-                        if code not in (1, 9, 101, 109):
-                            continue
-                        skip_hidden_rows = code >= 100
-                        range_args = args[1:]
+                    parsed_agg = _agg_family_and_args(func, args)
+                    if parsed_agg is None:
+                        continue
+                    agg_family, skip_hidden_rows, range_args = parsed_agg
 
                     for arg in range_args:
                         arg_refs = _parse_refs(arg, sname, valid_sheets)
@@ -1117,6 +1217,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             if ":" not in raw_ref:
                                 continue
                             t_max_r, t_max_c = sheet_bounds[rs]
+                            this_rng = (rs, r1, c1, r2, c2)
                             missed: list[str] = []
                             if c1 == c2 and r2 > r1:
                                 range_has_formulas = any((rr_i, c1) in formulas[rs] for rr_i in range(r1, r2 + 1))
@@ -1138,7 +1239,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, False, r, c, this_rng, rs, rr, c1):
                                         missed.append(_coord(rr, c1))
                                     rr += 1
                                 # Check rows immediately above r1 (skip header rows, sensitivity axes, and prior derived subtotal rows)
@@ -1161,7 +1262,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, False, r, c, this_rng, rs, rr, c1):
                                         missed.append(_coord(rr, c1))
                                     rr -= 1
                             elif r1 == r2 and c2 > c1:
@@ -1173,7 +1274,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= r1 <= o_r2 and o_c1 <= cc <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, True, r, c, this_rng, rs, r1, cc):
                                         missed.append(_coord(r1, cc))
                                     cc += 1
                                 cc = c1 - 1
@@ -1187,7 +1288,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     if not any(
                                         o_s == rs and o_r1 <= r1 <= o_r2 and o_c1 <= cc <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
-                                    ):
+                                    ) and not _covered_by_peer_agg(sname, agg_family, True, r, c, this_rng, rs, r1, cc):
                                         missed.append(_coord(r1, cc))
                                     cc -= 1
 

@@ -9,6 +9,8 @@ import zipfile
 import openpyxl
 import pytest
 from edge_api.uploads import parse_upload
+from edge_api.workbook_check import analyze_workbook
+from openpyxl.utils import get_column_letter
 from pypdf import PdfWriter
 
 
@@ -314,5 +316,277 @@ def test_a36_pdf_requiring_user_password_is_still_refused(algorithm: str):
 
     with pytest.raises(ValueError, match="password"):
         parse_upload("locked.pdf", buf.getvalue())
+
+
+# ---------------------------------------------------------------------------
+# A32: Realistic financial models produce zero false alarms; planted errors caught
+# ---------------------------------------------------------------------------
+
+
+def _inject_cached(data: bytes, sheet_xml_path: str, cached: dict[str, str]) -> bytes:
+    from xml.etree import ElementTree as ET
+
+    out = io.BytesIO()
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    ET.register_namespace("", ns)
+    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == sheet_xml_path:
+                root = ET.fromstring(raw)
+                for cell in root.iter(f"{{{ns}}}c"):
+                    ref = cell.attrib.get("r", "")
+                    if ref in cached:
+                        val_str = cached[ref]
+                        if val_str.startswith("#"):
+                            cell.attrib["t"] = "e"
+                        v_el = cell.find(f"{{{ns}}}v")
+                        if v_el is None:
+                            v_el = ET.SubElement(cell, f"{{{ns}}}v")
+                        v_el.text = val_str
+                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            zout.writestr(item, raw)
+    return out.getvalue()
+
+
+def _model_three_statement() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "ThreeStatement"
+    ws.append(["Line Item", 2023, 2024, 2025, 2026, 2027, 2028])
+    # Income Statement (2 historical + 4 forecast years)
+    ws.append(["Revenue", 400, 440, "=C2*1.08", "=D2*1.08", "=E2*1.08", "=F2*1.08"])
+    ws.append(["COGS", 220, 240, "=C3*1.06", "=D3*1.06", "=E3*1.06", "=F3*1.06"])
+    ws.append(["Gross Profit", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=G2-G3"])
+    ws.append(["SG&A", 70, 75, "=C5*1.04", "=D5*1.04", "=E5*1.04", "=F5*1.04"])
+    ws.append(["R&D", 30, 32, "=C6*1.04", "=D6*1.04", "=E6*1.04", "=F6*1.04"])
+    ws.append([
+        "Total OpEx",
+        "=SUM(B5:B6)",
+        "=SUM(C5:C6)",
+        "=SUM(D5:D6)",
+        "=SUM(E5:E6)",
+        "=SUM(F5:F6)",
+        "=SUM(G5:G6)",
+    ])
+    ws.append(["EBITDA", "=B4-B7", "=C4-C7", "=D4-D7", "=E4-E7", "=F4-F7", "=G4-G7"])
+    ws.append(["D&A", 20, 22, "=D2*0.05", "=E2*0.05", "=F2*0.05", "=G2*0.05"])
+    ws.append(["EBIT", "=B8-B9", "=C8-C9", "=D8-D9", "=E8-E9", "=F8-F9", "=G8-G9"])
+    ws.append(["Interest", 15, 14, "=C17*0.06", "=D17*0.06", "=E17*0.06", "=F17*0.06"])
+    ws.append(["EBT", "=B10-B11", "=C10-C11", "=D10-D11", "=E10-E11", "=F10-F11", "=G10-G11"])
+    ws.append([
+        "Taxes",
+        "=MAX(0,B12*0.25)",
+        "=MAX(0,C12*0.25)",
+        "=MAX(0,D12*0.25)",
+        "=MAX(0,E12*0.25)",
+        "=MAX(0,F12*0.25)",
+        "=MAX(0,G12*0.25)",
+    ])
+    ws.append(["Net Income", "=B12-B13", "=C12-C13", "=D12-D13", "=E12-E13", "=F12-F13", "=G12-G13"])
+    ws.append([])
+    # Balance Sheet & Cash Flow Roll-Forward
+    ws.append(["Cash", 50, "=B16+C22", "=C16+D22", "=D16+E22", "=E16+F22", "=F16+G22"])
+    ws.append(["Debt", 250, "=B17-C21", "=C17-D21", "=D17-E21", "=E17-F21", "=F17-G21"])
+    ws.append(["PP&E", 300, "=B18+C20-C9", "=C18+D20-D9", "=D18+E20-E9", "=E18+F20-F9", "=F18+G20-G9"])
+    ws.append(["Operating CF", "=B14+B9", "=C14+C9", "=D14+D9", "=E14+E9", "=F14+F9", "=G14+G9"])
+    ws.append(["CapEx", 25, 26, "=D2*0.06", "=E2*0.06", "=F2*0.06", "=G2*0.06"])
+    ws.append(["Debt Paydown", 10, 15, 15, 15, 15, 15])
+    ws.append(["Net Cash Change", "=B19-B20-B21", "=C19-C20-C21", "=D19-D20-D21", "=E19-E20-E21", "=F19-F20-F21", "=G19-G20-G21"])
+    return wb
+
+
+def _model_ltm_bridge() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "LTMBridge"
+    ws.append(["Metric", "Q1'24", "Q2'24", "Q3'24", "Q4'24", "Q1'25", "Q2'25", "FY24", "LTM Q2'25"])
+    ws.append(["Revenue", 100, 105, 110, 115, 112, 118, "=SUM(B2:E2)", "=SUM(D2:G2)"])
+    ws.append(["COGS", 55, 57, 59, 61, 60, 62, "=SUM(B3:E3)", "=SUM(D3:G3)"])
+    ws.append(["EBITDA", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=G2-G3", "=SUM(B4:E4)", "=SUM(D4:G4)"])
+    # Rolling 4-quarter LTM series underneath
+    ws.append(["LTM Revenue", None, None, None, "=SUM(B2:E2)", "=SUM(C2:F2)", "=SUM(D2:G2)"])
+    ws.append(["LTM EBITDA", None, None, None, "=SUM(B4:E4)", "=SUM(C4:F4)", "=SUM(D4:G4)"])
+    ws.append([])
+    # Standard FY - Prior YTD + Current YTD bridge
+    ws.append(["Bridge Line", "FY24", "6M'24", "6M'25", "LTM"])
+    ws.append(["Revenue", "=H2", "=SUM(B2:C2)", "=SUM(F2:G2)", "=B9-C9+D9"])
+    ws.append(["EBITDA", "=H4", "=SUM(B4:C4)", "=SUM(F4:G4)", "=B10-C10+D10"])
+    return wb
+
+
+def _model_borrowing_base() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "BorrowingBase"
+    ws.append(["Collateral Category", "Gross Balance", "Ineligibles", "Eligible", "Advance Rate", "Availability"])
+    ws.append(["Domestic AR < 90d", 80.0, 5.0, "=B2-C2", 0.85, "=D2*E2"])
+    ws.append(["Investment Grade AR", 45.0, 2.0, "=B3-C3", 0.90, "=D3*E3"])
+    ws.append(["Finished Goods Inv", 60.0, 8.0, "=B4-C4", 0.65, "=D4*E4"])
+    ws.append(["Raw Materials Inv", 25.0, 4.0, "=B5-C5", 0.50, "=D5*E5"])
+    ws.append(["Total Collateral", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)", "=F6/D6", "=SUM(F2:F5)"])
+    ws.append([])
+    ws.append(["Reserves", None, None, None, None, 12.0])
+    ws.append(["Net Borrowing Base", None, None, None, None, "=F6-F8"])
+    ws.append(["Facility Commitment", None, None, None, None, 150.0])
+    ws.append(["Effective Line Cap", None, None, None, None, "=MIN(F9,F10)"])
+    ws.append(["Drawn Revolver", None, None, None, None, 85.0])
+    ws.append(["Excess Availability", None, None, None, None, "=F11-F12"])
+    return wb
+
+
+def _model_quarterly_h1_h2_fy() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Quarterly"
+    ws.append(["Line Item", "Q1", "Q2", "Q3", "Q4", "H1", "H2", "FY"])
+    ws.append(["Revenue", 120, 128, 135, 142, "=SUM(B2:C2)", "=SUM(D2:E2)", "=SUM(B2:E2)"])
+    ws.append(["COGS", 66, 70, 74, 78, "=SUM(B3:C3)", "=SUM(D3:E3)", "=SUM(B3:E3)"])
+    ws.append(["Gross Profit", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=SUM(B4:C4)", "=SUM(D4:E4)", "=SUM(F4:G4)"])
+    ws.append(["OpEx", 24, 25, 26, 27, "=SUM(B5:C5)", "=SUM(D5:E5)", "=SUM(B5:E5)"])
+    ws.append(["EBITDA", "=B4-B5", "=C4-C5", "=D4-D5", "=E4-E5", "=SUM(B6:C6)", "=SUM(D6:E6)", "=SUM(F6:G6)"])
+    ws.append([])
+    # Interleaved Q1, Q2, H1, Q3, Q4, H2, FY layout on same sheet
+    ws.append(["Interleaved", "Q1", "Q2", "H1", "Q3", "Q4", "H2", "FY"])
+    ws.append(["Bookings", 50, 55, "=SUM(B9:C9)", 60, 65, "=SUM(E9:F9)", "=D9+G9"])
+    ws.append(["Billings", 48, 52, "=SUM(B10:C10)", 58, 62, "=SUM(E10:F10)", "=D10+G10"])
+    return wb
+
+
+def _model_cumulative_cash_flow() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "CashFlow"
+    ws.append(["Metric", "Y1", "Y2", "Y3", "Y4", "Y5", "Total"])
+    ws.append(["Operating CF", 40, 48, 55, 62, 70, "=SUM(B2:F2)"])
+    ws.append(["CapEx", 15, 16, 17, 18, 19, "=SUM(B3:F3)"])
+    ws.append(["Free Cash Flow", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=SUM(B4:F4)"])
+    ws.append([
+        "Cumulative FCF",
+        "=B4",
+        "=SUM($B4:C4)",
+        "=SUM($B4:D4)",
+        "=SUM($B4:E4)",
+        "=SUM($B4:F4)",
+    ])
+    ws.append([])
+    # Vertical cumulative schedule
+    ws.append(["Period", "Cash Flow", "Cumulative"])
+    for idx, cf in enumerate((25, 32, 38, 44, 51), start=8):
+        ws.cell(idx, 1, f"Year {idx - 7}")
+        ws.cell(idx, 2, cf)
+        ws.cell(idx, 3, f"=SUM(B$8:B{idx})")
+    ws.cell(13, 1, "Total")
+    ws.cell(13, 2, "=SUM(B8:B12)")
+    return wb
+
+
+def _model_returns_table() -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Returns"
+    ws.append(["Entry EBITDA", 50])
+    ws.append(["Entry Multiple", 8.0])
+    ws.append(["Entry EV", "=B1*B2"])
+    ws.append(["Entry Debt", 250])
+    ws.append(["Sponsor Equity", "=B3-B4"])
+    ws.append(["Hold Years", 5])
+    ws.append(["Exit Debt", 120])
+    ws.append([])
+    # 2D MOIC sensitivity table: Exit Multiple (cols) x Exit EBITDA (rows)
+    ws["A10"] = "MOIC"
+    multiples = [7.0, 7.5, 8.0, 8.5, 9.0]
+    ebitdas = [60, 65, 70, 75, 80]
+    for j, mult in enumerate(multiples, start=2):
+        ws.cell(10, j, mult)
+    for i, eb in enumerate(ebitdas, start=11):
+        ws.cell(i, 1, eb)
+        for j in range(2, 7):
+            cl = get_column_letter(j)
+            ws.cell(i, j, f"=($A{i}*{cl}$10-$B$7)/$B$5")
+    ws["A17"] = "IRR"
+    for j, mult in enumerate(multiples, start=2):
+        ws.cell(17, j, mult)
+    for i, eb in enumerate(ebitdas, start=18):
+        ws.cell(i, 1, eb)
+        for j in range(2, 7):
+            cl = get_column_letter(j)
+            ws.cell(i, j, f"=((($A{i}*{cl}$17-$B$7)/$B$5)^(1/$B$6))-1")
+    return wb
+
+
+@pytest.mark.parametrize(
+    "name,builder",
+    [
+        ("three_statement", _model_three_statement),
+        ("ltm_bridge", _model_ltm_bridge),
+        ("borrowing_base", _model_borrowing_base),
+        ("quarterly_h1_h2_fy", _model_quarterly_h1_h2_fy),
+        ("cumulative_cash_flow", _model_cumulative_cash_flow),
+        ("returns_table", _model_returns_table),
+    ],
+)
+def test_a32_realistic_clean_models_have_no_alarms(name: str, builder):
+    wb = builder()
+    report = analyze_workbook(_wb_bytes(wb))
+    assert report.findings == [], f"{name} produced unexpected findings: {report.findings}"
+
+
+def test_a32_ten_planted_mistakes_across_models_are_all_caught():
+    # Plant 10 distinct mistakes in realistic models and assert each is found.
+    # 1-2: Three-statement -> typed-over forecast cell + pattern break
+    wb1 = _model_three_statement()
+    ws1 = wb1["ThreeStatement"]
+    ws1["E2"] = 515.0  # Mistake 1: typed-over number inside Revenue forecast formulas
+    ws1["D4"] = "=D2-D3+99"  # Mistake 2: formula pattern break in Gross Profit
+    r1 = analyze_workbook(_wb_bytes(wb1))
+    f1 = {(f["kind"], f["cell"]) for f in r1.findings}
+    assert ("typed_over", "E2") in f1
+    assert ("pattern_break", "D4") in f1
+
+    # 3-4: Borrowing base -> incomplete vertical SUM + text cell in arithmetic
+    wb2 = _model_borrowing_base()
+    ws2 = wb2["BorrowingBase"]
+    ws2["B6"] = "=SUM(B2:B4)"  # Mistake 3: misses B5
+    ws2["C3"] = "TBD"  # Mistake 4: text cell used in D3 = B3-C3
+    r2 = analyze_workbook(_wb_bytes(wb2))
+    f2 = {(f["kind"], f["cell"]) for f in r2.findings}
+    assert ("incomplete_total", "B6") in f2
+    assert ("empty_or_text_ref", "D3") in f2
+
+    # 5-6: Quarterly model -> incomplete horizontal SUM (missing Q4 not covered elsewhere) + hidden row in total
+    wb3 = _model_quarterly_h1_h2_fy()
+    ws3 = wb3["Quarterly"]
+    ws3["G2"] = "=SUM(D2:D2)"  # H2 doesn't cover E2
+    ws3["H2"] = "=SUM(B2:D2)"  # Mistake 5: FY misses E2 and no other sum covers E2
+    ws3.row_dimensions[3].hidden = True
+    ws3["B12"] = "=SUM(B2:B3)"  # Mistake 6: sums hidden row 3 with non-zero COGS
+    r3 = analyze_workbook(_wb_bytes(wb3))
+    f3 = {(f["kind"], f["cell"]) for f in r3.findings}
+    assert ("incomplete_total", "H2") in f3
+    assert ("hidden_in_total", "B12") in f3
+
+    # 7-10: Returns / CashFlow -> error value, external link, circular ref, stale cached value
+    wb4 = _model_cumulative_cash_flow()
+    ws4 = wb4["CashFlow"]
+    ws4["H2"] = "=1/0"  # Mistake 7: error value (injected cached #DIV/0!)
+    ws4["H3"] = "=[Other.xlsx]CashFlow!B2"  # Mistake 8: external link
+    ws4["H5"] = "=H6+1"  # Mistake 9: circular reference H5 <-> H6
+    ws4["H6"] = "=H5+1"
+    raw4 = _inject_cached(
+        _wb_bytes(wb4),
+        "xl/worksheets/sheet1.xml",
+        {
+            "H2": "#DIV/0!",
+            "G2": "999",  # Mistake 10: stale cached value (true SUM(B2:F2) = 275)
+        },
+    )
+    r4 = analyze_workbook(raw4)
+    f4 = {(f["kind"], f["cell"]) for f in r4.findings}
+    assert ("error_value", "H2") in f4
+    assert ("external_link", "H3") in f4
+    assert ("circular_reference", "H5") in f4 or ("circular_reference", "H6") in f4
+    assert ("stale_cached_value", "G2") in f4
+
 
 
