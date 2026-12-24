@@ -63,6 +63,11 @@ _SINGLE_CELL_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$")
 
 _AGG_FUNC_RE = re.compile(r"\b(SUM|AVERAGE|SUBTOTAL)\s*\(", re.IGNORECASE)
 _SUMMARY_START_RE = re.compile(r"^\s*=\s*(?:SUM|SUBTOTAL|AVERAGE|MEDIAN)\s*\(", re.IGNORECASE)
+_PURE_FIXED_LINK_RE = re.compile(
+    r"^\s*=\s*(?:'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?\$[A-Za-z]{1,3}\$\d+\s*$"
+)
+_STEP_ONE_FORMULA_RE = re.compile(r"^\s*=\s*(\$?[A-Za-z]{1,3}\$?\d+)\s*\+\s*1\s*$")
+_SWITCH_LABEL_RE = re.compile(r"\b(switch|flag|toggle|active|case|scenario|include|enable|on/off|1/0)\b", re.IGNORECASE)
 
 # Functions where referencing an empty or text cell is normal and shouldn't trigger empty_or_text_ref.
 _SAFE_REF_FUNCS = frozenset(
@@ -770,20 +775,112 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         def _is_header_row(sname: str, r: int, max_c: int) -> bool:
             texts = 0
             years = 0
-            nums = 0
+            nums: list[float] = []
+            step_formulas = 0
+            other_formulas = 0
+            cached_years = 0
+            has_switch_label = False
             for cc in range(1, max_c + 1):
-                if (r, cc) in formulas[sname]:
-                    return False
+                f_str = formulas[sname].get((r, cc))
+                if f_str is not None:
+                    m_step = _STEP_ONE_FORMULA_RE.match(f_str)
+                    if m_step:
+                        parsed = _parse_cell_ref(m_step.group(1))
+                        if parsed and parsed[3] == r and parsed[1] == cc - 1:
+                            step_formulas += 1
+                            continue
+                    if _is_year_header(cached_vals[sname].get((r, cc))):
+                        cached_years += 1
+                        continue
+                    other_formulas += 1
+                    continue
                 val = raw_vals[sname].get((r, cc))
                 if isinstance(val, str) and val.strip():
                     texts += 1
+                    if cc <= 2 and _SWITCH_LABEL_RE.search(val):
+                        has_switch_label = True
                 elif _is_year_header(val):
                     years += 1
                 elif _is_number(val):
-                    nums += 1
-            return (texts >= 2 and nums == 0) or (years >= 2 and nums == 0)
+                    nums.append(float(val))
+            if other_formulas:
+                return False
+            # Dynamic year or period header row: seed year/period followed by =B1+1, =C1+1, ... (or cached years).
+            if step_formulas >= 2 and (
+                (years >= 1 and not nums)
+                or (not years and len(nums) == 1 and nums[0].is_integer() and 0 <= int(nums[0]) <= 10)
+            ):
+                return True
+            if cached_years >= 2 and not nums:
+                return True
+            if step_formulas or cached_years:
+                return False
+            if (texts >= 2 and not nums) or (years >= 2 and not nums):
+                return True
+            # Sequential period-number headers (e.g. Period 0..5 or 1..10 across a row, no formulas).
+            if (
+                not years
+                and len(nums) >= (2 if texts >= 1 else 3)
+                and all(v.is_integer() and 0 <= int(v) <= 100 for v in nums)
+                and all(int(nums[k + 1]) - int(nums[k]) == 1 for k in range(len(nums) - 1))
+            ):
+                return True
+            # Binary switch/flag row (e.g. "Sweep Switch | 0 | 1 | 1 | 1 | 1").
+            return bool(has_switch_label and not years and len(nums) >= 2 and all(v in (0.0, 1.0) for v in nums))
 
-        def _check_run(sname: str, run: list[tuple[int, int]], max_c: int) -> None:
+        def _is_numeric_axis_row(sname: str, r: int, c: int, max_c: int) -> bool:
+            """Row of plain numbers forming the top axis of a 2D formula grid (e.g., sensitivity column headers)."""
+            c_lo = c
+            while c_lo > 1 and (r, c_lo - 1) not in formulas[sname] and _is_number(raw_vals[sname].get((r, c_lo - 1))):
+                c_lo -= 1
+            c_hi = c
+            while c_hi < max_c and (r, c_hi + 1) not in formulas[sname] and _is_number(raw_vals[sname].get((r, c_hi + 1))):
+                c_hi += 1
+            if c_hi - c_lo + 1 < 2:
+                return False
+            below_formulas = sum(1 for cc in range(c_lo, c_hi + 1) if (r + 1, cc) in formulas[sname])
+            above_formulas = sum(1 for cc in range(c_lo, c_hi + 1) if r > 1 and (r - 1, cc) in formulas[sname])
+            return below_formulas >= 2 and above_formulas == 0
+
+        def _is_numeric_axis_col(sname: str, r: int, c: int, max_r: int) -> bool:
+            """Column of plain numbers forming the left axis or input column beside a 2D formula grid."""
+            r_lo = r
+            while r_lo > 1 and (r_lo - 1, c) not in formulas[sname] and _is_number(raw_vals[sname].get((r_lo - 1, c))):
+                r_lo -= 1
+            r_hi = r
+            while r_hi < max_r and (r_hi + 1, c) not in formulas[sname] and _is_number(raw_vals[sname].get((r_hi + 1, c))):
+                r_hi += 1
+            if r_hi - r_lo + 1 < 2:
+                return False
+            right_formulas = sum(1 for rr in range(r_lo, r_hi + 1) if (rr, c + 1) in formulas[sname])
+            left_formulas = sum(1 for rr in range(r_lo, r_hi + 1) if c > 1 and (rr, c - 1) in formulas[sname])
+            return right_formulas >= 2 and left_formulas == 0
+
+        def _is_opening_seed_number(sname: str, r: int, c: int, next_rc: tuple[int, int], is_horizontal: bool) -> bool:
+            """Whether a plain number at the start of a period run seeds a same-row or cross-row roll-forward."""
+            next_refs = parsed_cache.get((sname, *next_rc), [])
+            if any(rs == sname and r1 <= r <= r2 and c1 <= c <= c2 for rs, r1, c1, r2, c2, _ in next_refs):
+                return True
+            if is_horizontal:
+                # Cross-row roll-forward: period 2 references a period-1 cell in column c, and a formula in column c reads (r, c).
+                if any(rs == sname and c1 <= c <= c2 for rs, _r1, c1, _r2, c2, _ in next_refs):
+                    for (fr, fc) in formulas[sname]:
+                        if fc == c and any(
+                            rs == sname and r1 <= r <= r2 and c1 <= c <= c2
+                            for rs, r1, c1, r2, c2, _ in parsed_cache.get((sname, fr, fc), [])
+                        ):
+                            return True
+            else:
+                if any(rs == sname and r1 <= r <= r2 for rs, r1, _c1, r2, _c2, _ in next_refs):
+                    for (fr, fc) in formulas[sname]:
+                        if fr == r and any(
+                            rs == sname and r1 <= r <= r2 and c1 <= c <= c2
+                            for rs, r1, c1, r2, c2, _ in parsed_cache.get((sname, fr, fc), [])
+                        ):
+                            return True
+            return False
+
+        def _check_run(sname: str, run: list[tuple[int, int]], max_r: int, max_c: int, *, is_horizontal: bool) -> None:
             # Trim a trailing summary/total cell (e.g., =SUM(C10:C18) in C19) so it isn't lumped into the data block.
             while len(run) >= 4:
                 tail = run[-1]
@@ -803,26 +900,41 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             f_positions = [i for i, rc in enumerate(run) if rc in formulas[sname]]
             if len(f_positions) < 3:
                 return
-            start_lbl = _coord(*run[0])
+            f_cells = [run[i] for i in f_positions]
+            sigs = {rc: _r1c1_signature(formulas[sname][rc], rc[0], rc[1]) for rc in f_cells}
+            dom_sig, dom_count = Counter(sigs.values()).most_common(1)[0]
+            dom_sample = next(formulas[sname][rc] for rc in f_cells if sigs[rc] == dom_sig)
             end_lbl = _coord(*run[-1])
 
-            # 5. Typed-over numbers inside a block of formulas
-            if len(f_positions) / len(run) >= 0.6:
-                for i, (r, c) in enumerate(run):
+            # 5. Typed-over numbers inside a block of consistent formulas (not a column of unrelated line items or case overrides).
+            has_formula_pattern = (
+                dom_count >= 3
+                and dom_count / len(f_cells) >= 0.6
+                and not _PURE_FIXED_LINK_RE.match(dom_sample)
+            )
+            first_f = f_positions[0]
+            # Measure formula density from the start of the formula block (keeping a single leading cell at i=0).
+            block_start = first_f if first_f >= 2 else 0
+            block_len = len(run) - block_start
+            block_start_lbl = _coord(*run[block_start])
+            if has_formula_pattern and len(f_positions) / block_len >= 0.6:
+                for i in range(block_start, len(run)):
+                    r, c = run[i]
                     if (r, c) in formulas[sname]:
                         continue
                     val = raw_vals[sname].get((r, c))
                     if not _is_number(val):
                         continue
-                    # Don't flag an opening seed value referenced by the very next formula (roll-forward).
-                    if i == 0 and (run[1] in formulas[sname]):
-                        next_refs = parsed_cache.get((sname, *run[1]), [])
-                        if any(rs == sname and r1 <= r <= r2 and c1 <= c <= c2 for rs, r1, c1, r2, c2, _ in next_refs):
+                    # Don't flag an opening seed value, header row, or sensitivity axis bordering a formula grid.
+                    if i == 0:
+                        if run[1] in formulas[sname] and _is_opening_seed_number(sname, r, c, run[1], is_horizontal):
                             continue
-                        if _is_header_row(sname, r, max_c):
+                        if not is_horizontal and (_is_header_row(sname, r, max_c) or _is_numeric_axis_row(sname, r, c, max_c)):
+                            continue
+                        if is_horizontal and _is_numeric_axis_col(sname, r, c, max_r):
                             continue
                     # Require at least one formula on the side(s) so standalone constants outside a block aren't flagged.
-                    has_before = any(run[j] in formulas[sname] for j in range(i))
+                    has_before = any(run[j] in formulas[sname] for j in range(block_start, i))
                     has_after = any(run[j] in formulas[sname] for j in range(i + 1, len(run)))
                     if has_before and has_after:
                         cell_lbl = _coord(r, c)
@@ -831,54 +943,62 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             "high",
                             sname,
                             cell_lbl,
-                            f"{cell_lbl} is a typed number, but {start_lbl} to {end_lbl} are formulas.",
+                            f"{cell_lbl} is a typed number, but {block_start_lbl} to {end_lbl} are formulas.",
                         )
-                    elif (i == 0 or i == len(run) - 1) and len(f_positions) >= 4:
-                        # End-cap typed number in a long column/row of formulas (e.g., manual override on last year)
-                        if i == 0 and _is_header_row(sname, r, max_c):
-                            continue
+                    elif (
+                        (i == 0 and run[1] in formulas[sname])
+                        or (i == len(run) - 1 and run[-2] in formulas[sname])
+                    ) and len(f_positions) >= 4:
+                        # End-cap typed number immediately bordering a long formula block (e.g., manual override on last year)
                         cell_lbl = _coord(r, c)
                         add(
                             "typed_over",
                             "high",
                             sname,
                             cell_lbl,
-                            f"{cell_lbl} is a typed number, but {start_lbl} to {end_lbl} are formulas.",
+                            f"{cell_lbl} is a typed number, but {block_start_lbl} to {end_lbl} are formulas.",
                         )
 
             # 4. Formula pattern breaks across the run's formula cells
-            if len(f_positions) >= 4:
-                f_cells = [run[i] for i in f_positions]
-                sigs = {rc: _r1c1_signature(formulas[sname][rc], rc[0], rc[1]) for rc in f_cells}
-                dom_sig, dom_count = Counter(sigs.values()).most_common(1)[0]
-                if dom_count >= 3 and dom_count / len(f_cells) >= 0.7:
-                    dom_sample = next(formulas[sname][rc] for rc in f_cells if sigs[rc] == dom_sig)
-                    dom_is_summary = bool(_SUMMARY_START_RE.match(dom_sample))
-                    f_start = _coord(*f_cells[0])
-                    f_end = _coord(*f_cells[-1])
-                    for idx, (r, c) in enumerate(f_cells):
-                        if sigs[(r, c)] == dom_sig:
+            if len(f_positions) >= 4 and dom_count >= 3 and dom_count / len(f_cells) >= 0.7:
+                dom_is_summary = bool(_SUMMARY_START_RE.match(dom_sample))
+                f_start = _coord(*f_cells[0])
+                f_end = _coord(*f_cells[-1])
+                for idx, (r, c) in enumerate(f_cells):
+                    if sigs[(r, c)] == dom_sig:
+                        continue
+                    f_str = formulas[sname][(r, c)]
+                    # Intentional total/summary row or column at the end of a non-summary block.
+                    if idx in (0, len(f_cells) - 1) and _SUMMARY_START_RE.match(f_str) and not dom_is_summary:
+                        continue
+                    # Opening balance / period-1 seed of a same-row or cross-row roll-forward.
+                    if idx == 0:
+                        next_refs = parsed_cache.get((sname, *f_cells[1]), [])
+                        if any(
+                            rs == sname and r1 <= r <= r2 and c1 <= c <= c2
+                            for rs, r1, c1, r2, c2, _ in next_refs
+                        ):
                             continue
-                        f_str = formulas[sname][(r, c)]
-                        # Intentional total/summary row or column at the end of a non-summary block.
-                        if idx in (0, len(f_cells) - 1) and _SUMMARY_START_RE.match(f_str) and not dom_is_summary:
+                        if (
+                            is_horizontal
+                            and "C[-1]" in dom_sig
+                            and any(rs == sname and c1 <= c <= c2 for rs, _r1, c1, _r2, c2, _ in next_refs)
+                        ):
                             continue
-                        # Opening balance of a roll-forward (first cell referenced by the second cell).
-                        if idx == 0:
-                            next_refs = parsed_cache.get((sname, *f_cells[1]), [])
-                            if any(
-                                rs == sname and r1 <= r <= r2 and c1 <= c <= c2
-                                for rs, r1, c1, r2, c2, _ in next_refs
-                            ):
-                                continue
-                        cell_lbl = _coord(r, c)
-                        add(
-                            "pattern_break",
-                            "medium",
-                            sname,
-                            cell_lbl,
-                            f"{cell_lbl} breaks the formula pattern of {f_start} to {f_end}.",
-                        )
+                        if (
+                            not is_horizontal
+                            and "R[-1]" in dom_sig
+                            and any(rs == sname and r1 <= r <= r2 for rs, r1, _c1, r2, _c2, _ in next_refs)
+                        ):
+                            continue
+                    cell_lbl = _coord(r, c)
+                    add(
+                        "pattern_break",
+                        "medium",
+                        sname,
+                        cell_lbl,
+                        f"{cell_lbl} breaks the formula pattern of {f_start} to {f_end}.",
+                    )
 
         for sname in sheet_names:
             max_r, max_c = sheet_bounds[sname]
@@ -890,10 +1010,10 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
-                            _check_run(sname, run, max_c)
+                            _check_run(sname, run, max_r, max_c, is_horizontal=False)
                         run = []
                 if len(run) >= 4:
-                    _check_run(sname, run, max_c)
+                    _check_run(sname, run, max_r, max_c, is_horizontal=False)
             # Horizontal runs per row
             for r in range(1, max_r + 1):
                 run = []
@@ -902,10 +1022,10 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                         run.append((r, c))
                     else:
                         if len(run) >= 4:
-                            _check_run(sname, run, max_c)
+                            _check_run(sname, run, max_r, max_c, is_horizontal=True)
                         run = []
                 if len(run) >= 4:
-                    _check_run(sname, run, max_c)
+                    _check_run(sname, run, max_r, max_c, is_horizontal=True)
 
         # -------------------------------- 6. Incomplete totals & 8. Hidden sheets/rows feeding totals
         def _cell_is_numeric_data(sname: str, r: int, c: int) -> bool:
@@ -999,10 +1119,21 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             t_max_r, t_max_c = sheet_bounds[rs]
                             missed: list[str] = []
                             if c1 == c2 and r2 > r1:
+                                range_has_formulas = any((rr_i, c1) in formulas[rs] for rr_i in range(r1, r2 + 1))
+                                range_refs_own_col = any(
+                                    any(
+                                        o_s == rs and o_c1 <= c1 <= o_c2 and o_r2 < rr_i
+                                        for o_s, _o_r1, o_c1, o_r2, o_c2, _ in parsed_cache.get((rs, rr_i, c1), [])
+                                    )
+                                    for rr_i in range(r1, r2 + 1)
+                                    if (rr_i, c1) in formulas[rs]
+                                )
                                 # Check rows immediately below r2 (stop before formula cell itself)
                                 rr = r2 + 1
                                 while rr <= t_max_r and not (rs == sname and rr == r and c1 == c):
                                     if not _cell_is_numeric_data(rs, rr, c1):
+                                        break
+                                    if not range_has_formulas and (rr, c1) in formulas[rs]:
                                         break
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
@@ -1010,11 +1141,23 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                     ):
                                         missed.append(_coord(rr, c1))
                                     rr += 1
-                                # Check rows immediately above r1 (skip header rows)
+                                # Check rows immediately above r1 (skip header rows, sensitivity axes, and prior derived subtotal rows)
                                 rr = r1 - 1
                                 while rr >= 1 and not (rs == sname and rr == r and c1 == c):
-                                    if _is_header_row(rs, rr, t_max_c) or not _cell_is_numeric_data(rs, rr, c1):
+                                    if (
+                                        _is_header_row(rs, rr, t_max_c)
+                                        or _is_numeric_axis_row(rs, rr, c1, t_max_c)
+                                        or not _cell_is_numeric_data(rs, rr, c1)
+                                    ):
                                         break
+                                    if (rr, c1) in formulas[rs]:
+                                        if not range_has_formulas:
+                                            break
+                                        if not range_refs_own_col and any(
+                                            o_s == rs and o_c1 <= c1 <= o_c2 and o_r2 < rr
+                                            for o_s, _o_r1, o_c1, o_r2, o_c2, _ in parsed_cache.get((rs, rr, c1), [])
+                                        ):
+                                            break
                                     if not any(
                                         o_s == rs and o_r1 <= rr <= o_r2 and o_c1 <= c1 <= o_c2
                                         for o_s, o_r1, o_c1, o_r2, o_c2, _ in all_refs
@@ -1022,6 +1165,7 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                         missed.append(_coord(rr, c1))
                                     rr -= 1
                             elif r1 == r2 and c2 > c1:
+                                range_all_formulas = all((r1, cc_i) in formulas[rs] for cc_i in range(c1, c2 + 1))
                                 cc = c2 + 1
                                 while cc <= t_max_c and not (rs == sname and r1 == r and cc == c):
                                     if not _cell_is_numeric_data(rs, r1, cc):
@@ -1036,7 +1180,9 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                                 while cc >= 1 and not (rs == sname and r1 == r and cc == c):
                                     if cc == 1 and isinstance(raw_vals[rs].get((r1, 1)), str):
                                         break
-                                    if not _cell_is_numeric_data(rs, r1, cc):
+                                    if _is_numeric_axis_col(rs, r1, cc, t_max_r) or not _cell_is_numeric_data(rs, r1, cc):
+                                        break
+                                    if range_all_formulas and (r1, cc) not in formulas[rs]:
                                         break
                                     if not any(
                                         o_s == rs and o_r1 <= r1 <= o_r2 and o_c1 <= cc <= o_c2

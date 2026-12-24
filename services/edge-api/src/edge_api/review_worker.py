@@ -94,8 +94,15 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             )
             all_changes = outcomes + refused
         else:
-            # Stored text file (Markdown, HTML, SVG, Mermaid, CSV, JSON, plain text): core computes the text edits.
-            text = data.decode("utf-8", errors="replace")
+            # Stored text/chart file (Markdown, HTML, SVG, Mermaid, Chart, CSV, JSON, plain text): core computes the edits.
+            if b"\x00" in data:
+                raise ValueError("This file looks damaged or binary and can't be edited as text.")
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise ValueError("This file isn't valid UTF-8 text and can't be edited here.") from exc
+            if len(text) > 2_000_000:
+                raise ValueError("This file is too large to apply comments to here.")
             applied_res = await svc.core(
                 "POST",
                 f"/v1/reviews/{review_id}/apply-text",
@@ -104,26 +111,16 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             new_bytes = str(applied_res["content"]).encode("utf-8")
             all_changes = list(applied_res.get("changes") or [])
     except (CannotEdit, ValueError, OSError) as exc:
-        return await svc.core(
-            "POST",
-            f"/v1/reviews/{review_id}/applied",
-            json={"attempt": attempt, "changes": refused, "error": str(exc)[:600]},
-        )
+        return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc)[:600]})
     except Upstream as exc:
+        if exc.status == 409:
+            return {"status": "cancelled", "artifact_id": None}
         if 400 <= exc.status < 500:
-            return await svc.core(
-                "POST",
-                f"/v1/reviews/{review_id}/applied",
-                json={"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]},
-            )
+            return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc.detail)[:600]})
         raise
 
     if not any(c.get("status") == "applied" for c in all_changes):
-        return await svc.core(
-            "POST",
-            f"/v1/reviews/{review_id}/applied",
-            json={"attempt": attempt, "changes": all_changes, "file": None},
-        )
+        return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "file": None})
 
     try:
         uri, file_payload, text_pending = await store_file_payload(
@@ -134,12 +131,10 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             fallback_kind=mode or "text",
             inline_fallback=parse_review_file,
         )
+        if mode == "chart":
+            file_payload["kind"] = "chart"
     except ValueError as exc:
-        return await svc.core(
-            "POST",
-            f"/v1/reviews/{review_id}/applied",
-            json={"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]},
-        )
+        return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]})
 
     try:
         res = await svc.core(
@@ -147,6 +142,11 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             f"/v1/reviews/{review_id}/applied",
             json={"attempt": attempt, "changes": all_changes, "file": file_payload},
         )
+    except Upstream as exc:
+        await delete_artifact(uri)
+        if exc.status == 409:
+            return {"status": "cancelled", "artifact_id": None}
+        raise
     except BaseException:
         await delete_artifact(uri)
         raise
@@ -156,6 +156,15 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
     if text_pending:
         wake_reader()
     return res
+
+
+async def _report_applied(review_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return await svc.core("POST", f"/v1/reviews/{review_id}/applied", json=payload)
+    except Upstream as exc:
+        if exc.status == 409:
+            return {"status": "cancelled", "artifact_id": None}
+        raise
 
 
 async def drain_reviews_once(limit: int = 4) -> int:

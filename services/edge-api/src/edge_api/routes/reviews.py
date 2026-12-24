@@ -66,6 +66,8 @@ def _infer_mode(art: dict) -> str:
         (".html", "html"),
         (".htm", "html"),
         (".svg", "svg"),
+        (".mmd", "mermaid"),
+        (".mermaid", "mermaid"),
         (".chart.json", "chart"),
         (".csv", "csv"),
         (".json", "json"),
@@ -401,7 +403,15 @@ async def apply_comments_review(
             payload["blocks"] = [{"ref": b["ref"], "text": b["text"]} for b in blocks]
             payload["partial"] = partial
         elif mode in _TEXT_MODES:
-            payload["content"] = data.decode("utf-8", errors="replace")
+            if b"\x00" in data:
+                raise HTTPException(400, "This file looks damaged or binary and can't be edited as text.")
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(400, "This file isn't valid UTF-8 text and can't be edited here.") from exc
+            if len(text) > 200_000:
+                raise HTTPException(400, "This text file is too large to apply comments to here.")
+            payload["content"] = text
 
     created = await svc.core("POST", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/reviews", json=payload)
     wake_review_worker()
