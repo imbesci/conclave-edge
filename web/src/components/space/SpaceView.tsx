@@ -1,5 +1,7 @@
 import {
   ArrowDown,
+  Bell,
+  BellOff,
   Check,
   Code2,
   FileSearch,
@@ -7,6 +9,7 @@ import {
   Hash,
   Loader2,
   Lock,
+  Mail,
   PanelRight,
   Pencil,
   ShieldCheck,
@@ -53,6 +56,7 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
+import type { RoomUnread } from "@/lib/notifications";
 import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
 import { cn } from "@/lib/utils";
@@ -94,6 +98,11 @@ type SpaceViewProps = {
   me: string;
   allSpaces: Space[];
   modelsCatalog?: ModelsCatalog;
+  roomUnread?: RoomUnread;
+  onMarkRoomRead?: (spaceId: string, messageId?: string) => void;
+  onMarkRoomUnread?: (spaceId: string, messageId?: string) => void;
+  onToggleRoomMute?: (spaceId: string, muted: boolean) => void;
+  onMarkThreadRead?: (spaceId: string, threadRootId: string) => void;
   onRefreshSpaces: () => void;
   onSelectSpace: (spaceId: string) => void;
   onArtifactRouteChange?: (
@@ -340,6 +349,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       me,
       allSpaces,
       modelsCatalog,
+      roomUnread,
+      onMarkRoomRead,
+      onMarkRoomUnread,
+      onToggleRoomMute,
+      onMarkThreadRead,
       onRefreshSpaces,
       onSelectSpace,
       onArtifactRouteChange,
@@ -369,6 +383,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const newerCursorRef = useRef<string | null>(null);
     const loadingOlderRef = useRef(false);
     const loadingNewerRef = useRef(false);
+    const manualUnreadRef = useRef<boolean>(false);
+    const lastMarkedMsgRef = useRef<string>("");
+    const capturedUnreadSpaceRef = useRef<string>("");
+    const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
+    roomUnreadRef.current = roomUnread;
+    const [newSinceAt, setNewSinceAt] = useState<string | null>(null);
     const callbacksRef = useRef({
       onRefreshSpaces,
       onAuthExpired,
@@ -837,6 +857,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       lastSpaceIdRef.current = spaceId;
       const initialFocus = focusMessageIdRef.current ?? null;
       handledFocusRef.current = initialFocus;
+      manualUnreadRef.current = false;
+      lastMarkedMsgRef.current = "";
+      const initialUnread = roomUnreadRef.current;
+      if (initialUnread && (initialUnread.unread > 0 || initialUnread.marked_unread)) {
+        capturedUnreadSpaceRef.current = spaceId;
+        setNewSinceAt(initialUnread.last_read_at);
+      } else {
+        capturedUnreadSpaceRef.current = "";
+        setNewSinceAt(null);
+      }
       const cached = initialFocus ? undefined : getCachedSpace(spaceId);
       setSpace(cached?.space);
       setMessages(cached?.messages ?? []);
@@ -1013,6 +1043,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [spaceId, me, loadSpaceInitial, refreshSpaceData, scrollToBottom]);
+
+    // Capture last_read_at when roomUnread arrives after a direct load, and mark the room read once latest messages load.
+    useEffect(() => {
+      if (
+        capturedUnreadSpaceRef.current !== spaceId &&
+        roomUnread &&
+        (roomUnread.unread > 0 || roomUnread.marked_unread)
+      ) {
+        capturedUnreadSpaceRef.current = spaceId;
+        setNewSinceAt(roomUnread.last_read_at);
+      }
+      if (!space || space.space_id !== spaceId || manualUnreadRef.current || newerCursor !== null) return;
+      const feedMsgs = messages.filter(
+        (m) => !m.thread_root_id && (m.kind === "chat" || m.kind === "task" || m.kind === "agent"),
+      );
+      const latest = feedMsgs[feedMsgs.length - 1];
+      const latestKey = `${spaceId}:${latest?.message_id ?? "empty"}`;
+      const hasAnyUnread = Boolean(
+        roomUnread && (roomUnread.unread > 0 || roomUnread.mentions > 0 || roomUnread.marked_unread),
+      );
+      if (!hasAnyUnread && (!latest || latest.author === me || lastMarkedMsgRef.current === latestKey)) {
+        return;
+      }
+      lastMarkedMsgRef.current = latestKey;
+      onMarkRoomRead?.(spaceId, latest?.message_id);
+    }, [space, spaceId, messages, newerCursor, roomUnread, me, onMarkRoomRead]);
+
+    const firstUnreadMessageId = useMemo(() => {
+      if (!newSinceAt) return null;
+      const hit = messages.find(
+        (m) =>
+          !m.thread_root_id &&
+          (m.kind === "chat" || m.kind === "task" || m.kind === "agent") &&
+          m.author !== me &&
+          m.created_at > newSinceAt,
+      );
+      return hit?.message_id ?? null;
+    }, [messages, newSinceAt, me]);
 
     // Jump to a different message within the already-open room (e.g. from ⌘K)
     useEffect(() => {
@@ -1635,6 +1703,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setFocusThreadReplyId(null);
       setThreadRoot(m);
       markThreadSeen(m.message_id, m.last_reply_at);
+      onMarkThreadRead?.(spaceId, m.message_id);
     };
 
     // Stable callback wrappers so memoized MessageRow skips re-renders during scrolling/streaming
@@ -1840,6 +1909,31 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {space && onToggleRoomMute && (
+                <Button
+                  size="icon"
+                  variant={roomUnread?.muted ? "secondary" : "ghost"}
+                  title={roomUnread?.muted ? "Unmute room" : "Mute room (mentions still count)"}
+                  aria-label={roomUnread?.muted ? "Unmute room" : "Mute room"}
+                  onClick={() => onToggleRoomMute(space.space_id, !roomUnread?.muted)}
+                >
+                  {roomUnread?.muted ? <BellOff size={14} /> : <Bell size={14} />}
+                </Button>
+              )}
+              {space && onMarkRoomUnread && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  title="Mark room as unread"
+                  aria-label="Mark room as unread"
+                  onClick={() => {
+                    manualUnreadRef.current = true;
+                    onMarkRoomUnread(space.space_id);
+                  }}
+                >
+                  <Mail size={14} />
+                </Button>
+              )}
               {space?.kind === "private" && (
                 <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
                   <UserPlus size={13} />
@@ -2031,6 +2125,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 feedRef={feedRef}
                 messages={messages}
                 highlightedMessageId={highlightedMessageId}
+                firstUnreadMessageId={firstUnreadMessageId}
                 isThreadUnread={isThreadUnread}
                 me={me}
                 people={stablePeople}

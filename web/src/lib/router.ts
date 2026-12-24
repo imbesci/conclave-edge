@@ -6,6 +6,8 @@ export type AdminTab =
   | "platform"
   | "quality";
 
+export type NotificationTab = "list" | "brief" | "settings";
+
 export type AppRoute =
   | {
       view: "space";
@@ -24,12 +26,13 @@ export type AppRoute =
     }
   | { view: "new-room" }
   | { view: "task"; taskId: string }
-  | { view: "inbox" }
+  | { view: "inbox"; approvalId?: string }
   | { view: "skills"; skillId?: string }
   | { view: "grids" }
   | { view: "grid"; gridId: string }
   | { view: "monitors"; monitorId?: string }
-  | { view: "notifications"; settings?: boolean }
+  | { view: "notifications"; tab?: NotificationTab; settings?: boolean }
+  | { view: "connect-chat"; provider: "slack" | "teams" }
   | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
   | { view: "compliance" }
@@ -94,11 +97,19 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     return { view: "search", initialQuery, initialPersonId, initialSpaceId };
   }
   if (head === "tasks" && segs[1]) return { view: "task", taskId: segs[1] };
-  if (head === "inbox") return { view: "inbox" };
+  if (head === "inbox") return { view: "inbox", approvalId: segs[1] };
   if (head === "skills") return { view: "skills", skillId: segs[1] };
   if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1] } : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
-  if (head === "notifications") return { view: "notifications", settings: segs[1] === "settings" };
+  if (head === "notifications") {
+    const sub = segs[1];
+    const tab: NotificationTab =
+      sub === "settings" ? "settings" : sub === "brief" ? "brief" : "list";
+    return { view: "notifications", tab, settings: tab === "settings" };
+  }
+  if (head === "connect" && (segs[1] === "slack" || segs[1] === "teams")) {
+    return { view: "connect-chat", provider: segs[1] };
+  }
   if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
   if (head === "compliance") return { view: "compliance" };
   if (head === "admin") {
@@ -139,7 +150,9 @@ export function routePath(route: AppRoute): string {
     case "task":
       return `/tasks/${encodeURIComponent(route.taskId)}`;
     case "inbox":
-      return "/inbox";
+      return route.approvalId
+        ? `/inbox/${encodeURIComponent(route.approvalId)}`
+        : "/inbox";
     case "skills":
       return route.skillId ? `/skills/${encodeURIComponent(route.skillId)}` : "/skills";
     case "grids":
@@ -148,8 +161,14 @@ export function routePath(route: AppRoute): string {
       return `/grids/${encodeURIComponent(route.gridId)}`;
     case "monitors":
       return route.monitorId ? `/monitors/${encodeURIComponent(route.monitorId)}` : "/monitors";
-    case "notifications":
-      return route.settings ? "/notifications/settings" : "/notifications";
+    case "notifications": {
+      const tab = route.tab ?? (route.settings ? "settings" : "list");
+      if (tab === "settings") return "/notifications/settings";
+      if (tab === "brief") return "/notifications/brief";
+      return "/notifications";
+    }
+    case "connect-chat":
+      return `/connect/${route.provider}`;
     case "scenarios":
       return "/scenarios";
     case "scenario":

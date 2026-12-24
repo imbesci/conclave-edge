@@ -1,0 +1,121 @@
+{{- if .Values.chatAdapter.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: conclave-chat-adapter
+  labels: { app.kubernetes.io/part-of: conclave }
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: conclave-chat-adapter
+  labels: { app.kubernetes.io/name: conclave-chat-adapter, app.kubernetes.io/part-of: conclave }
+spec:
+  replicas: {{ .Values.chatAdapter.replicas | default 1 }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: conclave-chat-adapter }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: conclave-chat-adapter, app.kubernetes.io/part-of: conclave }
+    spec:
+      serviceAccountName: conclave-chat-adapter
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["chat-adapter"]
+          ports: [{ name: http, containerPort: 8085 }]
+          env:
+            - { name: PORT, value: "8085" }
+            - { name: CONCLAVE_SESSION_URL, value: {{ .Values.core.sessionUrl | quote }} }
+            - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
+            - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
+            {{- if .Values.chatAdapter.slack.secretName }}
+            - name: CONCLAVE_SLACK_BOT_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.slack.secretName | quote }}, key: botToken } }
+            - name: CONCLAVE_SLACK_SIGNING_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.slack.secretName | quote }}, key: signingSecret } }
+            {{- end }}
+            {{- if .Values.chatAdapter.teams.secretName }}
+            - name: CONCLAVE_TEAMS_APP_ID
+              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.teams.secretName | quote }}, key: appId } }
+            - name: CONCLAVE_TEAMS_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.teams.secretName | quote }}, key: appPassword } }
+            - name: CONCLAVE_TEAMS_TENANT_ID
+              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.teams.secretName | quote }}, key: tenantId, optional: true } }
+            {{- if .Values.chatAdapter.teams.botName }}
+            - { name: CONCLAVE_TEAMS_BOT_NAME, value: {{ .Values.chatAdapter.teams.botName | quote }} }
+            {{- end }}
+            {{- end }}
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
+          resources: {{- toYaml .Values.chatAdapter.resources | nindent 12 }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: conclave-token, mountPath: /var/run/secrets/conclave, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+        - name: conclave-token
+          projected:
+            sources:
+              - serviceAccountToken: { audience: conclave-internal, expirationSeconds: 3600, path: token }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: conclave-chat-adapter
+spec:
+  selector: { app.kubernetes.io/name: conclave-chat-adapter }
+  ports: [{ name: http, port: 80, targetPort: http }]
+{{- if .Values.chatAdapter.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: conclave-chat-adapter
+  annotations:
+    alb.ingress.kubernetes.io/scheme: {{ .Values.chatAdapter.ingress.scheme | default "internet-facing" }}
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/certificate-arn: {{ .Values.chatAdapter.ingress.certificateArn | quote }}
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  ingressClassName: alb
+  rules:
+    - host: {{ .Values.chatAdapter.ingress.host }}
+      http:
+        paths:
+          - path: /slack
+            pathType: Prefix
+            backend: { service: { name: conclave-chat-adapter, port: { number: 80 } } }
+          - path: /teams
+            pathType: Prefix
+            backend: { service: { name: conclave-chat-adapter, port: { number: 80 } } }
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: chat-adapter
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: conclave-chat-adapter }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: {{ .Values.chatAdapter.ingress.albSubnetCidr | default "10.0.0.0/16" }} }
+      ports: [{ port: 8085 }]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: core }
+      ports: [{ port: 80 }]
+    - ports: [{ port: 443 }]      # Slack API, Bot Framework JWKS/OAuth/Connector
+    - ports: [{ port: 4318 }]     # OTel collector
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- end }}

@@ -1,0 +1,290 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { api, type Person } from "@/lib/api";
+import {
+  formatBadgeCount,
+  liveMe,
+  notificationsApi,
+  parseNotificationLink,
+  type MeLiveHandle,
+  type RoomUnread,
+  type UnreadSummary,
+} from "@/lib/notifications";
+import type { AppRoute } from "@/lib/router";
+
+type UseUnreadOptions = {
+  me: Person | null;
+  reauthOverlay: boolean;
+  onAuthExpired: () => void;
+  onRoomsChanged: () => void;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+};
+
+export function useUnread({
+  me,
+  reauthOverlay,
+  onAuthExpired,
+  onRoomsChanged,
+  navigate,
+}: UseUnreadOptions) {
+  const [summary, setSummary] = useState<UnreadSummary>({
+    rooms: [],
+    notifications: 0,
+    cap: 100,
+  });
+  const [liveVersion, setLiveVersion] = useState(0);
+
+  const liveRef = useRef<MeLiveHandle | null>(null);
+  const probeTimesRef = useRef<number[]>([]);
+  const seenAlertsRef = useRef<Set<string>>(new Set());
+  const hydratedAlertsRef = useRef(false);
+  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, navigate });
+  callbacksRef.current = { onAuthExpired, onRoomsChanged, navigate };
+
+  const principalId = me?.principal_id ?? "";
+
+  const applySummary = useCallback((next: UnreadSummary) => {
+    setSummary(next);
+  }, []);
+
+  const refreshUnread = useCallback(async () => {
+    if (!principalId) return;
+    try {
+      const data = await notificationsApi.unread();
+      setSummary(data);
+    } catch {
+      /* ignore transient fetch failure */
+    }
+  }, [principalId]);
+
+  const checkUrgentToasts = useCallback(async (seedOnly: boolean) => {
+    try {
+      const page = await notificationsApi.list({ unread: true, limit: 8 });
+      const alerts = page.items.filter((n) => n.severity === "alert");
+      if (seedOnly || !hydratedAlertsRef.current) {
+        for (const a of alerts) seenAlertsRef.current.add(a.notification_id);
+        hydratedAlertsRef.current = true;
+        return;
+      }
+      for (const a of alerts) {
+        if (seenAlertsRef.current.has(a.notification_id)) continue;
+        seenAlertsRef.current.add(a.notification_id);
+        toast.warning(a.title, {
+          description: a.body ? a.body.slice(0, 140) : undefined,
+          duration: 8000,
+          action: a.link
+            ? {
+                label: "Open",
+                onClick: () => {
+                  void notificationsApi
+                    .mark({ ids: [a.notification_id], action: "read" })
+                    .then(() => void refreshUnread());
+                  callbacksRef.current.navigate(parseNotificationLink(a.link));
+                },
+              }
+            : undefined,
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [refreshUnread]);
+
+  // Connect live per-person stream + seed time zone once per signed-in user
+  useEffect(() => {
+    if (!principalId || reauthOverlay) {
+      liveRef.current?.close();
+      liveRef.current = null;
+      if (!principalId) {
+        setSummary({ rooms: [], notifications: 0, cap: 100 });
+        seenAlertsRef.current.clear();
+        hydratedAlertsRef.current = false;
+      }
+      return;
+    }
+
+    seenAlertsRef.current.clear();
+    hydratedAlertsRef.current = false;
+
+    // Defer non-critical background setup slightly so initial active-space hydration finishes first.
+    const setupTimer = window.setTimeout(() => {
+      void checkUrgentToasts(true);
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) {
+          void notificationsApi
+            .saveSettings({ time_zone: tz, only_if_unset: true })
+            .catch(() => undefined);
+        }
+      } catch {
+        /* ignore */
+      }
+    }, 1500);
+
+    const handle = liveMe((u) => {
+      if (u.closedCode === 4401) {
+        const now = Date.now();
+        probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10_000);
+        if (probeTimesRef.current.length >= 2) {
+          callbacksRef.current.onAuthExpired();
+          return;
+        }
+        probeTimesRef.current.push(now);
+        void api
+          .me()
+          .then(() => handle.reconnect())
+          .catch(() => callbacksRef.current.onAuthExpired());
+        return;
+      }
+      if (u.closedCode === 4403) {
+        callbacksRef.current.onAuthExpired();
+        return;
+      }
+      if (u.reconnected) {
+        void refreshUnread();
+        setLiveVersion((v) => v + 1);
+        return;
+      }
+      if (u.unread) {
+        applySummary(u.unread);
+      } else if (u.what?.length) {
+        void refreshUnread();
+      }
+      const what = u.what ?? [];
+      if (what.includes("rooms")) {
+        callbacksRef.current.onRoomsChanged();
+      }
+      if (what.includes("notifications") || what.includes("read") || what.includes("all")) {
+        setLiveVersion((v) => v + 1);
+      }
+      if (what.includes("notifications")) {
+        void checkUrgentToasts(false);
+      }
+    });
+
+    liveRef.current = handle;
+    return () => {
+      window.clearTimeout(setupTimer);
+      handle.close();
+      if (liveRef.current === handle) liveRef.current = null;
+    };
+  }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
+
+  const unreadBySpace = useMemo(() => {
+    const map: Record<string, RoomUnread> = {};
+    for (const r of summary.rooms) map[r.space_id] = r;
+    return map;
+  }, [summary.rooms]);
+
+  // Keep page title and browser app badge aligned with live unread counts
+  const totalBadge = useMemo(() => {
+    let roomCount = 0;
+    for (const r of summary.rooms) {
+      if (r.muted) continue;
+      if (r.unread > 0) roomCount += r.unread;
+      else if (r.marked_unread) roomCount += 1;
+    }
+    return summary.notifications + roomCount;
+  }, [summary]);
+
+  useEffect(() => {
+    if (!principalId || totalBadge <= 0) {
+      document.title = "Conclave";
+    } else {
+      document.title = `(${formatBadgeCount(totalBadge, summary.cap)}) Conclave`;
+    }
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    try {
+      if (principalId && totalBadge > 0 && typeof nav.setAppBadge === "function") {
+        void nav.setAppBadge(Math.min(totalBadge, summary.cap)).catch(() => undefined);
+      } else if (typeof nav.clearAppBadge === "function") {
+        void nav.clearAppBadge().catch(() => undefined);
+      }
+    } catch {
+      /* ignore unsupported badge API */
+    }
+  }, [principalId, totalBadge, summary.cap]);
+
+  const patchRoomLocal = useCallback((updated: RoomUnread) => {
+    setSummary((prev) => {
+      const rest = prev.rooms.filter((r) => r.space_id !== updated.space_id);
+      const keep =
+        updated.unread > 0 || updated.mentions > 0 || updated.muted || updated.marked_unread;
+      return { ...prev, rooms: keep ? [...rest, updated] : rest };
+    });
+  }, []);
+
+  const markRoomRead = useCallback(
+    async (spaceId: string, messageId?: string) => {
+      try {
+        const res = await notificationsApi.setRoomReadState(spaceId, {
+          ...(messageId ? { message_id: messageId } : {}),
+        });
+        patchRoomLocal(res);
+      } catch {
+        /* ignore */
+      }
+    },
+    [patchRoomLocal],
+  );
+
+  const markRoomUnread = useCallback(
+    async (spaceId: string, messageId?: string) => {
+      try {
+        const res = await notificationsApi.setRoomReadState(spaceId, {
+          unread: true,
+          ...(messageId ? { message_id: messageId } : {}),
+        });
+        patchRoomLocal(res);
+        toast.success("Marked room as unread");
+      } catch (err) {
+        toast.error((err as Error).message || "Could not mark room unread");
+      }
+    },
+    [patchRoomLocal],
+  );
+
+  const toggleRoomMute = useCallback(
+    async (spaceId: string, muted: boolean) => {
+      try {
+        const res = await notificationsApi.setRoomReadState(spaceId, { muted });
+        patchRoomLocal(res);
+        toast.success(muted ? "Room muted (mentions still notify you)" : "Room unmuted");
+      } catch (err) {
+        toast.error((err as Error).message || "Could not update room mute setting");
+      }
+    },
+    [patchRoomLocal],
+  );
+
+  const markThreadRead = useCallback(
+    async (spaceId: string, threadRootId: string) => {
+      try {
+        const res = await notificationsApi.setRoomReadState(spaceId, {
+          thread_root_id: threadRootId,
+        });
+        patchRoomLocal(res);
+      } catch {
+        /* ignore */
+      }
+    },
+    [patchRoomLocal],
+  );
+
+  return {
+    unreadBySpace,
+    notificationCount: summary.notifications,
+    cap: summary.cap,
+    liveVersion,
+    refreshUnread,
+    reconnectLive: () => liveRef.current?.reconnect(),
+    markRoomRead,
+    markRoomUnread,
+    toggleRoomMute,
+    markThreadRead,
+  };
+}

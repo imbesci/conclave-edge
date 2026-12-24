@@ -1,6 +1,8 @@
 import {
   Archive,
   ArchiveRestore,
+  Bell,
+  BellOff,
   Command as CommandIcon,
   Hash,
   Inbox,
@@ -49,11 +51,14 @@ import {
   type Space,
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
+import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { useUnread } from "./components/notifications/useUnread";
+import "./components/notifications/notifications.css";
 import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
 import { EvidenceProvider } from "./components/viewers/EvidenceViewer";
 import { CommandPalette } from "./components/ui/CommandPalette";
@@ -94,6 +99,9 @@ const NotificationsView = lazy(() =>
 const ScenariosView = lazy(() =>
   import("./components/scenarios/ScenariosView").then((m) => ({ default: m.ScenariosView })),
 );
+const ConnectChatView = lazy(() =>
+  import("./components/notifications/ConnectChatView").then((m) => ({ default: m.ConnectChatView })),
+);
 const ScenarioView = lazy(() =>
   import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
 );
@@ -102,7 +110,6 @@ const SearchView = lazy(() =>
 );
 
 const NAV_WIDTH_KEY = "conclave.navWidth";
-const SEEN_KEY_PREFIX = "conclave.seen.";
 
 function readNavWidth(): number {
   try {
@@ -114,21 +121,36 @@ function readNavWidth(): number {
   return 244;
 }
 
-function readSeenMap(pid: string): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(`${SEEN_KEY_PREFIX}${pid}`);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeSeenMap(pid: string, map: Record<string, string>) {
-  try {
-    localStorage.setItem(`${SEEN_KEY_PREFIX}${pid}`, JSON.stringify(map));
-  } catch {
-    /* ignore */
-  }
+function RoomBadges({
+  room,
+  cap,
+  personal = false,
+}: {
+  room?: RoomUnread;
+  cap: number;
+  personal?: boolean;
+}) {
+  if (!room) return null;
+  const showUnread = !room.muted && room.unread > 0;
+  const showDot = !room.muted && ((personal && showUnread) || (!showUnread && room.marked_unread));
+  const showMentions = room.mentions > 0;
+  if (!room.muted && !showUnread && !showDot && !showMentions) return null;
+  return (
+    <span className="ri-badges">
+      {room.muted && <BellOff size={11} className="text-muted-foreground shrink-0" aria-label="Muted" />}
+      {showMentions && (
+        <span className="ri-badge mention" aria-label={`${room.mentions} unread mentions`}>
+          @{formatBadgeCount(room.mentions, cap)}
+        </span>
+      )}
+      {showDot && <span className="unread-dot" aria-label="Unread update" />}
+      {showUnread && (
+        <span className="ri-badge" aria-label={`${room.unread} unread messages`}>
+          {formatBadgeCount(room.unread, cap)}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function App() {
@@ -156,7 +178,6 @@ export function App() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
   const [navFilter, setNavFilter] = useState("");
-  const [seenAt, setSeenAt] = useState<Record<string, string>>({});
 
   // Resizable sidebar & overlays
   const [navWidth, setNavWidth] = useState<number>(readNavWidth);
@@ -252,19 +273,6 @@ export function App() {
     }
   }, [mobileNavOpen]);
 
-  const markSpaceSeen = useCallback(
-    (pid: string, spaceId: string, stamp?: string | null) => {
-      const ts = stamp || new Date().toISOString();
-      setSeenAt((prev) => {
-        if (prev[spaceId] && prev[spaceId]! >= ts) return prev;
-        const next = { ...prev, [spaceId]: ts };
-        writeSeenMap(pid, next);
-        return next;
-      });
-    },
-    [],
-  );
-
   const refreshSpaces = useCallback(
     async (archived = showArchived) => {
       try {
@@ -284,6 +292,14 @@ export function App() {
     },
     [showArchived],
   );
+
+  const unread = useUnread({
+    me,
+    reauthOverlay,
+    onAuthExpired: () => setReauthOverlay(true),
+    onRoomsChanged: () => void refreshSpaces(showArchived),
+    navigate,
+  });
 
   const bootstrapSession = useCallback(
     async (isReauthAttempt = false) => {
@@ -320,7 +336,6 @@ export function App() {
         setAuthError(undefined);
         setReauthOverlay(false);
         setAuthChecked(true);
-        setSeenAt(readSeenMap(person.principal_id));
         setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
 
         const [spList, models] = await Promise.all([
@@ -337,6 +352,7 @@ export function App() {
         if (isReauthAttempt && !switchedPrincipal) {
           // Same user signed back in: preserve mounted space + Office editor and reconnect live WS!
           spaceViewRef.current?.reconnectLive();
+          unread.reconnectLive();
           return;
         }
 
@@ -393,13 +409,6 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [me, reauthOverlay, showArchived, refreshSpaces]);
 
-  // Mark active space as seen and remember recent spaces
-  useEffect(() => {
-    if (!me || !activeSpaceId) return;
-    const sp = spaces.find((s) => s.space_id === activeSpaceId);
-    markSpaceSeen(me.principal_id, activeSpaceId, sp?.last_agent_at || sp?.last_activity_at);
-  }, [me, activeSpaceId, spaces, markSpaceSeen]);
-
   useEffect(() => {
     if (!me || !activeSpaceId) return;
     setRecentSpaceIds(recordRecentSpace(me.principal_id, activeSpaceId));
@@ -432,7 +441,6 @@ export function App() {
     },
     [route.view, spaces, navigate],
   );
-
   const handleNewPersonalSession = async () => {
     try {
       const created = await api.newPersonalSession("New session");
@@ -581,11 +589,11 @@ export function App() {
     [spaces, filterLower],
   );
 
-  const isUnread = (s: Space) => {
-    if (s.space_id === activeSpaceId) return false;
-    if (!s.last_agent_at) return false;
-    const seen = seenAt[s.space_id];
-    return !seen || s.last_agent_at > seen;
+  const roomState = (s: Space) => unread.unreadBySpace[s.space_id];
+  const hasUnreadRoom = (s: Space) => {
+    const r = roomState(s);
+    if (!r) return false;
+    return r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread));
   };
 
   if (!authChecked) {
@@ -626,14 +634,33 @@ export function App() {
           <Menu size={17} />
         </Button>
         <strong style={{ fontSize: 14 }}>Conclave</strong>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Open command palette"
-          onClick={() => setCmdOpen(true)}
-        >
-          <CommandIcon size={15} />
-        </Button>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Open notifications"
+            onClick={() => navigate({ view: "notifications", tab: "list" })}
+            style={{ position: "relative" }}
+          >
+            <Bell size={15} />
+            {unread.notificationCount > 0 && (
+              <span
+                className="ri-badge mention"
+                style={{ position: "absolute", top: 1, right: 1, fontSize: 9, padding: "0 4px", minWidth: 15 }}
+              >
+                {formatBadgeCount(unread.notificationCount, unread.cap)}
+              </span>
+            )}
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Open command palette"
+            onClick={() => setCmdOpen(true)}
+          >
+            <CommandIcon size={15} />
+          </Button>
+        </div>
       </div>
 
       {mobileNavOpen && (
@@ -769,6 +796,11 @@ export function App() {
             >
               <f.icon size={14} />
               <span className="ri-lbl">{f.label}</span>
+              {f.route.view === "notifications" && unread.notificationCount > 0 && (
+                <span className="ri-badge mention">
+                  {formatBadgeCount(unread.notificationCount, unread.cap)}
+                </span>
+              )}
             </button>
           ))}
 
@@ -819,7 +851,7 @@ export function App() {
           )}
           {personalIdle.map((s) => {
             const active = activeSpaceId === s.space_id;
-            const unread = isUnread(s);
+            const rs = roomState(s);
             const isRenaming = renamingId === s.space_id;
             return (
               <div
@@ -857,14 +889,19 @@ export function App() {
                   <>
                     <button
                       type="button"
-                      className={cn("ri", active && "on")}
+                      className={cn(
+                        "ri",
+                        active && "on",
+                        !active && hasUnreadRoom(s) && "is-unread",
+                        rs?.muted && "is-muted",
+                      )}
                       aria-current={active ? "page" : undefined}
                       style={{ flex: 1, minWidth: 0 }}
                       onClick={() => navigate({ view: "space", spaceId: s.space_id })}
                     >
                       <User size={13} className="shrink-0" />
                       <span className="ri-lbl">{s.name}</span>
-                      {unread && <span className="unread-dot" aria-label="Unread update" />}
+                      {!active && <RoomBadges room={rs} cap={unread.cap} personal />}
                     </button>
                     <div className="session-hover-acts">
                       <button
@@ -988,12 +1025,17 @@ export function App() {
         <div className="nav-group">
           {privateSpaces.map((s) => {
             const active = activeSpaceId === s.space_id;
-            const unread = isUnread(s);
+            const rs = roomState(s);
             return (
               <button
                 key={s.space_id}
                 type="button"
-                className={cn("ri", active && "on")}
+                className={cn(
+                  "ri",
+                  active && "on",
+                  !active && hasUnreadRoom(s) && "is-unread",
+                  rs?.muted && "is-muted",
+                )}
                 aria-current={active ? "page" : undefined}
                 onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
                 onMouseLeave={cancelHoverPrefetch}
@@ -1004,7 +1046,7 @@ export function App() {
                 {s.activity_state === "working" && (
                   <Loader2 size={11} className="animate-spin text-blue-500 shrink-0" />
                 )}
-                {unread && <span className="unread-dot" />}
+                <RoomBadges room={rs} cap={unread.cap} />
               </button>
             );
           })}
@@ -1024,12 +1066,17 @@ export function App() {
             <div className="nav-group">
               {divisionSpaces.map((s) => {
                 const active = activeSpaceId === s.space_id;
-                const unread = isUnread(s);
+                const rs = roomState(s);
                 return (
                   <button
                     key={s.space_id}
                     type="button"
-                    className={cn("ri", active && "on")}
+                    className={cn(
+                      "ri",
+                      active && "on",
+                      !active && hasUnreadRoom(s) && "is-unread",
+                      rs?.muted && "is-muted",
+                    )}
                     aria-current={active ? "page" : undefined}
                     onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
                     onMouseLeave={cancelHoverPrefetch}
@@ -1037,7 +1084,7 @@ export function App() {
                   >
                     <Hash size={13} className="shrink-0" />
                     <span className="ri-lbl">{s.name}</span>
-                    {unread && <span className="unread-dot" />}
+                    <RoomBadges room={rs} cap={unread.cap} />
                   </button>
                 );
               })}
@@ -1095,6 +1142,11 @@ export function App() {
               me={me.principal_id}
               allSpaces={spaces}
               modelsCatalog={modelsCatalog}
+              roomUnread={unread.unreadBySpace[route.spaceId]}
+              onMarkRoomRead={unread.markRoomRead}
+              onMarkRoomUnread={unread.markRoomUnread}
+              onToggleRoomMute={unread.toggleRoomMute}
+              onMarkThreadRead={unread.markThreadRead}
               onRefreshSpaces={() => void refreshSpaces(showArchived)}
               onSelectSpace={(sid) => navigate({ view: "space", spaceId: sid })}
               onArtifactRouteChange={(aid, page, highlight) =>
@@ -1137,9 +1189,14 @@ export function App() {
           >
             {route.view === "inbox" && (
               <InboxView
+                focusApprovalId={route.approvalId}
                 onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
                 onOpenTask={(tid) => navigate({ view: "task", taskId: tid })}
-                onApprovalsChanged={() => void refreshSpaces(showArchived)}
+                onApprovalsChanged={() => {
+                  void refreshSpaces(showArchived);
+                  void unread.refreshUnread();
+                }}
+                onNotificationsChanged={() => void unread.refreshUnread()}
               />
             )}
             {route.view === "search" && (
@@ -1170,7 +1227,20 @@ export function App() {
               <MonitorsView monitorId={route.monitorId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "notifications" && (
-              <NotificationsView settings={route.settings} me={me} spaces={spaces} navigate={navigate} />
+              <NotificationsView
+                tab={route.tab}
+                settings={route.settings}
+                liveVersion={unread.liveVersion}
+                unreadCount={unread.notificationCount}
+                cap={unread.cap}
+                onChanged={() => void unread.refreshUnread()}
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+              />
+            )}
+            {route.view === "connect-chat" && (
+              <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
             )}
             {route.view === "scenarios" && (
               <ScenariosView me={me} spaces={spaces} navigate={navigate} />

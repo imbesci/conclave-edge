@@ -1460,6 +1460,7 @@ type MessageFeedListProps = {
   feedRef: RefObject<HTMLDivElement | null>;
   messages: Message[];
   highlightedMessageId?: string | null;
+  firstUnreadMessageId?: string | null;
   isThreadUnread?: (message: Message) => boolean;
   me: string;
   people: Person[];
@@ -1496,6 +1497,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       feedRef,
       messages,
       highlightedMessageId,
+      firstUnreadMessageId,
       isThreadUnread,
       me,
       people,
@@ -1932,6 +1934,16 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
               style={{ paddingBottom: ROW_GAP_PX, minWidth: 0 }}
             >
               <div className={cn("feed-msg-wrap", isHighlighted && "is-search-focus")}>
+                {firstUnreadMessageId === m.message_id && (
+                  <div
+                    className="new-messages-divider"
+                    role="separator"
+                    aria-label="New messages"
+                    data-testid="new-messages-divider"
+                  >
+                    <span>New messages</span>
+                  </div>
+                )}
                 <MemoMessageRow
                   message={m}
                   me={me}

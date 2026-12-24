@@ -167,6 +167,10 @@ if (WEB / "index.html").is_file():
         if target.is_file() and target.is_relative_to(web_root):
             if target.name.lower() == "index.html" and target.parent == web_root:
                 return FileResponse(WEB / "index.html", headers=_SPA_INDEX_HEADERS)
+            if target.name == "sw.js" and target.parent == web_root:
+                return FileResponse(
+                    target, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
+                )
             return FileResponse(target, headers={"X-Content-Type-Options": "nosniff"})
         # H3: Never return index.html for missing .js/.wasm/.css worker or asset files!
         if Path(path).suffix.lower() in _STATIC_ASSET_EXTS:
