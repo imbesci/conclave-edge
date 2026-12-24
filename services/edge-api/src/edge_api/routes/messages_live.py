@@ -233,6 +233,11 @@ async def live(ws: WebSocket, space_id: str) -> None:
                                 if not await send_safe({"typing": typers}):
                                     return
                         elif etype == "space_event":
+                            kind = ev.get("kind")
+                            if kind in ("grid", "file_text") and not await send_safe(
+                                {"space_event": {"kind": kind, "epoch": ev.get("epoch")}}
+                            ):
+                                return
                             wake.set()
                 except Upstream as exc:
                     if exc.status in (403, 404):

@@ -26,6 +26,7 @@ async def save_generated(*, space_id: str, epoch: int, filename: str, data: byte
         "page_count": parsed.page_count,
         "meta": parsed.meta,
         "chunks": parsed.chunks,
+        "notice": parsed.notice,
     }
     try:
         return await svc.core("POST", path, json={**body, "file": file})

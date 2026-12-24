@@ -1,0 +1,192 @@
+"""Background file text reader: claims queued uploads from core, streams text out in bounded memory, posts batches.
+
+Files are stored first so uploading hundreds of large documents never blocks an HTTP request. This loop wakes right away
+when an upload arrives (and polls gently for files queued by another edge instance or a "read again" click). If a file
+proves corrupt or malicious, core marks it failed and tells us whether to delete its stored bytes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from typing import Any
+
+from .clients import Upstream, artifact_file_path, delete_artifact
+from .deps import svc
+from .uploads import MAX_SECTIONS, extract_file_streaming
+
+log = logging.getLogger("conclave.edge.file_reader")
+
+READER_CONCURRENCY = int(os.environ.get("CONCLAVE_FILE_READER_CONCURRENCY", "2"))
+IDLE_POLL_SECONDS = float(os.environ.get("CONCLAVE_FILE_READER_POLL", "1.5"))
+
+_wake_event: asyncio.Event | None = None
+_stop_event: asyncio.Event | None = None
+_worker_tasks: list[asyncio.Task] = []
+
+
+def wake_reader() -> None:
+    """Nudge the background reader immediately after a file is queued."""
+    if _wake_event is not None:
+        _wake_event.set()
+
+
+class _ClaimLostError(Exception):
+    pass
+
+
+async def process_one_file() -> bool:
+    """Claim and read one waiting file from core. Returns ``True`` if a file was claimed."""
+    try:
+        claimed = await svc.core("POST", "/v1/file-text/claim", json={})
+    except Upstream as exc:
+        log.debug("file-text claim skipped (%s): %s", exc.status, exc.detail)
+        return False
+    except Exception as exc:  # noqa: BLE001
+        log.debug("file-text claim failed: %s", exc)
+        return False
+
+    info = (claimed or {}).get("file") if isinstance(claimed, dict) else None
+    if not info:
+        return False
+
+    artifact_id = str(info["artifact_id"])
+    claim = str(info["claim"])
+    uri = str(info.get("uri") or "")
+    name = str(info.get("name") or "file")
+    kind = str(info.get("kind") or "")
+
+    if not uri:
+        await _safe_fail(artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False)
+        return True
+
+    loop = asyncio.get_running_loop()
+
+    def _send_batch(from_ord: int, sections: list[dict[str, Any]], pages_read: int) -> None:
+        fut = asyncio.run_coroutine_threadsafe(
+            svc.core(
+                "POST",
+                f"/v1/file-text/{artifact_id}/sections",
+                json={"claim": claim, "from_ord": from_ord, "sections": sections, "pages_read": pages_read},
+            ),
+            loop,
+        )
+        try:
+            fut.result(timeout=60)
+        except Upstream as exc:
+            if exc.status == 409:
+                raise _ClaimLostError() from exc
+            raise
+
+    try:
+        async with artifact_file_path(uri) as path:
+            summary = await asyncio.to_thread(
+                extract_file_streaming,
+                path,
+                name,
+                kind=kind or None,
+                on_batch=_send_batch,
+                batch_size=50,
+                max_sections=MAX_SECTIONS,
+            )
+        await svc.core(
+            "POST",
+            f"/v1/file-text/{artifact_id}/finish",
+            json={
+                "claim": claim,
+                "page_count": summary.page_count,
+                "meta": summary.meta,
+                "notice": summary.notice,
+            },
+        )
+    except _ClaimLostError:
+        log.debug("lost claim on %s while reading; stopping", artifact_id)
+    except ValueError as exc:
+        # Malformed, encrypted, or malicious file: mark failed permanently and discard raw bytes if unshared.
+        res = await _safe_fail(artifact_id, claim, str(exc)[:380], retry=False, discard=True)
+        if res and res.get("delete_bytes"):
+            await delete_artifact(uri)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("transient error reading %s (%s): %s", artifact_id, name, exc)
+        await _safe_fail(
+            artifact_id,
+            claim,
+            "Temporary problem reading this file from storage. Try reading it again.",
+            retry=True,
+            discard=False,
+        )
+    return True
+
+
+async def _safe_fail(
+    artifact_id: str, claim: str, error: str, *, retry: bool, discard: bool
+) -> dict[str, Any] | None:
+    try:
+        return await svc.core(
+            "POST",
+            f"/v1/file-text/{artifact_id}/fail",
+            json={"claim": claim, "error": error, "retry": retry, "discard": discard},
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("could not report failure for %s: %s", artifact_id, exc)
+        return None
+
+
+async def drain_pending_files(limit: int = 100) -> int:
+    """Process up to ``limit`` waiting files synchronously (useful in tests)."""
+    done = 0
+    while done < limit and await process_one_file():
+        done += 1
+    return done
+
+
+async def _reader_loop(worker_idx: int) -> None:
+    assert _wake_event is not None and _stop_event is not None
+    while not _stop_event.is_set():
+        did_work = False
+        try:
+            did_work = await process_one_file()
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            log.exception("file reader worker %d crashed on iteration", worker_idx)
+        if did_work:
+            continue
+        _wake_event.clear()
+        wake_task = asyncio.create_task(_wake_event.wait())
+        stop_task = asyncio.create_task(_stop_event.wait())
+        try:
+            await asyncio.wait({wake_task, stop_task}, timeout=IDLE_POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in (wake_task, stop_task):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(wake_task, stop_task, return_exceptions=True)
+
+
+def start_file_reader() -> None:
+    global _wake_event, _stop_event
+    if os.environ.get("CONCLAVE_DISABLE_FILE_READER") == "1" or _worker_tasks:
+        return
+    _wake_event = asyncio.Event()
+    _stop_event = asyncio.Event()
+    count = max(1, min(READER_CONCURRENCY, 4))
+    for i in range(count):
+        _worker_tasks.append(asyncio.create_task(_reader_loop(i), name=f"conclave-file-reader-{i}"))
+
+
+async def stop_file_reader() -> None:
+    global _wake_event, _stop_event
+    if _stop_event is not None:
+        _stop_event.set()
+    if _wake_event is not None:
+        _wake_event.set()
+    tasks = list(_worker_tasks)
+    _worker_tasks.clear()
+    for t in tasks:
+        t.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _wake_event = None
+    _stop_event = None
