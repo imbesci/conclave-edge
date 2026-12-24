@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
 import { dateTime, sourceLabel } from "@/lib/utils";
+import { ReportCitationAction } from "../verification/ReportCitationAction";
 
 export type CitationTarget = {
   source: SourceCitation;
@@ -414,6 +415,14 @@ export function CitationDrawer({
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {target.messageId && (
+              <ReportCitationAction
+                messageId={target.messageId}
+                server={citation.server}
+                objectRef={citation.object_ref}
+                quote={target.quote}
+              />
+            )}
             {target.messageId && onOpenLineage && (
               <button
                 className="btn small"

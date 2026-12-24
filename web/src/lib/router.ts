@@ -3,7 +3,8 @@ export type AdminTab =
   | "playbooks"
   | "bridges"
   | "divisions"
-  | "platform";
+  | "platform"
+  | "quality";
 
 export type AppRoute =
   | { view: "space"; spaceId: string; artifactId?: string; messageId?: string }
@@ -26,6 +27,7 @@ const ADMIN_TABS = new Set<AdminTab>([
   "bridges",
   "divisions",
   "platform",
+  "quality",
 ]);
 
 function safeDecode(seg: string): string {

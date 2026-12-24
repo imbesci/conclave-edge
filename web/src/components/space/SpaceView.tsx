@@ -722,6 +722,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       role: AgentRole;
       files: File[];
       existingArtifactIds: string[];
+      checkAnswer?: boolean;
     }): Promise<boolean> => {
       setSending(true);
       try {
@@ -750,6 +751,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               {
                 model_id: modelPref.modelId,
                 thinking_level: modelPref.thinkingLevel,
+                check_answer: payload.checkAnswer,
               },
             );
           } else {

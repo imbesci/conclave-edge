@@ -31,6 +31,7 @@ import type {
 } from "@/lib/api";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
+import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 
 export type AgentRole = "lead" | "analyst" | "researcher" | "reviewer";
@@ -109,6 +110,7 @@ type SpaceComposerProps = {
     role: AgentRole;
     files: File[];
     existingArtifactIds: string[];
+    checkAnswer?: boolean;
   }) => Promise<boolean>;
   onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean>;
   onCancelActive?: () => void;
@@ -148,6 +150,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
     const [draft, setDraft] = useState("");
     const [role, setRole] = useState<AgentRole>("lead");
+    const [checkAnswer, setCheckAnswer] = useState(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>([]);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>([]);
 
@@ -182,6 +185,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setSkillNote("");
       setSuggest(null);
       setStagedArtifacts([]);
+      setCheckAnswer(false);
     }, [space?.space_id]);
 
     const autoGrow = useCallback(() => {
@@ -487,12 +491,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         role: effectiveRole,
         files: stagedFiles,
         existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
+        checkAnswer: asAgent && checkAnswer,
       });
       if (ok) {
         setDraft("");
         setStagedFiles([]);
         setStagedArtifacts([]);
         setSuggest(null);
+        setCheckAnswer(false);
       }
     };
 
@@ -857,6 +863,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             </div>
 
             <div className="composer-right-tools">
+              {!activeTaskId && (
+                <CheckAnswerToggle
+                  spaceId={space?.space_id}
+                  checked={checkAnswer}
+                  onChange={setCheckAnswer}
+                  disabled={sending || uploading}
+                />
+              )}
               <ModelPickerPopover
                 me={me}
                 catalog={modelsCatalog}

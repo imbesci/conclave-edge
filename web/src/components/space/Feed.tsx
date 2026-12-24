@@ -62,6 +62,8 @@ import {
   toolCategory,
 } from "@/lib/utils";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
+import { MessageVerificationScope } from "../verification/ClaimHighlightContext";
+import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
@@ -519,6 +521,7 @@ export function ApprovalCard({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [localStatus, setLocalStatus] = useState(approval.status);
   const [reason, setReason] = useState("");
+  const [sendCheckBlocked, setSendCheckBlocked] = useState(false);
   const [localReason, setLocalReason] = useState<string | null | undefined>(
     approval.decision_reason,
   );
@@ -597,6 +600,15 @@ export function ApprovalCard({
         </div>
       )}
 
+      <SendCheckPanel
+        kind="approval"
+        subjectId={approval.approval_id}
+        spaceId={approval.space_id}
+        tool={approval.tool}
+        isPending={isPending}
+        onBlockingChange={(blocked) => setSendCheckBlocked(blocked)}
+      />
+
       {localReason && !isPending && (
         <div className="lbl" style={{ marginTop: 6 }}>
           Decision rationale: <em>{localReason}</em>
@@ -642,7 +654,8 @@ export function ApprovalCard({
             <Button
               size="sm"
               variant="accent"
-              disabled={busy}
+              disabled={busy || sendCheckBlocked}
+              title={sendCheckBlocked ? "Must pass source verification before approving" : undefined}
               onClick={() => void decide(true)}
             >
               <Check size={13} />
@@ -719,7 +732,8 @@ export function ApprovalCard({
                 <Button
                   size="sm"
                   variant="accent"
-                  disabled={busy}
+                  disabled={busy || sendCheckBlocked}
+                  title={sendCheckBlocked ? "Must pass source verification before approving" : undefined}
                   onClick={() => {
                     setPreviewOpen(false);
                     void decide(true);
@@ -875,6 +889,7 @@ export function AgentCard({
   }, [rawModel, rawThinking, rawUsage, modelsCatalog]);
 
   return (
+    <MessageVerificationScope message={message}>
     <article className="ai-turn">
       <div className="ai-turn-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1045,6 +1060,7 @@ export function AgentCard({
         <MessageActionSlots message={message} />
       </div>
     </article>
+    </MessageVerificationScope>
   );
 }
 

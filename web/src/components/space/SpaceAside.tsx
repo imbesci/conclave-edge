@@ -30,6 +30,7 @@ import {
 } from "@/lib/api";
 import { cn, formatApprovalAction, formatBytes } from "@/lib/utils";
 import { Avatar, Badge, Button } from "../ui/primitives";
+import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
 
@@ -256,6 +257,9 @@ export function SpaceAside({
             </div>
           </section>
         )}
+
+        {/* Answer checking mode for this room */}
+        <RoomVerificationSetting spaceId={space.space_id} />
 
         {/* Pinned context notes */}
         <section className="aside-sec">

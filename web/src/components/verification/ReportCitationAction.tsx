@@ -1,0 +1,98 @@
+import { Flag } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { refreshAnswerVerification, verificationApi } from "@/lib/verification";
+import { Button } from "../ui/primitives";
+import "./verification.css";
+
+/** Compact button & inline form to report a bad citation from the CitationDrawer. */
+export function ReportCitationAction({
+  messageId,
+  server,
+  objectRef,
+  quote,
+}: {
+  messageId: string;
+  server: string;
+  objectRef: string;
+  quote?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = reason.trim();
+    if (clean.length < 3 || busy) return;
+    setBusy(true);
+    try {
+      await verificationApi.reportCitation({
+        message_id: messageId,
+        reason: clean,
+        evidence: {
+          server,
+          object_ref: objectRef,
+          quote: quote ?? "",
+        },
+      });
+      refreshAnswerVerification(messageId);
+      setReason("");
+      setOpen(false);
+      toast.success("Bad citation reported");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not report citation");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="btn small"
+        onClick={() => setOpen(true)}
+      >
+        <Flag size={12} />
+        Report bad citation
+      </button>
+    );
+  }
+
+  return (
+    <form
+      className="verif-inline-form"
+      style={{ width: "100%" }}
+      onSubmit={(e) => void submit(e)}
+    >
+      <label className="lbl" htmlFor="cite-report-reason">
+        What is wrong with this citation?
+      </label>
+      <input
+        id="cite-report-reason"
+        className="verif-inline-input"
+        required
+        minLength={3}
+        maxLength={1000}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="e.g. Wrong period, different entity, or misquoted number…"
+      />
+      <div className="verif-inline-actions">
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          size="sm"
+          variant="accent"
+          disabled={reason.trim().length < 3 || busy}
+        >
+          {busy ? "Submitting…" : "Submit report"}
+        </Button>
+      </div>
+    </form>
+  );
+}

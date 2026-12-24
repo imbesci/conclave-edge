@@ -54,6 +54,7 @@ export function AdminPlatformTab({
   const [exportDenyRegex, setExportDenyRegex] = useState("");
   const [dlpTestSample, setDlpTestSample] = useState("");
   const [defaultLabelMode, setDefaultLabelMode] = useState<"per_person" | "strict">("per_person");
+  const [verificationFloor, setVerificationFloor] = useState<"off" | "on" | "required">("off");
 
   const [modelProvider, setModelProvider] = useState<"" | "scripted" | "bedrock" | "openrouter">("");
   const [leadModel, setLeadModel] = useState("");
@@ -90,6 +91,7 @@ export function AdminPlatformTab({
     setDisabledTools(platform.disabled_tools ?? []);
     setExportDenyRegex(platform.export_deny_regex ?? "");
     setDefaultLabelMode(platform.default_label_mode ?? "per_person");
+    setVerificationFloor(platform.verification_floor ?? "off");
     setModelProvider(platform.model_provider ?? "");
     setLeadModel(platform.lead_model ?? "");
     setSpecialistModel(platform.specialist_model ?? "");
@@ -157,6 +159,7 @@ export function AdminPlatformTab({
         disabled_servers: disabledServers,
         disabled_tools: disabledTools,
         export_deny_regex: exportDenyRegex.trim(),
+        verification_floor: verificationFloor,
         reason: reason.trim() || "Updated via Admin & Policy Console",
       });
       setReason("");
@@ -511,6 +514,21 @@ export function AdminPlatformTab({
             </label>
           </div>
 
+          <div className="form-row-2">
+            <label className="form-field">
+              <span className="lbl">Firm-wide answer checking minimum</span>
+              <select
+                disabled={!isPlatform}
+                value={verificationFloor}
+                onChange={(e) => setVerificationFloor(e.target.value as any)}
+              >
+                <option value="off">Off (rooms choose)</option>
+                <option value="on">Check every answer</option>
+                <option value="required">Required before anything goes out</option>
+              </select>
+            </label>
+          </div>
+
           {isPlatform && (
             <div
               style={{
@@ -683,6 +701,9 @@ export function AdminPlatformTab({
                   <Badge variant="outline">v{h.version}</Badge>
                   <span>{h.lead_model || "default"}</span>
                   {h.actions_frozen && <Badge variant="destructive">Actions frozen</Badge>}
+                  {h.verification_floor && h.verification_floor !== "off" && (
+                    <Badge variant="accent">Check floor: {h.verification_floor}</Badge>
+                  )}
                   {h.reason && <span className="lbl">{h.reason}</span>}
                 </div>
                 <span className="lbl">

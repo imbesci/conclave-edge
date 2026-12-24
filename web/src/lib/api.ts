@@ -58,6 +58,7 @@ export type PlatformConfig = {
   disabled_servers: string[];
   disabled_tools: string[];
   export_deny_regex: string;
+  verification_floor?: "off" | "on" | "required";
   changed_by?: string;
   reason?: string;
   created_at?: string;
@@ -1265,7 +1266,11 @@ export const api = {
     thread_root_id?: string,
     artifact_ids?: string[],
     role?: string,
-    opts?: { model_id?: string | null; thinking_level?: ThinkingLevel | null },
+    opts?: {
+      model_id?: string | null;
+      thinking_level?: ThinkingLevel | null;
+      check_answer?: boolean;
+    },
   ) =>
     req<{ task_id: string }>("POST", `/api/spaces/${id}/runs`, {
       prompt,
@@ -1274,6 +1279,7 @@ export const api = {
       ...(artifact_ids?.length ? { artifact_ids } : {}),
       ...(opts?.model_id ? { model_id: opts.model_id } : {}),
       ...(opts?.thinking_level ? { thinking_level: opts.thinking_level } : {}),
+      ...(opts?.check_answer ? { check_answer: true } : {}),
     }),
   async models(force = false): Promise<ModelsCatalog> {
     if (!force && modelsCache && Date.now() - modelsCache.fetchedAt < MODELS_FRESH_MS) {

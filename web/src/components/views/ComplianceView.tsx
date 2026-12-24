@@ -32,6 +32,7 @@ import {
 } from "@/lib/api";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
+import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { LineageModal } from "../viewers/LineageModal";
 
 type ComplianceTab = "crossings" | "releases" | "audit" | "explorer" | "walls";
@@ -52,6 +53,7 @@ export function ComplianceView({ me }: { me: Person }) {
   } | null>(null);
   const [busyAudit, setBusyAudit] = useState(false);
   const [lineageMsgId, setLineageMsgId] = useState<string | null>(null);
+  const [blockedReleases, setBlockedReleases] = useState<Record<string, boolean>>({});
 
   // Investigation Explorer state (Compliance-only)
   const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
@@ -482,6 +484,20 @@ export function ComplianceView({ me }: { me: Person }) {
                     </div>
                   </div>
 
+                  <SendCheckPanel
+                    kind="release"
+                    subjectId={r.release_id}
+                    spaceId={r.source_space_id}
+                    isPending={r.status === "pending"}
+                    onBlockingChange={(blocked) =>
+                      setBlockedReleases((prev) =>
+                        prev[r.release_id] === blocked
+                          ? prev
+                          : { ...prev, [r.release_id]: blocked },
+                      )
+                    }
+                  />
+
                   <div className="inbox-card-actions">
                     <Button
                       size="sm"
@@ -495,6 +511,12 @@ export function ComplianceView({ me }: { me: Person }) {
                         <Button
                           size="sm"
                           variant="accent"
+                          disabled={Boolean(blockedReleases[r.release_id])}
+                          title={
+                            blockedReleases[r.release_id]
+                              ? "Must pass source check before releasing"
+                              : undefined
+                          }
                           onClick={() => void decideRelease(r.release_id, true)}
                         >
                           <Check size={12} /> Approve &amp; release

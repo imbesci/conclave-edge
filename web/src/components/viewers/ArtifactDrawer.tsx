@@ -40,6 +40,7 @@ import { MermaidDiagram } from "./MermaidDiagram";
 import { findQuote, WithQuote } from "@/lib/quote";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
+import { WorkbookCheckPanel } from "../verification/WorkbookCheckPanel";
 
 export type ArtifactDrawerHandle = {
   confirmDiscardIfDirty: () => boolean;
@@ -172,7 +173,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | undefined>(undefined);
-    const [tab, setTab] = useState<"preview" | "extracted" | "comments">("preview");
+    const [tab, setTab] = useState<"preview" | "extracted" | "comments" | "formulas">("preview");
 
     const [textContent, setTextContent] = useState<string>("");
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -624,6 +625,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     Extracted text ({chunks.length})
                   </button>
                 )}
+                {mode === "xlsx" && (
+                  <button
+                    type="button"
+                    className={cn(tab === "formulas" && "on")}
+                    onClick={() => setTab("formulas")}
+                  >
+                    Formula check
+                  </button>
+                )}
                 <button
                   type="button"
                   className={cn(tab === "comments" && "on")}
@@ -981,6 +991,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 <div className="lbl">No extracted text chunks available for this artifact.</div>
               )}
             </div>
+          )}
+
+          {!loading && !error && artifact && tab === "formulas" && mode === "xlsx" && (
+            <WorkbookCheckPanel artifactId={artifact.artifact_id} />
           )}
 
           {!loading && !error && artifact && tab === "comments" && (
