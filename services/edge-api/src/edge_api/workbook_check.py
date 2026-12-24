@@ -62,6 +62,7 @@ _REF_RE = re.compile(
 _SINGLE_CELL_RE = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$")
 
 _AGG_FUNC_RE = re.compile(r"\b(SUM|AVERAGE|SUBTOTAL)\s*\(", re.IGNORECASE)
+_SUBTOTAL_RE = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
 _SUMMARY_START_RE = re.compile(r"^\s*=\s*(?:SUM|SUBTOTAL|AVERAGE|MEDIAN)\s*\(", re.IGNORECASE)
 _PURE_FIXED_LINK_RE = re.compile(
     r"^\s*=\s*(?:'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?\$[A-Za-z]{1,3}\$\d+\s*$"
@@ -487,14 +488,20 @@ def _eval_excel_formula(
             return -v if op == "-" else v
         return parse_atom()
 
-    def parse_func_arg(skip_hidden: bool = False) -> list[float]:
+    def parse_func_arg(skip_hidden: bool = False, subtotal: bool = False) -> list[float]:
         # Check if this argument is a single range token (followed by ',' or ')').
         t = peek()
         nxt = tokens[pos + 1] if pos + 1 < len(tokens) else None
         if t and t[0] in ("range", "qref", "uref") and ":" in t[1] and nxt and nxt[1] in (",", ")"):
             take()
             s, r1, c1, r2, c2 = parse_ref_token(t[1])
-            nums = get_range_nums(s, r1, c1, r2, c2, skip_hidden=skip_hidden)
+            nums = get_range_nums(s, r1, c1, r2, c2, skip_hidden=skip_hidden, subtotal=subtotal)
+            if nums is None:
+                raise _CantEval
+            return nums
+        if t and t[0] in ("cell", "qref", "uref") and ":" not in t[1] and nxt and nxt[1] in (",", ")"):
+            take()  # a single cell counts like a range: empty cells and text are passed over, not read as 0
+            nums = get_range_nums(*parse_ref_token(t[1]), skip_hidden=skip_hidden, subtotal=subtotal)
             if nums is None:
                 raise _CantEval
             return nums
@@ -530,7 +537,7 @@ def _eval_excel_formula(
                 nums: list[float] = []
                 while (p := peek()) and p[1] == ",":
                     take(",")
-                    nums.extend(parse_func_arg(skip_hidden=skip_hidden))
+                    nums.extend(parse_func_arg(skip_hidden=skip_hidden, subtotal=True))
                 take(")")
                 if base_code == 9:
                     return sum(nums)
@@ -556,7 +563,9 @@ def _eval_excel_formula(
                 take(")")
                 if not float(digits).is_integer() or abs(digits) > 15:
                     raise _CantEval
-                return round(v, int(digits))
+                shift = 10 ** int(digits)
+                # Excel rounds a half away from zero: ROUND(2.5, 0) is 3. Its figures hold 15 digits, so 1.005 counts as a half.
+                return math.copysign(math.floor(float(f"{abs(v) * shift:.15g}") + 0.5), v) / shift
             nums = []
             if (p := peek()) and p[1] != ")":
                 nums.extend(parse_func_arg())
@@ -1409,6 +1418,8 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
                             )
 
         # -------------------------------- 9. Stale cached values (where safely recalculable)
+        filtered = {s for s in sheet_names if wb_f[s].auto_filter.ref or any(t.autoFilter for t in wb_f[s].tables.values())}
+
         def _get_cell_num(rs: str, rr: int, cc: int) -> float | None:
             if (rr, cc) in formulas[rs]:
                 v = cached_vals[rs].get((rr, cc))
@@ -1419,16 +1430,21 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
             return float(v) if _is_number(v) else None
 
         def _get_range_nums(
-            rs: str, r1: int, c1: int, r2: int, c2: int, *, skip_hidden: bool = False
+            rs: str, r1: int, c1: int, r2: int, c2: int, *, skip_hidden: bool = False, subtotal: bool = False
         ) -> list[float] | None:
             if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_EXPAND:
                 return None
             out: list[float] = []
             for rr in range(r1, r2 + 1):
-                if skip_hidden and rr in hidden_rows[rs]:
-                    continue
+                if rr in hidden_rows[rs]:
+                    if subtotal and rs in filtered:
+                        return None  # rows hidden by a filter never count, rows hidden by hand may: can't be told apart
+                    if skip_hidden:
+                        continue
                 for cc in range(c1, c2 + 1):
                     if (rr, cc) in formulas[rs]:
+                        if subtotal and _SUBTOTAL_RE.search(formulas[rs][(rr, cc)]):
+                            continue  # a subtotal leaves out the subtotals inside its range
                         v = cached_vals[rs].get((rr, cc))
                         if not _is_number(v):
                             return None  # uncached or error dependency: don't claim stale

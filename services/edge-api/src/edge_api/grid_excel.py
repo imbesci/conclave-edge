@@ -44,26 +44,35 @@ from .excel_common import set_col_widths as _set_col_widths
 from .excel_common import write_text_cell as _write_text_cell
 
 
-def _number_format(unit: str) -> str:
+def _decimals(values: list[Any], least: int) -> int:
+    """Enough decimals to show every figure as it was read, up to four."""
+    nums = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return max([least, *(len(f"{v:.4f}".rstrip("0").partition(".")[2]) for v in nums)])
+
+
+def _number_format(unit: str, values: list[Any] = (), least: int = 0) -> str:
     """Excel number format for a column's stored numeric unit (core stores % as e.g. 4.5, not 0.045)."""
+
+    def digits(usual: int) -> str:
+        d = _decimals(values, max(usual, least))
+        return "0." + "0" * d if d else "0"
+
     u = " ".join(clean_excel_text(unit, max_len=20).split())
     if not u:
-        return "#,##0.##"
+        return f"#,##{digits(0)}"
     low = u.casefold().replace(" ", "")
     if low in ("%", "percent", "pct"):
-        return '0.00"%"'
+        return f'{digits(2)}"%"'
     if low in ("bps", "bp", "basispoints"):
-        return '#,##0" bps"'
+        return f'#,##{digits(0)}" bps"'
     if low in ("x", "times"):
-        return '0.00"x"'
+        return f'{digits(2)}"x"'
     if u[0] in "$€£¥":
         sym = u[0]
         rest = u[1:].strip().replace('"', "")
-        if rest:
-            return f'"{sym}"#,##0.0"{rest}"'
-        return f'"{sym}"#,##0.00'
+        return f'"{sym}"#,##{digits(1)}"{rest}"' if rest else f'"{sym}"#,##{digits(2)}'
     clean_unit = u.replace('"', "")
-    return f'#,##0.##" {clean_unit}"'
+    return f'#,##{digits(0)}" {clean_unit}"'
 
 
 def _parse_iso_date(val: Any) -> dt.date | None:
@@ -118,6 +127,11 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
     ws_flags.cell(1, 1).font = _FONT_HEADER
     ws_flags.cell(1, 1).fill = _HEADER_FILL
 
+    figures = {
+        col["column_id"]: [((row.get("cells") or {}).get(col["column_id"]) or {}).get("value") for row in rows]
+        for col in columns
+        if col["answer_type"] == "number"
+    }
     ans_widths: dict[int, float] = {1: 30}
     flag_widths: dict[int, float] = {1: 30}
 
@@ -218,7 +232,7 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
                 disp = cell_data.get("text") or ""
                 if kind == "number" and isinstance(val, (int, float)) and not isinstance(val, bool):
                     ac.value = val
-                    ac.number_format = _number_format(unit)
+                    ac.number_format = _number_format(unit, figures[cid])
                     ac.alignment = Alignment(horizontal="right", vertical="top")
                     ac.font = _FONT_BODY
                 elif kind == "date":
@@ -382,13 +396,14 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
             ws_summary.cell(r, ci).number_format = "#,##0"
 
         if num_rows and kind == "number":
-            nfmt = _number_format(unit)
+            nfmt = _number_format(unit, figures[col["column_id"]])
             ws_summary.cell(r, 6).value = f'=IF(COUNT({rng})>0,AVERAGE({rng}),"")'
             ws_summary.cell(r, 7).value = f'=IF(COUNT({rng})>0,MIN({rng}),"")'
             ws_summary.cell(r, 8).value = f'=IF(COUNT({rng})>0,MAX({rng}),"")'
             ws_summary.cell(r, 9).value = f'=IF(COUNT({rng})>0,SUM({rng}),"")'
             for ci in (6, 7, 8, 9):
                 ws_summary.cell(r, ci).number_format = nfmt
+            ws_summary.cell(r, 6).number_format = _number_format(unit, figures[col["column_id"]], least=1)  # an average rarely comes out even
         elif num_rows and kind == "yes_no":
             ws_summary.cell(r, 6).value = f'=COUNTIF({rng},"Yes")'
             ws_summary.cell(r, 7).value = f'=COUNTIF({rng},"No")'

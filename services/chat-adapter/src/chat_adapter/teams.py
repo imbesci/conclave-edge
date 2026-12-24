@@ -7,6 +7,7 @@ Never logs message content.
 from __future__ import annotations
 
 import asyncio
+import html
 import ipaddress
 import json
 import logging
@@ -38,7 +39,26 @@ _TEAMS_SERVICE_HOSTS = frozenset(
     }
 )
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-_AT_TAG_RE = re.compile(r"<at\b[^>]*>.*?</at>", re.IGNORECASE | re.DOTALL)
+_AT_TAG_RE = re.compile(r"<at\b[^>]*>(.*?)</at>", re.IGNORECASE | re.DOTALL)
+_CLOCK_LEEWAY_SECONDS = 300  # what Microsoft's own validation allows
+
+
+def plain_text(activity: dict[str, Any], bot_name: str) -> str:
+    """A Teams message as people see it, without the mention that called the bot. Other people's names stay."""
+    bot = activity.get("recipient") or {}
+    own = {str(bot.get("name") or "").strip().lower(), bot_name.strip().lower()} - {""}
+    for e in activity.get("entities") or []:
+        if isinstance(e, dict) and e.get("type") == "mention" and bot.get("id"):
+            who = e.get("mentioned") or {}
+            if who.get("id") == bot["id"]:
+                own |= {str(who.get("name") or "").strip().lower(), *(t.strip().lower() for t in _AT_TAG_RE.findall(str(e.get("text") or "")))}
+
+    def show(m: re.Match[str]) -> str:
+        name = html.unescape(m[1]).strip()
+        return "" if name.lower() in own or m[1].strip().lower() in own else f"@{name}"
+
+    text = _AT_TAG_RE.sub(show, str(activity.get("text") or ""))
+    return html.unescape(text).replace("\xa0", " ").strip()
 
 
 def _extra_service_hosts() -> set[str]:
@@ -287,6 +307,7 @@ class TeamsAdapter:
                 key=key,
                 algorithms=[alg],
                 audience=self.app_id,
+                leeway=_CLOCK_LEEWAY_SECONDS,
                 options={"require": ["exp", "iss", "aud", "serviceurl"]},
             )
         except jwt.InvalidTokenError as exc:
@@ -376,7 +397,9 @@ class TeamsAdapter:
         if self.transport is None and host not in _extra_service_hosts():
             try:
                 pinned_ip = await asyncio.to_thread(_resolve_pinned_public_ip, host, 443)
-            except (OSError, ValueError):
+            except OSError:  # the name can't be looked up just now
+                return False, "", 30.0, False, "dns_failed"
+            except ValueError:
                 return False, "", None, True, "disallowed_service_ip"
             ip_host = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
             url = f"https://{ip_host}:443{rel_path}"
@@ -387,20 +410,22 @@ class TeamsAdapter:
             if activity_id:
                 url = f"{url}/{quote(activity_id, safe='')}"
 
-        token = await self._connector_token()
-        headers["Authorization"] = f"Bearer {token}"
         async with httpx.AsyncClient(
             timeout=10.0,
             follow_redirects=False,
             transport=self.transport,
         ) as client:
-            resp = await client.request(
-                method,
-                url,
-                json=payload,
-                headers=headers,
-                extensions=extensions or None,
-            )
+            for renew in (False, True):  # a token that was withdrawn early is replaced once
+                headers["Authorization"] = f"Bearer {await self._connector_token(force=renew)}"
+                resp = await client.request(
+                    method,
+                    url,
+                    json=payload,
+                    headers=headers,
+                    extensions=extensions or None,
+                )
+                if resp.status_code != 401:
+                    break
         if resp.status_code == 429:
             retry = float(resp.headers.get("retry-after", "5") or "5")
             return False, "", retry, False, "ratelimited"
@@ -537,7 +562,7 @@ class TeamsAdapter:
                 "allow": bool(val.get("allow")),
             }
         else:
-            cleaned = _AT_TAG_RE.sub("", str(activity.get("text") or "")).strip()
+            cleaned = plain_text(activity, self.bot_name)
             event = {
                 "event_id": event_id,
                 "type": "message",

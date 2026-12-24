@@ -85,6 +85,7 @@ def _env(overrides: dict[str, str | None]):
 
 def test_room_read_state_respects_membership_epochs_labels_and_mute(client, stack):
     core, policy = stack["core"], stack["policy"]
+    _drain_core_events()  # on an empty database a reader of events starts at its first run
 
     # Create a private room with Ana & Ben (Chloe is outside; later Chloe joins in a new epoch).
     room = client.post("/api/spaces", json={"name": "Notify Room", "members": ["ben"]}, headers=as_("ana"))
@@ -793,7 +794,7 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
         assert tc.post("/teams/messages", json=base_act).status_code == 401
         assert tc.post("/teams/messages", json=base_act, headers=make_jwt(aud="wrong-app")).status_code == 401
         assert tc.post("/teams/messages", json=base_act, headers=make_jwt(iss="https://evil.example")).status_code == 401
-        assert tc.post("/teams/messages", json=base_act, headers=make_jwt(exp_delta=-60)).status_code == 401
+        assert tc.post("/teams/messages", json=base_act, headers=make_jwt(exp_delta=-600)).status_code == 401
         assert (
             tc.post("/teams/messages", json=base_act, headers=make_jwt(serviceurl="https://smba.trafficmanager.net/amer")).status_code
             == 401

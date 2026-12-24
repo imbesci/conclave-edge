@@ -26,18 +26,38 @@ log = logging.getLogger("conclave.chat.slack")
 
 MAX_BODY_BYTES = 262_144
 REPLAY_WINDOW_SECONDS = 300
+# Errors about this person or channel. One about the bot itself ("token_revoked", "account_inactive") is tried again.
 _GONE_ERRORS = frozenset(
     {
-        "account_inactive",
         "cannot_dm_bot",
         "channel_not_found",
         "is_archived",
         "not_in_channel",
-        "token_revoked",
         "user_not_found",
         "user_is_bot",
     }
 )
+
+
+_MARKUP_RE = re.compile(r"<([^<>|]+)(?:\|([^<>]*))?>")
+
+
+def plain_text(text: str, names: dict[str, str]) -> str:
+    """A Slack message as people see it: links, mentions and the three characters that Slack encodes."""
+
+    def show(m: re.Match[str]) -> str:
+        target, label = m[1], m[2] or ""
+        if target[0] == "@":
+            return f"@{label or names.get(target[1:]) or 'someone'}"
+        if target[0] == "#":
+            return f"#{label or 'channel'}"
+        if target[0] == "!":
+            return label or f"@{target[1:].split('^')[0]}"
+        address = target.removeprefix("mailto:")
+        return address if not label or label in (address, re.sub(r"^https?://", "", address)) else f"{label} ({address})"
+
+    text = _MARKUP_RE.sub(show, text)
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").strip()
 
 
 def _escape_mrkdwn(text: str) -> str:
@@ -359,6 +379,8 @@ class SlackAdapter:
                 cleaned = raw_text.strip()
             else:
                 return
+            mentioned = list(dict.fromkeys(re.findall(r"<@([UW][A-Z0-9]+)>", cleaned)))[:20]
+            cleaned = plain_text(cleaned, {uid: await self._user_display_name(uid) for uid in mentioned})
             event_id = str(
                 payload.get("event_id") or f"ev:{channel}:{event.get('event_ts') or event.get('ts') or ''}"
             )

@@ -850,3 +850,52 @@ def test_a44_files_with_one_name_get_their_folder():
         "Model (2025 - Q1).xlsx",
         "Model.xlsx",
     ]
+
+
+def test_a41_grid_figures_show_every_digit_that_was_read():
+    from edge_api.grid_excel import _number_format as fmt
+
+    assert fmt("%", [5.125, 4.5]) == '0.000"%"'
+    assert fmt("$m", [12.25]) == '"$"#,##0.00"m"' and fmt("$m", [12]) == '"$"#,##0.0"m"'
+    assert fmt("", [12, None]) == "#,##0" and fmt("", [12.5]) == "#,##0.0"
+    assert fmt("bps", [250]) == '#,##0" bps"' and fmt("x", [4.5]) == '0.00"x"'
+    assert fmt("years", [0.1 + 0.2]) == '#,##0.0" years"'
+
+
+def _with_results(wb: openpyxl.Workbook, results: dict[str, float]) -> bytes:
+    """A workbook as Excel saves it, with the result of each formula. (openpyxl writes formulas without one.)"""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(_wb_bytes(wb))) as src, zipfile.ZipFile(out, "w") as dst:
+        for n in src.namelist():
+            raw = src.read(n).decode() if n == "xl/worksheets/sheet1.xml" else src.read(n)
+            if isinstance(raw, str):
+                for ref, value in results.items():
+                    head, cell, rest = raw.partition(f'<c r="{ref}"')
+                    raw = head + cell + rest.replace("<v />", f"<v>{value}</v>", 1).replace("<v></v>", f"<v>{value}</v>", 1)
+            dst.writestr(n, raw)
+    return out.getvalue()
+
+
+def test_a34_results_that_excel_works_out_its_own_way_are_not_called_stale():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for r, v in enumerate([10, 20, "=SUBTOTAL(9,A1:A2)", 5, "=SUBTOTAL(9,A1:A4)"], start=1):
+        ws.cell(r, 1, v)
+    ws["B1"], ws["B2"], ws["B3"] = "=ROUND(2.5,0)", "=ROUND(-2.5,0)", "=ROUND(1.005,2)"
+    ws["C1"], ws["C2"] = 4, 6
+    ws["C4"], ws["C5"] = "=AVERAGE(C1,C2,C3)", "=MAX(C3,D9,-2)"
+    good = {"A3": 30, "A5": 35, "B1": 3, "B2": -3, "B3": 1.01, "C4": 5, "C5": -2}
+    stale = lambda res: {f["cell"] for f in analyze_workbook(_with_results(wb, res)).findings if f["kind"] == "stale_cached_value"}
+    assert stale(good) == set()
+    assert stale({**good, "A5": 65, "B1": 2, "C4": 3.33}) == {"A5", "B1", "C4"}
+
+
+def test_a34_a_filtered_sheet_is_not_second_guessed():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for r, v in enumerate(["Amount", 10, 20, 30, "=SUBTOTAL(9,A2:A4)"], start=1):
+        ws.cell(r, 1, v)
+    ws.auto_filter.ref = "A1:A4"
+    ws.row_dimensions[3].hidden = True
+    found = analyze_workbook(_with_results(wb, {"A5": 40})).findings
+    assert not [f for f in found if f["kind"] == "stale_cached_value"]
