@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
@@ -54,9 +54,240 @@ function valuesEqual(a: InputValue | undefined, b: InputValue | undefined): bool
   return a === b;
 }
 
-function inputDraftText(inp: ScenarioInputDoc, value: InputValue): string {
-  if (inp.type === "date" || inp.type === "choice") return String(value);
-  return String(value);
+function NumberField({
+  id,
+  input,
+  value,
+  ariaLabel,
+  className,
+  style,
+  onChange,
+  onProblemChange,
+}: {
+  id: string;
+  input: ScenarioInputDoc;
+  value: number;
+  ariaLabel?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  onChange: (next: number) => void;
+  onProblemChange?: (problem: string | null) => void;
+}) {
+  const [draft, setDraft] = useState<string>(() => String(value));
+  const [editing, setEditing] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const beforeEditRef = useRef<number>(value);
+  const lastOwnValueRef = useRef<number>(value);
+  const cancelledRef = useRef(false);
+  const onProblemRef = useRef(onProblemChange);
+  onProblemRef.current = onProblemChange;
+
+  const reportProblem = useCallback((next: string | null) => {
+    setProblem(next);
+    onProblemRef.current?.(next);
+  }, []);
+
+  const commitModel = useCallback(
+    (next: number) => {
+      if (lastOwnValueRef.current === next && value === next) return;
+      lastOwnValueRef.current = next;
+      onChange(next);
+    },
+    [onChange, value],
+  );
+
+  useEffect(() => {
+    if (value !== lastOwnValueRef.current) {
+      lastOwnValueRef.current = value;
+      if (!editing) setDraft(String(value));
+      reportProblem(null);
+    }
+  }, [value, editing, reportProblem]);
+
+  const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      className={cn("sc-num-input", problem && "is-invalid", className)}
+      style={style}
+      aria-label={ariaLabel}
+      aria-invalid={Boolean(problem)}
+      value={editing ? draft : String(value)}
+      onFocus={() => {
+        cancelledRef.current = false;
+        beforeEditRef.current = value;
+        lastOwnValueRef.current = value;
+        setEditing(true);
+        setDraft(String(value));
+        reportProblem(null);
+      }}
+      onChange={(e) => {
+        const txt = e.target.value;
+        setDraft(txt);
+        const parsed = readValue(scalarSpec, txt);
+        if ("problem" in parsed) {
+          reportProblem(parsed.problem);
+          commitModel(beforeEditRef.current);
+          return;
+        }
+        reportProblem(null);
+        commitModel(parsed.value as number);
+      }}
+      onBlur={() => {
+        setEditing(false);
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          return;
+        }
+        const parsed = readValue(scalarSpec, draft);
+        if ("problem" in parsed) {
+          reportProblem(parsed.problem);
+          setDraft(String(beforeEditRef.current));
+          commitModel(beforeEditRef.current);
+          return;
+        }
+        reportProblem(null);
+        const committed = parsed.value as number;
+        setDraft(String(committed));
+        commitModel(committed);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          cancelledRef.current = true;
+          setEditing(false);
+          setDraft(String(beforeEditRef.current));
+          reportProblem(null);
+          commitModel(beforeEditRef.current);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function DateField({
+  id,
+  input,
+  value,
+  ariaLabel,
+  className,
+  style,
+  onChange,
+  onProblemChange,
+}: {
+  id: string;
+  input: ScenarioInputDoc;
+  value: string;
+  ariaLabel?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  onChange: (next: string) => void;
+  onProblemChange?: (problem: string | null) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const editingRef = useRef(false);
+  const beforeEditRef = useRef<string>(value);
+  const lastOwnValueRef = useRef<string>(value);
+  const cancelledRef = useRef(false);
+  const onProblemRef = useRef(onProblemChange);
+  onProblemRef.current = onProblemChange;
+
+  const reportProblem = useCallback((next: string | null) => {
+    setProblem(next);
+    onProblemRef.current?.(next);
+  }, []);
+
+  const commitModel = useCallback(
+    (next: string) => {
+      if (lastOwnValueRef.current === next && value === next) return;
+      lastOwnValueRef.current = next;
+      onChange(next);
+    },
+    [onChange, value],
+  );
+
+  useEffect(() => {
+    if (value !== lastOwnValueRef.current) {
+      lastOwnValueRef.current = value;
+      if (!editingRef.current && inputRef.current && inputRef.current.value !== value) {
+        inputRef.current.value = value;
+      }
+      reportProblem(null);
+    }
+  }, [value, reportProblem]);
+
+  const scalarSpec = useMemo(() => ({ ...input, per_period: false }), [input]);
+
+  return (
+    <input
+      ref={inputRef}
+      id={id}
+      type="date"
+      className={cn(className, problem && "is-invalid")}
+      style={style}
+      aria-label={ariaLabel}
+      aria-invalid={Boolean(problem)}
+      min={typeof input.min === "string" ? input.min : undefined}
+      max={typeof input.max === "string" ? input.max : undefined}
+      defaultValue={value}
+      onFocus={() => {
+        cancelledRef.current = false;
+        editingRef.current = true;
+        beforeEditRef.current = value;
+        lastOwnValueRef.current = value;
+        reportProblem(null);
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        const parsed = readValue(scalarSpec, raw);
+        if ("problem" in parsed) {
+          reportProblem(parsed.problem);
+          commitModel(beforeEditRef.current);
+          return;
+        }
+        reportProblem(null);
+        commitModel(String(parsed.value));
+      }}
+      onBlur={(e) => {
+        editingRef.current = false;
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          return;
+        }
+        const raw = e.currentTarget.value;
+        const parsed = readValue(scalarSpec, raw);
+        if ("problem" in parsed) {
+          reportProblem(parsed.problem);
+          e.currentTarget.value = beforeEditRef.current;
+          commitModel(beforeEditRef.current);
+          return;
+        }
+        reportProblem(null);
+        const committed = String(parsed.value);
+        commitModel(committed);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          cancelledRef.current = true;
+          editingRef.current = false;
+          e.currentTarget.value = beforeEditRef.current;
+          reportProblem(null);
+          commitModel(beforeEditRef.current);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
 }
 
 function ScalarInputControl({
@@ -72,16 +303,7 @@ function ScalarInputControl({
   spaceId: string;
   onChange: (next: InputValue) => void;
 }) {
-  const [draft, setDraft] = useState<string>(() => inputDraftText(input, value));
-  const [editing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!editing) {
-      setDraft(inputDraftText(input, value));
-      setProblem(null);
-    }
-  }, [value, editing, input]);
 
   const id = `sc-in-${input.name}`;
   const isNumeric = ["number", "percent", "bps", "multiple", "currency"].includes(input.type);
@@ -93,16 +315,6 @@ function ScalarInputControl({
         : input.type === "multiple"
           ? "x"
           : input.unit || "";
-
-  const commitDraft = (raw: string) => {
-    const parsed = readValue(input, raw);
-    if ("problem" in parsed) {
-      setProblem(parsed.problem);
-      return;
-    }
-    setProblem(null);
-    onChange(parsed.value);
-  };
 
   return (
     <div className={cn("sc-input-row", isChanged && "is-changed")}>
@@ -132,40 +344,13 @@ function ScalarInputControl({
             }}
           />
           <div style={{ position: "relative" }}>
-            <input
+            <NumberField
               id={id}
-              type="text"
-              inputMode="decimal"
-              className={cn("sc-num-input", problem && "is-invalid")}
-              aria-label={`${input.label} value${unitSuffix ? ` (${unitSuffix})` : ""}`}
-              aria-invalid={Boolean(problem)}
-              value={editing ? draft : String(value)}
-              onFocus={() => {
-                setEditing(true);
-                setDraft(String(value));
-              }}
-              onChange={(e) => {
-                const txt = e.target.value;
-                setDraft(txt);
-                const parsed = readValue(input, txt);
-                if (!("problem" in parsed)) {
-                  setProblem(null);
-                  onChange(parsed.value);
-                }
-              }}
-              onBlur={() => {
-                setEditing(false);
-                commitDraft(draft);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.currentTarget.blur();
-                } else if (e.key === "Escape") {
-                  setEditing(false);
-                  setDraft(String(value));
-                  setProblem(null);
-                }
-              }}
+              input={input}
+              value={Number(value)}
+              ariaLabel={`${input.label} value${unitSuffix ? ` (${unitSuffix})` : ""}`}
+              onChange={(v) => onChange(v)}
+              onProblemChange={setProblem}
             />
           </div>
         </div>
@@ -202,21 +387,13 @@ function ScalarInputControl({
       )}
 
       {input.type === "date" && (
-        <input
+        <DateField
           id={id}
-          type="date"
-          className="sc-text-input"
-          min={typeof input.min === "string" ? input.min : undefined}
-          max={typeof input.max === "string" ? input.max : undefined}
+          input={input}
           value={String(value)}
-          onChange={(e) => {
-            const parsed = readValue(input, e.target.value);
-            if ("problem" in parsed) setProblem(parsed.problem);
-            else {
-              setProblem(null);
-              onChange(parsed.value);
-            }
-          }}
+          className="sc-text-input"
+          onChange={(v) => onChange(v)}
+          onProblemChange={setProblem}
         />
       )}
 
@@ -261,7 +438,11 @@ function PerPeriodInputControl({
   onChange: (next: InputValue) => void;
 }) {
   const arr = Array.isArray(value) ? value : labels.map(() => (typeof value === "number" ? value : 0));
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problems, setProblems] = useState<Record<number, string | null>>({});
+  const setCellProblem = useCallback((idx: number, next: string | null) => {
+    setProblems((prev) => (prev[idx] === next ? prev : { ...prev, [idx]: next }));
+  }, []);
+  const activeProblem = Object.values(problems).find((p): p is string => Boolean(p)) ?? null;
 
   return (
     <div className={cn("sc-input-row", isChanged && "is-changed")}>
@@ -273,29 +454,42 @@ function PerPeriodInputControl({
         {labels.map((lbl, idx) => (
           <div key={idx} className="sc-period-cell">
             <label htmlFor={`sc-pp-${input.name}-${idx}`}>{lbl}</label>
-            <input
-              id={`sc-pp-${input.name}-${idx}`}
-              type={input.type === "date" ? "date" : "text"}
-              inputMode={input.type === "date" ? undefined : "decimal"}
-              className="sc-num-input"
-              style={{ textAlign: input.type === "date" ? "left" : "right" }}
-              value={String(arr[idx] ?? "")}
-              onChange={(e) => {
-                const parsed = readValue({ ...input, per_period: false }, e.target.value);
-                if ("problem" in parsed) {
-                  setProblem(parsed.problem);
-                  return;
-                }
-                setProblem(null);
-                const next = [...arr];
-                next[idx] = parsed.value as number | string;
-                onChange(next);
-              }}
-            />
+            {input.type === "date" ? (
+              <DateField
+                id={`sc-pp-${input.name}-${idx}`}
+                input={input}
+                value={String(arr[idx] ?? "")}
+                className="sc-num-input"
+                style={{ textAlign: "left" }}
+                onChange={(nextVal) => {
+                  const next = [...arr];
+                  next[idx] = nextVal;
+                  onChange(next);
+                }}
+                onProblemChange={(p) => setCellProblem(idx, p)}
+              />
+            ) : (
+              <NumberField
+                id={`sc-pp-${input.name}-${idx}`}
+                input={input}
+                value={Number(arr[idx] ?? 0)}
+                style={{ textAlign: "right" }}
+                onChange={(nextVal) => {
+                  const next = [...arr];
+                  next[idx] = nextVal;
+                  onChange(next);
+                }}
+                onProblemChange={(p) => setCellProblem(idx, p)}
+              />
+            )}
           </div>
         ))}
       </div>
-      {problem && <div className="sc-input-err">{problem}</div>}
+      {activeProblem && (
+        <div className="sc-input-err" role="alert">
+          {activeProblem}
+        </div>
+      )}
       <div className="sc-input-foot">
         {input.source ? (
           <EvidenceLink evidence={input.source} context={{ spaceId }} />
@@ -863,7 +1057,7 @@ export function ScenarioView({
                   {grp.items.map((inp) =>
                     inp.per_period ? (
                       <PerPeriodInputControl
-                        key={inp.name}
+                        key={`${detail.scenario_id}:${inp.name}`}
                         input={inp}
                         value={values[inp.name] ?? inp.default}
                         labels={periodLabels}
@@ -876,7 +1070,7 @@ export function ScenarioView({
                       />
                     ) : (
                       <ScalarInputControl
-                        key={inp.name}
+                        key={`${detail.scenario_id}:${inp.name}`}
                         input={inp}
                         value={values[inp.name] ?? inp.default}
                         isChanged={changedInputs.has(inp.name)}
