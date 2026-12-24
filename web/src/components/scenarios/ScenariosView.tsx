@@ -13,7 +13,8 @@ import "./scenarios.css";
 export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
   const [items, setItems] = useState<ScenarioSummary[]>([]);
   const [templates, setTemplates] = useState<ScenarioTemplate[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadingTemplates, setLoadingTemplates] = useState(true);
+  const [loadingItems, setLoadingItems] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [spaceFilter, setSpaceFilter] = useState<string>("all");
@@ -34,25 +35,24 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
     }
   }, [defaultSpaceId, memberSpaces]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(() => {
+    setLoadingTemplates(true);
+    setLoadingItems(true);
     setError(null);
-    try {
-      const [list, tpls] = await Promise.all([
-        scenariosApi.listAll(),
-        scenariosApi.templates(),
-      ]);
-      setItems(list);
-      setTemplates(tpls);
-    } catch (err) {
-      setError((err as Error).message || "Could not load calculators.");
-    } finally {
-      setLoading(false);
-    }
+    void scenariosApi
+      .templates()
+      .then((tpls) => setTemplates(tpls))
+      .catch((err) => setError((err as Error).message || "Could not load templates."))
+      .finally(() => setLoadingTemplates(false));
+    void scenariosApi
+      .listAll()
+      .then((list) => setItems(list))
+      .catch((err) => setError((err as Error).message || "Could not load calculators."))
+      .finally(() => setLoadingItems(false));
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    loadAll();
   }, [loadAll]);
 
   const filtered = useMemo(() => {
@@ -87,7 +87,11 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
   };
 
   return (
-    <div className="sc-page" data-testid="scenarios-directory">
+    <div
+      className="sc-page"
+      data-testid="scenarios-directory"
+      data-loading={loadingTemplates || loadingItems ? "true" : "false"}
+    >
       <div className="sc-inner">
         <header className="sc-head">
           <div className="sc-title-wrap">
@@ -135,7 +139,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
             )}
           </div>
 
-          {loading ? (
+          {loadingTemplates ? (
             <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Loader2 size={14} className="animate-spin" /> Loading templates…
             </div>
@@ -236,7 +240,13 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
             </div>
           )}
 
-          {!loading && !error && filtered.length === 0 && (
+          {loadingItems && (
+            <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 0" }}>
+              <Loader2 size={14} className="animate-spin" /> Loading saved calculators…
+            </div>
+          )}
+
+          {!loadingItems && !error && filtered.length === 0 && (
             <div className="sc-panel" style={{ textAlign: "center", padding: "28px 16px" }}>
               <div style={{ fontWeight: 600, fontSize: 14 }}>
                 {items.length === 0 ? "No calculators saved yet" : "No calculators match your filter"}
@@ -249,7 +259,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
             </div>
           )}
 
-          {!loading && !error && filtered.length > 0 && (
+          {!loadingItems && !error && filtered.length > 0 && (
             <div className="sc-card-grid">
               {filtered.map((sc) => (
                 <article key={sc.scenario_id} className="sc-dir-card">

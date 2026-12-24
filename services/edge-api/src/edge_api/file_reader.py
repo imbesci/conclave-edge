@@ -21,15 +21,17 @@ log = logging.getLogger("conclave.edge.file_reader")
 READER_CONCURRENCY = int(os.environ.get("CONCLAVE_FILE_READER_CONCURRENCY", "2"))
 IDLE_POLL_SECONDS = float(os.environ.get("CONCLAVE_FILE_READER_POLL", "1.5"))
 
-_wake_event: asyncio.Event | None = None
-_stop_event: asyncio.Event | None = None
-_worker_tasks: list[asyncio.Task] = []
+_active_by_loop: dict[asyncio.AbstractEventLoop, tuple[asyncio.Event, asyncio.Event, list[asyncio.Task]]] = {}
 
 
 def wake_reader() -> None:
-    """Nudge the background reader immediately after a file is queued."""
-    if _wake_event is not None:
-        _wake_event.set()
+    """Nudge all active background readers immediately after a file is queued."""
+    for loop, (wake_ev, _stop_ev, _tasks) in list(_active_by_loop.items()):
+        if not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(wake_ev.set)
+            except RuntimeError:
+                pass
 
 
 class _ClaimLostError(Exception):
@@ -141,9 +143,8 @@ async def drain_pending_files(limit: int = 100) -> int:
     return done
 
 
-async def _reader_loop(worker_idx: int) -> None:
-    assert _wake_event is not None and _stop_event is not None
-    while not _stop_event.is_set():
+async def _reader_loop(worker_idx: int, wake_ev: asyncio.Event, stop_ev: asyncio.Event) -> None:
+    while not stop_ev.is_set():
         did_work = False
         try:
             did_work = await process_one_file()
@@ -153,9 +154,9 @@ async def _reader_loop(worker_idx: int) -> None:
             log.exception("file reader worker %d crashed on iteration", worker_idx)
         if did_work:
             continue
-        _wake_event.clear()
-        wake_task = asyncio.create_task(_wake_event.wait())
-        stop_task = asyncio.create_task(_stop_event.wait())
+        wake_ev.clear()
+        wake_task = asyncio.create_task(wake_ev.wait())
+        stop_task = asyncio.create_task(stop_ev.wait())
         try:
             await asyncio.wait({wake_task, stop_task}, timeout=IDLE_POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -166,27 +167,27 @@ async def _reader_loop(worker_idx: int) -> None:
 
 
 def start_file_reader() -> None:
-    global _wake_event, _stop_event
-    if os.environ.get("CONCLAVE_DISABLE_FILE_READER") == "1" or _worker_tasks:
+    if os.environ.get("CONCLAVE_DISABLE_FILE_READER") == "1":
         return
-    _wake_event = asyncio.Event()
-    _stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    if loop in _active_by_loop:
+        return
+    wake_ev = asyncio.Event()
+    stop_ev = asyncio.Event()
     count = max(1, min(READER_CONCURRENCY, 4))
-    for i in range(count):
-        _worker_tasks.append(asyncio.create_task(_reader_loop(i), name=f"conclave-file-reader-{i}"))
+    tasks = [asyncio.create_task(_reader_loop(i, wake_ev, stop_ev), name=f"conclave-file-reader-{i}") for i in range(count)]
+    _active_by_loop[loop] = (wake_ev, stop_ev, tasks)
 
 
 async def stop_file_reader() -> None:
-    global _wake_event, _stop_event
-    if _stop_event is not None:
-        _stop_event.set()
-    if _wake_event is not None:
-        _wake_event.set()
-    tasks = list(_worker_tasks)
-    _worker_tasks.clear()
+    loop = asyncio.get_running_loop()
+    entry = _active_by_loop.pop(loop, None)
+    if entry is None:
+        return
+    wake_ev, stop_ev, tasks = entry
+    stop_ev.set()
+    wake_ev.set()
     for t in tasks:
         t.cancel()
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
-    _wake_event = None
-    _stop_event = None

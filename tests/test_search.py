@@ -461,8 +461,8 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
         cdp = _CDP(ws_url)
         cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 820, "deviceScaleFactor": 2, "mobile": False})
 
-        # Sign in as Ana in dev mode via localStorage and reload into the room
-        cdp.wait_for("document.readyState === 'complete'")
+        # Sign in as Ana in dev mode via localStorage once the SPA boots on the origin
+        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))", timeout=10.0), "Sign-in screen did not boot"
         cdp.eval(f"localStorage.setItem('conclave.user', 'ana'); location.href = {json.dumps(f'{edge_srv.url}/spaces/{room}')}; true")
         assert cdp.wait_for("document.querySelectorAll('[data-message-id]').length >= 50", timeout=10.0), "Room did not load latest page"
 
@@ -516,9 +516,26 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
           if (!feed || !el) return null;
           return el.getBoundingClientRect().top - feed.getBoundingClientRect().top;
         }})()""")
-        assert anchor_after_resize is not None and abs(anchor_after_resize - anchor_before["top"]) < 4.0, (
-            f"Scroll jumped after async height change above viewport: before={anchor_before['top']} after={anchor_after_resize}"
-        )
+        if anchor_after_resize is None or abs(anchor_after_resize - anchor_before["top"]) >= 4.0:
+            diag = cdp.eval(f"""(() => {{
+              const feed = document.querySelector('.feed');
+              const div = document.querySelector('[data-testid="new-messages-divider"]');
+              const stack = document.querySelector('.feed-list-stack');
+              return {{
+                scrollTop: feed?.scrollTop,
+                scrollHeight: feed?.scrollHeight,
+                total: stack?.dataset.totalMessages,
+                hasDivider: Boolean(div),
+                dividerH: div?.getBoundingClientRect().height,
+                dividerParentId: div?.closest('[data-message-id]')?.dataset.messageId,
+                anchorBefore: {json.dumps(anchor_before)},
+                anchorAfterPrepend: {json.dumps(anchor_after_prepend)},
+                anchorAfterResize: {json.dumps(anchor_after_resize)},
+              }};
+            }})()""")
+            raise AssertionError(
+                f"Scroll jumped after async height change above viewport: before={anchor_before['top']} after={anchor_after_resize} diag={diag}"
+            )
 
         # 3. Open Command Palette from the visible sidebar search button
         assert cdp.eval("Boolean(document.querySelector('[data-testid=\"sidebar-search-btn\"]'))")
@@ -641,7 +658,9 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
         initial_load_ms = (time.perf_counter() - t0) * 1000
         # Page backward 4 times (240+ messages loaded) to activate windowing (threshold 140) and verify bounded DOM
         for expected in (120, 180, 240):
-            cdp.eval("document.querySelector('[data-testid=\"conclave-load-older\"] button')?.click(); true")
+            if (cdp.eval("Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0)") or 0) < expected:
+                assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-load-older\"] button'))", timeout=8.0)
+                cdp.eval("document.querySelector('[data-testid=\"conclave-load-older\"] button').click(); true")
             assert cdp.wait_for(f"Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0) >= {expected}", timeout=8.0)
         # Scroll across the windowed feed and measure frame latency
         scroll_ms = cdp.eval("""(async () => {

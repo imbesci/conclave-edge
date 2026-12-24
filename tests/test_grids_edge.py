@@ -161,9 +161,19 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
     )
     assert up_xxe.status_code == 201 and up_xxe.json()["text_state"] == "waiting"
 
-    # Drain background file reader
-    processed = asyncio.run(drain_pending_files(20))
-    assert processed >= 3
+    # Drain background file reader (the live lifespan worker may also claim one of the 3 concurrently)
+    ids = [art["artifact_id"], up_scan.json()["artifact_id"], up_xxe.json()["artifact_id"]]
+    deadline = time.monotonic() + 10.0
+    while True:
+        asyncio.run(drain_pending_files(20))
+        states = [
+            client.get(f"/api/spaces/{room}/files/{aid}/text", headers=as_("ana")).json()["state"]
+            for aid in ids
+        ]
+        if all(st not in ("waiting", "reading") for st in states):
+            break
+        assert time.monotonic() < deadline, f"Files did not finish reading: {states}"
+        time.sleep(0.05)
 
     # Jump straight to page 215 and search inside the 220-page PDF
     w = client.get(

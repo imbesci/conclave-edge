@@ -346,7 +346,10 @@ def test_scenarios_ui_in_headless_chrome(stack):
             ws_url,
             f"window.location.href = {json.dumps(f'{edge_srv.url}/scenarios')}",
         )
-        _wait_for(ws_url, "Boolean(document.querySelector('[data-testid=\"scenarios-directory\"]'))")
+        _wait_for(
+            ws_url,
+            "document.querySelector('[data-testid=\"scenarios-directory\"]')?.dataset.loading === 'false'",
+        )
         dir_text = _eval(ws_url, "document.querySelector('[data-testid=\"scenarios-directory\"]').innerText")
         assert "Rate shock on interest cover" in dir_text
         assert "Exit multiple and IRR for a buyout" in dir_text
