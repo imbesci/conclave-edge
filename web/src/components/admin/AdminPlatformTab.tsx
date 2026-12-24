@@ -10,21 +10,58 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
   api,
+  ApiError,
   type ConnectorConfig,
   type Division,
   type PlatformConfig,
   type ProviderSecretStatus,
   type Space,
 } from "@/lib/api";
+import { changedFields, rebaseForm, wholeNumberIn } from "@/lib/form-merge";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
 const KNOWN_SERVERS = ["store1", "docs", "crm", "sandbox", "actions"];
+
+type PlatformForm = {
+  actions_frozen: boolean;
+  disabled_servers: string[];
+  disabled_tools: string[];
+  export_deny_regex: string;
+  default_label_mode: string;
+  verification_floor: string;
+  model_provider: string;
+  lead_model: string;
+  specialist_model: string;
+  max_task_runtime_seconds: string;
+  max_concurrent_tasks_per_room: string;
+};
+
+const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
+  actions_frozen: Boolean(p.actions_frozen),
+  disabled_servers: p.disabled_servers ?? [],
+  disabled_tools: p.disabled_tools ?? [],
+  export_deny_regex: p.export_deny_regex ?? "",
+  default_label_mode: p.default_label_mode ?? "per_person",
+  verification_floor: p.verification_floor ?? "off",
+  model_provider: p.model_provider ?? "",
+  lead_model: p.lead_model ?? "",
+  specialist_model: p.specialist_model ?? "",
+  max_task_runtime_seconds: String(p.max_task_runtime_seconds ?? 300),
+  max_concurrent_tasks_per_room: String(p.max_concurrent_tasks_per_room ?? 3),
+});
+const EMPTY_PLATFORM = platformForm({});
+
+/** The limits core holds these to. */
+const NUMBER_LIMITS: Partial<Record<keyof PlatformForm, { label: string; min: number; max: number }>> = {
+  max_task_runtime_seconds: { label: "Max task runtime", min: 30, max: 14400 },
+  max_concurrent_tasks_per_room: { label: "Max concurrent tasks per room", min: 1, max: 50 },
+};
 
 type AdminPlatformTabProps = {
   platform?: PlatformConfig;
@@ -47,20 +84,19 @@ export function AdminPlatformTab({
   isPlatform,
   onChanged,
 }: AdminPlatformTabProps) {
-  const [actionsFrozen, setActionsFrozen] = useState(false);
-  const [disabledServers, setDisabledServers] = useState<string[]>([]);
-  const [disabledTools, setDisabledTools] = useState<string[]>([]);
+  const [form, setForm] = useState<PlatformForm>(EMPTY_PLATFORM);
+  /** The settings the form was last filled with: what counts as this person's change is judged against them. */
+  const baseRef = useRef<{ version: number; form: PlatformForm } | null>(null);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const [othersChanged, setOthersChanged] = useState(false);
+  const set = <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) =>
+    setForm((f) => ({ ...f, [field]: value }));
+  const disabledServers = form.disabled_servers;
+  const disabledTools = form.disabled_tools;
+  const exportDenyRegex = form.export_deny_regex;
   const [newToolPat, setNewToolPat] = useState("");
-  const [exportDenyRegex, setExportDenyRegex] = useState("");
   const [dlpTestSample, setDlpTestSample] = useState("");
-  const [defaultLabelMode, setDefaultLabelMode] = useState<"per_person" | "strict">("per_person");
-  const [verificationFloor, setVerificationFloor] = useState<"off" | "on" | "required">("off");
-
-  const [modelProvider, setModelProvider] = useState<"" | "scripted" | "bedrock" | "openrouter">("");
-  const [leadModel, setLeadModel] = useState("");
-  const [specialistModel, setSpecialistModel] = useState("");
-  const [maxRuntime, setMaxRuntime] = useState(300);
-  const [maxConcurrent, setMaxConcurrent] = useState(3);
   const [reason, setReason] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -84,20 +120,25 @@ export function AdminPlatformTab({
     timeout_seconds: 30,
   });
 
+  /** Take over newer settings. Edits that aren't saved yet stay in the form. Gives whether someone else's change came in. */
+  const takeOver = useCallback((latest: PlatformConfig): boolean => {
+    const base = baseRef.current;
+    const fresh = platformForm(latest);
+    if (!base) {
+      baseRef.current = { version: latest.version, form: fresh };
+      setForm(fresh);
+      return false;
+    }
+    if (latest.version <= base.version) return false;
+    const mine = changedFields(base.form, formRef.current).length > 0;
+    setForm(rebaseForm(base.form, formRef.current, fresh));
+    baseRef.current = { version: latest.version, form: fresh };
+    return mine;
+  }, []);
+
   useEffect(() => {
-    if (!platform) return;
-    setActionsFrozen(Boolean(platform.actions_frozen));
-    setDisabledServers(platform.disabled_servers ?? []);
-    setDisabledTools(platform.disabled_tools ?? []);
-    setExportDenyRegex(platform.export_deny_regex ?? "");
-    setDefaultLabelMode(platform.default_label_mode ?? "per_person");
-    setVerificationFloor(platform.verification_floor ?? "off");
-    setModelProvider(platform.model_provider ?? "");
-    setLeadModel(platform.lead_model ?? "");
-    setSpecialistModel(platform.specialist_model ?? "");
-    setMaxRuntime(platform.max_task_runtime_seconds ?? 300);
-    setMaxConcurrent(platform.max_concurrent_tasks_per_room ?? 3);
-  }, [platform]);
+    if (platform && takeOver(platform)) setOthersChanged(true);
+  }, [platform, takeOver]);
 
   const allServerChoices = useMemo(() => {
     const set = new Set<string>(KNOWN_SERVERS);
@@ -129,8 +170,9 @@ export function AdminPlatformTab({
   }, [connectors, connSearch]);
 
   const toggleServer = (srv: string) => {
-    setDisabledServers((prev) =>
-      prev.includes(srv) ? prev.filter((x) => x !== srv) : [...prev, srv],
+    set(
+      "disabled_servers",
+      disabledServers.includes(srv) ? disabledServers.filter((x) => x !== srv) : [...disabledServers, srv],
     );
   };
 
@@ -138,34 +180,59 @@ export function AdminPlatformTab({
     const pat = newToolPat.trim();
     if (!pat) return;
     if (!disabledTools.includes(pat)) {
-      setDisabledTools((prev) => [...prev, pat]);
+      set("disabled_tools", [...disabledTools, pat]);
     }
     setNewToolPat("");
   };
 
   const savePlatformConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isPlatform || savingConfig) return;
+    const base = baseRef.current;
+    if (!isPlatform || savingConfig || !base) return;
+    const changed = changedFields(base.form, form);
+    if (changed.length === 0) {
+      toast.info("Nothing has changed.");
+      return;
+    }
+    const body: Record<string, unknown> = {};
+    for (const field of changed) {
+      const value = form[field];
+      const limit = NUMBER_LIMITS[field];
+      if (limit) {
+        const n = wholeNumberIn(String(value), limit.min, limit.max);
+        if (n === null) {
+          toast.error(`${limit.label} must be a whole number from ${limit.min} to ${limit.max}.`);
+          return;
+        }
+        body[field] = n;
+      } else body[field] = typeof value === "string" ? value.trim() : value;
+    }
     setSavingConfig(true);
     try {
-      await api.updatePlatformConfig({
-        model_provider: modelProvider,
-        lead_model: leadModel.trim(),
-        specialist_model: specialistModel.trim(),
-        default_label_mode: defaultLabelMode,
-        max_task_runtime_seconds: Number(maxRuntime) || 300,
-        max_concurrent_tasks_per_room: Number(maxConcurrent) || 3,
-        actions_frozen: actionsFrozen,
-        disabled_servers: disabledServers,
-        disabled_tools: disabledTools,
-        export_deny_regex: exportDenyRegex.trim(),
-        verification_floor: verificationFloor,
+      const latest = await api.platformConfig();
+      if (takeOver(latest)) {
+        setOthersChanged(true);
+        toast.error("Someone else changed these settings. Check them, then save again.");
+        return;
+      }
+      const saved = await api.updatePlatformConfig({
+        ...body,
+        base_version: base.version,
         reason: reason.trim() || "Updated via Admin & Policy Console",
       });
+      const fresh = platformForm(saved);
+      // Anything edited while this was saving stays an edit.
+      setForm(rebaseForm(form, formRef.current, fresh));
+      baseRef.current = { version: saved.version, form: fresh };
+      setOthersChanged(false);
       setReason("");
       toast.success("Saved platform configuration");
       onChanged();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const latest = await api.platformConfig().catch(() => null);
+        if (latest && takeOver(latest)) setOthersChanged(true);
+      }
       toast.error((err as Error).message || "Could not save platform config");
     } finally {
       setSavingConfig(false);
@@ -275,7 +342,7 @@ export function AdminPlatformTab({
         <section
           className={cn(
             "policy-card",
-            actionsFrozen && "is-danger",
+            form.actions_frozen && "is-danger",
           )}
         >
           <div className="admin-section-head">
@@ -293,15 +360,15 @@ export function AdminPlatformTab({
               padding: "10px 12px",
               borderRadius: 8,
               border: "1px solid var(--line)",
-              background: actionsFrozen ? "var(--alert-bg)" : "var(--surface-subtle)",
+              background: form.actions_frozen ? "var(--alert-bg)" : "var(--surface-subtle)",
               cursor: isPlatform ? "pointer" : "default",
             }}
           >
             <input
               type="checkbox"
               disabled={!isPlatform}
-              checked={actionsFrozen}
-              onChange={(e) => setActionsFrozen(e.target.checked)}
+              checked={form.actions_frozen}
+              onChange={(e) => set("actions_frozen", e.target.checked)}
             />
             <div>
               <strong style={{ fontSize: 13.5 }}>Freeze all outbound action tools</strong>
@@ -355,7 +422,7 @@ export function AdminPlatformTab({
                         className="admin-tag-rm"
                         aria-label={`Unblock ${pat}`}
                         onClick={() =>
-                          setDisabledTools((prev) => prev.filter((x) => x !== pat))
+                          set("disabled_tools", disabledTools.filter((x) => x !== pat))
                         }
                       >
                         ×
@@ -403,7 +470,7 @@ export function AdminPlatformTab({
               <input
                 disabled={!isPlatform}
                 value={exportDenyRegex}
-                onChange={(e) => setExportDenyRegex(e.target.value)}
+                onChange={(e) => set("export_deny_regex", e.target.value)}
                 placeholder="e.g. (SSN|CONFIDENTIAL-RESTRICTED|\b\d{3}-\d{2}-\d{4}\b)"
                 style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}
               />
@@ -449,8 +516,8 @@ export function AdminPlatformTab({
               <span className="lbl">Model provider</span>
               <select
                 disabled={!isPlatform}
-                value={modelProvider}
-                onChange={(e) => setModelProvider(e.target.value as any)}
+                value={form.model_provider}
+                onChange={(e) => set("model_provider", e.target.value)}
               >
                 <option value="">Environment default</option>
                 <option value="openrouter">OpenRouter</option>
@@ -462,8 +529,8 @@ export function AdminPlatformTab({
               <span className="lbl">Lead model</span>
               <input
                 disabled={!isPlatform}
-                value={leadModel}
-                onChange={(e) => setLeadModel(e.target.value)}
+                value={form.lead_model}
+                onChange={(e) => set("lead_model", e.target.value)}
                 placeholder="anthropic/claude-sonnet-4"
               />
             </label>
@@ -471,8 +538,8 @@ export function AdminPlatformTab({
               <span className="lbl">Specialist model</span>
               <input
                 disabled={!isPlatform}
-                value={specialistModel}
-                onChange={(e) => setSpecialistModel(e.target.value)}
+                value={form.specialist_model}
+                onChange={(e) => set("specialist_model", e.target.value)}
                 placeholder="anthropic/claude-sonnet-4"
               />
             </label>
@@ -483,8 +550,8 @@ export function AdminPlatformTab({
               <span className="lbl">Default IFC label mode</span>
               <select
                 disabled={!isPlatform}
-                value={defaultLabelMode}
-                onChange={(e) => setDefaultLabelMode(e.target.value as any)}
+                value={form.default_label_mode}
+                onChange={(e) => set("default_label_mode", e.target.value)}
               >
                 <option value="per_person">per_person</option>
                 <option value="strict">strict</option>
@@ -494,22 +561,24 @@ export function AdminPlatformTab({
               <span className="lbl">Max task runtime (seconds)</span>
               <input
                 type="number"
-                min={30}
-                max={3600}
+                required
+                min={NUMBER_LIMITS.max_task_runtime_seconds!.min}
+                max={NUMBER_LIMITS.max_task_runtime_seconds!.max}
                 disabled={!isPlatform}
-                value={maxRuntime}
-                onChange={(e) => setMaxRuntime(Number(e.target.value) || 300)}
+                value={form.max_task_runtime_seconds}
+                onChange={(e) => set("max_task_runtime_seconds", e.target.value)}
               />
             </label>
             <label className="form-field">
               <span className="lbl">Max concurrent tasks / room</span>
               <input
                 type="number"
-                min={1}
-                max={20}
+                required
+                min={NUMBER_LIMITS.max_concurrent_tasks_per_room!.min}
+                max={NUMBER_LIMITS.max_concurrent_tasks_per_room!.max}
                 disabled={!isPlatform}
-                value={maxConcurrent}
-                onChange={(e) => setMaxConcurrent(Number(e.target.value) || 3)}
+                value={form.max_concurrent_tasks_per_room}
+                onChange={(e) => set("max_concurrent_tasks_per_room", e.target.value)}
               />
             </label>
           </div>
@@ -519,8 +588,8 @@ export function AdminPlatformTab({
               <span className="lbl">Firm-wide answer checking minimum</span>
               <select
                 disabled={!isPlatform}
-                value={verificationFloor}
-                onChange={(e) => setVerificationFloor(e.target.value as any)}
+                value={form.verification_floor}
+                onChange={(e) => set("verification_floor", e.target.value)}
               >
                 <option value="off">Off (rooms choose)</option>
                 <option value="on">Check every answer</option>
@@ -528,6 +597,13 @@ export function AdminPlatformTab({
               </select>
             </label>
           </div>
+
+          {othersChanged && (
+            <div className="safe-note" role="status">
+              Someone else changed these settings while you were editing. The form shows the new settings with your edits
+              kept. Check them before you save.
+            </div>
+          )}
 
           {isPlatform && (
             <div

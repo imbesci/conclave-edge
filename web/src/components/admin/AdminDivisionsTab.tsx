@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Division, type Space } from "@/lib/api";
+import { changedFields, rebaseForm, wholeNumberIn } from "@/lib/form-merge";
 import { Badge, Button } from "../ui/primitives";
 
 type AdminDivisionsTabProps = {
@@ -19,6 +20,32 @@ type AdminDivisionsTabProps = {
   isPlatform: boolean;
   adminDivisions: string[];
   onChanged: () => void;
+};
+
+type DivisionForm = {
+  display_name: string;
+  group_ids: string;
+  enabled_tools: string;
+  label_mode: string;
+  token_budget_per_task: string;
+  max_concurrent_tasks_per_room: string;
+  allow_cross_division_rooms: boolean;
+};
+
+const divisionForm = (d: Partial<Division>): DivisionForm => ({
+  display_name: d.display_name ?? "",
+  group_ids: (d.group_ids ?? []).join(", "),
+  enabled_tools: (d.enabled_tools ?? []).join(", "),
+  label_mode: d.label_mode ?? "per_person",
+  token_budget_per_task: String(d.token_budget_per_task ?? 1000000),
+  max_concurrent_tasks_per_room: String(d.max_concurrent_tasks_per_room ?? 3),
+  allow_cross_division_rooms: d.allow_cross_division_rooms ?? true,
+});
+
+/** The limits core holds these to. */
+const NUMBER_LIMITS: Partial<Record<keyof DivisionForm, { label: string; min: number; max: number }>> = {
+  token_budget_per_task: { label: "Token budget per task", min: 1000, max: 5000000 },
+  max_concurrent_tasks_per_room: { label: "Max concurrent tasks per room", min: 1, max: 50 },
 };
 
 function parseAdmissionString(raw: string): string[][] {
@@ -50,15 +77,8 @@ export function AdminDivisionsTab({
 
   // Edit Division modal
   const [editDiv, setEditDiv] = useState<Division | null>(null);
-  const [divForm, setDivForm] = useState({
-    display_name: "",
-    group_ids: "",
-    enabled_tools: "",
-    label_mode: "per_person" as "per_person" | "strict",
-    token_budget_per_task: 1000000,
-    max_concurrent_tasks_per_room: 3,
-    allow_cross_division_rooms: true,
-  });
+  const [divForm, setDivForm] = useState<DivisionForm>(() => divisionForm({}));
+  const [divChanged, setDivChanged] = useState(false);
   const [savingDiv, setSavingDiv] = useState(false);
 
   // Create Space modal
@@ -105,37 +125,48 @@ export function AdminDivisionsTab({
 
   const openEditDiv = (d: Division) => {
     setEditDiv(d);
-    setDivForm({
-      display_name: d.display_name,
-      group_ids: d.group_ids.join(", "),
-      enabled_tools: d.enabled_tools.join(", "),
-      label_mode: d.label_mode,
-      token_budget_per_task: d.token_budget_per_task,
-      max_concurrent_tasks_per_room: d.max_concurrent_tasks_per_room,
-      allow_cross_division_rooms: d.allow_cross_division_rooms,
-    });
+    setDivForm(divisionForm(d));
+    setDivChanged(false);
   };
 
   const saveDiv = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editDiv || savingDiv) return;
+    const base = divisionForm(editDiv);
+    const changed = changedFields(base, divForm);
+    if (changed.length === 0) {
+      toast.info("Nothing has changed.");
+      return;
+    }
+    const body: Record<string, unknown> = {};
+    for (const field of changed) {
+      const value = divForm[field];
+      const limit = NUMBER_LIMITS[field];
+      if (limit) {
+        const n = wholeNumberIn(String(value), limit.min, limit.max);
+        if (n === null) {
+          toast.error(`${limit.label} must be a whole number from ${limit.min} to ${limit.max}.`);
+          return;
+        }
+        body[field] = n;
+      } else if (field === "group_ids" || field === "enabled_tools") {
+        body[field] = String(value)
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean);
+      } else body[field] = typeof value === "string" ? value.trim() : value;
+    }
     setSavingDiv(true);
     try {
-      await api.patchDivision(editDiv.division_id, {
-        display_name: divForm.display_name.trim(),
-        group_ids: divForm.group_ids
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        enabled_tools: divForm.enabled_tools
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        label_mode: divForm.label_mode,
-        token_budget_per_task: Number(divForm.token_budget_per_task) || 1000000,
-        max_concurrent_tasks_per_room: Number(divForm.max_concurrent_tasks_per_room) || 3,
-        allow_cross_division_rooms: divForm.allow_cross_division_rooms,
-      });
+      const latest = (await api.divisions()).find((d) => d.division_id === editDiv.division_id);
+      if (latest && changedFields(base, divisionForm(latest)).length > 0) {
+        setDivForm(rebaseForm(base, divForm, divisionForm(latest)));
+        setEditDiv(latest);
+        setDivChanged(true);
+        toast.error("Someone else changed this division. Check it, then save again.");
+        return;
+      }
+      await api.patchDivision(editDiv.division_id, body);
       toast.success(`Updated ${divForm.display_name.trim()}`);
       setEditDiv(null);
       onChanged();
@@ -405,6 +436,12 @@ export function AdminDivisionsTab({
               className="admin-modal-body"
               onSubmit={(e) => void saveDiv(e)}
             >
+              {divChanged && (
+                <div className="safe-note" role="status">
+                  Someone else changed this division while you were editing. The form shows the new settings with your
+                  edits kept. Check them before you save.
+                </div>
+              )}
               <label className="form-field">
                 <span className="lbl">Display name</span>
                 <input
@@ -444,12 +481,14 @@ export function AdminDivisionsTab({
                   <span className="lbl">Token budget / task</span>
                   <input
                     type="number"
-                    min={1000}
+                    required
+                    min={NUMBER_LIMITS.token_budget_per_task!.min}
+                    max={NUMBER_LIMITS.token_budget_per_task!.max}
                     value={divForm.token_budget_per_task}
                     onChange={(e) =>
                       setDivForm((f) => ({
                         ...f,
-                        token_budget_per_task: Number(e.target.value) || 1000000,
+                        token_budget_per_task: e.target.value,
                       }))
                     }
                   />
@@ -458,13 +497,14 @@ export function AdminDivisionsTab({
                   <span className="lbl">Max concurrent / room</span>
                   <input
                     type="number"
-                    min={1}
-                    max={20}
+                    required
+                    min={NUMBER_LIMITS.max_concurrent_tasks_per_room!.min}
+                    max={NUMBER_LIMITS.max_concurrent_tasks_per_room!.max}
                     value={divForm.max_concurrent_tasks_per_room}
                     onChange={(e) =>
                       setDivForm((f) => ({
                         ...f,
-                        max_concurrent_tasks_per_room: Number(e.target.value) || 3,
+                        max_concurrent_tasks_per_room: e.target.value,
                       }))
                     }
                   />
