@@ -1420,14 +1420,6 @@ export function MessageRow({
               Diverge from here
             </button>
           )}
-          <button
-            type="button"
-            className="ai-act-btn"
-            onClick={() => onShare(message)}
-          >
-            <Share2 size={11} />
-            Share
-          </button>
         </div>
       </div>
     </div>
