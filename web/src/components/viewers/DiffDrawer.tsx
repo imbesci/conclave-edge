@@ -106,6 +106,15 @@ export function DiffDrawer({
     };
   }, [request]);
 
+  const leftArtifactId =
+    typeof diff?.left["artifact_id"] === "string" && diff.left["artifact_id"].trim()
+      ? diff.left["artifact_id"]
+      : null;
+  const rightArtifactId =
+    typeof diff?.right["artifact_id"] === "string" && diff.right["artifact_id"].trim()
+      ? diff.right["artifact_id"]
+      : null;
+
   return (
     <div
       className="overlay"
@@ -185,23 +194,27 @@ export function DiffDrawer({
                     {diff.truncated && <Badge variant="warning">Partial preview</Badge>}
                   </>
                 )}
-                {diff.kind === "files" && onOpenFile && (
+                {diff.kind === "files" && onOpenFile && (leftArtifactId || rightArtifactId) && (
                   <>
-                    <button
-                      className="link-btn"
-                      type="button"
-                      onClick={() => onOpenFile({ artifactId: diff.left["artifact_id"] })}
-                    >
-                      Open {diff.left["name"]}
-                    </button>
-                    <span className="lbl">·</span>
-                    <button
-                      className="link-btn"
-                      type="button"
-                      onClick={() => onOpenFile({ artifactId: diff.right["artifact_id"] })}
-                    >
-                      Open {diff.right["name"]}
-                    </button>
+                    {leftArtifactId && (
+                      <button
+                        className="link-btn"
+                        type="button"
+                        onClick={() => onOpenFile({ artifactId: leftArtifactId })}
+                      >
+                        Open {diff.left["name"]}
+                      </button>
+                    )}
+                    {leftArtifactId && rightArtifactId && <span className="lbl">·</span>}
+                    {rightArtifactId && (
+                      <button
+                        className="link-btn"
+                        type="button"
+                        onClick={() => onOpenFile({ artifactId: rightArtifactId })}
+                      >
+                        Open {diff.right["name"]}
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -389,26 +402,26 @@ export function DiffDrawer({
                         @@ L{hk.left_start} → R{hk.right_start} @@
                       </span>
                       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        {diff.kind === "files" && hk.left_page && onOpenFile && (
+                        {diff.kind === "files" && leftArtifactId && hk.left_page && onOpenFile && (
                           <button
                             className="link-btn"
                             type="button"
                             style={{ fontSize: 11.5 }}
                             onClick={() =>
-                              onOpenFile({ artifactId: diff.left["artifact_id"], page: hk.left_page })
+                              onOpenFile({ artifactId: leftArtifactId, page: hk.left_page })
                             }
                           >
                             Left p.{hk.left_page}
                           </button>
                         )}
-                        {diff.kind === "files" && hk.right_page && onOpenFile && (
+                        {diff.kind === "files" && rightArtifactId && hk.right_page && onOpenFile && (
                           <button
                             className="link-btn"
                             type="button"
                             style={{ fontSize: 11.5 }}
                             onClick={() =>
                               onOpenFile({
-                                artifactId: diff.right["artifact_id"],
+                                artifactId: rightArtifactId,
                                 page: hk.right_page,
                               })
                             }
