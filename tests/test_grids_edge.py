@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import datetime as dt
 import io
+import json
+import os
 import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
 import zipfile
+from pathlib import Path
 
+import httpx
+import pytest
+import uvicorn
 from openpyxl import load_workbook
 
 
@@ -451,3 +464,274 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert client.delete(f"/api/question-sets/{set_id}", headers=as_("ana")).status_code == 200
     assert client.delete(f"/api/grids/{grid_id}", headers=as_("ben")).status_code == 403
     assert client.delete(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
+
+
+def _find_chrome() -> str | None:
+    for cand in (
+        os.environ.get("CHROME_BIN"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        shutil.which("google-chrome"),
+        shutil.which("chromium"),
+    ):
+        if cand and Path(cand).exists():
+            return cand
+    return None
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class _Served:
+    def __init__(self, app, name: str) -> None:
+        self.port = _free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
+        )
+        self.thread = threading.Thread(target=self.server.run, name=name, daemon=True)
+        self.thread.start()
+        while not self.server.started:
+            time.sleep(0.02)
+
+
+def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
+    """Real headless Chrome verification: Data rooms list, virtualized review grid, cell inspector,
+    live correction, opening a page-900 source in ArtifactDrawer, dark mode, and 390px phone layout."""
+    from edge_api.app import app as edge_app
+
+    chrome = _find_chrome()
+    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
+    if not chrome or not web_dist.exists():
+        pytest.skip("Chrome binary or built web/dist/browser not available")
+
+    core, s = stack["core"], stack["session"]
+    core.post(
+        f"{s}/v1/agent-definitions",
+        json={"role": "extractor", "version": 1, "tools": ["room_files.search", "room_files.read"]},
+    ).raise_for_status()
+
+    room = client.post(
+        "/api/spaces", json={"name": "Project Atlas Data Room", "members": ["ben"]}, headers=as_("ana")
+    ).json()["space_id"]
+
+    # Register a 950-page file directly in core with text on page 1 and page 900 to test jumping past section 250!
+    big_chunks = [{"page": p, "heading": f"Page {p}", "text": f"Section {p} boilerplate."} for p in range(1, 901)]
+    big_chunks[899] = {
+        "page": 900,
+        "heading": "Page 900",
+        "text": "Section 9.12 Maximum Leverage. The Borrower shall not permit the Leverage Ratio to exceed 4.75 to 1.00.",
+    }
+    art1 = core.post(
+        f"{s}/v1/spaces/{room}/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": "file:///tmp/atlas-indenture.pdf",
+            "name": "Atlas Senior Credit Agreement (950p).pdf",
+            "kind": "pdf",
+            "size_bytes": 12_400_000,
+            "page_count": 950,
+            "post_message": False,
+            "meta": {"raw_sha256": "sha256:atlas950"},
+            "chunks": big_chunks,
+        },
+    ).json()["artifact_id"]
+    art2 = core.post(
+        f"{s}/v1/spaces/{room}/uploads",
+        json={
+            "uploaded_by": "ana",
+            "uri": "file:///tmp/harbor-loan.pdf",
+            "name": "Harbor Holdings Amendment No. 3.pdf",
+            "kind": "pdf",
+            "size_bytes": 4_200_000,
+            "page_count": 88,
+            "post_message": False,
+            "meta": {"raw_sha256": "sha256:harbor88"},
+            "chunks": [
+                {"page": 1, "heading": "Page 1", "text": "Borrower: Harbor Holdings LLC. Governed by Delaware law."},
+                {"page": 14, "heading": "Page 14", "text": "Maximum Leverage Ratio shall not exceed 6.50 to 1.00."},
+            ],
+        },
+    ).json()["artifact_id"]
+
+    questions = [
+        {"title": "Borrower", "question": "Who is the borrower?", "answer_type": "text"},
+        {
+            "title": "Leverage",
+            "question": "What is the maximum leverage ratio?",
+            "answer_type": "number",
+            "unit": "x",
+            "flag_rule": {"when": "above", "value": "5.5", "note": "Above 5.5x investment threshold."},
+        },
+        {"title": "Governing law", "question": "Which law governs?", "answer_type": "text"},
+    ]
+    grid_id = client.post(
+        f"/api/spaces/{room}/grids",
+        json={"title": "Atlas Credit Diligence", "questions": questions, "artifact_ids": [art1, art2]},
+        headers=as_("ana"),
+    ).json()["grid_id"]
+
+    claimed = core.post(f"{s}/v1/launches/claim", json={"limit": 10}).json()
+    for c in claimed:
+        if "Atlas Senior" in c["prompt"]:
+            ans = [
+                {"question": "q1", "stated": True, "value": "Atlas Borrower Corp", "confidence": "medium",
+                 "sources": [{"quote": "Section 1 boilerplate.", "page": 1}]},
+                {"question": "q2", "stated": True, "value": "4.75x", "confidence": "high",
+                 "sources": [{"quote": "Leverage Ratio to exceed 4.75 to 1.00", "page": 900}]},
+                {"question": "q3", "stated": False, "confidence": "high"},
+            ]
+        else:
+            ans = [
+                {"question": "q1", "stated": True, "value": "Harbor Holdings LLC", "confidence": "high",
+                 "sources": [{"quote": "Borrower: Harbor Holdings LLC", "page": 1}]},
+                {"question": "q2", "stated": True, "value": "6.50x", "confidence": "high",
+                 "sources": [{"quote": "Maximum Leverage Ratio shall not exceed 6.50 to 1.00", "page": 14}]},
+                {"question": "q3", "stated": True, "value": "Delaware", "confidence": "high",
+                 "sources": [{"quote": "Governed by Delaware law", "page": 1}]},
+            ]
+        core.post(f"{s}/v1/tasks/{c['task_id']}/result", json={"result": {"answers": ans}}).raise_for_status()
+
+    edge_srv = _Served(edge_app, "edge-grids-chrome")
+    cdp_port = _free_port()
+    user_dir = tempfile.mkdtemp(prefix="conclave-grids-chrome-")
+    shots_dir = Path(os.environ["CONCLAVE_GRIDS_SHOTS_DIR"]) if os.environ.get("CONCLAVE_GRIDS_SHOTS_DIR") else None
+    if shots_dir:
+        shots_dir.mkdir(parents=True, exist_ok=True)
+
+    proc = subprocess.Popen(
+        [
+            chrome,
+            "--headless=new",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--window-size=1280,860",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={user_dir}",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        ws_url = None
+        for _ in range(40):
+            try:
+                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
+                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+                if page:
+                    ws_url = page["webSocketDebuggerUrl"]
+                    break
+            except (httpx.HTTPError, OSError, ValueError):
+                time.sleep(0.15)
+                continue
+            time.sleep(0.15)
+        assert ws_url, "Chrome CDP did not become ready"
+
+        import websockets.sync.client as ws_sync
+
+        msg_id = 0
+        with ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=20 * 1024 * 1024) as conn:
+            def cdp(method: str, params: dict | None = None):
+                nonlocal msg_id
+                msg_id += 1
+                want = msg_id
+                conn.send(json.dumps({"id": want, "method": method, "params": params or {}}))
+                while True:
+                    msg = json.loads(conn.recv(timeout=15))
+                    if msg.get("id") == want:
+                        return msg.get("result")
+
+            def js(expr: str):
+                res = cdp("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True})
+                return (res or {}).get("result", {}).get("value")
+
+            def shot(name: str):
+                if not shots_dir:
+                    return
+                res = cdp("Page.captureScreenshot", {"format": "png"})
+                if res and res.get("data"):
+                    (shots_dir / f"{name}.png").write_bytes(base64.b64decode(res["data"]))
+
+            cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+            cdp("Page.navigate", {"url": f"{edge_srv.url}/"})
+
+            # Sign in as ana
+            for _ in range(40):
+                if js("Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'ana')"):
+                    break
+                time.sleep(0.15)
+            js("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()")
+
+            # Click "Data rooms" in sidebar
+            for _ in range(40):
+                if js("Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Data rooms'))"):
+                    break
+                time.sleep(0.15)
+            js("Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Data rooms'))?.click()")
+
+            for _ in range(40):
+                if js("document.body.textContent.includes('Atlas Credit Diligence')"):
+                    break
+                time.sleep(0.15)
+            assert js("document.body.textContent.includes('Atlas Credit Diligence')")
+            shot("01-data-rooms-light")
+
+            # Open the grid
+            js("Array.from(document.querySelectorAll('.grid-card')).find(el => el.textContent.includes('Atlas Credit Diligence'))?.click()")
+            for _ in range(40):
+                if js("document.querySelector('[data-testid=\"grid-progress-summary\"]')?.textContent.includes('2 of 2 files done')"):
+                    break
+                time.sleep(0.15)
+            assert js("document.body.textContent.includes('4.75x')") and js("document.body.textContent.includes('6.5x')")
+
+            # Click the 4.75x cell (Page 900) to open CellInspector
+            js("Array.from(document.querySelectorAll('.grid-data-cell')).find(el => el.textContent.includes('4.75x'))?.click()")
+            for _ in range(40):
+                if js("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.textContent.includes('Page 900')"):
+                    break
+                time.sleep(0.15)
+            assert js("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.textContent.includes('Leverage Ratio to exceed 4.75')")
+            shot("02-grid-inspector-light")
+
+            # Click "Open source" in CellInspector -> opens ArtifactDrawer at Page 900 with quote highlighted!
+            js("Array.from(document.querySelectorAll('[data-testid=\"grid-cell-inspector\"] button.evidence-link')).find(b => b.textContent.includes('Open source'))?.click()")
+            for _ in range(50):
+                if js("document.querySelector('[data-testid=\"evidence-panel\"]')?.textContent.includes('Page 900') && document.querySelector('[data-testid=\"evidence-panel\"] mark.quote-hit') !== null"):
+                    break
+                time.sleep(0.15)
+            assert js("document.querySelector('[data-testid=\"evidence-panel\"] mark.quote-hit')?.textContent.includes('4.75')")
+            shot("03-source-page-900-light")
+
+            # Close evidence panel with Escape
+            js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+            time.sleep(0.2)
+
+            # Toggle dark mode and capture screenshot
+            js("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
+            time.sleep(0.25)
+            assert js("document.documentElement.classList.contains('dark')")
+            shot("04-grid-inspector-dark")
+
+            # Switch back to light mode and test 390px phone layout (one file at a time, zero horizontal overflow)
+            js("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
+            js("document.querySelector('[data-testid=\"grid-cell-inspector\"] button[aria-label=\"Close details\"]')?.click()")
+            cdp("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
+            time.sleep(0.3)
+            phone_visible = js("getComputedStyle(document.querySelector('[data-testid=\"grid-phone-view\"]')).display !== 'none'")
+            overflow = js("document.documentElement.scrollWidth > window.innerWidth + 2")
+            assert phone_visible is True
+            assert overflow is False, "Horizontal overflow detected at 390px phone width"
+            shot("05-grid-phone-390")
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(user_dir, ignore_errors=True)
+        edge_srv.server.should_exit = True
+

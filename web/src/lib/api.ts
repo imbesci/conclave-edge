@@ -1154,7 +1154,7 @@ export class ApiError extends Error {
   }
 }
 
-function authHeaders(): Record<string, string> {
+export function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const tok = bearerToken();
   if (tok) {
@@ -1771,6 +1771,7 @@ export type LiveUpdate = {
   presence?: PresenceViewer[];
   typing?: PresenceViewer[];
   stream?: StreamEvent;
+  space_event?: { kind: string; epoch?: number };
   reconnected?: boolean;
   closedCode?: number;
 };
