@@ -7,6 +7,7 @@ reconnect, and visibility edge case is deterministic and fast.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -304,10 +305,8 @@ class ChromeSession:
         )
 
     def close(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self.conn.__exit__(None, None, None)
-        except Exception:
-            pass
         self.proc.terminate()
         try:
             self.proc.wait(timeout=5)
@@ -918,12 +917,10 @@ def test_a53_cell_inspector_race_and_live_refresh():
             q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
             ws_queues.append((loop, q))
             await ws.send_json({"messages": [], "tasks": [], "approvals": [], "artifacts": []})
-            try:
+            with contextlib.suppress(Exception):
                 while True:
                     ev = await q.get()
                     await ws.send_json(ev)
-            except Exception:
-                pass
 
     srv = MockAppServer(setup)
     chrome = ChromeSession(f"{srv.url}/")
@@ -1112,12 +1109,10 @@ def test_a59_mark_read_only_when_tab_visible():
             q: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
             ws_queues.append((loop, q))
             await ws.send_json({"messages": list(room_msgs)})
-            try:
+            with contextlib.suppress(Exception):
                 while True:
                     ev = await q.get()
                     await ws.send_json(ev)
-            except Exception:
-                pass
 
     srv = MockAppServer(setup)
     chrome = ChromeSession(f"{srv.url}/")
@@ -1281,11 +1276,9 @@ def test_a58_reconnect_with_gap_reloads_latest_instead_of_merging():
                 return
             # Reconnected socket sends its initial 100-message snapshot [31..130] (disjoint from [1..3])
             await ws.send_json({"messages": all_msgs[30:130]})
-            try:
+            with contextlib.suppress(Exception):
                 while True:
                     await asyncio.sleep(5)
-            except Exception:
-                pass
 
     srv = MockAppServer(setup)
     chrome = ChromeSession(f"{srv.url}/")
