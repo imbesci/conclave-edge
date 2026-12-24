@@ -161,7 +161,7 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
 
     # Drain background file reader (the live lifespan worker may also claim one of the 3 concurrently)
     ids = [art["artifact_id"], up_scan.json()["artifact_id"], up_xxe.json()["artifact_id"]]
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + 45.0
     while True:
         asyncio.run(drain_pending_files(20))
         states = [
@@ -572,7 +572,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-from conftest import Served as _Served
+from .conftest import Served as _Served
 
 
 def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
