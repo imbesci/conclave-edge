@@ -380,6 +380,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                 </div>
                 <select
                   className="grids-select"
+                  style={{ maxWidth: "min(240px, 100%)", minWidth: 0 }}
                   value={spaceFilter}
                   onChange={(e) => setSpaceFilter(e.target.value)}
                   aria-label="Filter by space"
@@ -449,9 +450,9 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                             {g.title}
                           </div>
                           <div className="grid-card-meta" style={{ marginTop: 3 }}>
-                            <Badge variant="outline">
+                            <Badge variant="outline" className="max-w-full" title={g.space_name}>
                               <SpaceIcon kind={g.space_kind} />
-                              <span className="truncate" style={{ maxWidth: 160 }}>
+                              <span className="truncate" style={{ maxWidth: "min(160px, 55vw)" }}>
                                 {g.space_name}
                               </span>
                             </Badge>
@@ -508,12 +509,14 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                     {savedSets.map((s) => (
                       <div key={s.set_id} className="q-set-card">
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                          <div style={{ minWidth: 0 }}>
-                            <strong style={{ fontSize: 14 }}>{s.name}</strong>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <strong style={{ fontSize: 14, overflowWrap: "anywhere" }}>{s.name}</strong>
                             <div className="grid-card-meta" style={{ marginTop: 3 }}>
                               <Badge variant="outline">{s.questions.length} questions</Badge>
-                              <Badge variant="secondary">
-                                {s.space_name ? `Shared · ${s.space_name}` : "Private to you"}
+                              <Badge variant="secondary" className="max-w-full" title={s.space_name || undefined}>
+                                <span className="truncate" style={{ maxWidth: "min(200px, 60vw)" }}>
+                                  {s.space_name ? `Shared · ${s.space_name}` : "Private to you"}
+                                </span>
                               </Badge>
                             </div>
                           </div>

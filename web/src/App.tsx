@@ -60,7 +60,7 @@ import { cn } from "@/lib/utils";
 import { useUnread } from "./components/notifications/useUnread";
 import "./components/notifications/notifications.css";
 import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
-import { EvidenceProvider } from "./components/viewers/EvidenceViewer";
+import { closeEvidencePanel, EvidenceProvider } from "./components/viewers/EvidenceViewer";
 import { CommandPalette } from "./components/ui/CommandPalette";
 import { Avatar, Button } from "./components/ui/primitives";
 import { SignIn } from "./components/views/SignIn";
@@ -596,6 +596,10 @@ export function App() {
     return r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread));
   };
 
+  useEffect(() => {
+    if (cmdOpen) closeEvidencePanel();
+  }, [cmdOpen]);
+
   if (!authChecked) {
     return (
       <div className="signin">
@@ -620,7 +624,7 @@ export function App() {
   }
 
   return (
-    <EvidenceProvider key={me.principal_id}>
+    <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)}>
     <div className="app">
       {/* Mobile top bar */}
       <div className="mobile-bar">

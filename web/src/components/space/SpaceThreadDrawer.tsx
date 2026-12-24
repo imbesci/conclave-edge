@@ -2,8 +2,6 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
-  FileSearch,
-  FileText,
   Link2,
   Loader2,
   MessageSquare,
@@ -18,11 +16,13 @@ import { toast } from "sonner";
 import {
   api,
   ApiError,
+  type Approval,
   type Artifact,
   type Message,
+  type ModelsCatalog,
   type Person,
   type PresenceViewer,
-  type SourceCitation,
+  type RoomMemory,
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
@@ -35,12 +35,12 @@ import {
   type AudienceMode,
   type ReviewRole,
 } from "@/lib/review";
-import { cn, groupCitations, nameOf, time } from "@/lib/utils";
+import { cn, nameOf, time } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
-import { LiveStreamCard } from "./Feed";
+import { LiveStreamCard, MessageRow } from "./Feed";
 
 type SpaceThreadDrawerProps = {
   spaceId: string;
@@ -53,6 +53,10 @@ type SpaceThreadDrawerProps = {
   focusReplyId?: string | null;
   people: Person[];
   files: Artifact[];
+  approvals?: Approval[];
+  taskStatuses?: Record<string, string>;
+  modelsCatalog?: ModelsCatalog;
+  pinnedByMessageId?: Map<string, RoomMemory>;
   typingInThread?: PresenceViewer[];
   modelPref: ThreadModelPref;
   streams: StreamDraft[];
@@ -64,6 +68,11 @@ type SpaceThreadDrawerProps = {
   onInspectCitation?: (target: CitationTarget) => void;
   onOpenTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
+  onPin?: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare?: (message: Message) => void;
+  onLineage?: (message: Message) => void;
+  onApprovalDecided?: (updated: Approval) => void;
 };
 
 export function SpaceThreadDrawer({
@@ -77,6 +86,10 @@ export function SpaceThreadDrawer({
   focusReplyId = null,
   people,
   files,
+  approvals = [],
+  taskStatuses = {},
+  modelsCatalog,
+  pinnedByMessageId,
   typingInThread = [],
   modelPref,
   streams,
@@ -88,6 +101,11 @@ export function SpaceThreadDrawer({
   onInspectCitation,
   onOpenTask,
   onCancelTask,
+  onPin,
+  onUnpin,
+  onShare,
+  onLineage,
+  onApprovalDecided,
 }: SpaceThreadDrawerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -507,116 +525,40 @@ export function SpaceThreadDrawer({
           </div>
         )}
 
-        {replies.map((m) => {
-          const isAgent = m.kind === "agent";
-          const isTaskPrompt = m.kind === "task";
-          const msgText = isTaskPrompt
-            ? String(m.body?.prompt ?? m.body?.text ?? "")
-            : String(m.body?.text ?? "");
-          const thinking =
-            isAgent && typeof m.body?.thinking === "string" && m.body.thinking.trim()
-              ? m.body.thinking
-              : null;
-          const sources: SourceCitation[] =
-            isAgent && Array.isArray(m.body?.sources) ? m.body.sources : [];
-          const groupedCites = sources.length > 0 ? groupCitations(sources, files) : [];
-          const arts = Array.isArray(m.body?.artifacts)
-            ? (m.body.artifacts as { artifact_id: string; name: string; title?: string }[])
-            : [];
-          const authorLabel = isAgent
-            ? m.author && m.author !== "agent"
-              ? `Agent · ${m.author}`
-              : "Conclave Agent"
-            : String(m.body?.author_name || nameOf(people, m.author));
-
-          return (
-            <div
-              key={m.message_id}
-              id={`thread-msg-${m.message_id}`}
-              data-message-id={m.message_id}
-              data-highlighted={focusedReplyId === m.message_id ? "true" : undefined}
-              className={cn(
-                isAgent ? "thread-msg is-agent" : "thread-msg is-user",
-                focusedReplyId === m.message_id && "is-search-focus msg-focus-ring",
-              )}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-                {isAgent && (
-                  <span className="ai-avatar" style={{ width: 18, height: 18 }}>
-                    <Sparkles size={10} />
-                  </span>
-                )}
-                <strong style={{ fontSize: 12.5 }}>{authorLabel}</strong>
-                {isTaskPrompt && (
-                  <span className="lbl" style={{ fontSize: 10.5 }}>
-                    asked agent
-                  </span>
-                )}
-                <span className="lbl">{time(m.created_at)}</span>
-              </div>
-
-              {thinking && (
-                <details className="thinking-box" style={{ marginBottom: 6 }}>
-                  <summary>
-                    <Sparkles size={11} />
-                    Reasoning ({thinking.length.toLocaleString()} chars)
-                  </summary>
-                  <div className="thinking-md">
-                    <Markdown content={thinking} />
-                  </div>
-                </details>
-              )}
-
-              <div style={{ fontSize: 13 }}>
-                <Markdown content={msgText} />
-              </div>
-
-              {arts.length > 0 && onOpenArtifact && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
-                  {arts.map((a) => (
-                    <button
-                      key={a.artifact_id}
-                      type="button"
-                      className="chip"
-                      title={a.title || a.name}
-                      onClick={() => onOpenArtifact(a.artifact_id)}
-                    >
-                      <FileText size={11} />
-                      <span>{a.title || a.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {groupedCites.length > 0 && onInspectCitation && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6, minWidth: 0, maxWidth: "100%" }}>
-                  {groupedCites.map((g) => (
-                    <button
-                      key={g.key}
-                      type="button"
-                      className="chip"
-                      title={g.label}
-                      onClick={() =>
-                        onInspectCitation({
-                          source: g.items[0]!,
-                          allSources: g.items,
-                          label: g.label,
-                          artifactId: g.artifactId,
-                          messageId: m.message_id,
-                          taskId: m.task_id,
-                        })
-                      }
-                    >
-                      <FileSearch size={11} />
-                      <span>{g.label}</span>
-                      <span className="lbl">{g.badge}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {replies.map((m) => (
+          <div
+            key={m.message_id}
+            id={`thread-msg-${m.message_id}`}
+            data-message-id={m.message_id}
+            data-highlighted={focusedReplyId === m.message_id ? "true" : undefined}
+            className={cn(
+              "thread-msg-slot",
+              focusedReplyId === m.message_id && "is-search-focus",
+            )}
+          >
+            <MessageRow
+              inThread
+              message={m}
+              me={me}
+              people={people}
+              files={files}
+              approvals={approvals}
+              taskStatuses={taskStatuses}
+              modelsCatalog={modelsCatalog}
+              pinnedMemory={pinnedByMessageId?.get(m.message_id)}
+              focused={focusedReplyId === m.message_id}
+              onInspectCitation={onInspectCitation}
+              onOpenArtifact={onOpenArtifact}
+              onOpenTask={onOpenTask}
+              onCancelTask={onCancelTask}
+              onPin={onPin}
+              onUnpin={onUnpin}
+              onShare={onShare}
+              onLineage={onLineage}
+              onApprovalDecided={onApprovalDecided}
+            />
+          </div>
+        ))}
 
         {streams.map((draft) => (
           <LiveStreamCard

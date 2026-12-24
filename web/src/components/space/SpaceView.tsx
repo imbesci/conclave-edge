@@ -65,6 +65,7 @@ import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
+import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 import { LineageModal } from "../viewers/LineageModal";
 import { LiveStreamCard, MessageFeedList, type MessageFeedHandle } from "./Feed";
 import { SpaceAside } from "./SpaceAside";
@@ -458,6 +459,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [activeArtifact, setActiveArtifact] = useState<{
       id: string;
       page?: number | null;
+      ord?: number | null;
       highlight?: string | null;
       commentId?: string | null;
       reviewId?: string | null;
@@ -1668,14 +1670,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       id: string,
       page?: number | null,
       highlight?: string | null,
+      ord?: number | null,
     ) => {
       if (activeArtifact && activeArtifact.id !== id && !confirmDiscardIfDirty()) return;
+      closeEvidencePanel();
       setCitationTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
       setFocusThreadReplyId(null);
       setMobileAsideOpen(false);
-      setActiveArtifact({ id, page: page ?? null, highlight: highlight ?? null });
+      setActiveArtifact({ id, page: page ?? null, ord: ord ?? null, highlight: highlight ?? null });
       onArtifactRouteChange?.(id, page ?? null, highlight ?? null);
     };
 
@@ -1686,6 +1690,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openCitation = (target: CitationTarget) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
+      closeEvidencePanel();
       if (activeArtifact || initialArtifactId) closeArtifact();
       setShareMessage(null);
       setThreadRoot(null);
@@ -1696,6 +1701,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openShare = (m: Message) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
+      closeEvidencePanel();
       if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setThreadRoot(null);
@@ -1706,6 +1712,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openThread = (m: Message) => {
       if (activeArtifact && !confirmDiscardIfDirty()) return;
+      closeEvidencePanel();
       if (activeArtifact || initialArtifactId) closeArtifact();
       setCitationTarget(null);
       setShareMessage(null);
@@ -1714,6 +1721,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setThreadRoot(m);
       markThreadSeen(m.message_id, m.last_reply_at);
     };
+
+    useEffect(() => {
+      if (divergeMessage || inviteOpen || diffReq || lineageReq) {
+        closeEvidencePanel();
+      }
+    }, [divergeMessage, inviteOpen, diffReq, lineageReq]);
 
     // Stable callback wrappers so memoized MessageRow skips re-renders during scrolling/streaming
     const rowActionRef = useRef({
@@ -2260,7 +2273,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <CitationDrawer
             target={citationTarget}
             onClose={() => setCitationTarget(null)}
-            onOpenArtifact={(id) => openArtifact(id)}
+            onOpenArtifact={(id, opts) => openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)}
             onOpenLineage={(mid) => {
               setCitationTarget(null);
               setLineageReq({ messageId: mid });
@@ -2272,6 +2285,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             spaceId={spaceId}
             artifactId={activeArtifact.id}
             initialPage={activeArtifact.page}
+            initialOrd={activeArtifact.ord}
             highlight={activeArtifact.highlight}
             initialCommentId={activeArtifact.commentId}
             initialReviewId={activeArtifact.reviewId}
@@ -2327,6 +2341,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             liveMessageTick={liveMessageTick}
             people={space?.people ?? []}
             files={files}
+            approvals={approvals}
+            taskStatuses={taskStatusMap}
+            modelsCatalog={modelsCatalog}
+            pinnedByMessageId={pinnedByMessageId}
             typingInThread={threadTyping}
             modelPref={modelPref}
             streams={threadStreams}
@@ -2341,6 +2359,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onInspectCitation={openCitation}
             onOpenTask={onOpenTask}
             onCancelTask={(tid) => void handleCancelTask(tid)}
+            onPin={stablePin}
+            onUnpin={stableUnpin}
+            onShare={stableShare}
+            onLineage={stableLineage}
+            onApprovalDecided={stableApprovalDecided}
           />
         ) : space && (asideOpen || mobileAsideOpen) ? (
           <SpaceAside

@@ -63,8 +63,11 @@ export type ArtifactDrawerHandle = {
 
 type ArtifactDrawerProps = {
   spaceId: string;
+  me?: string;
   artifactId: string;
   initialPage?: number | null;
+  initialOrd?: number | null;
+  initialFocusAnchor?: ReviewAnchor | null;
   initialCommentId?: string | null;
   initialReviewId?: string | null;
   /** Words to mark in the extracted text, when a citation opened this file. */
@@ -147,12 +150,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   function ArtifactDrawer(
     {
       spaceId,
+      me: meProp,
       artifactId,
       initialPage = null,
+      initialOrd = null,
+      initialFocusAnchor = null,
       initialCommentId = null,
       initialReviewId = null,
       highlight = null,
-      people = [],
+      people,
       modelPref,
       liveRefreshTick = 0,
       escapeDisabled = false,
@@ -166,8 +172,33 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     ref,
   ) {
-    const { me } = useSpace();
+    const { me: ctxMe } = useSpace();
+    const me = meProp || ctxMe;
+    const [fetchedPeople, setFetchedPeople] = useState<Person[]>([]);
     const drawerRef = useRef<HTMLElement>(null);
+
+    // When opened outside SpaceView (e.g. from Data Rooms, Monitors, Calculators), fetch the file's room members so @mentions only suggest people in this room.
+    useEffect(() => {
+      if ((people && people.length > 0) || !spaceId) {
+        setFetchedPeople([]);
+        return;
+      }
+      let alive = true;
+      setFetchedPeople([]);
+      void api
+        .space(spaceId)
+        .then((sp) => {
+          if (alive) setFetchedPeople(sp.people ?? []);
+        })
+        .catch(() => {
+          if (alive) setFetchedPeople([]);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [spaceId, people]);
+
+    const effectivePeople = people && people.length > 0 ? people : fetchedPeople;
     const officeRef = useRef<OfficeViewerHandle>(null);
     const directEditorRef = useRef<DirectEditorHandle>(null);
     const loadSeqRef = useRef(0);
@@ -328,7 +359,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setBlocks([]);
       setTrackedChanges([]);
       setPendingAnchor(null);
-      setFocusAnchor(null);
+      setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
       setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -336,7 +367,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       });
       if (initialCommentId || initialReviewId) {
         setTab("comments");
-      } else if ((initialPage && initialPage >= 1) || highlight) {
+      } else if (initialFocusAnchor) {
+        setTab("preview");
+      } else if ((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) {
         setTab("extracted");
       } else {
         setTab("preview");
@@ -350,6 +383,24 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           setLoading(false);
 
           const m = effectiveRenderMode(d.artifact);
+          const hasExtracted = d.chunks.length > 0 || Boolean(d.artifact.uploaded_by);
+          if (!initialCommentId && !initialReviewId) {
+            if (initialFocusAnchor) {
+              if (m === "xlsx" || m === "csv" || m === "docx" || m === "pptx") {
+                setFocusAnchor({ ...initialFocusAnchor });
+                setTab("preview");
+              } else if (hasExtracted) {
+                setTab("extracted");
+              } else {
+                setTab("preview");
+              }
+            } else if (((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) && !hasExtracted) {
+              if (m === "pptx" && initialPage && initialPage >= 1) {
+                setFocusAnchor({ kind: "slide", slide: initialPage, ...(highlight ? { quote: highlight } : {}) });
+              }
+              setTab("preview");
+            }
+          }
           // Load reviews in parallel
           void reviewApi
             .listReviews(spaceId, artifactId)
@@ -393,7 +444,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           }
         }
       })();
-    }, [spaceId, artifactId, initialPage, initialCommentId, initialReviewId, highlight]);
+    }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
 
     useEffect(() => {
       const art = detail?.artifact;
@@ -912,6 +963,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   comments={comments}
                   selectedCommentId={selectedCommentId}
                   focusAnchor={focusAnchor}
+                  highlight={highlight}
                   onRequestComment={handleRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
@@ -995,6 +1047,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               artifactId={artifact.artifact_id}
               mode={mode}
               initialPage={initialPage}
+              initialOrd={initialOrd}
               highlight={highlight}
               fallbackChunks={chunks}
               onRequestComment={handleRequestComment}
@@ -1002,7 +1055,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
 
           {!loading && !error && artifact && tab === "formulas" && mode === "xlsx" && (
-            <WorkbookCheckPanel artifactId={artifact.artifact_id} />
+            <WorkbookCheckPanel
+              artifactId={artifact.artifact_id}
+              onJumpToCell={(sheet, cell) => {
+                setFocusAnchor({
+                  kind: "cell",
+                  ...(sheet ? { sheet } : {}),
+                  range: cell || "",
+                });
+                setTab("preview");
+              }}
+            />
           )}
 
           {!loading && !error && artifact && tab === "comments" && (
@@ -1014,7 +1077,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               versions={versions}
               comments={comments}
               reviews={reviews}
-              people={people}
+              people={effectivePeople}
               textContent={textContent}
               blocks={blocks}
               chartSpec={chartSpec}

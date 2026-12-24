@@ -118,14 +118,14 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
               </div>
             </div>
             {memberSpaces.length > 0 && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <label htmlFor="sc-default-room" className="lbl">
+              <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", flexWrap: "wrap" }}>
+                <label htmlFor="sc-default-room" className="lbl shrink-0">
                   Create in:
                 </label>
                 <select
                   id="sc-default-room"
                   className="sc-select"
-                  style={{ width: "auto", maxWidth: 220, height: 30, fontSize: 12.5 }}
+                  style={{ width: "auto", maxWidth: "min(220px, 100%)", minWidth: 0, height: 30, fontSize: 12.5 }}
                   value={spaceFilter !== "all" ? spaceFilter : defaultSpaceId}
                   onChange={(e) => setDefaultSpaceId(e.target.value)}
                 >
@@ -196,8 +196,8 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
             <h2 className="sc-panel-title" style={{ fontSize: 15 }}>
               Saved calculators ({filtered.length})
             </h2>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <div style={{ position: "relative", width: 230, maxWidth: "100%" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
+              <div style={{ position: "relative", width: "min(230px, 100%)", maxWidth: "100%" }}>
                 <Search
                   size={13}
                   style={{
@@ -220,7 +220,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
               <select
                 aria-label="Filter by room"
                 className="sc-select"
-                style={{ width: "auto", maxWidth: 220, height: 32, fontSize: 12.5 }}
+                style={{ width: "auto", maxWidth: "min(220px, 100%)", minWidth: 0, height: 32, fontSize: 12.5 }}
                 value={spaceFilter}
                 onChange={(e) => setSpaceFilter(e.target.value)}
               >
@@ -264,9 +264,9 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
               {filtered.map((sc) => (
                 <article key={sc.scenario_id} className="sc-dir-card">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <strong style={{ fontSize: 14.5, overflowWrap: "anywhere" }}>{sc.title}</strong>
-                      <div className="lbl" style={{ marginTop: 2 }}>
+                      <div className="lbl" style={{ marginTop: 2, overflowWrap: "anywhere" }}>
                         {sc.space_name} · v{sc.version}
                         {sc.cases_count > 0 ? ` · ${sc.cases_count} saved ${sc.cases_count === 1 ? "case" : "cases"}` : ""}
                       </div>
@@ -274,6 +274,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
                     <Button
                       size="sm"
                       variant="accent"
+                      className="shrink-0"
                       onClick={() => navigate({ view: "scenario", scenarioId: sc.scenario_id })}
                     >
                       <ExternalLink size={12} />
@@ -282,7 +283,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
                   </div>
 
                   {sc.description && (
-                    <div className="lbl" style={{ lineHeight: 1.45 }}>
+                    <div className="lbl" style={{ lineHeight: 1.45, overflowWrap: "anywhere" }}>
                       {sc.description.length > 130 ? `${sc.description.slice(0, 130)}…` : sc.description}
                     </div>
                   )}
@@ -300,7 +301,7 @@ export function ScenariosView({ spaces, navigate }: FeatureViewProps) {
                     </div>
                   )}
 
-                  <div className="lbl" style={{ marginTop: "auto", fontSize: 11.5 }}>
+                  <div className="lbl" style={{ marginTop: "auto", fontSize: 11.5, overflowWrap: "anywhere" }}>
                     {sc.saved_by_name ? `Updated by ${sc.saved_by_name} · ` : ""}
                     {dateTime(sc.created_at)}
                   </div>

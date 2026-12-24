@@ -425,11 +425,14 @@ export function SearchView({
             <Button
               size="sm"
               variant="outline"
+              className="max-w-full min-w-0"
               onClick={() => onAskAgent(plainQuery)}
             >
-              <Sparkles size={13} />
-              Ask agent about “{plainQuery.slice(0, 32)}
-              {plainQuery.length > 32 ? "…" : ""}”
+              <Sparkles size={13} className="shrink-0" />
+              <span className="truncate">
+                Ask agent about “{plainQuery.slice(0, 32)}
+                {plainQuery.length > 32 ? "…" : ""}”
+              </span>
             </Button>
           )}
         </header>
@@ -838,21 +841,21 @@ export function SearchView({
 
                     <div className="search-card-meta">
                       {hit.space && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
                           {hit.space.archived ? (
-                            <Archive size={11} />
+                            <Archive size={11} className="shrink-0" />
                           ) : hit.space.kind === "personal" ? (
-                            <User size={11} />
+                            <User size={11} className="shrink-0" />
                           ) : hit.space.kind === "division" ? (
-                            <Hash size={11} />
+                            <Hash size={11} className="shrink-0" />
                           ) : (
-                            <Lock size={11} />
+                            <Lock size={11} className="shrink-0" />
                           )}
-                          <span>{hit.space.name}</span>
-                          {hit.space.archived && <Badge variant="outline">Archived</Badge>}
+                          <span className="truncate" title={hit.space.name}>{hit.space.name}</span>
+                          {hit.space.archived && <Badge variant="outline" className="shrink-0">Archived</Badge>}
                         </span>
                       )}
-                      {authorLabel && <span>By {authorLabel}</span>}
+                      {authorLabel && <span style={{ overflowWrap: "anywhere" }}>By {authorLabel}</span>}
                       {dateLabel && <span>{dateLabel}</span>}
                     </div>
                   </a>

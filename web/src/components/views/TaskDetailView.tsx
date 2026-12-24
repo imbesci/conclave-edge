@@ -260,7 +260,11 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                 <h2 className="inbox-sec-title">Approvals</h2>
                 <div className="inbox-stack">
                   {details.approvals.map((a) => (
-                    <ApprovalCard key={a.approval_id} approval={a} onDecided={() => void load()} />
+                    <ApprovalCard
+                      key={a.approval_id}
+                      approval={{ ...a, space_id: a.space_id || details.space.space_id }}
+                      onDecided={() => void load()}
+                    />
                   ))}
                 </div>
               </section>

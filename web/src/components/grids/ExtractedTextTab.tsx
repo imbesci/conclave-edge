@@ -12,6 +12,7 @@ type ExtractedTextTabProps = {
   artifactId: string;
   mode?: string;
   initialPage?: number | null;
+  initialOrd?: number | null;
   highlight?: string | null;
   fallbackChunks?: FileTextChunk[];
   onRequestComment?: (anchor: ReviewAnchor) => void;
@@ -19,11 +20,24 @@ type ExtractedTextTabProps = {
 
 const WINDOW_LIMIT = 40;
 
+/** Shorter fallback query when a long or line-wrapped quote doesn't match literally in SQL ILIKE. */
+function shortenFindQuery(raw: string): string | null {
+  const lines = raw
+    .split(/\r?\n|…|\.\.\./)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 6);
+  const longest = lines.sort((a, b) => b.length - a.length)[0] ?? raw.trim();
+  const clipped = longest.length > 64 ? longest.slice(0, 64).replace(/\s+\S*$/, "").trim() : longest;
+  if (clipped.length >= 6 && clipped !== raw.trim()) return clipped;
+  return null;
+}
+
 export function ExtractedTextTab({
   spaceId,
   artifactId,
   mode,
   initialPage = null,
+  initialOrd = null,
   highlight = null,
   fallbackChunks = [],
   onRequestComment,
@@ -43,16 +57,38 @@ export function ExtractedTextTab({
   const targetRef = useRef<HTMLDivElement>(null);
 
   const loadWindow = useCallback(
-    async (opts: { page?: number; from_ord?: number; find?: string } = {}) => {
+    async (
+      opts: { page?: number; from_ord?: number; find?: string } = {},
+      fallbackOrd?: number | null,
+    ) => {
       const seq = ++reqSeqRef.current;
       setLoading(true);
       setError(null);
       try {
-        const res = await gridsApi.readFileText(spaceId, artifactId, {
+        let res = await gridsApi.readFileText(spaceId, artifactId, {
           ...opts,
           limit: WINDOW_LIMIT,
         });
         if (reqSeqRef.current !== seq) return;
+        if (opts.find && res.matches.length === 0) {
+          const shorter = shortenFindQuery(opts.find);
+          if (shorter) {
+            const retry = await gridsApi.readFileText(spaceId, artifactId, {
+              find: shorter,
+              limit: WINDOW_LIMIT,
+            });
+            if (reqSeqRef.current !== seq) return;
+            if (retry.matches.length > 0) res = retry;
+          }
+          if (res.matches.length === 0 && fallbackOrd != null && fallbackOrd >= 0) {
+            const byOrd = await gridsApi.readFileText(spaceId, artifactId, {
+              from_ord: Math.max(0, fallbackOrd - 1),
+              limit: WINDOW_LIMIT,
+            });
+            if (reqSeqRef.current !== seq) return;
+            res = byOrd;
+          }
+        }
         setWin(res);
         setChunks(res.chunks);
         setLoading(false);
@@ -65,22 +101,30 @@ export function ExtractedTextTab({
     [spaceId, artifactId],
   );
 
+  const initialWindowOpts = useMemo(() => {
+    if (initialPage && initialPage >= 1) return { page: initialPage };
+    const needle = highlight?.trim();
+    if (needle) return { find: needle };
+    if (initialOrd != null && initialOrd >= 0) return { from_ord: Math.max(0, initialOrd - 1) };
+    return {};
+  }, [initialPage, initialOrd, highlight]);
+
   useEffect(() => {
     setPageInput(initialPage ? String(initialPage) : "");
     setFindInput("");
     setActiveFind("");
     setMatchIdx(0);
-    void loadWindow(initialPage && initialPage >= 1 ? { page: initialPage } : {});
-  }, [loadWindow, initialPage]);
+    void loadWindow(initialWindowOpts, initialOrd);
+  }, [loadWindow, initialPage, initialOrd, initialWindowOpts]);
 
   // Poll gently while the file is still being read in the background.
   useEffect(() => {
     if (!win || (win.state !== "waiting" && win.state !== "reading")) return;
     const timer = window.setInterval(() => {
-      void loadWindow(initialPage && initialPage >= 1 ? { page: initialPage } : {});
+      void loadWindow(initialWindowOpts, initialOrd);
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [win, initialPage, loadWindow]);
+  }, [win, initialWindowOpts, initialOrd, loadWindow]);
 
   const activeHighlight = activeFind || highlight || null;
 
@@ -90,14 +134,23 @@ export function ExtractedTextTab({
       const onPage = initialPage && !activeFind ? chunks.filter((c) => c.page === initialPage) : chunks;
       const hit = onPage.find((c) => findQuote(c.text, activeHighlight)) ?? chunks.find((c) => findQuote(c.text, activeHighlight));
       if (hit) return hit.chunk_id;
+      const firstMatchOrd = win?.matches?.[matchIdx]?.ord ?? win?.matches?.[0]?.ord;
+      if (firstMatchOrd != null) {
+        const byMatch = chunks.find((c) => c.ord === firstMatchOrd);
+        if (byMatch) return byMatch.chunk_id;
+      }
     }
     const wantedPage = Number(pageInput) || initialPage;
     if (wantedPage) {
       const hit = chunks.find((c) => c.page === wantedPage);
       if (hit) return hit.chunk_id;
     }
+    if (initialOrd != null && initialOrd >= 0) {
+      const hit = chunks.find((c) => c.ord === initialOrd);
+      if (hit) return hit.chunk_id;
+    }
     return undefined;
-  }, [chunks, activeHighlight, activeFind, initialPage, pageInput]);
+  }, [chunks, activeHighlight, activeFind, initialPage, initialOrd, pageInput, win?.matches, matchIdx]);
 
   useEffect(() => {
     if (targetChunkId) {

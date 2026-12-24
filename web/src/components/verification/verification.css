@@ -448,6 +448,21 @@ mark.verif-claim-mark:focus-visible {
   color: var(--text);
 }
 
+.verif-cell-tag.is-clickable {
+  cursor: pointer;
+  border-color: var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.verif-cell-tag.is-clickable:hover,
+.verif-cell-tag.is-clickable:focus-visible {
+  border-color: var(--brand-accent);
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 /* ---- Artifact desk-approval popover ---- */
 .verif-desk-anchor {
   position: relative;

@@ -41,7 +41,7 @@ import {
 } from "@/lib/grids";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
-import { useOpenEvidence } from "../viewers/EvidenceViewer";
+import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { BulkUploader } from "./BulkUploader";
 import { CellInspector } from "./CellInspector";
 import { emptyQuestion, SingleQuestionForm } from "./QuestionEditor";
@@ -184,6 +184,13 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
   const [saveSetDesc, setSaveSetDesc] = useState("");
   const [saveSetShare, setSaveSetShare] = useState(false);
   const [savingSet, setSavingSet] = useState(false);
+
+  // Close any floating source panel when selecting another cell or opening a grid dialog.
+  useEffect(() => {
+    if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) {
+      closeEvidencePanel();
+    }
+  }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
 
   const loadFull = useCallback(async () => {
     try {
@@ -773,13 +780,14 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
           <Button
             size="sm"
             variant="ghost"
+            className="max-w-full min-w-0"
             onClick={() => navigate({ view: "space", spaceId: grid.space_id })}
             title={`Open ${grid.space_name}`}
           >
-            <span className="truncate" style={{ maxWidth: 140 }}>
+            <span className="truncate" style={{ maxWidth: "min(140px, 45vw)" }}>
               {grid.space_name}
             </span>
-            <ExternalLink size={11} />
+            <ExternalLink size={11} className="shrink-0" />
           </Button>
         </div>
 
@@ -1263,17 +1271,31 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
                                       title={`Open ${cell.where}`}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        const where = cell.where ?? "";
-                                        const pageNum = /^p\.\s*(\d+)$/.exec(where);
-                                        const bang = where.indexOf("!");
+                                        const where = (cell.where ?? "").trim();
+                                        const pageNum = /^p\.\s*(\d+)$/i.exec(where);
+                                        const bang = where.lastIndexOf("!");
+                                        const bareCell =
+                                          !pageNum &&
+                                          bang < 0 &&
+                                          /^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(where);
                                         openEvidence(
                                           {
                                             server: "room_files",
                                             object_ref: row.artifact_id,
                                             artifact_id: row.artifact_id,
                                             page: pageNum ? Number(pageNum[1]) : null,
-                                            sheet: bang > 0 ? where.slice(0, bang) : null,
-                                            cell: bang > 0 ? where.slice(bang + 1) : null,
+                                            sheet:
+                                              bang > 0
+                                                ? where.slice(0, bang).trim()
+                                                : !pageNum && !bareCell && where
+                                                  ? where
+                                                  : null,
+                                            cell:
+                                              bang > 0
+                                                ? where.slice(bang + 1).trim()
+                                                : bareCell
+                                                  ? where
+                                                  : null,
                                           },
                                           { spaceId: grid.space_id },
                                         );
@@ -1338,7 +1360,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
 
                   {phoneRow && (
                     <>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
                         <span className="lbl">
                           {phoneRow.kind.toUpperCase()}
                           {phoneRow.page_count ? ` · ${phoneRow.page_count} pages` : ""}
@@ -1389,7 +1411,54 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
                               <span className="lbl" style={{ fontWeight: 600 }}>
                                 {col.title}
                               </span>
-                              {cell?.where && <span className="lbl">{cell.where}</span>}
+                              {cell?.where && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  className="grid-source-chip"
+                                  title={`Open ${cell.where}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const where = (cell.where ?? "").trim();
+                                    const pageNum = /^p\.\s*(\d+)$/i.exec(where);
+                                    const bang = where.lastIndexOf("!");
+                                    const bareCell =
+                                      !pageNum &&
+                                      bang < 0 &&
+                                      /^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(where);
+                                    openEvidence(
+                                      {
+                                        server: "room_files",
+                                        object_ref: phoneRow.artifact_id,
+                                        artifact_id: phoneRow.artifact_id,
+                                        page: pageNum ? Number(pageNum[1]) : null,
+                                        sheet:
+                                          bang > 0
+                                            ? where.slice(0, bang).trim()
+                                            : !pageNum && !bareCell && where
+                                              ? where
+                                              : null,
+                                        cell:
+                                          bang > 0
+                                            ? where.slice(bang + 1).trim()
+                                            : bareCell
+                                              ? where
+                                              : null,
+                                      },
+                                      { spaceId: grid.space_id },
+                                    );
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      e.currentTarget.click();
+                                    }
+                                  }}
+                                >
+                                  {cell.where}
+                                </span>
+                              )}
                             </div>
                             <div
                               style={{

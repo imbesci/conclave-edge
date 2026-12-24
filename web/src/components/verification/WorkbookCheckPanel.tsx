@@ -32,7 +32,13 @@ const KIND_LABELS: Record<string, string> = {
 
 type SeverityFilter = "all" | "high" | "medium" | "low";
 
-export function WorkbookCheckPanel({ artifactId }: { artifactId: string }) {
+export function WorkbookCheckPanel({
+  artifactId,
+  onJumpToCell,
+}: {
+  artifactId: string;
+  onJumpToCell?: (sheet: string, cell: string) => void;
+}) {
   const [data, setData] = useState<WorkbookCheck | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -224,7 +230,18 @@ export function WorkbookCheckPanel({ artifactId }: { artifactId: string }) {
                         )}
                         {f.severity}
                       </Badge>
-                      <span className="verif-cell-tag">{loc}</span>
+                      {onJumpToCell && (f.cell || f.sheet) ? (
+                        <button
+                          type="button"
+                          className="verif-cell-tag is-clickable"
+                          title={f.cell ? `Jump to ${loc} in Preview` : `Open sheet ${loc} in Preview`}
+                          onClick={() => onJumpToCell(f.sheet || "", f.cell || "")}
+                        >
+                          {loc}
+                        </button>
+                      ) : (
+                        <span className="verif-cell-tag">{loc}</span>
+                      )}
                       <span className="lbl" style={{ fontWeight: 600 }}>
                         {KIND_LABELS[f.kind] ?? f.kind.replace(/_/g, " ")}
                       </span>

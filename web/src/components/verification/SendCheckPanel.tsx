@@ -8,7 +8,7 @@ import {
   Loader2,
   RotateCcw,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useSpace } from "@/lib/space-context";
@@ -22,6 +22,14 @@ import {
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 import "./verification.css";
+
+const sendCheckListeners = new Map<string, Set<(next: SendCheckView) => void>>();
+
+function notifySendCheck(kind: "approval" | "release", subjectId: string, next: SendCheckView) {
+  const listeners = sendCheckListeners.get(`${kind}:${subjectId}`);
+  if (!listeners) return;
+  for (const fn of listeners) fn(next);
+}
 
 export function SendCheckPanel({
   kind,
@@ -50,30 +58,54 @@ export function SendCheckPanel({
   const [busyN, setBusyN] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
 
+  const onBlockingRef = useRef(onBlockingChange);
+  onBlockingRef.current = onBlockingChange;
+
+  const applyView = useCallback((res: SendCheckView) => {
+    setData(res);
+    setError(null);
+    const blocked = Boolean(res.required && res.state !== "passed");
+    onBlockingRef.current?.(blocked, blocked ? res.message : undefined);
+    if (res.state === "needs_look") setExpanded(true);
+  }, []);
+
   const load = useCallback(async () => {
     if (!applicable || !subjectId) return;
     try {
       const res = await verificationApi.getSendCheck(kind, subjectId);
-      setData(res);
-      setError(null);
-      const blocked = Boolean(res.required && res.state !== "passed");
-      onBlockingChange?.(blocked, blocked ? res.message : undefined);
-      if (res.state === "needs_look") setExpanded(true);
+      applyView(res);
     } catch (err: any) {
       if (err?.status === 404) {
         setData(null);
         setError(null);
-        onBlockingChange?.(false);
+        onBlockingRef.current?.(false);
       } else {
         const msg = (err as Error).message || "Could not load source check status";
         setError(msg);
+        onBlockingRef.current?.(true, msg);
       }
     }
-  }, [applicable, kind, subjectId, onBlockingChange]);
+  }, [applicable, kind, subjectId, applyView]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Keep sibling panels for the same approval/release (e.g. room feed + SpaceAside) in sync.
+  useEffect(() => {
+    if (!applicable || !subjectId) return;
+    const key = `${kind}:${subjectId}`;
+    let set = sendCheckListeners.get(key);
+    if (!set) {
+      set = new Set();
+      sendCheckListeners.set(key, set);
+    }
+    set.add(applyView);
+    return () => {
+      set?.delete(applyView);
+      if (set && set.size === 0) sendCheckListeners.delete(key);
+    };
+  }, [applicable, kind, subjectId, applyView]);
 
   useEffect(() => {
     if (!applicable || !isPending || data?.state !== "waiting") return;
@@ -115,9 +147,8 @@ export function SendCheckPanel({
     setBusyN(n);
     try {
       const updated = await verificationApi.acceptSendClaim(kind, subjectId, n, clean);
-      setData(updated);
-      const blocked = Boolean(updated.required && updated.state !== "passed");
-      onBlockingChange?.(blocked, blocked ? updated.message : undefined);
+      applyView(updated);
+      notifySendCheck(kind, subjectId, updated);
       setAcceptingN(null);
       setAcceptReason("");
       toast.success("Claim exception recorded");
@@ -133,11 +164,8 @@ export function SendCheckPanel({
     setRetrying(true);
     try {
       const updated = await verificationApi.retrySendCheck(kind, subjectId);
-      setData(updated);
-      onBlockingChange?.(
-        Boolean(updated.required && updated.state !== "passed"),
-        updated.message,
-      );
+      applyView(updated);
+      notifySendCheck(kind, subjectId, updated);
       toast.success("Re-checking content against its sources");
     } catch (err) {
       toast.error((err as Error).message || "Could not restart check");

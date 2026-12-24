@@ -129,7 +129,7 @@
 /* Grid list cards */
 .grids-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -464,7 +464,9 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  flex: 1 1 260px;
+  max-width: 100%;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
 }
 
 .grid-title-btn {
@@ -479,7 +481,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 360px;
+  min-width: 0;
+  max-width: min(360px, 100%);
   text-align: left;
 }
 

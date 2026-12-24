@@ -818,6 +818,45 @@
   .thread-msg.is-agent {
     border-left: 2.5px solid var(--brand-accent);
   }
+  .thread-msg-slot {
+    min-width: 0;
+    border-radius: 10px;
+  }
+  .ai-turn.in-thread {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    border-left: 2.5px solid var(--brand-accent);
+    background: var(--card);
+    gap: 4px;
+  }
+  .ai-turn.in-thread .ai-body,
+  .ai-turn.in-thread .chips,
+  .ai-turn.in-thread .ai-actions {
+    padding-left: 0;
+  }
+  .msg-chat.in-thread {
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface-subtle) 70%, transparent);
+  }
+  .task-card.in-thread {
+    padding: 9px 11px;
+  }
+  .task-card-head .link-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .task-card-foot {
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
   .thread-composer {
     padding: 11px 12px;
     border-top: 1px solid var(--line);
@@ -3791,6 +3830,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-width: 0;
+    max-width: 100%;
   }
   .space-title {
     margin: 0;
@@ -4746,6 +4787,9 @@
   }
   .approval-card {
     border-left: 3px solid var(--warn-ink);
+  }
+  .approval-card.is-compact {
+    padding: 9px 10px;
   }
   .task-card-head,
   .approval-card-head {
