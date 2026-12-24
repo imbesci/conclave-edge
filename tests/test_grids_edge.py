@@ -745,3 +745,60 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
         shutil.rmtree(user_dir, ignore_errors=True)
         edge_srv.server.should_exit = True
 
+
+def test_grid_excel_summary_excludes_error_cells_from_answered():
+    import tempfile
+
+    import duke_sheets
+    from edge_api.grid_excel import build_grid_workbook
+
+    payload = {
+        "title": "Error Count Grid",
+        "space_name": "Deal Room",
+        "columns": [
+            {"column_id": "col1", "title": "Revenue", "answer_type": "text", "unit": ""},
+            {"column_id": "col2", "title": "Leverage", "answer_type": "number", "unit": "x"},
+        ],
+        "rows": [
+            {
+                "artifact_id": "art1",
+                "name": "doc1.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"stated": True, "text": "$100M", "value": "$100M"},
+                    "col2": {"stated": True, "text": "4.5x", "value": 4.5},
+                },
+            },
+            {
+                "artifact_id": "art2",
+                "name": "doc2.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"stated": False},
+                    "col2": {"error": "couldn't parse"},
+                },
+            },
+            {
+                "artifact_id": "art3",
+                "name": "doc3.pdf",
+                "page_count": 1,
+                "cells": {
+                    "col1": {"error": "timed out"},
+                    "col2": {"stated": False},
+                },
+            },
+        ],
+    }
+    raw = build_grid_workbook(payload)
+    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+        tmp.write(raw)
+        tmp.flush()
+        wb = duke_sheets.Workbook.open(tmp.name)
+        wb.calculate()
+        summary = wb.get_sheet("Summary")
+        assert str(summary.get_calculated_value("C7")) == "1"
+        assert str(summary.get_calculated_value("D7")) == "1"
+        assert str(summary.get_calculated_value("C8")) == "1"
+        assert str(summary.get_calculated_value("D8")) == "1"
+        assert str(summary.get_calculated_value("C9")) == "2"
+

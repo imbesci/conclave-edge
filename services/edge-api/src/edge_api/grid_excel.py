@@ -371,7 +371,7 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
         ws_summary.cell(r, 2).font = _FONT_SUB
 
         if num_rows:
-            ws_summary.cell(r, 3).value = f'=COUNTA({rng})-COUNTIF({rng},"Not stated")'
+            ws_summary.cell(r, 3).value = f'=COUNTA({rng})-COUNTIF({rng},"Not stated")-COUNTIF({rng},"Error:*")'
             ws_summary.cell(r, 4).value = f'=COUNTIF({rng},"Not stated")'
             ws_summary.cell(r, 5).value = f'=COUNTIF({frng},"<>")'
         else:
