@@ -37,6 +37,7 @@ import {
   api,
   bearerToken,
   clearClientCaches,
+  invalidateSpaceCache,
   prefetchAdmin,
   prefetchCompliance,
   prefetchInbox,
@@ -1178,7 +1179,23 @@ export function App() {
                 else navigate({ view: "inbox" });
               }}
               onAuthExpired={() => setReauthOverlay(true)}
-              onSpaceMissing={() => void refreshSpaces(showArchived)}
+              onSpaceMissing={() => {
+                const missingId = route.spaceId;
+                invalidateSpaceCache(missingId);
+                closeEvidencePanel();
+                void refreshSpaces(showArchived).then((updated) => {
+                  const list = updated ?? spaces;
+                  const stillMember = list.some(
+                    (s) => s.space_id === missingId && s.member,
+                  );
+                  if (stillMember) return;
+                  const fallback = list.find(
+                    (s) => s.member && !s.archived_at && s.space_id !== missingId,
+                  );
+                  if (fallback) navigate({ view: "space", spaceId: fallback.space_id }, true);
+                  else navigate({ view: "inbox" }, true);
+                });
+              }}
             />
           </SpaceContext>
         ) : (

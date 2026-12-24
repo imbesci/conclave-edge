@@ -347,9 +347,10 @@ export function SpaceThreadDrawer({
     [files],
   );
 
-  // Ask core before sending whether this thread predates any current room members (people & agent notices).
+  // Ask core before sending whether this thread is hidden from any current room members
+  // (private pre-join epoch OR restricted thread-root labels in private/division rooms).
   useEffect(() => {
-    if (!spaceId || spaceKind !== "private" || !rootMessage.message_id) {
+    if (!spaceId || spaceKind === "personal" || !rootMessage.message_id) {
       setHiddenFrom([]);
       setThreadNotice("");
       return;

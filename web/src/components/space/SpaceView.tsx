@@ -36,6 +36,7 @@ import {
   ApiError,
   getCachedSpace,
   getCacheEpoch,
+  invalidateSpaceCache,
   live,
   loadThreadModelPref,
   saveThreadModelPref,
@@ -948,8 +949,27 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             .catch(() => callbacksRef.current.onAuthExpired());
           return;
         }
-        if (u.closedCode === 4403 || u.closedCode === 4404) {
+        const clearRevokedSpace = () => {
+          invalidateSpaceCache(spaceId);
+          setSpace(undefined);
+          setMessages([]);
+          setFiles([]);
+          setMemories([]);
+          setTasks([]);
+          setApprovals([]);
+          setStreams({});
+          setThreadRoot(null);
+          setActiveArtifact(null);
+          setCitationTarget(null);
+          setShareMessage(null);
+          setDivergeMessage(null);
+          setInviteOpen(false);
+          setDiffReq(null);
+          setLineageReq(null);
           callbacksRef.current.onSpaceMissing?.();
+        };
+        if (u.closedCode === 4403 || u.closedCode === 4404) {
+          clearRevokedSpace();
           return;
         }
         if (u.reconnected) {
@@ -1068,7 +1088,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             .catch((err) => {
               if (lastSpaceIdRef.current !== spaceId) return;
               if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-                callbacksRef.current.onSpaceMissing?.();
+                clearRevokedSpace();
               }
             });
           callbacksRef.current.onRefreshSpaces();

@@ -505,7 +505,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     );
 
     useEffect(() => {
-      if (!space?.space_id || space.kind !== "private" || !stagedArtifactIdsKey) {
+      if (!space?.space_id || space.kind === "personal" || !stagedArtifactIdsKey) {
         setAttachmentNotice("");
         setHiddenFrom([]);
         return;
