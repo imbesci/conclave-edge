@@ -153,3 +153,73 @@ def test_prejoin_thread_reply_hidden_via_single_message_endpoint(stack, client):
         f"status={r.status_code}, body={r.text}"
     )
     assert client.get(f"/api/spaces/{room}/messages/{m2}", headers=_as("ana")).status_code == 200
+
+
+def test_compliance_admin_audit_events_redacts_personal_claims(stack, client):
+    import json
+
+    t = _tag()
+    core = stack["core"]
+    session = stack["session"]
+
+    ps = core.post(
+        f"{session}/v1/spaces",
+        json={"kind": "personal", "name": f"Ana Personal {t}", "created_by": "ana"},
+    ).json()["space_id"]
+    tid = core.post(
+        f"{session}/v1/tasks",
+        json={"space_id": ps, "requested_by": "ana", "agent_role": "lead"},
+    ).json()["task_id"]
+
+    secret_claim = f"EDGE_PERSONAL_EMAIL_CLAIM_{t}"
+    secret_quote = f"EDGE_PERSONAL_SOURCE_QUOTE_{t}"
+    appr_id = f"apr_e_{t}"
+    chk_id = f"chk_e_{t}"
+
+    from session_svc.approval_engine import _args_digest
+    from session_svc.config_common import canonical_tool_args
+
+    email_args = {"to": "ext@example.com", "subject": "Private", "body": secret_claim}
+    digest = _args_digest(canonical_tool_args("actions.email_send", email_args))
+
+    with _db_conn() as conn:
+        conn.execute(
+            """insert into approval
+                 (approval_id, task_id, approver, tool, args_digest, summary, status, stages, current_stage)
+               values (%s, %s, 'ana', 'actions.email_send', %s, %s, 'pending', %s, 0)""",
+            (
+                appr_id,
+                tid,
+                digest,
+                json.dumps({"args": email_args}),
+                json.dumps([{"stage": 1, "role": "requester", "status": "pending"}]),
+            ),
+        )
+        conn.execute(
+            """insert into content_check
+                 (check_id, subject_kind, subject_id, space_id, epoch, label_ids, content_sha256, required, status, claims_total, claims_passed, current)
+               values (%s, 'approval', %s, %s, 1, '{}', %s, true, 'done', 1, 0, true)""",
+            (chk_id, appr_id, ps, digest),
+        )
+        conn.execute(
+            """insert into content_claim
+                 (check_id, n, start_at, end_at, kind, text, context, verdict, method, evidence, calculations, note)
+               values (%s, 1, 0, 10, 'figure', %s, '', 'unsupported', 'rule', %s, '[]', 'note')""",
+            (
+                chk_id,
+                secret_claim,
+                json.dumps([{"server": "room_files", "object_ref": "doc1", "quote": secret_quote}]),
+            ),
+        )
+        conn.commit()
+
+    r_au = client.get("/api/audit/events", params={"q": secret_claim}, headers=_as("elena"))
+    assert r_au.status_code == 200
+    assert r_au.json()["events"] == []
+    assert secret_claim not in r_au.text
+    assert secret_quote not in r_au.text
+
+    r_all = client.get("/api/audit/events", params={"limit": 250}, headers=_as("elena"))
+    assert r_all.status_code == 200
+    assert secret_claim not in r_all.text
+    assert secret_quote not in r_all.text
