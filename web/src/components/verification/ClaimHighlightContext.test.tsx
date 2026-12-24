@@ -193,4 +193,32 @@ describe("ClaimHighlightContext positional & word-edge matching (A68)", () => {
     expect(container.querySelectorAll('[data-testid="thinking"] mark.verif-claim-mark').length).toBe(0);
     expect(container.querySelectorAll('[data-testid="answer"] mark.verif-claim-mark').length).toBe(1);
   });
+
+  it("marks a claim that runs through bold text, escapes and entities, and only that claim", async () => {
+    const answer = "Before. The **net** fee \\* is A&amp;B 5% today. After 5%.";
+    const claim = "The **net** fee \\* is A&amp;B 5% today.";
+    const [start, end] = pyIndexOf(answer, claim, 0);
+    publishAnswerVerification("msg_5", {
+      status: "done",
+      total: 1,
+      passed: 0,
+      error: null,
+      finished_at: "2026-01-10T10:00:05Z",
+      can_check: true,
+      flagged: [{ n: 1, start, end, verdict: "unsupported", text: claim }],
+      approvals: [],
+      can_approve: false,
+      reports: [],
+    });
+    const { container } = render(
+      <SpaceContext value={{ spaceId: "sp_1", me: "alice" }}>
+        <MessageVerificationScope message={makeMessage("msg_5", answer)}>
+          <Markdown content={answer} />
+        </MessageVerificationScope>
+      </SpaceContext>,
+    );
+    const marked = Array.from(container.querySelectorAll("mark.verif-claim-mark"), (m) => m.textContent).join("");
+    expect(marked).toBe("The net fee * is A&B 5% today.");
+    expect(container.textContent).toBe("Before. The net fee * is A&B 5% today. After 5%.");
+  });
 });

@@ -1,17 +1,7 @@
-import {
-  Children,
-  cloneElement,
-  createContext,
-  isValidElement,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import type { Message } from "@/lib/api";
+import { claimRanges, type ClaimRange } from "@/lib/claim-marks";
 import { useSpace } from "@/lib/space-context";
 import {
   useAnswerVerification,
@@ -22,6 +12,7 @@ import {
 
 type ScopeValue = {
   messageId: string;
+  text: string;
   state: AnswerVerification | undefined;
   flagged: FlaggedClaim[];
   panelOpen: boolean;
@@ -74,6 +65,7 @@ export function MessageVerificationScope({
   const value = useMemo<ScopeValue>(
     () => ({
       messageId: message.message_id,
+      text: contentKey,
       state,
       flagged,
       panelOpen,
@@ -86,6 +78,7 @@ export function MessageVerificationScope({
     }),
     [
       message.message_id,
+      contentKey,
       state,
       flagged,
       panelOpen,
@@ -104,156 +97,42 @@ export function MessageVerificationScope({
   );
 }
 
-// ---------------------------------------------------------------- pure-React claim text highlighter
+// ---------------------------------------------------------------- marks in the answer's text
 
-function stripMarkdownDecorators(s: string): string {
-  return s
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]+/g, "")
-    .replace(/^#+\s+/, "")
-    .replace(/^[-*+]\s+/, "")
-    .replace(/^\d+[.)]\s+/, "")
-    .trim();
-}
-
-function buildPattern(claimText: string): RegExp | null {
-  const clean = stripMarkdownDecorators(claimText);
-  const words = clean.split(/\s+/).filter(Boolean);
-  if (!words.length || words.join("").length < 2) return null;
-  const escaped = words.map((w) =>
-    w
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      .replace(/['‘’]/g, "['‘’]")
-      .replace(/["“”]/g, '["“”]')
-      .replace(/[-‐–—−]/g, "[-‐–—−]"),
-  );
-  try {
-    return new RegExp(escaped.join("\\s+"), "iu");
-  } catch {
-    return null;
-  }
-}
-
-function flattenText(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(flattenText).join("");
-  if (isValidElement<{ children?: ReactNode }>(node)) {
-    return flattenText(node.props.children);
-  }
-  return "";
-}
-
-type HitSpan = { start: number; end: number; claim: FlaggedClaim };
-
-function findFlaggedSpans(blockText: string, flagged: FlaggedClaim[]): HitSpan[] {
-  if (!blockText.trim() || !flagged.length) return [];
-  const spans: HitSpan[] = [];
-  for (const claim of flagged) {
-    const re = buildPattern(claim.text);
-    if (!re) continue;
-    const m = re.exec(blockText);
-    if (!m || m[0].length === 0) continue;
-    const start = m.index;
-    const end = start + m[0].length;
-    if (spans.some((s) => start < s.end && end > s.start)) continue;
-    spans.push({ start, end, claim });
-  }
-  spans.sort((a, b) => a.start - b.start);
-  return spans;
-}
-
-function applySpansToNode(
-  node: ReactNode,
-  spans: HitSpan[],
-  cursor: { pos: number },
-  onFocus: (n: number) => void,
-  keyPrefix: string,
-): ReactNode {
-  if (typeof node === "string" || typeof node === "number") {
-    const str = String(node);
-    const segStart = cursor.pos;
-    const segEnd = segStart + str.length;
-    cursor.pos = segEnd;
-
-    const overlapping = spans.filter((s) => s.start < segEnd && s.end > segStart);
-    if (!overlapping.length) return node;
-
-    const parts: ReactNode[] = [];
-    let localPos = 0;
-    overlapping.forEach((span, idx) => {
-      const from = Math.max(0, span.start - segStart);
-      const to = Math.min(str.length, span.end - segStart);
-      if (from > localPos) {
-        parts.push(str.slice(localPos, from));
-      }
-      if (to > from) {
-        const verdictLabel = VERDICT_LABELS[span.claim.verdict] ?? "Needs a look";
-        parts.push(
-          <mark
-            key={`${keyPrefix}-m-${span.claim.n}-${idx}`}
-            className="verif-claim-mark"
-            data-claim-n={span.claim.n}
-            data-verdict={span.claim.verdict}
-            role="button"
-            tabIndex={0}
-            title={`${verdictLabel} — click to inspect claim #${span.claim.n}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onFocus(span.claim.n);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                onFocus(span.claim.n);
-              }
-            }}
-          >
-            {str.slice(from, to)}
-          </mark>,
-        );
-      }
-      localPos = Math.max(localPos, to);
-    });
-    if (localPos < str.length) {
-      parts.push(str.slice(localPos));
-    }
-    return parts;
-  }
-
-  if (Array.isArray(node)) {
-    return node.map((child, i) =>
-      applySpansToNode(child, spans, cursor, onFocus, `${keyPrefix}-${i}`),
-    );
-  }
-
-  if (isValidElement<{ children?: ReactNode }>(node)) {
-    const nextChildren = applySpansToNode(
-      node.props.children,
-      spans,
-      cursor,
-      onFocus,
-      `${keyPrefix}-e`,
-    );
-    if (nextChildren === node.props.children) return node;
-    return cloneElement(node as ReactElement<{ children?: ReactNode }>, undefined, nextChildren);
-  }
-
-  return node;
-}
-
-/** Wraps rendered markdown block children to highlight any flagged unsupported claims in place. */
-export function MarkClaims({ children }: { children: ReactNode }) {
+/** An unsupported claim in the answer: click it to see what the check found. */
+export function ClaimMark({ n, children }: { n: number; children: ReactNode }) {
   const scope = useContext(VerificationScopeContext);
-  if (!scope || scope.flagged.length === 0) return <>{children}</>;
-
-  const text = flattenText(children);
-  const spans = findFlaggedSpans(text, scope.flagged);
-  if (!spans.length) return <>{children}</>;
-
-  const cursor = { pos: 0 };
-  const marked = Children.map(children, (child, i) =>
-    applySpansToNode(child, spans, cursor, scope.focusClaim, `mc-${i}`),
+  const claim = scope?.flagged.find((c) => c.n === n);
+  if (!scope || !claim) return <>{children}</>;
+  const open = () => scope.focusClaim(n);
+  return (
+    <mark
+      className="verif-claim-mark"
+      data-claim-n={n}
+      data-verdict={claim.verdict}
+      role="button"
+      tabIndex={0}
+      title={`${VERDICT_LABELS[claim.verdict] ?? "Needs a look"} — click to inspect claim #${n}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        open();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          open();
+        }
+      }}
+    >
+      {children}
+    </mark>
   );
-  return <>{marked}</>;
+}
+
+/** Where the unsupported claims are in ``content``, or nothing when this isn't the text that was checked (its reasoning, say). */
+export function useClaimRanges(content: string): ClaimRange[] {
+  const scope = useContext(VerificationScopeContext);
+  const flagged = scope && scope.text === content ? scope.flagged : null;
+  return useMemo(() => (flagged ? claimRanges(content, flagged) : []), [content, flagged]);
 }

@@ -1,12 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { hastText, rehypeClaimMarks } from "@/lib/claim-marks";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { cn } from "@/lib/utils";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
-import { MarkClaims } from "../verification/ClaimHighlightContext";
+import { ClaimMark, useClaimRanges } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
@@ -56,29 +57,24 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
 const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
-function isNumericChild(children: ReactNode): boolean {
-  if (typeof children === "string" || typeof children === "number") {
-    return NUMERIC_RE.test(String(children));
-  }
-  return false;
-}
-
 export function Markdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
+  const ranges = useClaimRanges(content);
   return (
     <div className={cn("md-root", streaming && "md-streaming")}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeClaimMarks, { source: content, ranges }]]}
         components={{
           h1: ({ children }) => <h2 className="md-h1">{children}</h2>,
           h2: ({ children }) => <h3 className="md-h2">{children}</h3>,
           h3: ({ children }) => <h4 className="md-h3">{children}</h4>,
           h4: ({ children }) => <h4 className="md-h3">{children}</h4>,
-          p: ({ children }) => <p className="md-p"><MarkClaims>{children}</MarkClaims></p>,
-          blockquote: ({ children }) => <blockquote className="md-quote"><MarkClaims>{children}</MarkClaims></blockquote>,
+          p: ({ children }) => <p className="md-p">{children}</p>,
+          blockquote: ({ children }) => <blockquote className="md-quote">{children}</blockquote>,
           hr: () => <hr className="md-hr" />,
           ul: ({ children }) => <ul className="md-list">{children}</ul>,
           ol: ({ children }) => <ol className="md-list">{children}</ol>,
-          li: ({ children }) => <li><MarkClaims>{children}</MarkClaims></li>,
+          li: ({ children }) => <li>{children}</li>,
           a: ({ href, children }) => {
             const safe = href && /^https?:\/\//i.test(href) ? href : undefined;
             if (!safe) return <span>{children}</span>;
@@ -94,13 +90,14 @@ export function Markdown({ content, streaming = false }: { content: string; stre
             </div>
           ),
           th: ({ children, style }) => (
-            <th className={style?.textAlign === "right" ? "num" : undefined}><MarkClaims>{children}</MarkClaims></th>
+            <th className={style?.textAlign === "right" ? "num" : undefined}>{children}</th>
           ),
-          td: ({ children, style }) => (
-            <td className={style?.textAlign === "right" || isNumericChild(children) ? "num" : undefined}>
-              <MarkClaims>{children}</MarkClaims>
+          td: ({ children, style, node }) => (
+            <td className={style?.textAlign === "right" || NUMERIC_RE.test(hastText(node)) ? "num" : undefined}>
+              {children}
             </td>
           ),
+          mark: ({ children, node }) => <ClaimMark n={Number(node?.properties.dataClaim)}>{children}</ClaimMark>,
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children }) => {
             const match = /language-([^\s]+)/.exec(className || "");
