@@ -21,6 +21,7 @@ import {
   humanToolName,
 } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
+import { ResetPythonButton } from "../space/ResetPythonButton";
 import { Badge, Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { LineageModal } from "../viewers/LineageModal";
@@ -267,9 +268,27 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
 
             {/* Execution steps */}
             <section>
-              <h2 className="inbox-sec-title">
-                Execution timeline ({details.workflow?.steps?.length ?? 0} steps)
-              </h2>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <h2 className="inbox-sec-title" style={{ margin: 0 }}>
+                  Execution timeline ({details.workflow?.steps?.length ?? 0} steps)
+                </h2>
+                {((details.workflow?.steps ?? []).some((s) => s.tool.startsWith("sandbox.")) ||
+                  (details.sources ?? []).some((src) => src.server === "sandbox")) && (
+                  <ResetPythonButton
+                    spaceId={details.space.space_id}
+                    threadRootId={details.task.thread_root_id}
+                  />
+                )}
+              </div>
               <div className="inbox-stack">
                 {(details.workflow?.steps ?? []).map((s) => (
                   <div key={s.stepId} className="inbox-card">

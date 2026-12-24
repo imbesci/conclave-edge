@@ -1,0 +1,75 @@
+.py-reset-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.py-reset-wrap.is-compact {
+  align-items: flex-start;
+  width: 100%;
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.py-reset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.py-reset-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  max-width: 100%;
+}
+
+.py-reset-confirm-text {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.py-reset-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.py-reset-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ok);
+}
+
+.py-reset-err {
+  font-size: 12px;
+  color: var(--alert-ink, #b91c1c);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .py-reset-wrap {
+    align-items: flex-start;
+    width: 100%;
+  }
+  .py-reset-confirm {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

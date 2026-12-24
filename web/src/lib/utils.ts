@@ -80,6 +80,7 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "sandbox.office_create": "Create Office Document",
   "sandbox.office_mutate": "Edit Office Document",
   "sandbox.render_deliverable": "Generate Office Deliverable",
+  "sandbox.reset": "Start Fresh Python Session",
   "sandbox.release": "Release Sandbox",
   "artifacts.read": "Read Artifact",
   "artifacts.create": "Create Artifact",

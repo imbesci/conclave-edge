@@ -551,6 +551,7 @@ export type TaskDetails = {
     agent_role: string;
     scope: string[];
     status: string;
+    thread_root_id?: string | null;
     usage?: TaskUsage;
     created_at?: string;
   };
@@ -1242,6 +1243,12 @@ export const api = {
   invite: (id: string, principal_id: string) =>
     req<unknown>("POST", `/api/spaces/${id}/members`, { principal_id }),
   leave: (id: string) => req<unknown>("DELETE", `/api/spaces/${id}/members/me`),
+  resetPythonSession: (spaceId: string, threadRootId?: string | null) =>
+    req<{ ok: boolean }>(
+      "POST",
+      `/api/spaces/${encodeURIComponent(spaceId)}/python-session/reset`,
+      { thread_root_id: threadRootId ?? null },
+    ),
   messages: (id: string, threadRootId?: string) =>
     req<Message[]>(
       "GET",
