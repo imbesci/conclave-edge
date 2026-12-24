@@ -195,3 +195,70 @@ def test_files_from_the_office_tool_and_damaged_files():
     for bad in (b"", b"PK\x03\x04", data[:400]):
         with pytest.raises(CannotEdit):
             xr.list_blocks(bad)
+
+
+def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
+    """Non-finite numbers like '1e500' and malformed edits are refused individually while valid edits succeed."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Model"
+    ws["B2"] = 25
+    ws["B3"] = 40
+    ws["B4"] = 10
+    ws["A5"] = "note"
+    data = _save(wb)
+
+    new, out = xr.apply_edits(
+        data,
+        [
+            {"comment_id": "cmt_1", "ref": "Model!B2", "old": "25", "new": "1e500"},
+            {"comment_id": "cmt_2", "ref": "Model!B3", "old": "40", "new": "42"},
+            {"comment_id": "cmt_3", "ref": "Model!B4", "old": "10", "new": "1e20"},
+            {"comment_id": "cmt_4", "ref": "Model!B4", "old": "10", "new": "9", "action": "bogus"},
+            "not-a-dict",  # type: ignore[list-item]
+            {"ref": "Model!A5", "old": "note", "new": "updated note"},
+        ],
+    )
+    assert len(out) == 6
+    assert out[0]["status"] == "refused" and "too large" in out[0]["reason"]
+    assert out[1]["status"] == "applied"
+    assert out[2]["status"] == "applied"
+    assert out[3]["status"] == "refused"
+    assert out[4]["status"] == "refused" and out[4]["reason"]
+    assert out[5]["status"] == "applied"
+    ws_after = _load(new)["Model"]
+    assert ws_after["B2"].value == 25
+    assert ws_after["B3"].value == 42
+    assert ws_after["B4"].value == pytest.approx(1e20)
+    assert ws_after["A5"].value == "updated note"
+
+    # A workbook with a single overflowing float edit returns the unchanged bytes and refuses the edit.
+    same, (single,) = xr.apply_edits(model, [_edit("Model!B2", "25", "-1e500")])
+    assert same is model and single["status"] == "refused" and single["reason"]
+    assert xr.parse_number("1e500") is None and xr.parse_number("-1e309") is None
+
+
+def test_bad_edit_rollback_preserves_sheet_when_writer_fails(model, monkeypatch):
+    """Even an unexpected per-edit write error refuses only that edit and leaves prior and later edits intact."""
+    real_write = xr._write
+
+    def flaky(book, node, new, was):
+        if new == "999":
+            raise OverflowError("simulated write failure")
+        return real_write(book, node, new, was)
+
+    monkeypatch.setattr(xr, "_write", flaky)
+    new, out = xr.apply_edits(
+        model,
+        [
+            _edit("Model!B2", "25", "28"),
+            _edit("Model!B3", "40", "999"),
+            _edit("Model!F2", "", "999"),
+            _edit("Model!A7", "leverage at close", "leverage at exit"),
+        ],
+    )
+    assert [o["status"] for o in out] == ["applied", "refused", "refused", "applied"]
+    assert "simulated write failure" in out[1]["reason"] and "simulated write failure" in out[2]["reason"]
+    ws = _load(new)["Model"]
+    assert ws["B2"].value == 28 and ws["B3"].value == 40 and ws["F2"].value is None
+    assert ws["A7"].value == "A long note about leverage at exit."
