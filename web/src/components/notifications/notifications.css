@@ -188,6 +188,9 @@
   flex-wrap: wrap;
   font-size: 11.5px;
   color: var(--muted-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ntf-settled {
@@ -230,6 +233,7 @@
   font-weight: 600;
   color: var(--text);
   margin: 0 0 4px;
+  overflow-wrap: anywhere;
 }
 
 .ntf-brief-sections {
@@ -302,6 +306,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ntf-card-head {
@@ -379,8 +385,14 @@
 
 .ntf-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 12px;
+}
+
+.ntf-grid-2 select,
+.ntf-grid-2 input {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .ntf-check-row {
@@ -443,6 +455,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--accent-line);

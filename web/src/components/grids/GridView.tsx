@@ -773,13 +773,14 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
           <Button
             size="sm"
             variant="ghost"
+            className="max-w-full min-w-0"
             onClick={() => navigate({ view: "space", spaceId: grid.space_id })}
             title={`Open ${grid.space_name}`}
           >
-            <span className="truncate" style={{ maxWidth: 140 }}>
+            <span className="truncate" style={{ maxWidth: "min(140px, 45vw)" }}>
               {grid.space_name}
             </span>
-            <ExternalLink size={11} />
+            <ExternalLink size={11} className="shrink-0" />
           </Button>
         </div>
 
@@ -1352,7 +1353,7 @@ export function GridView({ gridId, navigate }: FeatureViewProps & { gridId: stri
 
                   {phoneRow && (
                     <>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
                         <span className="lbl">
                           {phoneRow.kind.toUpperCase()}
                           {phoneRow.page_count ? ` · ${phoneRow.page_count} pages` : ""}

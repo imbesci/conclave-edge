@@ -278,10 +278,12 @@ function MonitorDetailPage({
           <Button
             size="sm"
             variant="ghost"
+            className="max-w-full min-w-0"
+            title={detail.space_name}
             onClick={() => navigate({ view: "space", spaceId: detail.space_id })}
           >
-            {detail.space_name}
-            <ExternalLink size={12} />
+            <span className="truncate">{detail.space_name}</span>
+            <ExternalLink size={12} className="shrink-0" />
           </Button>
           <Button
             size="sm"
@@ -297,7 +299,7 @@ function MonitorDetailPage({
 
         {/* Header & actions */}
         <div className="mon-detail-head">
-          <div style={{ minWidth: 0, flex: "1 1 280px" }}>
+          <div style={{ minWidth: 0, flex: "1 1 220px", maxWidth: "100%" }}>
             <h1 className="mon-detail-title">{detail.name}</h1>
             <div className="mon-card-badges" style={{ marginTop: 6 }}>
               <Badge variant={stateBadgeVariant(detail.state)}>{stateLabel(detail.state)}</Badge>
@@ -1013,7 +1015,7 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter by name or subject…"
-              style={{ width: 200 }}
+              style={{ width: "min(200px, 100%)", minWidth: 0 }}
             />
           </div>
         </div>
@@ -1063,7 +1065,7 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
                   )}
                 >
                   <div className="mon-card-top">
-                    <div style={{ minWidth: 0, flex: "1 1 240px" }}>
+                    <div style={{ minWidth: 0, flex: "1 1 200px", maxWidth: "100%" }}>
                       <button
                         type="button"
                         className="mon-card-title-btn"
@@ -1073,7 +1075,11 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
                       </button>
                       <div className="mon-card-badges">
                         <Badge variant={stateBadgeVariant(m.state)}>{stateLabel(m.state)}</Badge>
-                        <Badge variant="outline">{m.space_name}</Badge>
+                        <Badge variant="outline" className="max-w-full" title={m.space_name}>
+                          <span className="truncate" style={{ maxWidth: "min(220px, 65vw)" }}>
+                            {m.space_name}
+                          </span>
+                        </Badge>
                         {isWatchlist && <Badge variant="secondary">Watchlist · {m.subjects.length}</Badge>}
                         {m.breaches > 0 && (
                           <Badge variant="destructive">

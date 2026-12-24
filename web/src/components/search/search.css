@@ -522,6 +522,8 @@
   color: var(--text);
   text-decoration: none;
   box-shadow: var(--shadow-card);
+  min-width: 0;
+  max-width: 100%;
   transition: border-color 120ms ease, background 120ms ease;
 }
 .search-card:hover {

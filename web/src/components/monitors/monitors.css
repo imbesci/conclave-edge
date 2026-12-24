@@ -31,8 +31,9 @@
 }
 
 .mon-quick-input {
-  flex: 1 1 280px;
+  flex: 1 1 220px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .mon-select {
@@ -44,7 +45,7 @@
   padding: 0 10px;
   font-size: 13px;
   min-width: 0;
-  max-width: 100%;
+  max-width: min(280px, 100%);
 }
 
 .mon-select:focus-visible {
@@ -115,6 +116,8 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .mon-list {
@@ -168,7 +171,8 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
 .mon-card-title-btn:hover {
@@ -298,6 +302,8 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 12px;
 }
 
@@ -316,7 +322,7 @@
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--text);
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .mon-action-bar {
@@ -337,6 +343,7 @@
   margin-bottom: 14px;
   font-size: 13px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .mon-banner.info {
@@ -420,6 +427,9 @@
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   position: sticky;
   left: 0;
   background: var(--card);
@@ -449,7 +459,7 @@
 /* Figure trend cards */
 .mon-figures-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
@@ -484,6 +494,7 @@
   color: var(--muted-text);
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
 }
 
 .mon-fig-name {
@@ -491,7 +502,7 @@
   font-weight: 600;
   color: var(--text);
   margin-top: 1px;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .mon-fig-big {
@@ -549,7 +560,7 @@
 /* Rules / Alerts / Checks */
 .mon-two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -605,7 +616,7 @@
 
 .mon-kv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: 10px;
   margin-top: 10px;
 }

@@ -662,16 +662,18 @@ export function ScenarioView({
             <Button
               size="sm"
               variant="ghost"
+              className="max-w-full min-w-0"
+              title={detail.space_name}
               onClick={() => navigate({ view: "space", spaceId: detail.space_id })}
             >
-              <ArrowLeft size={13} />
-              {detail.space_name}
+              <ArrowLeft size={13} className="shrink-0" />
+              <span className="truncate">{detail.space_name}</span>
             </Button>
             {roomScenarios.length > 1 && (
               <select
                 aria-label="Switch calculator in this room"
                 className="sc-select"
-                style={{ width: "auto", maxWidth: 240, height: 30, fontSize: 12.5 }}
+                style={{ width: "auto", maxWidth: "min(240px, 100%)", height: 30, fontSize: 12.5 }}
                 value={detail.series_id}
                 onChange={(e) => {
                   const picked = roomScenarios.find((s) => s.series_id === e.target.value);
