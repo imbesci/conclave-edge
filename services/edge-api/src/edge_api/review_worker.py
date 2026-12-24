@@ -94,8 +94,15 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             )
             all_changes = outcomes + refused
         else:
-            # Stored text file (Markdown, HTML, SVG, Mermaid, CSV, JSON, plain text): core computes the text edits.
-            text = data.decode("utf-8", errors="replace")
+            # Stored text/chart file (Markdown, HTML, SVG, Mermaid, Chart, CSV, JSON, plain text): core computes the edits.
+            if b"\x00" in data:
+                raise ValueError("This file looks damaged or binary and can't be edited as text.")
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise ValueError("This file isn't valid UTF-8 text and can't be edited here.") from exc
+            if len(text) > 2_000_000:
+                raise ValueError("This file is too large to apply comments to here.")
             applied_res = await svc.core(
                 "POST",
                 f"/v1/reviews/{review_id}/apply-text",
@@ -124,6 +131,8 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             fallback_kind=mode or "text",
             inline_fallback=parse_review_file,
         )
+        if mode == "chart":
+            file_payload["kind"] = "chart"
     except ValueError as exc:
         return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]})
 
