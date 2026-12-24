@@ -11,7 +11,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..clients import Upstream, delete_artifact, read_artifact, write_artifact
+from ..clients import (
+    Upstream,
+    artifact_file_path,
+    delete_artifact,
+    read_artifact,
+    stream_upload_to_storage,
+)
 from ..deps import (
     _ART_ID_RE,
     _SAFE_ID_RE,
@@ -19,8 +25,16 @@ from ..deps import (
     _space_for,
     svc,
 )
+from ..file_reader import wake_reader
 from ..middleware import _safe_filename
-from ..uploads import MAX_UPLOAD_BYTES, parse_upload
+from ..uploads import (
+    INLINE_PARSE_BYTES,
+    MAX_INLINE_SECTIONS,
+    MAX_UPLOAD_BYTES,
+    check_upload_head,
+    parse_upload_path,
+    validate_ooxml_header,
+)
 
 router = APIRouter()
 
@@ -37,45 +51,112 @@ async def upload_file(
     file: Annotated[UploadFile, File(...)],
     post_message: Annotated[bool, Form()] = True,
     caption: Annotated[str | None, Form()] = None,
+    skip_known: Annotated[bool, Form()] = False,
+    background: Annotated[bool, Form()] = False,
     user: str = Depends(current_user),
 ) -> dict:
-    """Upload a PDF, Excel (.xlsx), CSV, Markdown, text, or JSON file directly into a room."""
+    """Stream an uploaded file to storage, then parse inline (small files) or in the background (large / bulk)."""
     sp = await _space_for(space_id, user)
-    buf = bytearray()
-    while True:
-        chunk = await file.read(262_144)
-        if not chunk:
-            break
-        buf.extend(chunk)
-        if len(buf) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
-    data = bytes(buf)
+    raw_name = file.filename or "upload"
     try:
-        parsed = await asyncio.to_thread(parse_upload, file.filename or "upload", data)
+        uri, size_bytes, raw_sha256, head = await stream_upload_to_storage(
+            space_id,
+            int(sp["current_epoch"]),
+            raw_name,
+            file.read,
+            max_bytes=MAX_UPLOAD_BYTES,
+        )
+    except OverflowError as exc:
+        raise HTTPException(413, str(exc)) from exc
+
+    try:
+        clean_name, kind = check_upload_head(raw_name, head, size_bytes)
     except ValueError as exc:
+        await delete_artifact(uri)
         raise HTTPException(400, str(exc)) from exc
-    uri = await write_artifact(space_id, int(sp["current_epoch"]), parsed.name, data)
+
+    if skip_known:
+        known_res = await svc.core(
+            "POST",
+            f"/v1/spaces/{space_id}/files/known",
+            json={"viewer": user, "sha256s": [raw_sha256]},
+        )
+        known_list = (known_res or {}).get("known") or []
+        if known_list:
+            await delete_artifact(uri)
+            return {
+                "artifact_id": known_list[0]["artifact_id"],
+                "name": known_list[0]["name"],
+                "space_id": space_id,
+                "already_here": True,
+            }
+
+    defer = background or size_bytes > INLINE_PARSE_BYTES
+    page_count: int | None = None
+    meta: dict = {"raw_sha256": raw_sha256}
+    chunks: list[dict] = []
+    notice = ""
+    text_pending = False
+
+    if defer:
+        if kind in ("docx", "xlsx", "pptx"):
+            try:
+                async with artifact_file_path(uri) as path:
+                    await asyncio.to_thread(validate_ooxml_header, path, kind)
+            except ValueError as exc:
+                await delete_artifact(uri)
+                raise HTTPException(400, str(exc)) from exc
+        text_pending = True
+    else:
+        try:
+            async with artifact_file_path(uri) as path:
+                parsed, overflowed = await asyncio.to_thread(
+                    parse_upload_path,
+                    path,
+                    clean_name,
+                    raw_sha256=raw_sha256,
+                    max_sections=MAX_INLINE_SECTIONS,
+                )
+        except ValueError as exc:
+            await delete_artifact(uri)
+            raise HTTPException(400, str(exc)) from exc
+        if overflowed:
+            # More sections than inline cap: hand to the background reader so nothing is cut off silently.
+            text_pending = True
+        else:
+            page_count = parsed.page_count
+            meta = parsed.meta
+            chunks = parsed.chunks
+            notice = parsed.notice
+
     try:
-        return await svc.core(
+        res = await svc.core(
             "POST",
             f"/v1/spaces/{space_id}/uploads",
             json={
                 "uploaded_by": user,
                 "uri": uri,
-                "name": parsed.name,
-                "kind": parsed.kind,
-                "size_bytes": len(data),
-                "page_count": parsed.page_count,
-                "meta": parsed.meta,
-                "chunks": parsed.chunks,
+                "name": clean_name,
+                "kind": kind,
+                "size_bytes": size_bytes,
+                "page_count": page_count,
+                "meta": meta,
+                "chunks": chunks,
+                "text_pending": text_pending,
+                "notice": notice,
+                "skip_known": skip_known,
                 "post_message": post_message,
                 "caption": caption,
             },
         )
     except BaseException:
-        # Clean up stored object if core rejects registration (e.g. 403) so no orphan remains (L7).
         await delete_artifact(uri)
         raise
+    if isinstance(res, dict) and res.get("already_here"):
+        await delete_artifact(uri)
+    elif text_pending:
+        wake_reader()
+    return res
 
 
 @router.get("/api/spaces/{space_id}/files/{artifact_id}/preview")
@@ -193,33 +274,71 @@ async def save_artifact_version(
     sp = await _space_for(space_id, user)
     # Fail fast before writing bytes if viewer cannot access parent artifact.
     await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
-    buf = bytearray()
-    while True:
-        chunk = await file.read(262_144)
-        if not chunk:
-            break
-        buf.extend(chunk)
-        if len(buf) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
-    data = bytes(buf)
+    raw_name = file.filename or "edited.docx"
     try:
-        parsed = await asyncio.to_thread(parse_upload, file.filename or "edited.docx", data)
+        uri, size_bytes, raw_sha256, head = await stream_upload_to_storage(
+            space_id,
+            int(sp["current_epoch"]),
+            raw_name,
+            file.read,
+            max_bytes=MAX_UPLOAD_BYTES,
+        )
+    except OverflowError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    try:
+        clean_name, kind = check_upload_head(raw_name, head, size_bytes)
     except ValueError as exc:
+        await delete_artifact(uri)
         raise HTTPException(400, str(exc)) from exc
-    uri = await write_artifact(space_id, int(sp["current_epoch"]), parsed.name, data)
+
+    page_count: int | None = None
+    meta: dict = {"raw_sha256": raw_sha256}
+    chunks: list[dict] = []
+    notice = ""
+    text_pending = size_bytes > INLINE_PARSE_BYTES
+    if text_pending:
+        if kind in ("docx", "xlsx", "pptx"):
+            try:
+                async with artifact_file_path(uri) as path:
+                    await asyncio.to_thread(validate_ooxml_header, path, kind)
+            except ValueError as exc:
+                await delete_artifact(uri)
+                raise HTTPException(400, str(exc)) from exc
+    else:
+        try:
+            async with artifact_file_path(uri) as path:
+                parsed, overflowed = await asyncio.to_thread(
+                    parse_upload_path,
+                    path,
+                    clean_name,
+                    raw_sha256=raw_sha256,
+                    max_sections=MAX_INLINE_SECTIONS,
+                )
+        except ValueError as exc:
+            await delete_artifact(uri)
+            raise HTTPException(400, str(exc)) from exc
+        if overflowed:
+            text_pending = True
+        else:
+            page_count = parsed.page_count
+            meta = parsed.meta
+            chunks = parsed.chunks
+            notice = parsed.notice
     try:
-        return await svc.core(
+        res = await svc.core(
             "POST",
             f"/v1/spaces/{space_id}/artifacts/{artifact_id}/versions",
             json={
                 "uploaded_by": user,
                 "uri": uri,
-                "name": parsed.name,
-                "kind": parsed.kind,
-                "size_bytes": len(data),
-                "page_count": parsed.page_count,
-                "meta": parsed.meta,
-                "chunks": parsed.chunks,
+                "name": clean_name,
+                "kind": kind,
+                "size_bytes": size_bytes,
+                "page_count": page_count,
+                "meta": meta,
+                "chunks": chunks,
+                "text_pending": text_pending,
+                "notice": notice,
                 "note": note[:500],
                 "post_message": post_message,
                 "only_if_latest": only_if_latest,
@@ -228,6 +347,9 @@ async def save_artifact_version(
     except BaseException:
         await delete_artifact(uri)
         raise
+    if text_pending:
+        wake_reader()
+    return res
 
 
 class ArtifactReviseIn(BaseModel):

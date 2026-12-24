@@ -914,12 +914,12 @@ def test_in_room_file_upload_security_preview_epoch_isolation_and_live_stream(cl
         ).status_code
         == 400
     )
-    # M6: Oversized Content-Length rejected with 413 before multipart disk spooling.
+    # M6: Oversized Content-Length (>100 MB limit) rejected with 413 before multipart disk spooling.
     assert (
         client.post(
             f"/api/spaces/{room}/files",
             content=b"x",
-            headers={**as_("ana"), "content-length": str(50 * 1024 * 1024), "content-type": "multipart/form-data; boundary=x"},
+            headers={**as_("ana"), "content-length": str(110 * 1024 * 1024), "content-type": "multipart/form-data; boundary=x"},
         ).status_code
         == 413
     )
@@ -1141,9 +1141,12 @@ def test_presence_typing_pinned_memory_skills_and_diff_viewer(client, stack):
     assert client.delete(f"/api/spaces/{room}/memories/{mem_id}", headers=as_("ana")).status_code == 200
 
 
-def test_pass2_upload_truncation_raw_sha_and_edge_limits(client, room):
-    """Pass2-H3, M19 & LOW: CSV/text uploads record raw_sha256 + truncated flags so differing rows past 300
+def test_pass2_upload_truncation_raw_sha_and_edge_limits(client, room, monkeypatch):
+    """Pass2-H3, M19 & LOW: CSV/text uploads record raw_sha256 + truncated flags so differing rows past the row cap
     NEVER show as identical; RunIn accepts 12k prompts for skill 'Ask in room'; bridge webhook caps body at 256 KB."""
+    from edge_api import uploads as edge_uploads
+
+    monkeypatch.setattr(edge_uploads, "MAX_CSV_ROWS", 300)
     header = "row,value\n"
     common = "".join(f"{i},same\n" for i in range(1, 305))
     csv1 = (header + common + "306,4.0x\n").encode()
@@ -1550,9 +1553,9 @@ def test_opus56_edge_security_regressions(client, stack):
         headers=as_("ana"),
     )
     assert big_up.status_code == 201 and (time.monotonic() - t_big) < 5.0, big_up.text
-    assert big_up.json()["meta"]["rows"] >= 200 and big_up.json()["meta"]["truncated"] is True
+    assert big_up.json()["meta"]["rows"] == 2000 and big_up.json()["meta"]["truncated"] is False
 
-    # MEDIUM-2: Valid large 10,000x20 workbook parses quickly by stopping after MAX_SHEET_ROWS!
+    # MEDIUM-2: Valid large 10,000x20 workbook parses quickly without silent truncation under the raised 50k-row limit!
     huge_rows = "".join(
         f'<row r="{r}">' + "".join(f'<c r="A{r}"><v>{r + c}</v></c>' for c in range(20)) + "</row>"
         for r in range(1, 10_001)
@@ -1575,8 +1578,8 @@ def test_opus56_edge_security_regressions(client, stack):
         files={"file": ("huge_10k.xlsx", huge_xlsx.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         headers=as_("ana"),
     )
-    assert huge_up.status_code == 201 and (time.monotonic() - t_huge) < 2.0, huge_up.text
-    assert huge_up.json()["meta"]["truncated"] is True
+    assert huge_up.status_code == 201 and (time.monotonic() - t_huge) < 5.0, huge_up.text
+    assert huge_up.json()["meta"]["rows"] == 10_000 and huge_up.json()["meta"]["truncated"] is False
 
     # B1 / MEDIUM-3: Small DOCX with 1 MB namespace + 3,000 unique tags AND unique-tag storm rejected immediately with 400!
     ns_bomb_docx = io.BytesIO()

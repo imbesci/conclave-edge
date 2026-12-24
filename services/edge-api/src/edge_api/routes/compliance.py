@@ -132,7 +132,7 @@ async def lineage(
     return await svc.core("GET", "/v1/lineage", params=params)
 
 
-_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts"})
+_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts", "grids"})
 
 
 @router.get("/api/citations")

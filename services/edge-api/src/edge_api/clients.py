@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
+import shutil
+import tempfile
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -138,3 +142,128 @@ async def delete_artifact(uri: str) -> None:
             )
     except Exception as exc:  # noqa: BLE001 - best-effort cleanup must not mask original error
         logging.getLogger("conclave.edge.clients").debug("cleanup of %s skipped: %s", uri, exc)
+
+
+def _artifact_location(space_id: str, epoch: int, filename: str) -> tuple[str, str, str]:
+    base = os.environ.get("CONCLAVE_ARTIFACT_BASE", "file:///tmp/conclave-artifacts").rstrip("/")
+    safe = _SAFE_KEY_RE.sub("_", Path(filename).name).strip(" .")[:100] or "upload"
+    rel = f"{space_id}/e{epoch}/uploads/{uuid.uuid4().hex[:16]}-{safe}"
+    parsed = urlparse(base)
+    if parsed.scheme == "file":
+        return "file", str(Path(parsed.path) / rel), ""
+    if parsed.scheme == "s3":
+        prefix = parsed.path.lstrip("/")
+        key = f"{prefix}/{rel}" if prefix else rel
+        return "s3", parsed.netloc, key
+    raise ValueError(f"unsupported artifact base {base}")
+
+
+async def write_artifact_from_path(space_id: str, epoch: int, filename: str, src_path: Path) -> str:
+    """Move or stream a local temp file into artifact storage without buffering the whole file in RAM."""
+    scheme, target, key = _artifact_location(space_id, epoch, filename)
+    if scheme == "file":
+        dest = Path(target)
+        await asyncio.to_thread(dest.parent.mkdir, parents=True, exist_ok=True)
+        try:
+            await asyncio.to_thread(os.replace, src_path, dest)
+        except OSError:
+            await asyncio.to_thread(shutil.copyfile, src_path, dest)
+            await asyncio.to_thread(src_path.unlink, True)
+        return f"file://{dest}"
+    import boto3
+
+    try:
+        await asyncio.to_thread(boto3.client("s3").upload_file, str(src_path), target, key)
+    finally:
+        await asyncio.to_thread(src_path.unlink, True)
+    return f"s3://{target}/{key}"
+
+
+async def stream_upload_to_storage(
+    space_id: str,
+    epoch: int,
+    filename: str,
+    read_chunk: Callable[[int], Awaitable[bytes]],
+    *,
+    max_bytes: int,
+    chunk_size: int = 262_144,
+) -> tuple[str, int, str, bytes]:
+    """Stream uploaded bytes straight to storage in bounded memory.
+
+    Returns ``(uri, size_bytes, raw_sha256, head_bytes)``. Raises ``OverflowError`` if ``max_bytes`` is exceeded
+    and cleans up the partial temp file before raising.
+    """
+    scheme, target, key = _artifact_location(space_id, epoch, filename)
+    if scheme == "file":
+        dest = Path(target)
+        await asyncio.to_thread(dest.parent.mkdir, parents=True, exist_ok=True)
+        tmp_path = dest.with_name(f".{dest.name}.{uuid.uuid4().hex[:8]}.part")
+    else:
+        fd, raw_tmp = tempfile.mkstemp(prefix="conclave-up-", suffix=".part")
+        os.close(fd)
+        tmp_path = Path(raw_tmp)
+
+    hasher = hashlib.sha256()
+    head = bytearray()
+    size = 0
+    fh = await asyncio.to_thread(open, tmp_path, "wb")
+    try:
+        while True:
+            part = await read_chunk(chunk_size)
+            if not part:
+                break
+            size += len(part)
+            if size > max_bytes:
+                raise OverflowError(f"file exceeds {max_bytes // (1024 * 1024)} MB limit")
+            hasher.update(part)
+            if len(head) < 4096:
+                head.extend(part[: 4096 - len(head)])
+            await asyncio.to_thread(fh.write, part)
+        await asyncio.to_thread(fh.close)
+        fh = None
+        if scheme == "file":
+            dest = Path(target)
+            await asyncio.to_thread(os.replace, tmp_path, dest)
+            uri = f"file://{dest}"
+        else:
+            import boto3
+
+            await asyncio.to_thread(boto3.client("s3").upload_file, str(tmp_path), target, key)
+            await asyncio.to_thread(tmp_path.unlink, True)
+            uri = f"s3://{target}/{key}"
+        return uri, size, f"sha256:{hasher.hexdigest()}", bytes(head)
+    except BaseException:
+        if fh is not None:
+            try:
+                await asyncio.to_thread(fh.close)
+            except OSError:
+                pass
+        await asyncio.to_thread(tmp_path.unlink, True)
+        raise
+
+
+@asynccontextmanager
+async def artifact_file_path(uri: str) -> AsyncIterator[Path]:
+    """Yield a readable local path for ``uri`` with O(1) RAM (zero-copy for file://, streamed download for s3://)."""
+    parsed = urlparse(uri)
+    if parsed.scheme == "file":
+        yield Path(parsed.path)
+        return
+    if parsed.scheme == "s3":
+        import boto3
+
+        fd, raw_tmp = tempfile.mkstemp(prefix="conclave-read-", suffix=".bin")
+        os.close(fd)
+        tmp_path = Path(raw_tmp)
+        try:
+            await asyncio.to_thread(
+                boto3.client("s3").download_file,
+                parsed.netloc,
+                parsed.path.lstrip("/"),
+                str(tmp_path),
+            )
+            yield tmp_path
+        finally:
+            await asyncio.to_thread(tmp_path.unlink, True)
+        return
+    raise ValueError(f"unsupported artifact uri {uri}")

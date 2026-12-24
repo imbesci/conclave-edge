@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .auth import auth, bind_core_call
 from .clients import Upstream
 from .deps import svc
+from .file_reader import start_file_reader, stop_file_reader
 from .middleware import (
     _JsonSafetyMiddleware,
     _redact_validation_errors,
@@ -53,9 +54,11 @@ async def _lifespan(_app: FastAPI):
     # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
     auth()
     stop_worker = start_review_worker()
+    start_file_reader()
     try:
         yield
     finally:
+        await stop_file_reader()
         stop_worker()
 
 

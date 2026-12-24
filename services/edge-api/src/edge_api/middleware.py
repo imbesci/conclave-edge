@@ -11,10 +11,11 @@ from urllib.parse import unquote
 
 from fastapi.responses import JSONResponse
 
-from .uploads import MAX_UPLOAD_BYTES
+from .uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
 
-_UPLOAD_PATH_RE = re.compile(r"^/api/spaces/[^/]+/(?:files|artifacts/[^/]+/versions)$")
+_UPLOAD_PATH_RE = re.compile(r"^/api/spaces/[^/]+/(?:files(?:/zip)?|artifacts/[^/]+/versions)$")
 _MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
+_MAX_ZIP_HTTP_BYTES = MAX_ZIP_UPLOAD_BYTES + 262_144
 
 
 class _UploadSizeLimitMiddleware:
@@ -24,16 +25,20 @@ class _UploadSizeLimitMiddleware:
         self.app = asgi_app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope.get("method") != "POST" or not _UPLOAD_PATH_RE.match(scope.get("path", "")):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or scope.get("method") != "POST" or not _UPLOAD_PATH_RE.match(path):
             await self.app(scope, receive, send)
             return
+        is_zip = path.endswith("/files/zip")
+        limit_bytes = _MAX_ZIP_HTTP_BYTES if is_zip else _MAX_UPLOAD_HTTP_BYTES
+        limit_mb = (MAX_ZIP_UPLOAD_BYTES if is_zip else MAX_UPLOAD_BYTES) // (1024 * 1024)
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         cl = headers.get(b"content-length")
         if cl is not None:
             try:
-                if int(cl) > _MAX_UPLOAD_HTTP_BYTES:
+                if int(cl) > limit_bytes:
                     resp = JSONResponse(
-                        {"detail": f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+                        {"detail": f"file exceeds {limit_mb} MB limit"},
                         status_code=413,
                     )
                     await resp(scope, receive, send)
@@ -49,7 +54,7 @@ class _UploadSizeLimitMiddleware:
             msg = await receive()
             if msg.get("type") == "http.request":
                 received += len(msg.get("body", b""))
-                if received > _MAX_UPLOAD_HTTP_BYTES:
+                if received > limit_bytes:
                     exceeded = True
                     raise _UploadTooLargeError()
             return msg
@@ -59,7 +64,7 @@ class _UploadSizeLimitMiddleware:
         except _UploadTooLargeError:
             if exceeded:
                 resp = JSONResponse(
-                    {"detail": f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit"},
+                    {"detail": f"file exceeds {limit_mb} MB limit"},
                     status_code=413,
                 )
                 await resp(scope, receive, send)

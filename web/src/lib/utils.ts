@@ -23,6 +23,7 @@ const SERVER_LABELS: Record<string, string> = {
   crm: "Store 3",
   sandbox: "Sandbox",
   artifacts: "Artifact",
+  grids: "Review grid",
   actions: "Actions",
 };
 
@@ -63,6 +64,8 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "docs.export": "Export Research Documents",
   "room_files.search": "Search Room Files",
   "room_files.read": "Read Room File",
+  "grids.list": "List Review Grids",
+  "grids.read": "Read Review Grid",
   "skills.load": "Load Conclave Skill",
   "crm.search": "Search Client Notes",
   "crm.get": "Read Client Note",

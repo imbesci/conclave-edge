@@ -6,7 +6,6 @@ import {
   GitFork,
   Maximize2,
   MessageSquare,
-  MessageSquarePlus,
   Minimize2,
   Pencil,
   Sparkles,
@@ -34,7 +33,6 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
-import { findQuote, WithQuote } from "@/lib/quote";
 import {
   reviewApi,
   type ArtifactReview,
@@ -52,6 +50,7 @@ import { TrackedChangesPanel } from "../review/TrackedChangesPanel";
 import "../review/review.css";
 import { ArtifactActionSlots } from "../slots/artifact-slots";
 import { Badge, Button } from "../ui/primitives";
+import { ExtractedTextTab } from "../grids/ExtractedTextTab";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
@@ -316,11 +315,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       }
     }, [spaceId, artifactId]);
 
-    // Load artifact detail, binary/text content, Office blocks, tracked changes, and review history
+    // Load artifact detail, Office blocks, tracked changes, and review history;
+    // binary bytes load lazily only when needed so opening a 100 MB PDF directly to Extracted text stays instant.
     useEffect(() => {
       if (!spaceId || !artifactId) return;
       const seq = ++loadSeqRef.current;
-      let createdBlobUrl: string | null = null;
 
       setLoading(true);
       setError(undefined);
@@ -385,24 +384,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
           ) {
             setTextContent(d.artifact.inline_content);
-            return;
-          }
-          if (["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
-            setContentLoading(true);
-            try {
-              const { bytes, contentType } = await api.artifactBytes(artifactId);
-              if (loadSeqRef.current !== seq) return;
-              if (m === "pdf" || m === "image") {
-                const mime =
-                  m === "pdf" ? "application/pdf" : d.artifact.mime_type || contentType || "image/png";
-                createdBlobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-                setBlobUrl(createdBlobUrl);
-              } else {
-                setTextContent(new TextDecoder("utf-8").decode(bytes));
-              }
-            } finally {
-              if (loadSeqRef.current === seq) setContentLoading(false);
-            }
           }
         } catch (err) {
           if (loadSeqRef.current === seq) {
@@ -411,11 +392,55 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           }
         }
       })();
+    }, [spaceId, artifactId, initialPage, initialCommentId, initialReviewId, highlight]);
+
+    useEffect(() => {
+      const art = detail?.artifact;
+      if (!art) return;
+      const m = effectiveRenderMode(art);
+      if (m === "docx" || m === "xlsx" || m === "pptx") return;
+      const isBinaryPreview = m === "pdf" || m === "image";
+      // Defer downloading PDF/image bytes until Preview tab is active so Extracted text jumps stay instant.
+      if (isBinaryPreview && tab !== "preview") return;
+      if (!isBinaryPreview && tab === "extracted") return;
+      if (
+        art.inline_content != null &&
+        ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
+      ) {
+        return;
+      }
+      if (!["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
+        return;
+      }
+      if (isBinaryPreview ? blobUrl : textContent) return;
+
+      const seq = loadSeqRef.current;
+      let createdBlobUrl: string | null = null;
+      setContentLoading(true);
+      void (async () => {
+        try {
+          const { bytes, contentType } = await api.artifactBytes(art.artifact_id);
+          if (loadSeqRef.current !== seq) return;
+          if (isBinaryPreview) {
+            const mime = m === "pdf" ? "application/pdf" : art.mime_type || contentType || "image/png";
+            createdBlobUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+            setBlobUrl(createdBlobUrl);
+          } else {
+            setTextContent(new TextDecoder("utf-8").decode(bytes));
+          }
+        } catch (err) {
+          if (loadSeqRef.current === seq) {
+            toast.error((err as Error).message || "Could not load file preview.");
+          }
+        } finally {
+          if (loadSeqRef.current === seq) setContentLoading(false);
+        }
+      })();
 
       return () => {
         if (createdBlobUrl) URL.revokeObjectURL(createdBlobUrl);
       };
-    }, [spaceId, artifactId, initialPage, initialCommentId, initialReviewId, highlight]);
+    }, [detail, tab, blobUrl, textContent]);
 
     // Live refresh when WebSocket receives comment/review events
     useEffect(() => {
@@ -439,22 +464,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const versions = detail?.versions ?? [];
     const chunks = detail?.chunks ?? [];
     const comments = detail?.comments ?? [];
-
-    const targetChunkId = useMemo(() => {
-      if (!initialPage && !highlight) return undefined;
-      const onPage = initialPage ? chunks.filter((c) => c.page === initialPage) : chunks;
-      return (
-        onPage.find((c) => findQuote(c.text, highlight)) ??
-        chunks.find((c) => findQuote(c.text, highlight)) ??
-        (initialPage ? onPage[0] : undefined)
-      )?.chunk_id;
-    }, [chunks, initialPage, highlight]);
-
-    const targetChunkRef = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-      if (tab === "extracted") targetChunkRef.current?.scrollIntoView({ block: "center" });
-    }, [tab, targetChunkId]);
-
     const openComments = useMemo(
       () => comments.filter((c) => c.status === "open" && !c.deleted_at),
       [comments],
@@ -666,13 +675,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     Tracked ({trackedChanges.length})
                   </button>
                 )}
-                {chunks.length > 0 && (
+                {(chunks.length > 0 || Boolean(artifact.uploaded_by)) && (
                   <button
                     type="button"
                     className={cn(tab === "extracted" && "on")}
                     onClick={() => handleSwitchTab("extracted")}
                   >
-                    Extracted text ({chunks.length})
+                    Extracted text
                   </button>
                 )}
                 <button
@@ -971,64 +980,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
 
           {!loading && !error && artifact && tab === "extracted" && (
-            <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-              {chunks.map((c) => {
-                const isTargetPage = targetChunkId
-                  ? c.chunk_id === targetChunkId
-                  : initialPage != null && c.page === initialPage;
-                return (
-                  <div
-                    key={c.chunk_id}
-                    ref={c.chunk_id === targetChunkId ? targetChunkRef : undefined}
-                    className="cite-passage"
-                    style={
-                      isTargetPage
-                        ? { borderColor: "var(--brand-accent)", background: "var(--accent-bg)" }
-                        : undefined
-                    }
-                  >
-                    <div
-                      className="lbl"
-                      style={{
-                        marginBottom: 4,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <span>
-                        {c.heading ? <b>{c.heading}</b> : `Passage ${c.ord + 1}`}
-                        {c.page ? ` · Page ${c.page}` : ""}
-                        {isTargetPage && " · Jumped here"}
-                      </span>
-                      {mode === "pdf" && c.page && (
-                        <button
-                          type="button"
-                          className="link-btn"
-                          style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 4 }}
-                          onClick={() => {
-                            const sel = window.getSelection()?.toString()?.trim();
-                            handleRequestComment({
-                              kind: "page",
-                              page: c.page!,
-                              ...(sel ? { quote: sel.slice(0, 400) } : { quote: c.text.slice(0, 180) }),
-                            });
-                          }}
-                        >
-                          <MessageSquarePlus size={11} />
-                          Comment on Page {c.page}
-                        </button>
-                      )}
-                    </div>
-                    <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.55 }}>
-                      {c.chunk_id === targetChunkId ? <WithQuote text={c.text} quote={highlight} /> : c.text}
-                    </div>
-                  </div>
-                );
-              })}
-              {!chunks.length && <div className="lbl">No extracted text passages available for this document.</div>}
-            </div>
+            <ExtractedTextTab
+              spaceId={spaceId}
+              artifactId={artifact.artifact_id}
+              mode={mode}
+              initialPage={initialPage}
+              highlight={highlight}
+              fallbackChunks={chunks}
+              onRequestComment={handleRequestComment}
+            />
           )}
 
           {!loading && !error && artifact && tab === "comments" && (
