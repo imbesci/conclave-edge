@@ -927,7 +927,7 @@ def test_p8_space_aside_dedupes_calculators_and_shows_file_reading_state(env):
     cdp.set_viewport(1440, 900)
     cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}")
     assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-aside-files\"]')?.innerText?.includes('Scanned_Packet.txt')")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-aside-files\"]')?.innerText?.includes('Scan (no text)')")
+    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-aside-files\"]')?.innerText?.includes('No text found')")
     state = cdp.eval(
         """(() => {
           const aside = document.querySelector('[data-testid="conclave-aside"]');
@@ -935,7 +935,7 @@ def test_p8_space_aside_dedupes_calculators_and_shows_file_reading_state(env):
           return {
             asideHasCalc: Boolean(aside?.innerText.includes('Northwind Rate Shock')),
             filesSecHasCalc: Boolean(filesSec?.innerText.includes('Northwind Rate Shock')),
-            filesSecHasScanBadge: Boolean(filesSec?.innerText.includes('Scan (no text)')),
+            filesSecHasScanBadge: Boolean(filesSec?.innerText.includes('No text found')),
           };
         })()"""
     )

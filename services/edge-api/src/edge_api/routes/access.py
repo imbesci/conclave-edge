@@ -19,8 +19,8 @@ router = APIRouter()
 
 # ------------------------------------------------------------------ roles
 class RoleIn(BaseModel):
-    name: str = Field(max_length=80)
-    description: str = Field(default="", max_length=400)
+    name: str = Field(max_length=60)
+    description: str = Field(default="", max_length=200)
     permissions: list[str] = Field(default_factory=list, max_length=100)
 
 
@@ -120,7 +120,7 @@ class KeepingIn(BaseModel):
 
 class HoldIn(BaseModel):
     held: bool
-    reason: str = Field(default="", max_length=500)
+    reason: str = Field(default="", max_length=300)
 
 
 @router.get("/api/closed-rooms")

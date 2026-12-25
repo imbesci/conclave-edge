@@ -406,13 +406,27 @@ def _browse_folder(base: str, at: str, q: str) -> dict:
     return {"items": _folders_first(items)[: SEARCH_HITS if words else FOLDER_LIMIT], "more": None}
 
 
+def _open_inside(root: Path, target: Path) -> int:
+    """Open a file one folder at a time without following links, so one put there since it was checked is refused."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    here = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        *folders, name = target.relative_to(root).parts
+        for folder in folders:
+            deeper = os.open(folder, flags | os.O_DIRECTORY, dir_fd=here)
+            os.close(here)
+            here = deeper
+        return os.open(name, flags, dir_fd=here)
+    finally:
+        os.close(here)
+
+
 def _copy_from_folder(base: str, at: str, into: IO[bytes]) -> str:
-    _, target = _inside(base, at)
+    root, target = _inside(base, at)
     if target.is_dir():
         raise HTTPException(400, "Choose a file, not a folder.")
     try:
-        # Links were followed above; one put there since is refused.
-        with open(os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        with open(_open_inside(root, target), "rb") as src:
             info = os.fstat(src.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise HTTPException(400, "Choose a file, not a folder.")

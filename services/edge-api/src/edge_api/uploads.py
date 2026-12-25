@@ -69,7 +69,7 @@ MAX_CSV_COLS = 64
 MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
-SCAN_TEXT_CHARS = 60  # a page with less text than this may be a scan with a stamp or a page number typed over it
+SCAN_TEXT_CHARS = 400  # a page with less text than this may be a scan with a stamp, an envelope ID or a page number on it
 MAX_TEXT_CHARS = 20_000_000
 MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024  # a larger JSON file is read as it is written: parsing takes many times its size
 
@@ -554,6 +554,7 @@ def _read_pdf_pages(
     empty_pages = 0
     recognized: list[int] = []
     unreadable_pages: list[int] = []
+    left_scans: list[int] = []
     last_page_read = 0
     notices: list[str] = []
     page_limit = min(total_pages, MAX_PDF_PAGES)
@@ -569,9 +570,12 @@ def _read_pdf_pages(
         if look and sink.leave_scans:
             sink.met_scan = True
             break
+        if look and scans.out_of_time:
+            left_scans.append(idx)
+            look = failed = False
         if look:
             seen = scans.read(idx, unless_text=bool(txt))
-            if seen and len(seen.text) > len(txt):
+            if seen and len(seen.text) > 1.2 * len(txt):  # a scan that already has its words keeps them
                 txt, failed = seen.text, False
                 recognized.append(idx)
                 sink.layout(idx, seen.lines)
@@ -599,6 +603,11 @@ def _read_pdf_pages(
 
     if unreadable_pages:
         notices.append(f"Could not read text from {_format_page_ranges(unreadable_pages)}.")
+    if left_scans:
+        notices.append(
+            f"{_format_page_ranges(left_scans).capitalize()} may be scans and were not read, because the file is too long."
+            " Split it to read the rest."
+        )
     if not sink.capped and total_pages > MAX_PDF_PAGES:
         notices.append(f"Pages {MAX_PDF_PAGES + 1:,} to {total_pages:,} were not read.")
     if recognized:
@@ -606,12 +615,12 @@ def _read_pdf_pages(
             f"{_format_page_ranges(recognized).capitalize()} {'is a scan' if len(recognized) == 1 else 'are scans'}."
         )
         notices.append(f"{what} The words were recognized from the picture, so check figures against the page.")
-    if extracted_pages == 0 and not unreadable_pages:
+    if extracted_pages == 0 and not unreadable_pages and not left_scans:
         notices.append(
             f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text."
             " It may be photos, drawings or a very faint scan."
         )
-    truncated = total_pages > MAX_PDF_PAGES or sink.capped
+    truncated = total_pages > MAX_PDF_PAGES or sink.capped or bool(left_scans)
     notice = " ".join(dict.fromkeys(notices))[:600]
     meta: dict[str, Any] = {
         "total_pages": total_pages,

@@ -49,7 +49,7 @@ def _record(client, room, who):
     return zf
 
 
-def test_closing_a_room_and_taking_its_record(stack, client):
+def test_closing_a_room_and_taking_its_record(stack, client, monkeypatch):
     room = client.post("/api/spaces", json={"kind": "private", "name": "Harbor / close", "members": []}, headers=u("ana")).json()["space_id"]
     post = f"/api/spaces/{room}/messages"
     first = client.post(post, json={"text": "Before <script>alert(1)</script>"}, headers=u("ana"))
@@ -60,21 +60,45 @@ def test_closing_a_room_and_taking_its_record(stack, client):
     client.post(f"/api/spaces/{room}/members", json={"principal_id": "ben"}, headers=u("ana")).raise_for_status()
     client.post(post, json={"text": "After Ben came"}, headers=u("ana")).raise_for_status()
 
+    question = {"title": "Law", "question": "Which law governs?", "answer_type": "text"}
+    lost = client.post(f"/api/spaces/{room}/files", files={"file": ("Lost.md", b"# lost")}, headers=u("ana")).json()["artifact_id"]
+    grid = {"title": "Loan review", "questions": [question], "artifact_ids": [lost]}
+    client.post(f"/api/spaces/{room}/grids", json=grid, headers=u("ana")).raise_for_status()
+
     assert client.post(f"/api/spaces/{room}/close", headers=u("ben")).status_code == 403
     closed = client.post(f"/api/spaces/{room}/close", headers=u("ana")).json()
     assert closed["closed_by"] == "Ana Reyes" and closed["can_close"]
     refused = client.post(f"/api/spaces/{room}/files", files={"file": ("x.md", b"# x")}, headers=u("ana"))
     assert refused.status_code == 409 and "closed" in refused.json()["detail"]
 
+    from edge_api import room_record
+
+    real, handed = room_record.open_artifact, []
+
+    async def storage(uri):
+        size, blocks = await real(uri)
+        if b"lost" not in (first := b"".join([b async for b in blocks])):
+            async def again():
+                yield first
+            return size, again()
+        handed.append(uri)
+        raise RuntimeError("the storage service says no")
+
+    monkeypatch.setattr(room_record, "open_artifact", storage)
     zf = _record(client, room, "ana")
-    assert {"Conversation.html", "Record.json", "Files/Terms.md", "Files/Terms (2).md", "Contents.csv"} == set(zf.namelist())
+    assert handed, "a file that can't be read is noted and costs nothing else"
+    held = {"Conversation.html", "Record.json", "Files/Terms.md", "Files/Terms (2).md", "Data rooms/Loan review.xlsx", "Contents.csv"}
+    assert held == set(zf.namelist())
     assert {zf.read("Files/Terms.md"), zf.read("Files/Terms (2).md")} == {b"# one", b"# two"}
     page = zf.read("Conversation.html").decode()
     assert "&lt;script&gt;" in page and "<script" not in page and page.index("A reply") < page.index("After Ben came")
     data = json.loads(zf.read("Record.json"))
     assert data["room"]["closed_by"] == "Ana Reyes" and data["people"]["ben"] == "Ben Okafor"
     for row in csv.DictReader(io.StringIO(zf.read("Contents.csv").decode())):
-        assert hashlib.sha256(zf.read(row["File"])).hexdigest() == row["SHA-256"]
+        if row["File"] == "Files/Lost.md":
+            assert "Left out" in row["Note"]
+        else:
+            assert hashlib.sha256(zf.read(row["File"])).hexdigest() == row["SHA-256"]
 
     # Somebody who came later takes away only what they could read, as in the room.
     bens = _record(client, room, "ben")

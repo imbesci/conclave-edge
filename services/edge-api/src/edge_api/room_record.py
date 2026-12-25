@@ -20,10 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-import httpx
-from fastapi import HTTPException
-
-from .clients import Upstream, open_artifact
+from .clients import open_artifact
 from .deps import svc
 from .grid_excel import build_grid_workbook
 from .uploads import sanitize_filename
@@ -31,7 +28,8 @@ from .uploads import sanitize_filename
 log = logging.getLogger("conclave.edge.room_record")
 
 _PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg"}  # no use packing these again
-_UNREADABLE = (Upstream, HTTPException, httpx.HTTPError, OSError, ValueError, KeyError)
+
+_LEFT_OUT = "Left out: it couldn't be read"
 
 _STYLE = """
 :root{color-scheme:light}body{font:15px/1.55 system-ui,sans-serif;color:#1c1f24;max-width:760px;margin:48px auto;padding:0 24px}
@@ -133,18 +131,12 @@ def _page(space: dict, messages: list[dict], names: dict[str, str], paths: dict[
     )
 
 
-async def _grids(space_id: str, viewer: str) -> list[dict]:
-    try:
-        return await svc.core("GET", "/v1/grids", params={"viewer": viewer, "space_id": space_id, "limit": 200})
-    except _UNREADABLE:
-        return []
-
-
 async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
     """The zip, a block at a time."""
     from .routes.artifacts_files import _authorized_artifact
 
     space_id = space["space_id"]
+    contents: list[tuple[str, str, str, str]] = []
     top = await _all_messages(space_id, user)
     messages: list[dict] = []
     for m in top:
@@ -154,15 +146,17 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
     files = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/artifacts", params={"viewer": user})
     try:
         notes = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/memories", params={"viewer": user, "limit": 200})
-    except _UNREADABLE:
+    except Exception as exc:  # noqa: BLE001
+        log.warning("left the notes out of the record of %s: %s", space_id, exc)
         notes = []
+        contents.append(("Notes", "", "", _LEFT_OUT))
 
     names = dict(space.get("member_names") or {})
     for pid in dict.fromkeys([*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))]):
         if pid not in names:
             try:
                 names[pid] = (await svc.core("GET", f"/v1/principals/{quote(pid, safe='')}"))["display_name"]
-            except _UNREADABLE:
+            except Exception:  # noqa: BLE001 - the id will do
                 names[pid] = pid
 
     taken: set[str] = set()
@@ -179,7 +173,6 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
 
     paths = {a["artifact_id"]: place("Files", a["name"]) for a in reversed(files)}
     pipe = _Pipe()
-    contents: list[tuple[str, str, str, str]] = []
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
 
         def write(path: str, data: bytes, about: str = "") -> None:
@@ -208,6 +201,7 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
             info = zipfile.ZipInfo(path, datetime.now(UTC).timetuple()[:6])
             info.compress_type = zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
+            digest, size, note = hashlib.sha256(), 0, ""
             try:
                 art, inline, _, _ = await _authorized_artifact(a["artifact_id"], user)
                 if inline is not None:
@@ -215,33 +209,41 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
                     yield pipe.take()
                     continue
                 _, blocks = await open_artifact(art["uri"])
-            except _UNREADABLE as exc:
+            except Exception as exc:  # noqa: BLE001 - one lost file must not cost the record
                 log.warning("left %s out of a room record: %s", a["artifact_id"], exc)
-                contents.append((path, "", "", "Left out: it couldn't be read"))
+                contents.append((path, "", "", _LEFT_OUT))
                 continue
-            digest, size = hashlib.sha256(), 0
             with zf.open(info, "w", force_zip64=True) as out:
-                async for block in blocks:
-                    digest.update(block)
-                    size += len(block)
-                    await asyncio.to_thread(out.write, block)
-                    yield pipe.take()
-            contents.append((path, str(size), digest.hexdigest(), ""))
+                try:
+                    async for block in blocks:
+                        digest.update(block)
+                        size += len(block)
+                        await asyncio.to_thread(out.write, block)
+                        yield pipe.take()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("only part of %s is in a room record: %s", a["artifact_id"], exc)
+                    note = "Incomplete: storage stopped part-way"
+            contents.append((path, str(size), digest.hexdigest(), note))
 
-        for g in await _grids(space_id, user):
+        try:
+            grids = await svc.core("GET", "/v1/grids", params={"viewer": user, "space_id": space_id, "limit": 200})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("left the data rooms out of the record of %s: %s", space_id, exc)
+            grids = []
+            contents.append(("Data rooms", "", "", _LEFT_OUT))
+        for g in grids:
             path = place("Data rooms", f"{str(g.get('title') or 'Data room').replace('/', '-')}.xlsx")
             try:
                 payload = await svc.core("POST", f"/v1/grids/{g['grid_id']}/export", json={"viewer": user})
                 write(path, await asyncio.to_thread(build_grid_workbook, payload))
-            except _UNREADABLE as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("left grid %s out of a room record: %s", g.get("grid_id"), exc)
-                contents.append((path, "", "", "Left out: it couldn't be read"))
+                contents.append((path, "", "", _LEFT_OUT))
             yield pipe.take()
 
         table = io.StringIO()
         rows = csv.writer(table)
         rows.writerow(("File", "Bytes", "SHA-256", "Note"))
-        # A name that starts like a formula would be run by a spreadsheet.
-        rows.writerows((f"'{p}" if p[:1] in "=+-@" else p, n, h, note) for p, n, h, note in contents)
+        rows.writerows(contents)
         zf.writestr("Contents.csv", table.getvalue())
     yield pipe.take()

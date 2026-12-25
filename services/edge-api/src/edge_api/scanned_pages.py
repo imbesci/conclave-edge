@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
@@ -24,6 +25,7 @@ DPI = 170
 MAX_SIDE = 3000  # pixels: a large drawing is read at a lower resolution
 MAX_LINES = 1500
 MAX_CRASHES = 3
+FILE_SECONDS = 60 * float(os.environ.get("CONCLAVE_SCAN_MINUTES", "30"))  # then the rest of the file's scans are left
 MIN_SCORE = 0.5  # below this a line is a smudge or part of a picture, not words
 
 
@@ -46,6 +48,7 @@ class PageReader:
         self._path = path
         self._proc: subprocess.Popen[str] | None = None
         self._crashes = 0
+        self._spent = 0.0
 
     def __enter__(self) -> Self:
         return self
@@ -64,6 +67,10 @@ class PageReader:
                         pipe.close()
                     except OSError:
                         pass
+
+    @property
+    def out_of_time(self) -> bool:
+        return self._spent >= FILE_SECONDS
 
     def _start(self) -> subprocess.Popen[str]:
         env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT")}
@@ -88,6 +95,7 @@ class PageReader:
         proc = self._proc
         stopper = threading.Timer(PAGE_SECONDS + (START_SECONDS if fresh else 0), proc.kill)
         stopper.start()
+        began = time.monotonic()
         try:
             proc.stdin.write(json.dumps({"page": page, "unless_text": unless_text}) + "\n")
             proc.stdin.flush()
@@ -96,6 +104,7 @@ class PageReader:
             answer = ""
         finally:
             stopper.cancel()
+            self._spent += time.monotonic() - began
         if not answer.endswith("\n"):
             self._crashes += 1
             self.close()

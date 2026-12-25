@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -212,3 +213,18 @@ def test_a_network_folder_never_gives_anything_outside_it(stack, client, tmp_pat
     assert "Price is 12" in client.get(f"/api/artifacts/{r.json()['artifact_id']}", headers=u("ana")).text
     assert client.post(bring, json={"source_id": sid, "at": "Falcon"}, headers=u("ana")).status_code == 400
     client.delete(f"/api/admin/file-sources/{sid}", headers=u("frank")).raise_for_status()
+
+
+def test_a_folder_swapped_for_a_link_after_the_check_is_refused(tmp_path):
+    from edge_api import file_sources
+
+    (tmp_path / "share" / "Falcon").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "Notes.md").write_text("secret")
+    root = (tmp_path / "share").resolve()
+    (root / "Falcon" / "Notes.md").write_text("fine")
+    os.close(file_sources._open_inside(root, root / "Falcon" / "Notes.md"))
+    (root / "Falcon").rename(root / "Old")
+    (root / "Falcon").symlink_to(tmp_path / "outside")
+    with pytest.raises(OSError):
+        file_sources._open_inside(root, root / "Falcon" / "Notes.md")

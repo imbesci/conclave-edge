@@ -112,3 +112,29 @@ def test_without_the_recognizer_a_scan_is_kept_and_says_so(tmp_path, monkeypatch
     monkeypatch.setenv("CONCLAVE_READ_SCANS", "0")
     summary, sections, _ = read(pdf(tmp_path, scan(TERMS)))
     assert not sections and summary.meta["no_text"] and "no readable text" in summary.notice
+
+
+def test_a_long_scan_stops_at_its_time_and_says_what_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(scanned_pages, "FILE_SECONDS", 0.001)
+    summary, sections, _ = read(pdf(tmp_path, scan(TERMS), scan(TERMS), scan(TERMS)))
+    assert {s["page"] for s in sections} == {1}
+    assert "Pages 2-3 may be scans and were not read" in summary.notice and summary.meta["truncated"]
+
+
+def test_a_scan_with_a_long_stamp_typed_on_it_is_still_read(tmp_path):
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter(clone_from=PdfReader(str(pdf(tmp_path, scan(TERMS)))))
+    page = writer.pages[0]
+    font = DictionaryObject({NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+                             NameObject("/BaseFont"): NameObject("/Helvetica")})  # fmt: skip
+    page["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F1"): font})
+    stamp = "DocuSign Envelope ID: 7C1B2A9E-55D3-4F0B-9C1E-0A2B3C4D5E6F  Certified copy, page 1 of 1"
+    over = DecodedStreamObject()
+    over.set_data(b"q " + page.get_contents().get_data() + f" Q BT /F1 8 Tf 20 20 Td ({stamp}) Tj ET".encode())
+    page[NameObject("/Contents")] = writer._add_object(over)
+    path = tmp_path / "stamped.pdf"
+    writer.write(path)
+    summary, sections, _ = read(path)
+    assert "SOFR plus 325" in " ".join(s["text"] for s in sections), summary.notice

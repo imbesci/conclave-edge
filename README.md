@@ -47,6 +47,7 @@ A space you aren't in answers 404, the same as one that doesn't exist.
 
 **Scanned documents** are read on this machine, in a separate process that is given no secrets (`scanned_pages.py`). Where
 each line is on the page is kept, so a citation is highlighted on the scan. `CONCLAVE_READ_SCANS=0` turns it off.
+Reading stops after `CONCLAVE_SCAN_MINUTES` (30) for one file, and the file says which pages are missing.
 
 **SharePoint and OneDrive.** Register an app in Microsoft Entra ID with the redirect address
 `<where people open Conclave>/connect/files` (type: Web) and the delegated permissions `User.Read`, `Files.Read.All`,

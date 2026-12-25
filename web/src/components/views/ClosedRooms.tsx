@@ -152,7 +152,7 @@ export function ClosedRooms() {
                     <input
                       autoFocus
                       required
-                      maxLength={500}
+                      maxLength={300}
                       aria-label={`Why ${r.name} is on hold`}
                       placeholder="Why, e.g. Smith v. Harbor, notice of 3 March"
                       value={reason}
