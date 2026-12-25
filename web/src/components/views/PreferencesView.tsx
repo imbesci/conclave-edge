@@ -248,7 +248,15 @@ export function PreferencesView({
                 aria-label="Default model"
                 disabled={!loaded || savingKey === "default_model"}
                 value={preferences.default_model}
-                onChange={(e) => void persist("default_model", { default_model: e.target.value })}
+                onChange={(e) => {
+                  const nextModel = e.target.value;
+                  void persist("default_model", {
+                    default_model: nextModel,
+                    extras: {
+                      default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
+                    },
+                  });
+                }}
               >
                 <option value="">
                   Workspace default{modelsCatalog?.default_model ? ` (${modelsCatalog.default_model})` : ""}

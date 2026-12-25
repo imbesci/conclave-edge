@@ -212,6 +212,7 @@ export function App() {
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
+  const prefWriteSeqRef = useRef(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
   const [navFilter, setNavFilter] = useState("");
@@ -425,6 +426,7 @@ export function App() {
   const updateUserPreferences = useCallback(
     async (patch: UserPreferencesPatch): Promise<UserPreferences | null> => {
       const session = sessionRef.current;
+      const writeSeq = ++prefWriteSeqRef.current;
       // Optimistically reflect edits immediately.
       setUserPrefs((prev) => ({
         ...prev,
@@ -433,17 +435,18 @@ export function App() {
       }));
       try {
         const saved = await api.updatePreferences(patch);
-        if (sessionRef.current === session) {
+        // Only apply the server snapshot if no newer write has started since (F15).
+        if (sessionRef.current === session && writeSeq === prefWriteSeqRef.current) {
           setUserPrefs(saved);
           setUserPrefsLoaded(true);
         }
         return saved;
       } catch (err) {
-        if (sessionRef.current === session) {
+        if (sessionRef.current === session && writeSeq === prefWriteSeqRef.current) {
           void api
             .preferences()
             .then((fresh) => {
-              if (sessionRef.current === session) {
+              if (sessionRef.current === session && writeSeq === prefWriteSeqRef.current) {
                 setUserPrefs(fresh);
                 applyThemeFromServer(fresh.theme);
               }
@@ -576,7 +579,23 @@ export function App() {
         if (prefs) {
           setUserPrefs(prefs);
           setUserPrefsLoaded(true);
-          applyThemeFromServer(prefs.theme);
+          // F12: Preserve an existing browser dark/system preference on first sign-in (before any server row exists)
+          // and migrate it up to Postgres rather than resetting the user back to light mode.
+          let localTheme: ThemePreference | null = null;
+          if (!prefs.updated_at && !switchedPrincipal) {
+            try {
+              const raw = localStorage.getItem("conclave-theme");
+              if (raw === "dark" || raw === "system") localTheme = raw;
+            } catch {
+              /* ignore */
+            }
+          }
+          if (localTheme) {
+            applyThemeFromServer(localTheme);
+            void updateUserPreferences({ theme: localTheme }).catch(() => undefined);
+          } else {
+            applyThemeFromServer(prefs.theme);
+          }
         } else {
           setUserPrefs({ ...DEFAULT_USER_PREFERENCES, principal_id: person.principal_id });
           setUserPrefsLoaded(true);

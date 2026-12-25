@@ -1110,6 +1110,7 @@ export function AdminPlatformTab({
                   <span className="lbl">Server ID *</span>
                   <input
                     required
+                    maxLength={24}
                     disabled={Boolean(connModal.editing)}
                     value={connForm.server_id}
                     onChange={(e) => setConnForm((f) => ({ ...f, server_id: e.target.value }))}

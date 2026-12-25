@@ -94,13 +94,16 @@ describe("PreferencesView and ThemeProvider persistence", () => {
     });
     expect(patches).toContainEqual({ enter_to_send: false });
 
-    // Picking a default model persists { default_model }.
+    // Picking a default model persists { default_model, extras: { default_model_provider } } (F11).
     await act(async () => {
       fireEvent.change(screen.getByLabelText("Default model"), {
         target: { value: "anthropic/claude-sonnet-4.5" },
       });
     });
-    expect(patches).toContainEqual({ default_model: "anthropic/claude-sonnet-4.5" });
+    expect(patches).toContainEqual({
+      default_model: "anthropic/claude-sonnet-4.5",
+      extras: { default_model_provider: "openrouter" },
+    });
 
     // Clicking Notification settings triggers navigation callback.
     fireEvent.click(screen.getByRole("button", { name: /Notification settings/ }));

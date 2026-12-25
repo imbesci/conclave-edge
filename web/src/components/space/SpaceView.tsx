@@ -536,18 +536,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       taskId?: string;
     } | null>(null);
 
-    // Per-thread model & thinking preference (falls back to server-backed user defaults)
+    // Per-thread model & thinking preference (falls back to provider-compatible server-backed user defaults — F11)
     const { preferences: userPrefs } = useUserPreferences();
     const provider = modelsCatalog?.provider ?? "openrouter";
     const resolveEffectiveModelPref = useCallback((): ThreadModelPref => {
       const saved = loadThreadModelPref(me, spaceId, provider);
+      let fallbackModel: string | null = null;
+      const rawDefault = userPrefs.default_model.trim();
+      if (rawDefault && provider !== "scripted") {
+        const savedProvider =
+          typeof userPrefs.extras?.default_model_provider === "string"
+            ? userPrefs.extras.default_model_provider
+            : "";
+        const providerMatches = !savedProvider || savedProvider === provider;
+        if (providerMatches) {
+          if (provider === "openrouter") {
+            if (rawDefault.includes("/")) fallbackModel = rawDefault;
+          } else if (provider === "bedrock") {
+            if (modelsCatalog?.models.some((m) => m.id === rawDefault)) {
+              fallbackModel = rawDefault;
+            }
+          }
+        }
+      }
       return {
         provider,
-        modelId: saved.modelId ?? (userPrefs.default_model.trim() || null),
+        modelId: saved.modelId ?? fallbackModel,
         thinkingLevel:
           saved.thinkingLevel ?? (userPrefs.default_thinking || null),
       };
-    }, [me, spaceId, provider, userPrefs.default_model, userPrefs.default_thinking]);
+    }, [
+      me,
+      spaceId,
+      provider,
+      modelsCatalog?.models,
+      userPrefs.default_model,
+      userPrefs.default_thinking,
+      userPrefs.extras?.default_model_provider,
+    ]);
     const [modelPref, setModelPref] = useState<ThreadModelPref>(resolveEffectiveModelPref);
 
     useEffect(() => {
