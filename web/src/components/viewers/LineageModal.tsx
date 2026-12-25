@@ -7,12 +7,35 @@ import {
   type Edge,
   type Node,
 } from "@xyflow/react";
-import { GitFork, List, Shield } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  Bot,
+  FileOutput,
+  FileSearch,
+  GitFork,
+  Layers,
+  List,
+  MessageSquare,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { SegmentedControl } from "@/components/affectui/segmented-control";
+import { ThinkingLoader } from "@/components/affectui/thinking-loader";
 import { api, type LineageGraph } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import { Badge, Button } from "../ui/primitives";
+
+const KIND_ICON: Record<string, ReactNode> = {
+  space: <Layers size={11} />,
+  source: <FileSearch size={11} />,
+  task: <Bot size={11} />,
+  artifact: <FileOutput size={11} />,
+  approval: <ShieldCheck size={11} />,
+  release: <Sparkles size={11} />,
+  message: <MessageSquare size={11} />,
+};
 
 const ORDER = ["space", "source", "task", "artifact", "approval", "release", "message"];
 const LABELS: Record<string, string> = {
@@ -114,27 +137,31 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
           targetPosition: Position.Left,
           data: {
             label: (
-              <div style={{ textAlign: "left", lineHeight: 1.3 }}>
+              <div style={{ textAlign: "left", lineHeight: 1.35 }}>
                 <div
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
                     fontSize: 9.5,
                     fontWeight: 700,
                     textTransform: "uppercase",
-                    letterSpacing: "0.05em",
+                    letterSpacing: "0.06em",
                     color: accent,
-                    marginBottom: 2,
+                    marginBottom: 3,
                   }}
                 >
-                  {group.label}
+                  {KIND_ICON[n.kind]}
+                  <span>{group.label}</span>
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: 600,
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
-                    maxWidth: 175,
+                    maxWidth: 178,
                   }}
                 >
                   {n.title}
@@ -142,11 +169,13 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                 <div
                   style={{
                     fontSize: 10.5,
-                    opacity: 0.7,
+                    opacity: 0.72,
+                    fontFamily: "var(--font-mono)",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
-                    maxWidth: 175,
+                    maxWidth: 178,
+                    marginTop: 1,
                   }}
                 >
                   {sub}
@@ -155,34 +184,55 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
             ),
           },
           style: {
-            width: 200,
-            padding: "8px 10px",
-            borderRadius: 10,
-            border: `1px solid ${selectedNodeId === n.id ? accent : isDark ? "#2f2f35" : "#d4d4d8"}`,
+            width: 212,
+            padding: "9px 11px",
+            borderRadius: 12,
+            border: `1px solid ${selectedNodeId === n.id ? accent : isDark ? "#2c2c34" : "#d4d4d8"}`,
             borderLeft: `3px solid ${accent}`,
-            background: isDark ? "#141418" : "#ffffff",
+            background: isDark
+              ? "linear-gradient(180deg, #17171c 0%, #121216 100%)"
+              : "linear-gradient(180deg, #ffffff 0%, #f8f9fb 100%)",
             color: isDark ? "#fafafa" : "#09090b",
             boxShadow:
               selectedNodeId === n.id
-                ? `0 0 0 2px ${accent}33`
-                : "0 1px 2px rgba(0,0,0,0.06)",
+                ? `0 0 0 3px ${accent}33, 0 8px 20px -6px ${accent}44`
+                : isDark
+                  ? "0 4px 12px -4px rgba(0,0,0,0.6)"
+                  : "0 2px 8px -2px rgba(9,9,11,0.08)",
+            transition: "box-shadow 180ms ease, border-color 180ms ease",
           },
         });
       });
       colIdx++;
     }
 
-    const edges: Edge[] = graph.edges.map((e, i) => ({
-      id: `e-${i}-${e.from}-${e.to}`,
-      source: e.from,
-      target: e.to,
-      label: e.relation,
-      animated: e.relation === "produced" || e.relation === "released",
-      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-      style: { stroke: isDark ? "#71717a" : "#71717a", strokeWidth: 1.5 },
-      labelStyle: { fontSize: 10, fill: isDark ? "#d4d4d8" : "#52525b", fontWeight: 500 },
-      labelBgStyle: { fill: isDark ? "#18181b" : "#fafafa", fillOpacity: 0.9 },
-    }));
+    const edges: Edge[] = graph.edges.map((e, i) => {
+      const isLiveEdge = e.relation === "produced" || e.relation === "released";
+      return {
+        id: `e-${i}-${e.from}-${e.to}`,
+        source: e.from,
+        target: e.to,
+        label: e.relation,
+        animated: isLiveEdge,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 14,
+          height: 14,
+          color: isLiveEdge ? (isDark ? "#60a5fa" : "#2563eb") : "#71717a",
+        },
+        style: {
+          stroke: isLiveEdge ? (isDark ? "#60a5fa" : "#2563eb") : isDark ? "#52525b" : "#71717a",
+          strokeWidth: isLiveEdge ? 2 : 1.5,
+        },
+        labelStyle: { fontSize: 10, fill: isDark ? "#e4e4e7" : "#3f3f46", fontWeight: 500 },
+        labelBgStyle: {
+          fill: isDark ? "#18181b" : "#fafafa",
+          fillOpacity: 0.92,
+          rx: 4,
+          ry: 4,
+        },
+      };
+    });
 
     return { nodes, edges };
   }, [graph, grouped, isDark, selectedNodeId]);
@@ -210,23 +260,18 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
             <Shield size={17} color="var(--brand-accent)" />
             Provenance &amp; lineage
           </h2>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Button
-              variant={mode === "graph" ? "default" : "outline"}
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <SegmentedControl<"graph" | "list">
               size="sm"
-              onClick={() => setMode("graph")}
-            >
-              <GitFork size={13} />
-              DAG Graph
-            </Button>
-            <Button
-              variant={mode === "list" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setMode("list")}
-            >
-              <List size={13} />
-              List
-            </Button>
+              variant="tray"
+              aria-label="Lineage display mode"
+              value={mode}
+              onChange={(next) => setMode(next)}
+              options={[
+                { value: "graph", label: "DAG Graph", icon: <GitFork size={12} /> },
+                { value: "list", label: "List", icon: <List size={12} /> },
+              ]}
+            />
             <Button variant="ghost" size="sm" aria-label="Close" onClick={onClose}>
               ×
             </Button>
@@ -347,7 +392,9 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
             )}
           </>
         ) : (
-          <div className="lbl">Tracing provenance…</div>
+          <div style={{ padding: "8px 0" }}>
+            <ThinkingLoader size="sm" phases={["Tracing provenance", "Resolving lineage graph"]} />
+          </div>
         )}
 
         <div className="actions">

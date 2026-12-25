@@ -91,6 +91,24 @@
   --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.08), 0 1px 1px rgba(9, 9, 11, 0.04);
   --shadow-float: 0 10px 30px -8px rgba(9, 9, 11, 0.12), 0 2px 6px rgba(9, 9, 11, 0.05);
   --shadow-composer: 0 2px 12px -2px rgba(9, 9, 11, 0.12), 0 1px 2px rgba(9, 9, 11, 0.06);
+
+  /* affectUI token bridge (Zinc Light) */
+  --aui-font: var(--font-sans);
+  --aui-mono: var(--font-mono);
+  --aui-ink: var(--foreground);
+  --aui-muted: var(--muted-foreground);
+  --aui-surface: var(--card);
+  --aui-subtle: var(--surface-subtle);
+  --aui-border: var(--border);
+  --aui-focus: color-mix(in srgb, var(--ring) 70%, transparent);
+  --aui-accent: var(--brand-accent);
+  --aui-blue: var(--brand-accent);
+  --aui-teal: #0d9488;
+  --aui-green: var(--ok);
+  --aui-orange: #d97706;
+  --aui-red: var(--destructive);
+  --aui-danger: var(--alert-ink);
+  --aui-shadow-card: var(--shadow-card);
 }
 
 .dark {
@@ -153,6 +171,24 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45);
   --shadow-float: 0 16px 40px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --shadow-composer: 0 4px 18px -4px rgba(0, 0, 0, 0.5);
+
+  /* affectUI token bridge (Zinc Dark) */
+  --aui-font: var(--font-sans);
+  --aui-mono: var(--font-mono);
+  --aui-ink: var(--foreground);
+  --aui-muted: var(--muted-foreground);
+  --aui-surface: var(--card);
+  --aui-subtle: var(--surface-subtle);
+  --aui-border: var(--border);
+  --aui-focus: color-mix(in srgb, var(--ring) 75%, transparent);
+  --aui-accent: var(--brand-accent);
+  --aui-blue: #60a5fa;
+  --aui-teal: #2dd4bf;
+  --aui-green: var(--ok);
+  --aui-orange: #fbbf24;
+  --aui-red: var(--destructive);
+  --aui-danger: var(--alert-ink);
+  --aui-shadow-card: inset 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 @layer base {
@@ -2524,16 +2560,165 @@
   }
   .stream-caret {
     display: inline-block;
-    width: 7px;
+    width: 3px;
     height: 15px;
-    margin-left: 2px;
-    vertical-align: -2px;
-    background: var(--brand-accent);
-    border-radius: 2px;
-    animation: blink 0.9s steps(2, start) infinite;
+    margin-left: 3px;
+    vertical-align: -2.5px;
+    background: linear-gradient(180deg, var(--brand-accent), color-mix(in srgb, var(--brand-accent) 45%, #38bdf8));
+    border-radius: 999px;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--brand-accent) 65%, transparent);
+    animation: caret-glow 1.1s ease-in-out infinite;
+  }
+  @keyframes caret-glow {
+    0%, 100% { opacity: 1; transform: scaleY(1); }
+    50% { opacity: 0.25; transform: scaleY(0.84); }
   }
   @keyframes blink {
     50% { opacity: 0; }
+  }
+
+  /* High-tech active agent surfaces (Border aura, reasoning rail, confirmation cards) */
+  .composer.is-agent-live {
+    border-color: color-mix(in srgb, var(--brand-accent) 52%, var(--border));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--brand-accent) 22%, transparent),
+      0 6px 24px -6px color-mix(in srgb, var(--brand-accent) 22%, transparent),
+      var(--shadow-composer);
+    transition: border-color 220ms ease, box-shadow 260ms ease;
+  }
+  .stream-live-shell {
+    position: relative;
+    padding-left: 14px;
+    border-left: 2px solid color-mix(in srgb, var(--brand-accent) 45%, transparent);
+  }
+  .stream-live-shell::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 0;
+    width: 2px;
+    height: 36px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, transparent, var(--brand-accent), transparent);
+    animation: rail-scan 2.2s ease-in-out infinite;
+  }
+  @keyframes rail-scan {
+    0% { top: 0%; opacity: 0; }
+    20% { opacity: 1; }
+    80% { opacity: 1; }
+    100% { top: calc(100% - 36px); opacity: 0; }
+  }
+  .reasoning-panel {
+    border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+    background: color-mix(in srgb, var(--card) 75%, transparent);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: border-color 180ms ease, background 180ms ease;
+  }
+  .reasoning-panel.is-live {
+    border-color: color-mix(in srgb, var(--brand-accent) 38%, var(--border));
+    background: color-mix(in srgb, var(--accent-bg) 35%, var(--card));
+  }
+  .reasoning-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--muted-text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: color 150ms ease, background 150ms ease;
+  }
+  .reasoning-trigger:hover {
+    color: var(--text);
+    background: color-mix(in srgb, var(--surface-subtle) 60%, transparent);
+  }
+  .reasoning-body {
+    padding: 4px 14px 12px 14px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    font-size: 13px;
+    color: var(--muted-text);
+  }
+  .approval-card-enhanced {
+    position: relative;
+    overflow: hidden;
+    transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+  }
+  .approval-card-enhanced.is-pending {
+    border-color: color-mix(in srgb, var(--warn-line) 75%, var(--border));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn-line) 22%, transparent), var(--shadow-card);
+  }
+  .approval-card-enhanced.is-approved {
+    border-color: color-mix(in srgb, var(--ok-line) 75%, var(--border));
+  }
+  .approval-card-enhanced.is-declined {
+    border-color: color-mix(in srgb, var(--alert-line) 75%, var(--border));
+  }
+  .approval-stage-rail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .telemetry-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+  }
+  .telemetry-tile {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+    background: color-mix(in srgb, var(--surface-subtle) 55%, var(--card));
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .telemetry-val {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .budget-meter {
+    height: 6px;
+    width: 100%;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--border) 65%, transparent);
+    overflow: hidden;
+    margin-top: 10px;
+  }
+  .budget-meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--brand-accent), #38bdf8);
+    transition: width 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .budget-meter-fill.is-over {
+    background: linear-gradient(90deg, #f59e0b, var(--destructive));
+  }
+  .cite-src {
+    transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+  }
+  .cite-src:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stream-caret,
+    .stream-live-shell::before { animation: none; }
+    .cite-src:hover { transform: none; }
   }
 
   /* ---- Live Multiplayer Presence & Typing Indicators ---- */

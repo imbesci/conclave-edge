@@ -23,6 +23,10 @@ import {
   useState,
 } from "react";
 
+import { Kbd } from "@/components/affectui/kbd";
+import { SegmentedControl } from "@/components/affectui/segmented-control";
+import { Spinner } from "@/components/affectui/spinner";
+import { Shimmer } from "@/components/ai-elements/shimmer";
 import { AGENT_MODES, modeLabel } from "@/lib/agent-modes";
 import type {
   Artifact,
@@ -697,9 +701,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       return "Messaging teammates — the agent won't answer";
     }, [effectiveAudience, willAskAgent, activeMode]);
 
-    const shortcutLabel =
-      typeof navigator !== "undefined" && /Mac/i.test(navigator.platform) ? "⇧⌘M" : "Ctrl+Shift+M";
-
     return (
       <div className="composer-wrap" data-testid="conclave-composer">
         {/* Active slash-skill parameter drawer */}
@@ -792,7 +793,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
         {/* Main unified composer form */}
         <form
-          className={cn("composer", !isPersonal && "is-shared", !willAskAgent && "is-people-mode")}
+          className={cn(
+            "composer",
+            !isPersonal && "is-shared",
+            !willAskAgent && "is-people-mode",
+            activeTaskId && willAskAgent && "is-agent-live",
+          )}
           onSubmit={(e) => {
             e.preventDefault();
             void submitMessage();
@@ -801,37 +807,21 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           {/* Clear two-way People vs Agent choice in shared rooms */}
           {!isPersonal && space && (
             <div className="audience-bar" data-testid="composer-audience-bar">
-              <div
-                className="audience-switch"
-                role="radiogroup"
+              <SegmentedControl<AudienceMode>
+                size="sm"
+                variant="tray"
                 aria-label="Choose who receives this message"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={!willAskAgent}
-                  className={cn("audience-btn is-people", !willAskAgent && "is-on")}
-                  title={`Message teammates without starting the agent (${shortcutLabel})`}
-                  onClick={() => chooseAudience("people")}
-                >
-                  <Users size={12} />
-                  <span>Message people</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={willAskAgent}
-                  className={cn("audience-btn", willAskAgent && "is-on")}
-                  title={`Ask the agent to answer in this room (${shortcutLabel})`}
-                  onClick={() => chooseAudience("agent")}
-                >
-                  <Bot size={12} />
-                  <span>Ask the agent</span>
-                </button>
-              </div>
-              <span className="audience-hint" data-testid="composer-audience-hint">
-                {audienceStatus} ·{" "}
-                <kbd className="audience-kbd">{shortcutLabel}</kbd>
+                value={willAskAgent ? "agent" : "people"}
+                onChange={(next) => chooseAudience(next)}
+                options={[
+                  { value: "people", label: "Message people", icon: <Users size={12} /> },
+                  { value: "agent", label: "Ask the agent", icon: <Bot size={12} /> },
+                ]}
+              />
+              <span className="audience-hint inline-flex items-center gap-1.5" data-testid="composer-audience-hint">
+                <span>{audienceStatus}</span>
+                <span aria-hidden="true">·</span>
+                <Kbd keys={["shift", "mod", "M"]} size="sm" />
               </span>
             </div>
           )}
@@ -839,32 +829,25 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           {/* Compact steering indicator bar when run is active and talking to agent */}
           {activeTaskId && willAskAgent && (
             <div className="steer-composer-bar" style={{ justifyContent: "space-between", gap: 8 }}>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <span className="dot running" />
-                <span className="lbl" style={{ fontWeight: 600 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <Spinner size={12} className="text-blue-500 shrink-0" />
+                <Shimmer as="span" duration={2} className="text-xs font-medium truncate">
                   {steerMode === "follow_up"
                     ? "Agent is working — message will queue as a follow-up"
                     : "Agent is working — messages sent here will steer the live run"}
-                </span>
+                </Shimmer>
               </div>
-              <div style={{ display: "inline-flex", gap: 4 }}>
-                <button
-                  type="button"
-                  className={cn("role-pill", steerMode === "steer" && "is-on")}
-                  onClick={() => setSteerMode("steer")}
-                  title="Inject immediately between tool calls"
-                >
-                  Steer now
-                </button>
-                <button
-                  type="button"
-                  className={cn("role-pill", steerMode === "follow_up" && "is-on")}
-                  onClick={() => setSteerMode("follow_up")}
-                  title="Wait until the agent finishes its current turn"
-                >
-                  Queue follow-up
-                </button>
-              </div>
+              <SegmentedControl<"steer" | "follow_up">
+                size="sm"
+                variant="tray"
+                aria-label="Steer delivery mode"
+                value={steerMode}
+                onChange={(next) => setSteerMode(next)}
+                options={[
+                  { value: "steer", label: "Steer now" },
+                  { value: "follow_up", label: "Queue follow-up" },
+                ]}
+              />
             </div>
           )}
 
@@ -966,26 +949,21 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
               {/* What the agent should focus on */}
               {willAskAgent && (
-                <div className="role-pills" role="radiogroup" aria-label="Agent mode">
-                  {AGENT_MODES.map((r) => {
+                <SegmentedControl<AgentRole>
+                  size="sm"
+                  variant="tray"
+                  aria-label="Agent mode"
+                  value={effectiveRole}
+                  onChange={(next) => setRole(next)}
+                  options={AGENT_MODES.map((r) => {
                     const Icon = MODE_ICONS[r.id];
-                    const active = effectiveRole === r.id;
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        title={`${r.label}: ${r.hint}`}
-                        className={cn("role-pill", active && "is-on")}
-                        onClick={() => setRole(r.id)}
-                      >
-                        <Icon size={13} />
-                        <span>{r.label}</span>
-                      </button>
-                    );
+                    return {
+                      value: r.id,
+                      label: r.label,
+                      icon: <Icon size={12} />,
+                    };
                   })}
-                </div>
+                />
               )}
 
               {willAskAgent && skills.filter((s) => s.enabled).length > 0 && (
@@ -1102,7 +1080,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       }
                     >
                       {sending || uploading || steering ? (
-                        <span className="dot running" style={{ background: "#fff" }} />
+                        <Spinner size={13} className="text-current" />
                       ) : !willAskAgent ? (
                         <>
                           <Send size={12} />

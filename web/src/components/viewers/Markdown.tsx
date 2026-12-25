@@ -1,7 +1,7 @@
-import { useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
 import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/text-marks";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { isFigure, rehypeCitations } from "@/lib/citations";
@@ -11,8 +11,6 @@ import { MermaidDiagram } from "./MermaidDiagram";
 import { ClaimMark, useClaimRanges } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-
   const lowLang = lang.toLowerCase();
   if (lowLang === "chart" || lowLang === "conclave-chart") {
     const parsed = parseChartSpec(code);
@@ -32,26 +30,15 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     );
   }
 
-  const copy = () => {
-    void navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
+  const lineCount = code.split("\n").length;
   return (
-    <div className="md-code-block">
-      <div className="md-code-head">
-        <span className="mono" style={{ fontSize: 11 }}>
-          {lang || "code"}
-        </span>
-        <button className="link-btn" type="button" style={{ fontSize: 11 }} onClick={copy}>
-          {copied ? "Copied ✓" : "Copy"}
-        </button>
-      </div>
-      <pre>
-        <code>{code}</code>
-      </pre>
+    <div style={{ margin: "10px 0" }}>
+      <AffectCodeBlock
+        code={code}
+        language={lang || "text"}
+        showLineNumbers={lineCount > 2}
+        maxHeight={420}
+      />
     </div>
   );
 }

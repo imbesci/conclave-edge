@@ -79,11 +79,22 @@ export const badgeVariants = cva(
 );
 
 export type BadgeProps = HTMLAttributes<HTMLSpanElement> &
-  VariantProps<typeof badgeVariants>;
+  VariantProps<typeof badgeVariants> & {
+    /** Show a crisp pulsing live dot inside the badge */
+    live?: boolean;
+  };
 
-export function Badge({ className, variant, ...props }: BadgeProps) {
+export function Badge({ className, variant, live = false, children, ...props }: BadgeProps) {
   return (
-    <span className={cn(badgeVariants({ variant }), className)} {...props} />
+    <span className={cn(badgeVariants({ variant }), className)} {...props}>
+      {live && (
+        <span className="relative inline-flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-65" />
+          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
+        </span>
+      )}
+      {children}
+    </span>
   );
 }
 

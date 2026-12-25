@@ -1,97 +1,148 @@
-import { ChevronRight, Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Brain,
+  ChevronRight,
+  Cpu,
+  Database,
+  FileCode2,
+  FileSearch,
+  GitBranch,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Users,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import { groupSteps, isStepRunning, type RunStep, type StepGroup } from "@/lib/run-steps";
+import { Spinner } from "@/components/affectui/spinner";
+import {
+  ToolCallCard,
+  ToolCallGroup,
+  type ToolCallStatus,
+} from "@/components/affectui/tool-call-card";
+import { Shimmer } from "@/components/ai-elements/shimmer";
+import { groupSteps, isStepRunning, type RunStep } from "@/lib/run-steps";
 import { cn, humanToolName } from "@/lib/utils";
 import { Markdown } from "../viewers/Markdown";
 
-function StepLine({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const hasBody = Boolean(step.args || step.detail || step.error);
-  const failed = step.status === "failed";
-  return (
-    <li className="trace-step">
-      <button
-        type="button"
-        className="trace-step-head"
-        disabled={!hasBody}
-        aria-expanded={hasBody ? open : undefined}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span className="trace-step-name">{step.label || humanToolName(step.tool)}</span>
-        {!open && step.args && <span className="trace-step-hint truncate">{step.args}</span>}
-        {isStepRunning(step) && <Loader2 size={11} className="animate-spin" />}
-        {failed && <span className="trace-failed">failed</span>}
-      </button>
-      {open && hasBody && (
-        <div className="trace-step-body">
-          {step.args && <pre className="mono">{step.args}</pre>}
-          {step.detail && <pre className="mono">{step.detail}</pre>}
-          {step.error && <pre className="mono trace-failed">{step.error}</pre>}
-        </div>
-      )}
-    </li>
-  );
+export function toolIconFor(tool: string): ReactNode {
+  const prefix = tool.split(".")[0] ?? "";
+  if (tool === "sandbox.python" || tool === "sandbox.exec") {
+    return <Terminal size={13} />;
+  }
+  if (
+    tool.startsWith("sandbox.office") ||
+    tool.startsWith("sandbox.render") ||
+    tool.startsWith("sandbox.export") ||
+    tool.startsWith("artifacts.")
+  ) {
+    return <FileCode2 size={13} />;
+  }
+  if (prefix === "store1") return <Database size={13} />;
+  if (prefix === "crm") return <Users size={13} />;
+  if (prefix === "docs" || prefix === "room_files") return <FileSearch size={13} />;
+  if (prefix === "delegate") return <GitBranch size={13} />;
+  if (prefix === "memory") return <Sparkles size={13} />;
+  if (prefix === "actions") return <ShieldCheck size={13} />;
+  return <Cpu size={13} />;
 }
 
-function GroupLine({ group }: { group: StepGroup }) {
-  const [open, setOpen] = useState(false);
-  const n = group.steps.length;
+export function toToolCallStatus(step: RunStep): ToolCallStatus {
+  if (isStepRunning(step)) return "running";
+  if (step.status === "failed" || step.error) return "error";
+  return "success";
+}
+
+function StepCard({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: boolean }) {
+  const status = toToolCallStatus(step);
   return (
-    <div className="trace-group">
-      <button
-        type="button"
-        className={cn("trace-line", group.running && "is-running")}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span className="trace-title truncate">{group.title}</span>
-        {n > 1 && <span className="trace-count">{n} steps</span>}
-        {group.failed > 0 && <span className="trace-failed">{group.failed} failed</span>}
-        <ChevronRight size={13} className={cn("trace-chev", open && "open")} />
-      </button>
-      {open && (
-        <ul className="trace-steps">
-          {group.steps.map((s) => (
-            <StepLine key={s.id} step={s} defaultOpen={n === 1} />
-          ))}
-        </ul>
-      )}
-    </div>
+    <ToolCallCard
+      name={step.tool}
+      summary={step.label || humanToolName(step.tool)}
+      icon={toolIconFor(step.tool)}
+      status={status}
+      args={step.args || undefined}
+      result={step.detail || undefined}
+      error={step.error || undefined}
+      defaultOpen={defaultOpen}
+      openOnError
+    />
   );
 }
 
 export function ThinkingLine({ text, live = false }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="trace-group">
+    <div className={cn("reasoning-panel", live && "is-live")} data-testid="conclave-thinking-line">
       <button
         type="button"
-        className={cn("trace-line", live && "is-running")}
+        className="reasoning-trigger"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="trace-title">{live ? "Thinking" : "Thought process"}</span>
-        <ChevronRight size={13} className={cn("trace-chev", open && "open")} />
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
+          {live ? <Spinner size={12} /> : <Brain size={12} />}
+        </span>
+        <span className="min-w-0 flex-1 truncate">
+          {live ? (
+            <Shimmer as="span" duration={1.8} className="text-[13px] font-medium">
+              Thinking…
+            </Shimmer>
+          ) : (
+            <span className="text-[13px] font-medium text-muted-foreground">Thought process</span>
+          )}
+        </span>
+        <ChevronRight
+          size={14}
+          className={cn(
+            "shrink-0 text-muted-foreground transition-transform duration-200",
+            open && "rotate-90",
+          )}
+        />
       </button>
-      {open && (
-        <div className="trace-thinking">
-          <Markdown content={text} streaming={live} />
-        </div>
-      )}
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="reasoning-body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            style={{ overflow: "hidden" }}
+          >
+            <div className="reasoning-body">
+              <Markdown content={text} streaming={live} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-/** What the agent did, one quiet line per stage. It looks the same during a run and after it. */
+/** What the agent did — grouped into collapsible affectUI ToolCallCards with live timers and highlighted payloads. */
 export function RunTrace({ steps }: { steps: RunStep[] }) {
   const groups = useMemo(() => groupSteps(steps), [steps]);
   if (groups.length === 0) return null;
   return (
     <div className="run-trace" data-testid="conclave-run-trace">
-      {groups.map((g) => (
-        <GroupLine key={g.id} group={g} />
-      ))}
+      {groups.map((g) =>
+        g.steps.length === 1 ? (
+          <StepCard key={g.id} step={g.steps[0]!} />
+        ) : (
+          <ToolCallGroup
+            key={g.id}
+            label={g.title}
+            runningLabel={`${g.title}…`}
+            defaultOpen={g.failed > 0}
+          >
+            {g.steps.map((s) => (
+              <StepCard key={s.id} step={s} />
+            ))}
+          </ToolCallGroup>
+        ),
+      )}
     </div>
   );
 }

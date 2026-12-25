@@ -1,20 +1,22 @@
 import {
   ArrowLeft,
-  CheckCircle2,
   Download,
   FileSearch,
   Gauge,
   GitFork,
   KeyRound,
-  Loader2,
   Square,
-  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { NumberTicker } from "@/components/affectui/number-ticker";
+import { Spinner } from "@/components/affectui/spinner";
+import { ThinkingLoader } from "@/components/affectui/thinking-loader";
+import { ToolCallCard } from "@/components/affectui/tool-call-card";
 import { api, type TaskDetails } from "@/lib/api";
 import {
+  cn,
   dateTime,
   formatBytes,
   groupCitations,
@@ -22,6 +24,7 @@ import {
 } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
 import { ResetPythonButton } from "../space/ResetPythonButton";
+import { toolIconFor } from "../space/RunTrace";
 import { Badge, Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { LineageModal } from "../viewers/LineageModal";
@@ -147,6 +150,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                   <>
                     <Badge variant="outline">@{details.task.agent_role}</Badge>
                     <Badge
+                      live={isActive}
                       variant={
                         isActive
                           ? "accent"
@@ -180,7 +184,11 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
           </div>
         </header>
 
-        {loading && !details && <div className="lbl">Loading task…</div>}
+        {loading && !details && (
+          <div style={{ padding: "8px 0" }}>
+            <ThinkingLoader size="sm" phases={["Loading agent telemetry", "Syncing execution trace"]} />
+          </div>
+        )}
         {error && <div className="alert-box">{error}</div>}
 
         {details && (
@@ -196,7 +204,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
 
             {isActive && (
               <form className="steer-bar" onSubmit={(e) => void sendSteer(e)}>
-                <span className="dot running" />
+                <Spinner size={13} className="text-blue-500 shrink-0" />
                 <select
                   aria-label="Steer delivery mode"
                   className="version-select"
@@ -223,65 +231,105 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
 
             {/* Token usage, cost & latency summary */}
             {details.usage &&
-              ((details.usage.total_tokens ?? 0) > 0 || (details.usage.latency_ms ?? 0) > 0) && (
-                <section className="inbox-card">
-                  <div className="inbox-card-head" style={{ marginBottom: 6 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <Gauge size={14} />
-                      <strong>Usage &amp; Budget</strong>
-                    </div>
-                    {details.usage.budget_exceeded && (
-                      <Badge variant="destructive">Token budget exceeded</Badge>
-                    )}
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13 }}>
-                    <div>
-                      <span className="lbl">Total tokens: </span>
-                      <strong>{(details.usage.total_tokens ?? 0).toLocaleString()}</strong>
-                    </div>
-                    {details.usage.token_budget ? (
-                      <div title="Input, output and cache writes count towards the division's limit. Cached re-reads don't.">
-                        <span className="lbl">Counted towards limit: </span>
-                        <strong>
-                          {(
-                            details.usage.counted_tokens ??
-                            (details.usage.input_tokens ?? 0) +
-                              (details.usage.output_tokens ?? 0) +
-                              (details.usage.cache_write_tokens ?? 0)
-                          ).toLocaleString()}
-                        </strong>
-                        <span className="lbl"> / {details.usage.token_budget.toLocaleString()}</span>
+              ((details.usage.total_tokens ?? 0) > 0 || (details.usage.latency_ms ?? 0) > 0) && (() => {
+                const u = details.usage!;
+                const counted =
+                  u.counted_tokens ??
+                  (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_write_tokens ?? 0);
+                const budgetPct = u.token_budget
+                  ? Math.min(100, Math.round((counted / u.token_budget) * 100))
+                  : null;
+                return (
+                  <section className="inbox-card">
+                    <div className="inbox-card-head" style={{ marginBottom: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Gauge size={14} className="text-blue-500" />
+                        <strong>Usage &amp; Budget</strong>
                       </div>
-                    ) : null}
-                    <div>
-                      <span className="lbl">Input: </span>
-                      <span>{(details.usage.input_tokens ?? 0).toLocaleString()}</span>
+                      {u.budget_exceeded && (
+                        <Badge variant="destructive" live>
+                          Token budget exceeded
+                        </Badge>
+                      )}
                     </div>
-                    <div>
-                      <span className="lbl">Output: </span>
-                      <span>{(details.usage.output_tokens ?? 0).toLocaleString()}</span>
+                    <div className="telemetry-grid">
+                      <div className="telemetry-tile">
+                        <span className="lbl">Total tokens</span>
+                        <span className="telemetry-val">
+                          <NumberTicker value={u.total_tokens ?? 0} />
+                        </span>
+                      </div>
+                      {u.token_budget ? (
+                        <div
+                          className="telemetry-tile"
+                          title="Input, output and cache writes count towards the division's limit. Cached re-reads don't."
+                        >
+                          <span className="lbl">Counted / Limit</span>
+                          <span className="telemetry-val">
+                            <NumberTicker value={counted} />
+                            <span className="lbl" style={{ fontSize: 11, fontWeight: 400 }}>
+                              {" "}/ {u.token_budget.toLocaleString()}
+                            </span>
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="telemetry-tile">
+                        <span className="lbl">Input / Output</span>
+                        <span className="telemetry-val" style={{ fontSize: 13.5 }}>
+                          {(u.input_tokens ?? 0).toLocaleString()} / {(u.output_tokens ?? 0).toLocaleString()}
+                        </span>
+                      </div>
+                      {(u.cache_read_tokens ?? 0) > 0 && (
+                        <div className="telemetry-tile">
+                          <span className="lbl">Cache read</span>
+                          <span className="telemetry-val">
+                            <NumberTicker value={u.cache_read_tokens!} />
+                          </span>
+                        </div>
+                      )}
+                      {(u.cost_usd ?? 0) > 0 && (
+                        <div className="telemetry-tile">
+                          <span className="lbl">Est. cost</span>
+                          <span className="telemetry-val">
+                            <NumberTicker
+                              value={u.cost_usd!}
+                              format={{
+                                style: "currency",
+                                currency: "USD",
+                                minimumFractionDigits: 4,
+                                maximumFractionDigits: 4,
+                              }}
+                            />
+                          </span>
+                        </div>
+                      )}
+                      {(u.latency_ms ?? 0) > 0 && (
+                        <div className="telemetry-tile">
+                          <span className="lbl">Runtime</span>
+                          <span className="telemetry-val">
+                            <NumberTicker
+                              value={Number((u.latency_ms! / 1000).toFixed(1))}
+                              format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
+                            />
+                            s
+                          </span>
+                        </div>
+                      )}
                     </div>
-                    {(details.usage.cache_read_tokens ?? 0) > 0 && (
-                      <div>
-                        <span className="lbl">Cache read: </span>
-                        <span>{details.usage.cache_read_tokens!.toLocaleString()}</span>
+                    {budgetPct !== null && (
+                      <div className="budget-meter" title={`${budgetPct}% of token budget used`}>
+                        <div
+                          className={cn(
+                            "budget-meter-fill",
+                            (u.budget_exceeded || budgetPct >= 90) && "is-over",
+                          )}
+                          style={{ width: `${budgetPct}%` }}
+                        />
                       </div>
                     )}
-                    {(details.usage.cost_usd ?? 0) > 0 && (
-                      <div>
-                        <span className="lbl">Est. cost: </span>
-                        <strong>${details.usage.cost_usd!.toFixed(4)}</strong>
-                      </div>
-                    )}
-                    {(details.usage.latency_ms ?? 0) > 0 && (
-                      <div>
-                        <span className="lbl">Runtime: </span>
-                        <span>{(details.usage.latency_ms! / 1000).toFixed(1)}s</span>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
+                  </section>
+                );
+              })()}
 
             {details.approvals.length > 0 && (
               <section>
@@ -323,40 +371,36 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                 )}
               </div>
               <div className="inbox-stack">
-                {(details.workflow?.steps ?? []).map((s) => (
-                  <div key={s.stepId} className="inbox-card">
-                    <div className="inbox-card-head">
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {s.status === "running" || s.status === "waiting" ? (
-                          <Loader2 size={14} className="animate-spin text-blue-500" />
-                        ) : s.status === "failed" ? (
-                          <XCircle size={14} style={{ color: "var(--alert-ink)" }} />
-                        ) : (
-                          <CheckCircle2 size={14} style={{ color: "var(--ok)" }} />
-                        )}
-                        <strong>{s.label || humanToolName(s.tool)}</strong>
-                        <Badge variant="outline">@{s.role}</Badge>
-                        <code className="lbl">{s.tool}</code>
-                      </div>
-                      <Badge variant="secondary">{s.status}</Badge>
-                    </div>
-                    {s.argsPreview && (
-                      <pre className="mono" style={{ marginTop: 6 }}>
-                        {s.argsPreview}
-                      </pre>
-                    )}
-                    {s.detail && (
-                      <div className="lbl" style={{ marginTop: 6 }}>
-                        {s.detail}
-                      </div>
-                    )}
-                    {s.error && (
-                      <div className="alert-box" style={{ marginTop: 6 }}>
-                        {s.error}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                {(details.workflow?.steps ?? []).map((s) => {
+                  const status =
+                    s.status === "running" || s.status === "waiting"
+                      ? "running"
+                      : s.status === "failed" || s.error
+                        ? "error"
+                        : "success";
+                  return (
+                    <ToolCallCard
+                      key={s.stepId}
+                      name={s.tool}
+                      summary={
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span>{s.label || humanToolName(s.tool)}</span>
+                          {s.role && (
+                            <span className="lbl" style={{ fontSize: 11 }}>
+                              @{s.role}
+                            </span>
+                          )}
+                        </span>
+                      }
+                      icon={toolIconFor(s.tool)}
+                      status={status}
+                      args={s.argsPreview || undefined}
+                      result={s.detail || undefined}
+                      error={s.error || undefined}
+                      openOnError
+                    />
+                  );
+                })}
               </div>
             </section>
 

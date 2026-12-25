@@ -1,20 +1,24 @@
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Download,
   FileText,
   GitBranch,
   GitFork,
-  Loader2,
   MessageSquare,
   Pin,
   RotateCcw,
   Share2,
+  ShieldAlert,
   ShieldCheck,
+  ShieldX,
+  Square,
   X,
 } from "lucide-react";
+import { motion } from "motion/react";
 import {
   forwardRef,
   memo,
@@ -29,6 +33,9 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
+import { Spinner } from "@/components/affectui/spinner";
+import { ThinkingLoader } from "@/components/affectui/thinking-loader";
 import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
@@ -141,9 +148,23 @@ export function LiveStreamCard({
   onCancel?: (taskId: string) => void;
 }) {
   const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
+  const livePhase = useMemo(() => {
+    const running = [...steps].reverse().find((s) => s.status === "running" || s.status === "waiting");
+    if (running) return running.label || running.tool;
+    if (draft.text) return "Writing response";
+    if (draft.thinking) return "Reasoning";
+    return undefined;
+  }, [steps, draft.text, draft.thinking]);
+
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
-    <div className="ai-turn" data-testid="conclave-stream-card">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      className={cn("ai-turn", showSteps && "stream-live-shell")}
+      data-testid="conclave-stream-card"
+    >
       {showSteps && draft.thinking && <ThinkingLine text={draft.thinking} live={!draft.text} />}
       {showSteps && <RunTrace steps={steps} />}
 
@@ -156,18 +177,21 @@ export function LiveStreamCard({
       {draft.steers.length > 0 && (
         <div className="steer-pill-list">
           {draft.steers.map((st) => (
-            <div
+            <motion.div
               key={st.steer_id}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18 }}
               className={cn("steer-bubble", st.applied ? "applied" : "unread")}
             >
               <span className="lbl" style={{ fontWeight: 600 }}>
                 {st.mode === "follow_up" ? "Follow-up" : "Steer"} ({st.author}):
               </span>{" "}
               <span>{st.text}</span>{" "}
-              <Badge variant={st.applied ? "success" : "warning"}>
+              <Badge variant={st.applied ? "success" : "warning"} live={!st.applied}>
                 {st.applied ? "Read by agent" : "Queued"}
               </Badge>
-            </div>
+            </motion.div>
           ))}
         </div>
       )}
@@ -175,20 +199,25 @@ export function LiveStreamCard({
       {showSteps && (
         <WorkingLine
           startKey={draft.task_id}
+          phaseLabel={livePhase}
           onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
           onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
         />
       )}
-    </div>
+    </motion.div>
   );
 }
 
+const DEFAULT_WORKING_PHASES = ["Analyzing context", "Inspecting sources", "Synthesizing answer"];
+
 function WorkingLine({
   startKey,
+  phaseLabel,
   onDetails,
   onCancel,
 }: {
   startKey: string;
+  phaseLabel?: string;
   onDetails?: () => void;
   onCancel?: () => void;
 }) {
@@ -196,20 +225,43 @@ function WorkingLine({
   useEffect(() => {
     const started = Date.now();
     setElapsedSec(0);
-    const timer = window.setInterval(() => setElapsedSec(Math.floor((Date.now() - started) / 1000)), 1000);
+    const timer = window.setInterval(
+      () => setElapsedSec(Math.floor((Date.now() - started) / 1000)),
+      1000,
+    );
     return () => window.clearInterval(timer);
   }, [startKey]);
+
+  const phases = useMemo(
+    () => (phaseLabel ? [phaseLabel] : DEFAULT_WORKING_PHASES),
+    [phaseLabel],
+  );
+
   return (
-    <div className="trace-foot">
-      <Loader2 size={12} className="animate-spin" />
-      <span>Working{elapsedSec > 2 ? ` · ${elapsedSec}s` : ""}</span>
+    <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <ThinkingLoader
+        key={startKey}
+        size="sm"
+        variant="pill"
+        phases={phases}
+        phase={phaseLabel ? 0 : undefined}
+        loop={!phaseLabel}
+      />
+      {elapsedSec > 2 && (
+        <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedSec}s</span>
+      )}
       {onDetails && (
         <button type="button" className="link-btn" onClick={onDetails}>
           Run details
         </button>
       )}
       {onCancel && (
-        <button type="button" className="link-btn" onClick={onCancel}>
+        <button
+          type="button"
+          className="link-btn inline-flex items-center gap-1"
+          onClick={onCancel}
+        >
+          <Square size={10} />
           Stop
         </button>
       )}
@@ -306,13 +358,22 @@ export function TaskRun({
   );
   const stopped = status === "failed" ? "Run failed" : status.startsWith("cancel") ? "Run stopped" : null;
 
+  const activeStepLabel = useMemo(() => {
+    const running = [...steps].reverse().find((s) => s.status === "running" || s.status === "waiting");
+    if (running) return running.label || running.tool;
+    if (lastDraft?.text) return "Writing response";
+    if (lastDraft?.thinking) return "Reasoning";
+    return undefined;
+  }, [steps, lastDraft?.text, lastDraft?.thinking]);
+
   return (
-    <div className="ai-turn task-run">
+    <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
       {lastDraft?.thinking && <ThinkingLine text={lastDraft.thinking} live={isActive && !lastDraft.text} />}
       <RunTrace steps={steps} />
       {isActive ? (
         <WorkingLine
           startKey={taskId}
+          phaseLabel={activeStepLabel}
           onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
           onCancel={onCancel ? () => onCancel(taskId) : undefined}
         />
@@ -418,22 +479,50 @@ export function ApprovalCard({
     }
   };
 
+  const isApproved = localStatus === "approved";
+  const isRejected =
+    localStatus === "denied" || localStatus === "declined" || localStatus === "expired";
+
   return (
-    <div className={cn("approval-card", compact && "is-compact")} data-testid="conclave-approval-card">
+    <motion.div
+      initial={{ opacity: 0, y: 5 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      className={cn(
+        "approval-card approval-card-enhanced",
+        compact && "is-compact",
+        isPending && "is-pending",
+        isApproved && "is-approved",
+        isRejected && "is-declined",
+      )}
+      data-testid="conclave-approval-card"
+    >
       <div className="approval-card-head">
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <ShieldCheck size={15} style={{ color: "var(--warn-ink)" }} />
+          <span
+            className={cn(
+              "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border",
+              isApproved
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                : isRejected
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            )}
+          >
+            {isApproved ? (
+              <ShieldCheck size={14} />
+            ) : isRejected ? (
+              <ShieldX size={14} />
+            ) : (
+              <ShieldAlert size={14} />
+            )}
+          </span>
           <strong style={{ fontSize: 13.5 }}>{title}</strong>
           {localStatus && (
             <Badge
+              live={isPending}
               variant={
-                localStatus === "approved"
-                  ? "success"
-                  : localStatus === "denied" ||
-                      localStatus === "declined" ||
-                      localStatus === "expired"
-                    ? "destructive"
-                    : "warning"
+                isApproved ? "success" : isRejected ? "destructive" : "warning"
               }
             >
               {localStatus}
@@ -479,26 +568,33 @@ export function ApprovalCard({
       )}
 
       {stages.length > 1 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-          {stages.map((st, idx) => (
-            <Badge
-              key={idx}
-              variant={
-                st.status === "approved"
-                  ? "success"
-                  : st.status === "denied" || st.status === "declined"
-                    ? "destructive"
-                    : idx === (approval.current_stage ?? 0)
-                      ? "warning"
-                      : "outline"
-              }
-            >
-              Stage {idx + 1}: {st.role}
-              {st.division_id ? ` (${st.division_id})` : ""}
-              {st.status ? ` · ${st.status}` : ""}
-              {st.reason ? ` — "${st.reason}"` : ""}
-            </Badge>
-          ))}
+        <div className="approval-stage-rail">
+          {stages.map((st, idx) => {
+            const stageOk = st.status === "approved";
+            const stageBad = st.status === "denied" || st.status === "declined";
+            const stageCurrent = !stageOk && !stageBad && idx === (approval.current_stage ?? 0);
+            return (
+              <Badge
+                key={idx}
+                live={stageCurrent && isPending}
+                variant={
+                  stageOk
+                    ? "success"
+                    : stageBad
+                      ? "destructive"
+                      : stageCurrent
+                        ? "warning"
+                        : "outline"
+                }
+              >
+                {stageOk ? <CheckCircle2 size={10} /> : null}
+                Stage {idx + 1}: {st.role}
+                {st.division_id ? ` (${st.division_id})` : ""}
+                {st.status ? ` · ${st.status}` : ""}
+                {st.reason ? ` — "${st.reason}"` : ""}
+              </Badge>
+            );
+          })}
         </div>
       )}
 
@@ -521,7 +617,7 @@ export function ApprovalCard({
               title={sendCheckBlocked ? "Must pass source verification before approving" : undefined}
               onClick={() => void decide(true)}
             >
-              <Check size={13} />
+              {busy ? <Spinner size={12} /> : <Check size={13} />}
               {busy ? "Working…" : "Approve"}
             </Button>
             <Button
@@ -566,19 +662,13 @@ export function ApprovalCard({
             <div className="lbl" style={{ marginBottom: 8 }}>
               Tool: <code>{approval.tool}</code> · Approval ID: <code>{approval.approval_id}</code>
             </div>
-            <pre
-              className="mono"
-              style={{
-                maxHeight: 360,
-                overflow: "auto",
-                padding: 12,
-                borderRadius: 8,
-                background: "var(--surface-subtle)",
-                border: "1px solid var(--line)",
-              }}
-            >
-              {JSON.stringify(approval.summary, null, 2)}
-            </pre>
+            <AffectCodeBlock
+              code={JSON.stringify(approval.summary, null, 2)}
+              language="json"
+              filename={`${approval.tool || "approval"}.json`}
+              showLineNumbers
+              maxHeight={360}
+            />
             {showDecision && (
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
                 <Button
@@ -609,7 +699,7 @@ export function ApprovalCard({
           </div>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 
