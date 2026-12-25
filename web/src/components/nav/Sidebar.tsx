@@ -47,7 +47,7 @@ const PLACES: {
 }[] = [
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
-  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario"], flag: "calculators" },
+  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario", "calculator-builder"], flag: "calculators" },
   { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },
   {
     label: "Automations",

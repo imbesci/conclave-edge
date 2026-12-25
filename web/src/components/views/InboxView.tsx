@@ -10,6 +10,8 @@ import {
   type InboxData,
 } from "@/lib/api";
 import { featureFlagsApi, type FeatureChangeRequest } from "@/lib/feature-flags";
+import { calculatorLibraryApi, type CalculatorPromotion } from "@/lib/scenarios";
+import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotionReviewModal";
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
@@ -152,10 +154,11 @@ export function InboxView({
 
   const approvals = data?.approvals ?? [];
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
+  const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
   const finished = data?.finished ?? [];
   const mentions = data?.mentions ?? [];
-  const approvalTotal = approvals.length + featureRequests.length;
+  const approvalTotal = approvals.length + featureRequests.length + calculatorPromotions.length;
   const totalCount =
     approvalTotal + alerts.length + finished.length + mentions.length;
 
@@ -271,6 +274,17 @@ export function InboxView({
                 <FeatureApprovalInboxCard
                   key={fr.request_id}
                   request={fr}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+              ))}
+              {calculatorPromotions.map((cp) => (
+                <CalculatorPromotionInboxCard
+                  key={cp.request_id}
+                  promotion={cp}
                   paused={settling}
                   onDecided={() => {
                     void load();
@@ -530,5 +544,89 @@ function FeatureApprovalInboxCard({
         </Button>
       </div>
     </div>
+  );
+}
+
+function CalculatorPromotionInboxCard({
+  promotion,
+  paused,
+  onDecided,
+}: {
+  promotion: CalculatorPromotion;
+  paused?: boolean;
+  onDecided: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const currentStage = promotion.stages[promotion.current_stage];
+
+  const decide = async (allow: boolean) => {
+    if (busy || paused) return;
+    setBusy(true);
+    try {
+      const res = await calculatorLibraryApi.decidePromotion(promotion.request_id, allow, note);
+      if (!allow) {
+        toast.success(`Declined calculator promotion "${promotion.title}"`);
+      } else if (res.applied) {
+        toast.success(`Approved and published "${promotion.title}" to ${promotion.target_scope_label}`);
+      } else {
+        toast.success(`Stage approved — advanced "${promotion.title}" to next stage`);
+      }
+      onDecided();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not record decision");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="policy-card" data-testid={`calculator-promotion-card-${promotion.request_id}`}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Badge variant="outline">Calculator</Badge>
+            <strong style={{ fontSize: 13.5 }}>{promotion.title}</strong>
+            <span className="lbl">
+              {promotion.request_kind.replace("_", " ")} → {promotion.target_scope_label} (<code>{promotion.target_slug}</code>)
+            </span>
+            {promotion.desired_agent_discoverable && <Badge variant="accent">Agent discoverable</Badge>}
+          </div>
+          <span className="lbl">
+            Stage {promotion.current_stage + 1} of {Math.max(1, promotion.stages.length)}
+            {currentStage?.label ? ` · ${currentStage.label}` : ""}
+          </span>
+        </div>
+        <div className="lbl" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <span>Requested by {promotion.requested_by_name || promotion.requested_by}</span>
+          <span>· {dateTime(promotion.created_at)}</span>
+        </div>
+        {promotion.rationale && <p style={{ margin: 0, fontSize: 13 }}>{promotion.rationale}</p>}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <input
+            className="admin-search-input"
+            style={{ flex: "1 1 200px", maxWidth: 320, paddingLeft: 10 }}
+            placeholder="Optional decline reason…"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            disabled={busy}
+          />
+          <Button size="sm" variant="accent" disabled={busy || paused} onClick={() => setReviewOpen(true)}>
+            Review snapshot &amp; decide
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
+            Decline
+          </Button>
+        </div>
+      </div>
+      {reviewOpen && (
+        <CalculatorPromotionReviewModal
+          requestId={promotion.request_id}
+          onClose={() => setReviewOpen(false)}
+          onDecided={onDecided}
+        />
+      )}
+    </>
   );
 }

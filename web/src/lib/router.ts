@@ -41,6 +41,7 @@ export type AppRoute =
   | { view: "connect-chat"; provider: "slack" | "teams" }
   | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
+  | { view: "calculator-builder"; calcId?: string; scenarioId?: string; fromCalcId?: string }
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
   | { view: "digest" }
@@ -145,6 +146,20 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     };
   }
   if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
+  if (head === "calculators") {
+    const sp = search ? new URLSearchParams(search) : new URLSearchParams();
+    if (segs[1] === "new") {
+      return {
+        view: "calculator-builder",
+        fromCalcId: sp.get("from") || undefined,
+        scenarioId: sp.get("scenario") || undefined,
+      };
+    }
+    if (segs[1] && segs[2] === "edit") {
+      return { view: "calculator-builder", calcId: segs[1] };
+    }
+    return { view: "scenarios" };
+  }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
   if (head === "digest") return { view: "digest" };
   if (head === "workflows") return { view: "workflows" };
@@ -215,6 +230,14 @@ export function routePath(route: AppRoute): string {
       return "/scenarios";
     case "scenario":
       return `/scenarios/${encodeURIComponent(route.scenarioId)}`;
+    case "calculator-builder": {
+      if (route.calcId) return `/calculators/${encodeURIComponent(route.calcId)}/edit`;
+      const sp = new URLSearchParams();
+      if (route.fromCalcId) sp.set("from", route.fromCalcId);
+      if (route.scenarioId) sp.set("scenario", route.scenarioId);
+      const qs = sp.toString();
+      return qs ? `/calculators/new?${qs}` : "/calculators/new";
+    }
     case "diagrams":
       return "/diagrams";
     case "diagram":

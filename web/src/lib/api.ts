@@ -854,6 +854,7 @@ export type InboxAlert = {
 export type InboxData = {
   approvals: Approval[];
   feature_requests?: import("./feature-flags").FeatureChangeRequest[];
+  calculator_promotions?: import("./scenarios").CalculatorPromotion[];
   alerts?: InboxAlert[];
   finished: {
     message_id: string;

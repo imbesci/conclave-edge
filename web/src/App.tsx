@@ -39,6 +39,7 @@ import {
   FeaturesProvider,
   type FeatureFlagMap,
 } from "@/lib/feature-flags";
+import { calculatorLibraryApi } from "@/lib/scenarios";
 import {
   disableBrowserPush,
   dropPushOfOthers,
@@ -116,6 +117,11 @@ const ConnectChatView = lazy(() =>
 const ScenarioView = lazy(() =>
   import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
 );
+const CalculatorBuilderView = lazy(() =>
+  import("./components/scenarios/CalculatorBuilderView").then((m) => ({
+    default: m.CalculatorBuilderView,
+  })),
+);
 const DiagramsView = lazy(() =>
   import("./components/diagrams/DiagramsView").then((m) => ({ default: m.DiagramsView })),
 );
@@ -187,7 +193,10 @@ export function App() {
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const lastToolApprovalsRef = useRef(0);
   const lastFeatRequestsRef = useRef(0);
+  const lastCalcPromoRef = useRef(0);
   const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  const calculatorsEnabledRef = useRef(true);
+  calculatorsEnabledRef.current = userFeatures.calculators !== false;
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
   const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
@@ -371,10 +380,13 @@ export function App() {
     async (archived = showArchived) => {
       const session = sessionRef.current;
       try {
-        const [spList, apprList, featCount] = await Promise.all([
+        const [spList, apprList, featCount, calcPromoCount] = await Promise.all([
           api.spaces(archived),
           api.approvals().catch(() => null),
           featureFlagsApi.pendingCount().catch(() => null),
+          calculatorsEnabledRef.current
+            ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
+            : Promise.resolve({ count: 0 }),
         ]);
         if (sessionRef.current !== session) return null;
         // The same list again must not redraw the whole app every few seconds.
@@ -382,8 +394,11 @@ export function App() {
         // Preserve the last known count for whichever list failed to load.
         if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
         if (featCount) lastFeatRequestsRef.current = featCount.count;
-        if (apprList || featCount) {
-          setPendingApprovals(lastToolApprovalsRef.current + lastFeatRequestsRef.current);
+        if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
+        if (apprList || featCount || calcPromoCount) {
+          setPendingApprovals(
+            lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current,
+          );
         }
         return spList;
       } catch (err: any) {
@@ -561,6 +576,7 @@ export function App() {
     setPendingApprovals(0);
     lastToolApprovalsRef.current = 0;
     lastFeatRequestsRef.current = 0;
+    lastCalcPromoRef.current = 0;
     setUserFeatures({});
     setSpaceFeatures(null);
     setModelsCatalog(undefined);
@@ -1184,6 +1200,16 @@ export function App() {
             )}
             {route.view === "scenario" && (
               <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "calculator-builder" && (
+              <CalculatorBuilderView
+                calcId={route.calcId}
+                scenarioId={route.scenarioId}
+                fromCalcId={route.fromCalcId}
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+              />
             )}
             {route.view === "diagrams" && (
               <DiagramsView me={me} spaces={spaces} navigate={navigate} />

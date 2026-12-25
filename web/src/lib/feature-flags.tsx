@@ -217,6 +217,8 @@ export function featureForRoute(route: AppRoute): string | null {
     case "scenarios":
     case "scenario":
       return "calculators";
+    case "calculator-builder":
+      return "calculators.user_authoring";
     case "diagrams":
     case "diagram":
       return "diagrams";

@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Download,
+  Edit3,
   FileSpreadsheet,
   GitCompare,
   Loader2,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
 import { ApiError } from "@/lib/api";
+import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
 import {
   CANT,
@@ -34,6 +36,7 @@ import {
   type Values,
 } from "@/lib/scenario-engine";
 import {
+  calculatorLibraryApi,
   parseScenarioVersionConflict,
   scenariosApi,
   type SaveScenarioVersionPayload,
@@ -519,6 +522,7 @@ export function ScenarioView({
   spaces,
   navigate,
 }: FeatureViewProps & { scenarioId: string }) {
+  const canUserAuthor = useFeature("calculators.user_authoring");
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1078,8 +1082,34 @@ export function ScenarioView({
               {exporting ? "Building Excel…" : canSaveExport ? "Save to Excel" : "Download Excel"}
             </Button>
             <Menu label="More for this calculator" align="end" triggerClassName="head-icon-btn">
+              {canEdit && canUserAuthor && (
+                <MenuItem
+                  icon={<Edit3 size={14} />}
+                  onClick={() => navigate({ view: "calculator-builder", scenarioId: detail.scenario_id })}
+                >
+                  Edit model &amp; formulas
+                </MenuItem>
+              )}
+              {canUserAuthor && (
+                <MenuItem
+                  icon={<BookmarkPlus size={14} />}
+                  onClick={() => {
+                    void calculatorLibraryApi
+                      .create({ from_scenario_id: detail.scenario_id })
+                      .then((created) => {
+                        toast.success(`Saved personal copy "${created.title}" to My Calculators`);
+                        navigate({ view: "calculator-builder", calcId: created.calc_id });
+                      })
+                      .catch((err) =>
+                        toast.error((err as Error).message || "Could not save copy to My Calculators."),
+                      );
+                  }}
+                >
+                  Save copy to My Calculators
+                </MenuItem>
+              )}
               <MenuItem icon={<Plus size={14} />} onClick={() => setTemplateModalOpen(true)}>
-                New from template
+                New from library
               </MenuItem>
               <MenuItem icon={<Calculator size={14} />} onClick={() => navigate({ view: "scenarios" })}>
                 All calculators

@@ -1,10 +1,15 @@
-import { Calculator, Loader2, X } from "lucide-react";
+import { Bot, Calculator, Loader2, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Space } from "@/lib/api";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import { navigateToScenario, scenariosApi, type ScenarioTemplate } from "@/lib/scenarios";
+import { useFeature } from "@/lib/feature-flags";
+import {
+  calculatorLibraryApi,
+  navigateToScenario,
+  type LibraryCalculatorSummary,
+} from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
 
@@ -22,14 +27,15 @@ export function TemplatePickerModal({
   onClose: () => void;
   onCreated?: (scenarioId: string) => void;
 }) {
+  const canUserAuthor = useFeature("calculators.user_authoring");
   const memberSpaces = (spaces ?? []).filter((s) => s.member && !s.archived_at);
   const [targetSpaceId, setTargetSpaceId] = useState(
     spaceId || pickDefaultSpace(memberSpaces),
   );
-  const [templates, setTemplates] = useState<ScenarioTemplate[]>([]);
+  const [calculators, setCalculators] = useState<LibraryCalculatorSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string>("rate-shock");
+  const [selectedId, setSelectedId] = useState<string>("");
   const [customTitle, setCustomTitle] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -37,15 +43,15 @@ export function TemplatePickerModal({
     let alive = true;
     setLoading(true);
     setError(null);
-    void scenariosApi
-      .templates()
-      .then((list) => {
+    void calculatorLibraryApi
+      .list()
+      .then((res) => {
         if (!alive) return;
-        setTemplates(list);
-        if (list[0]) setSelectedId(list[0].template_id);
+        setCalculators(res.calculators);
+        if (res.calculators[0]) setSelectedId(res.calculators[0].calc_id);
       })
       .catch((err) => {
-        if (alive) setError((err as Error).message || "Could not load templates.");
+        if (alive) setError((err as Error).message || "Could not load calculator library.");
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -69,8 +75,8 @@ export function TemplatePickerModal({
     if (!activeSpace || !selectedId || creating) return;
     setCreating(true);
     try {
-      const created = await scenariosApi.create(activeSpace, {
-        template_id: selectedId,
+      const created = await calculatorLibraryApi.instantiate(selectedId, {
+        space_id: activeSpace,
         title: customTitle.trim() || undefined,
         post_message: true,
       });
@@ -90,18 +96,18 @@ export function TemplatePickerModal({
       className="overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Start a calculator from a template"
+      aria-label="Start a calculator from library"
       onClick={onClose}
     >
       <div
         className="dialog"
-        style={{ width: "min(680px, calc(100vw - 24px))", maxHeight: "88vh", overflowY: "auto" }}
+        style={{ width: "min(700px, calc(100vw - 24px))", maxHeight: "88vh", overflowY: "auto" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Calculator size={16} style={{ color: "var(--brand-accent)" }} />
-            <strong style={{ fontSize: 15 }}>Start a calculator</strong>
+            <strong style={{ fontSize: 15 }}>Open calculator in room</strong>
           </div>
           <Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}>
             <X size={15} />
@@ -109,12 +115,12 @@ export function TemplatePickerModal({
         </div>
 
         <p className="lbl" style={{ marginTop: 6, marginBottom: 12 }}>
-          Choose a starter model. You can adjust every input, save named cases, and export to Excel with live formulas.
+          Choose a personal, divisional, or firm-wide calculator. You can adjust every input, save named cases, and export to Excel with live formulas.
         </p>
 
         {loading && (
           <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8, padding: "18px 0" }}>
-            <Loader2 size={14} className="animate-spin" /> Loading templates…
+            <Loader2 size={14} className="animate-spin" /> Loading library…
           </div>
         )}
         {error && <div className="alert-box">{error}</div>}
@@ -122,11 +128,11 @@ export function TemplatePickerModal({
         {!loading && !error && (
           <>
             <div className="sc-card-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
-              {templates.map((tpl) => {
-                const on = tpl.template_id === selectedId;
+              {calculators.map((calc) => {
+                const on = calc.calc_id === selectedId;
                 return (
                   <button
-                    key={tpl.template_id}
+                    key={calc.calc_id}
                     type="button"
                     className="sc-dir-card"
                     style={{
@@ -136,17 +142,22 @@ export function TemplatePickerModal({
                       background: on ? "var(--accent-bg)" : undefined,
                     }}
                     aria-pressed={on}
-                    onClick={() => setSelectedId(tpl.template_id)}
+                    onClick={() => setSelectedId(calc.calc_id)}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong style={{ fontSize: 13.5 }}>{tpl.title}</strong>
-                      <Badge variant={on ? "accent" : "outline"}>{tpl.category}</Badge>
+                      <strong style={{ fontSize: 13.5 }}>{calc.title}</strong>
+                      <Badge variant={on ? "accent" : "outline"}>{calc.scope_label}</Badge>
                     </div>
                     <div className="lbl" style={{ lineHeight: 1.45 }}>
-                      {tpl.summary}
+                      {calc.description || calc.when_to_use || calc.category}
                     </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto" }}>
-                      {tpl.headline.slice(0, 3).map((h, i) => (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto", alignItems: "center" }}>
+                      {calc.effectively_agent_discoverable && (
+                        <Badge variant="accent">
+                          <Bot size={10} /> Agent
+                        </Badge>
+                      )}
+                      {calc.headline.slice(0, 2).map((h, i) => (
                         <span
                           key={i}
                           className={cn("sc-assumption-tag", h.tone === "good" && "is-human")}
@@ -184,23 +195,40 @@ export function TemplatePickerModal({
                   id="tpl-title-input"
                   value={customTitle}
                   onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder="Leave blank to use the template name"
+                  placeholder="Leave blank to use the library calculator name"
                   maxLength={160}
                 />
               </div>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-              <Button variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                disabled={!activeSpace || !selectedId || creating}
-                onClick={() => void handleStart()}
-              >
-                {creating ? "Creating…" : "Open calculator"}
-              </Button>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 16 }}>
+              {canUserAuthor ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onClose();
+                    window.history.pushState(null, "", "/calculators/new");
+                    window.dispatchEvent(new PopStateEvent("popstate"));
+                  }}
+                >
+                  <Plus size={13} /> Build from scratch
+                </Button>
+              ) : (
+                <span />
+              )}
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button variant="ghost" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="accent"
+                  disabled={!activeSpace || !selectedId || creating}
+                  onClick={() => void handleStart()}
+                >
+                  {creating ? "Opening…" : "Open calculator"}
+                </Button>
+              </div>
             </div>
           </>
         )}
