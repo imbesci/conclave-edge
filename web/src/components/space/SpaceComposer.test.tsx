@@ -88,6 +88,25 @@ it("sends the text as a new question when the run it was meant for is over", asy
   await waitFor(() => expect(box().value).toBe(""));
 });
 
+it("lets the user switch between Steer and Queue cleanly in the footer without a top banner", async () => {
+  const onSteer = vi.fn(async (_text: string, _mode: "steer" | "follow_up") => true);
+  const { container } = render(
+    <SpaceComposer {...props} onSteer={onSteer} activeTaskId="t1" roomId="a" space={room("a")} />,
+  );
+  expect(container.querySelector(".steer-composer-bar")).toBeNull();
+  expect(container.querySelector(".is-agent-live")).toBeNull();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Queue" }));
+  type("Check maturities next");
+  enter();
+  await waitFor(() => expect(onSteer).toHaveBeenCalledWith("Check maturities next", "follow_up"));
+
+  fireEvent.click(screen.getByRole("radio", { name: "Steer" }));
+  type("Actually focus on 2027 capex");
+  enter();
+  await waitFor(() => expect(onSteer).toHaveBeenCalledWith("Actually focus on 2027 capex", "steer"));
+});
+
 describe("the run the room's own box talks to", () => {
   const task = (task_id: string, more: Partial<SpaceTaskSummary> = {}): SpaceTaskSummary => ({
     task_id,

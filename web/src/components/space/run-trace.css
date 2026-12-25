@@ -1,0 +1,210 @@
+/* Minimal, unboxed run trace inside the chat feed.
+ * Loaded outside @layer so it cleanly overrides affectUI's unlayered ToolCallCard box defaults
+ * while keeping full-detail ToolCallCards intact in TaskDetailView. */
+
+.run-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Reasoning / Thinking disclosure row — borderless inline line until expanded */
+.reasoning-panel {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.reasoning-trigger {
+  width: auto;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 13px;
+  font-weight: 450;
+  cursor: pointer;
+  text-align: left;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.reasoning-trigger:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.reasoning-trigger > svg:last-child {
+  opacity: 0.45;
+}
+
+.reasoning-trigger:hover > svg:last-child,
+.reasoning-trigger[aria-expanded="true"] > svg:last-child {
+  opacity: 0.9;
+}
+
+.reasoning-body {
+  margin: 4px 0 8px 6px;
+  padding: 2px 0 2px 14px;
+  border-top: 0;
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted-text);
+}
+
+/* Single tool step — quiet inline row, no card chrome or icon box */
+.run-trace .ui-tcl {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.run-trace .ui-tcl__head {
+  width: auto;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  gap: 7px;
+  border-radius: 6px;
+}
+
+.run-trace .ui-tcl[data-open] .ui-tcl__head {
+  border-radius: 6px;
+}
+
+.run-trace .ui-tcl__head:hover {
+  background: var(--hover);
+}
+
+.run-trace .ui-tcl__icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-text);
+}
+
+.run-trace .ui-tcl__icon > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.run-trace .ui-tcl__main {
+  flex: 0 1 auto;
+  gap: 6px;
+}
+
+.run-trace .ui-tcl__name {
+  max-width: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--soft);
+}
+
+.run-trace .ui-tcl__head:hover .ui-tcl__name,
+.run-trace .ui-tcl[data-open] > .ui-tcl__head .ui-tcl__name {
+  color: var(--text);
+}
+
+.run-trace .ui-tcl__status {
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted-text);
+  animation: none;
+}
+
+.run-trace .ui-tcl__ok {
+  width: 12px;
+  height: 12px;
+  stroke: var(--muted-text);
+  opacity: 0.7;
+}
+
+.run-trace .ui-tcl__ok path {
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
+.run-trace .ui-tcl__chevron {
+  width: 12px;
+  height: 12px;
+  opacity: 0.4;
+  transition: transform 160ms ease, opacity 120ms ease;
+}
+
+.run-trace .ui-tcl__head:hover .ui-tcl__chevron,
+.run-trace .ui-tcl[data-open] > .ui-tcl__head .ui-tcl__chevron,
+.run-trace .ui-tcl-group__head:hover .ui-tcl__chevron,
+.run-trace .ui-tcl-group[data-open] > .ui-tcl-group__head .ui-tcl__chevron {
+  opacity: 0.9;
+}
+
+/* Expanded step detail — clean indented panel only when opened */
+.run-trace .ui-tcl__sections {
+  margin: 4px 0 8px 6px;
+  padding: 10px 12px;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+/* Grouped tool steps — same quiet inline row, no shimmer or stacked tiles */
+.run-trace .ui-tcl-group__head {
+  min-height: 28px;
+  padding: 3px 7px;
+  margin-left: -7px;
+  gap: 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.run-trace .ui-tcl-group__head:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.run-trace .ui-tcl-group__stack .ui-tcl__icon {
+  width: 15px;
+  height: 15px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-text);
+  animation: none;
+}
+
+.run-trace .ui-tcl-group__stack .ui-tcl__icon + .ui-tcl__icon {
+  display: none;
+}
+
+.run-trace .ui-tcl-group__title {
+  gap: 6px;
+  animation: none;
+}
+
+.run-trace .ui-tcl-group__label {
+  font-weight: 450;
+}
+
+.run-trace .ui-tcl__shine::after {
+  display: none;
+}
+
+.run-trace .ui-tcl-group__list {
+  gap: 1px;
+  margin: 2px 0 6px 6px;
+  padding: 2px 0 2px 14px;
+  border-left: 1px solid var(--line);
+}

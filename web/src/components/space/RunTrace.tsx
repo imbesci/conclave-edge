@@ -6,6 +6,7 @@ import {
   FileCode2,
   FileSearch,
   GitBranch,
+  Shapes,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -14,13 +15,12 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { Spinner } from "@/components/affectui/spinner";
+import "./run-trace.css";
 import {
   ToolCallCard,
   ToolCallGroup,
   type ToolCallStatus,
 } from "@/components/affectui/tool-call-card";
-import { Shimmer } from "@/components/ai-elements/shimmer";
 import { groupSteps, isStepRunning, type RunStep } from "@/lib/run-steps";
 import { cn, humanToolName } from "@/lib/utils";
 import { Markdown } from "../viewers/Markdown";
@@ -38,6 +38,7 @@ export function toolIconFor(tool: string): ReactNode {
   ) {
     return <FileCode2 size={13} />;
   }
+  if (prefix === "diagrams") return <Shapes size={13} />;
   if (prefix === "store1") return <Database size={13} />;
   if (prefix === "crm") return <Users size={13} />;
   if (prefix === "docs" || prefix === "room_files") return <FileSearch size={13} />;
@@ -72,29 +73,21 @@ function StepCard({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: 
 export function ThinkingLine({ text, live = false }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className={cn("reasoning-panel", live && "is-live")} data-testid="conclave-thinking-line">
+    <div className="reasoning-panel" data-testid="conclave-thinking-line">
       <button
         type="button"
         className="reasoning-trigger"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400">
-          {live ? <Spinner size={12} /> : <Brain size={12} />}
-        </span>
+        <Brain size={13} className="shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate">
-          {live ? (
-            <Shimmer as="span" duration={1.8} className="text-[13px] font-medium">
-              Thinking…
-            </Shimmer>
-          ) : (
-            <span className="text-[13px] font-medium text-muted-foreground">Thought process</span>
-          )}
+          {live ? "Thinking" : "Thought process"}
         </span>
         <ChevronRight
-          size={14}
+          size={13}
           className={cn(
-            "shrink-0 text-muted-foreground transition-transform duration-200",
+            "shrink-0 text-muted-foreground transition-transform duration-150",
             open && "rotate-90",
           )}
         />

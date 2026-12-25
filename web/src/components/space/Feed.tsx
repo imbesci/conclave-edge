@@ -35,7 +35,6 @@ import { toast } from "sonner";
 
 import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
 import { Spinner } from "@/components/affectui/spinner";
-import { ThinkingLoader } from "@/components/affectui/thinking-loader";
 import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
@@ -151,13 +150,16 @@ export function LiveStreamCard({
   onCancel?: (taskId: string) => void;
 }) {
   const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
+  const hasRunningStep = useMemo(
+    () => steps.some((s) => s.status === "running" || s.status === "waiting"),
+    [steps],
+  );
   const livePhase = useMemo(() => {
-    const running = [...steps].reverse().find((s) => s.status === "running" || s.status === "waiting");
-    if (running) return running.label || running.tool;
-    if (draft.text) return "Writing response";
+    if (hasRunningStep) return undefined;
+    if (draft.text) return "Writing";
     if (draft.thinking) return "Reasoning";
-    return undefined;
-  }, [steps, draft.text, draft.thinking]);
+    return "Working";
+  }, [hasRunningStep, draft.text, draft.thinking]);
 
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
@@ -203,6 +205,7 @@ export function LiveStreamCard({
         <WorkingLine
           startKey={draft.task_id}
           phaseLabel={livePhase}
+          showSpinner={!hasRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
           onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
         />
@@ -211,16 +214,16 @@ export function LiveStreamCard({
   );
 }
 
-const DEFAULT_WORKING_PHASES = ["Analyzing context", "Inspecting sources", "Synthesizing answer"];
-
 function WorkingLine({
   startKey,
   phaseLabel,
+  showSpinner = true,
   onDetails,
   onCancel,
 }: {
   startKey: string;
   phaseLabel?: string;
+  showSpinner?: boolean;
   onDetails?: () => void;
   onCancel?: () => void;
 }) {
@@ -235,21 +238,14 @@ function WorkingLine({
     return () => window.clearInterval(timer);
   }, [startKey]);
 
-  const phases = useMemo(
-    () => (phaseLabel ? [phaseLabel] : DEFAULT_WORKING_PHASES),
-    [phaseLabel],
-  );
-
   return (
     <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <ThinkingLoader
-        key={startKey}
-        size="sm"
-        variant="pill"
-        phases={phases}
-        phase={phaseLabel ? 0 : undefined}
-        loop={!phaseLabel}
-      />
+      {(showSpinner || phaseLabel) && (
+        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+          {showSpinner && <Spinner size={12} className="shrink-0 opacity-70" />}
+          {phaseLabel && <span>{phaseLabel}</span>}
+        </span>
+      )}
       {elapsedSec > 2 && (
         <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedSec}s</span>
       )}
@@ -361,13 +357,16 @@ export function TaskRun({
   );
   const stopped = status === "failed" ? "Run failed" : status.startsWith("cancel") ? "Run stopped" : null;
 
+  const hasRunningStep = useMemo(
+    () => steps.some((s) => s.status === "running" || s.status === "waiting"),
+    [steps],
+  );
   const activeStepLabel = useMemo(() => {
-    const running = [...steps].reverse().find((s) => s.status === "running" || s.status === "waiting");
-    if (running) return running.label || running.tool;
-    if (lastDraft?.text) return "Writing response";
+    if (hasRunningStep) return undefined;
+    if (lastDraft?.text) return "Writing";
     if (lastDraft?.thinking) return "Reasoning";
-    return undefined;
-  }, [steps, lastDraft?.text, lastDraft?.thinking]);
+    return "Working";
+  }, [hasRunningStep, lastDraft?.text, lastDraft?.thinking]);
 
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
@@ -377,6 +376,7 @@ export function TaskRun({
         <WorkingLine
           startKey={taskId}
           phaseLabel={activeStepLabel}
+          showSpinner={!hasRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
           onCancel={onCancel ? () => onCancel(taskId) : undefined}
         />

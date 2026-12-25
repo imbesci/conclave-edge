@@ -25,7 +25,6 @@ import {
 import "./composer.css";
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { Spinner } from "@/components/affectui/spinner";
-import { Shimmer } from "@/components/ai-elements/shimmer";
 import { AGENT_MODES, modeLabel } from "@/lib/agent-modes";
 import type {
   Artifact,
@@ -679,8 +678,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const placeholder =
       activeTaskId && willAskAgent
         ? steerMode === "follow_up"
-          ? "Queue a follow-up for after the current step finishes…"
-          : "Steer the live agent without stopping it…"
+          ? "Queue a follow-up for after this run…"
+          : "Steer the live agent…"
         : isPersonal
           ? "Ask the agent anything, type / for a skill, or # to attach a file…"
           : willAskAgent
@@ -796,7 +795,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             "composer",
             !isPersonal && "is-shared",
             !willAskAgent && "is-people-mode",
-            activeTaskId && willAskAgent && "is-agent-live",
           )}
           onSubmit={(e) => {
             e.preventDefault();
@@ -820,31 +818,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               <span className="audience-hint" data-testid="composer-audience-hint" title="Switch with ⇧⌘M or Ctrl+Shift+M">
                 {audienceStatus}
               </span>
-            </div>
-          )}
-
-          {/* Compact steering indicator bar when run is active and talking to agent */}
-          {activeTaskId && willAskAgent && (
-            <div className="steer-composer-bar" style={{ justifyContent: "space-between", gap: 8 }}>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                <Spinner size={12} className="text-blue-500 shrink-0" />
-                <Shimmer as="span" duration={2} className="text-xs font-medium truncate">
-                  {steerMode === "follow_up"
-                    ? "Agent is working — message will queue as a follow-up"
-                    : "Agent is working — messages sent here will steer the live run"}
-                </Shimmer>
-              </div>
-              <SegmentedControl<"steer" | "follow_up">
-                size="sm"
-                variant="tray"
-                aria-label="Steer delivery mode"
-                value={steerMode}
-                onChange={(next) => setSteerMode(next)}
-                options={[
-                  { value: "steer", label: "Steer now" },
-                  { value: "follow_up", label: "Queue follow-up" },
-                ]}
-              />
             </div>
           )}
 
@@ -1028,6 +1001,30 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               )}
 
               <div className="composer-submit-group">
+                {activeTaskId && willAskAgent && (
+                  <div className="steer-mode-switch" role="radiogroup" aria-label="Delivery mode">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={steerMode === "steer"}
+                      className={cn("steer-mode-opt", steerMode === "steer" && "is-on")}
+                      title="Deliver immediately to the running agent"
+                      onClick={() => setSteerMode("steer")}
+                    >
+                      Steer
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={steerMode === "follow_up"}
+                      className={cn("steer-mode-opt", steerMode === "follow_up" && "is-on")}
+                      title="Wait until the current run finishes"
+                      onClick={() => setSteerMode("follow_up")}
+                    >
+                      Queue
+                    </button>
+                  </div>
+                )}
                 {activeTaskId && !hasInput && onCancelActive ? (
                   <button
                     type="button"
