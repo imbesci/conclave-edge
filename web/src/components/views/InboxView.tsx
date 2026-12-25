@@ -9,10 +9,12 @@ import {
   type InboxAlert,
   type InboxData,
 } from "@/lib/api";
+import { featureFlagsApi, type FeatureChangeRequest } from "@/lib/feature-flags";
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
-import { Button } from "../ui/primitives";
+import { Badge, Button } from "../ui/primitives";
+import { toast } from "sonner";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
@@ -149,11 +151,13 @@ export function InboxView({
   }, [focusApprovalId]);
 
   const approvals = data?.approvals ?? [];
+  const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
   const finished = data?.finished ?? [];
   const mentions = data?.mentions ?? [];
+  const approvalTotal = approvals.length + featureRequests.length;
   const totalCount =
-    approvals.length + alerts.length + finished.length + mentions.length;
+    approvalTotal + alerts.length + finished.length + mentions.length;
 
   const showApprovals = filter === "all" || filter === "approvals";
   const showAlerts = filter === "all" || filter === "alerts";
@@ -168,7 +172,7 @@ export function InboxView({
               {(
                 [
                   ["all", "All", totalCount],
-                  ["approvals", "Approvals", approvals.length],
+                  ["approvals", "Approvals", approvalTotal],
                   ["alerts", "Alerts", alerts.length],
                   ["finished", "Finished", finished.length],
                   ["mentions", "Mentions", mentions.length],
@@ -239,7 +243,7 @@ export function InboxView({
         )}
 
         {/* Approvals */}
-        {showApprovals && approvals.length > 0 && (
+        {showApprovals && approvalTotal > 0 && (
           <section className="inbox-section">
             {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
             {newCount > 0 && (
@@ -263,6 +267,17 @@ export function InboxView({
               </div>
             )}
             <div className="inbox-stack">
+              {featureRequests.map((fr) => (
+                <FeatureApprovalInboxCard
+                  key={fr.request_id}
+                  request={fr}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+              ))}
               {approvals.map((a) => (
                 <div key={a.approval_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <ApprovalCard
@@ -427,5 +442,93 @@ function MadeButton({ onClick }: { onClick: () => void }) {
     <Button size="sm" variant="ghost" title="See the sources and steps behind it" onClick={onClick}>
       How it was made
     </Button>
+  );
+}
+
+function describeFeatureChange(req: FeatureChangeRequest): string {
+  const ds = req.desired_state || {};
+  if (req.action === "enable") {
+    return ds.lift_kill_switch ? "Lift emergency kill switch & enable globally" : "Enable globally";
+  }
+  if (req.action === "disable") return "Disable globally";
+  if (req.action === "set_rule") {
+    return `${ds.effect === "deny" ? "Deny" : "Allow"} for ${ds.scope_kind}: ${ds.scope_id}`;
+  }
+  if (req.action === "remove_rule") {
+    return `Remove ${ds.scope_kind} rule (${ds.scope_id})`;
+  }
+  return req.action;
+}
+
+function FeatureApprovalInboxCard({
+  request,
+  paused,
+  onDecided,
+}: {
+  request: FeatureChangeRequest;
+  paused?: boolean;
+  onDecided: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const currentStage = request.stages[request.current_stage];
+
+  const decide = async (allow: boolean) => {
+    if (busy || paused) return;
+    setBusy(true);
+    try {
+      const res = await featureFlagsApi.decideRequest(request.request_id, allow, note);
+      if (!allow) {
+        toast.success(`Declined feature change for ${request.feature_name || request.feature_key}`);
+      } else if (res.applied) {
+        toast.success(`Approved and applied ${request.feature_name || request.feature_key}`);
+      } else {
+        toast.success(`Stage approved — advanced workflow for ${request.feature_name || request.feature_key}`);
+      }
+      onDecided();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not record decision");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="policy-card" data-testid={`feature-approval-card-${request.request_id}`}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Badge variant="outline">Feature flag</Badge>
+          <strong style={{ fontSize: 13.5 }}>{request.feature_name || request.feature_key}</strong>
+          <span className="lbl">{describeFeatureChange(request)}</span>
+        </div>
+        <span className="lbl">
+          Stage {request.current_stage + 1} of {Math.max(1, request.stages.length)}
+          {currentStage?.label ? ` · ${currentStage.label}` : ""}
+        </span>
+      </div>
+      <div className="lbl" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <span>Requested by {request.requested_by_name || request.requested_by}</span>
+        <span>· {dateTime(request.created_at)}</span>
+        {request.scheduled_for && <span>· Scheduled {dateTime(request.scheduled_for)}</span>}
+        {request.expires_at && <span>· Time-boxed until {dateTime(request.expires_at)}</span>}
+      </div>
+      {request.reason && <p style={{ margin: 0, fontSize: 13 }}>{request.reason}</p>}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <input
+          className="admin-search-input"
+          style={{ flex: "1 1 200px", maxWidth: 360, paddingLeft: 10 }}
+          placeholder="Optional note or reason…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          disabled={busy}
+        />
+        <Button size="sm" variant="accent" disabled={busy || paused} onClick={() => void decide(true)}>
+          Approve
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
+          Decline
+        </Button>
+      </div>
+    </div>
   );
 }

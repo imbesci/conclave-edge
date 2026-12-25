@@ -28,6 +28,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
+import { useFeatures } from "@/lib/feature-flags";
 import { pickRows } from "@/lib/nav";
 import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
 import type { AppRoute } from "@/lib/router";
@@ -36,12 +37,29 @@ import { Avatar } from "../ui/primitives";
 import "./sidebar.css";
 
 /** The app's top-level places. Pages that belong together share one entry and switch with tabs at the top of the page. */
-const PLACES: { label: string; icon: LucideIcon; route: AppRoute; views: AppRoute["view"][] }[] = [
+const PLACES: {
+  label: string;
+  icon: LucideIcon;
+  route: AppRoute;
+  views: AppRoute["view"][];
+  flag?: string;
+  anyFlags?: { flag: string; route: AppRoute }[];
+}[] = [
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
-  { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"] },
-  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario"] },
-  { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"] },
-  { label: "Automations", icon: Workflow, route: { view: "workflows" }, views: ["workflows", "monitors", "skills"] },
+  { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
+  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario"], flag: "calculators" },
+  { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },
+  {
+    label: "Automations",
+    icon: Workflow,
+    route: { view: "workflows" },
+    views: ["workflows", "monitors", "skills"],
+    anyFlags: [
+      { flag: "automations.workflows", route: { view: "workflows" } },
+      { flag: "automations.monitors", route: { view: "monitors" } },
+      { flag: "automations.skills", route: { view: "skills" } },
+    ],
+  },
 ];
 
 const CHATS_SHOWN = 5;
@@ -86,6 +104,20 @@ type SidebarProps = {
 
 export function Sidebar(p: SidebarProps) {
   const { me, route, spaces, activeSpaceId } = p;
+  const features = useFeatures();
+  const visiblePlaces = useMemo(
+    () =>
+      PLACES.flatMap((place) => {
+        if (place.flag && features[place.flag] === false) return [];
+        if (place.anyFlags) {
+          const first = place.anyFlags.find((c) => features[c.flag] !== false);
+          if (!first) return [];
+          return [{ ...place, route: first.route }];
+        }
+        return [place];
+      }),
+    [features],
+  );
   // On a phone it is a full menu, whatever the desktop rail does.
   const rail = p.collapsed && !p.mobileOpen;
   const mine = useMemo(() => spaces.filter((s) => s.member), [spaces]);
@@ -203,7 +235,7 @@ export function Sidebar(p: SidebarProps) {
             </>
           )}
         </button>
-        {PLACES.map((place) => {
+        {visiblePlaces.map((place) => {
           const on = place.views.includes(route.view);
           const count = place.label === "Inbox" ? waiting : 0;
           return (

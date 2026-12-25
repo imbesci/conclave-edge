@@ -24,6 +24,7 @@ import {
   type SpaceTaskSummary,
 } from "@/lib/api";
 import { gridsApi, type RoomFileItem } from "@/lib/grids";
+import { useFeature } from "@/lib/feature-flags";
 import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
 import { cn, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
@@ -104,6 +105,12 @@ export function SpaceAside({
   onApprovalsChanged,
 }: SpaceAsideProps) {
   const closed = Boolean(space.closed_at);
+  const canDiff = useFeature("diff_viewer");
+  const canSandboxPython = useFeature("sandbox.python");
+  const canCalculators = useFeature("calculators");
+  const canPinnedMemory = useFeature("pinned_memory");
+  const canChatBridges = useFeature("chat_bridges");
+  const canVerification = useFeature("verification");
   const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
   const [resizing, setResizing] = useState(false);
   const asideScrollRef = useRef<HTMLDivElement>(null);
@@ -326,7 +333,7 @@ export function SpaceAside({
           forceOpen={compareMode}
           actions={
             <>
-              {nonScenarioFiles.length >= 2 && (
+              {canDiff && nonScenarioFiles.length >= 2 && (
                 <button
                   type="button"
                   className="icon-tiny"
@@ -359,7 +366,7 @@ export function SpaceAside({
           }
         >
 
-          {compareMode && nonScenarioFiles.length >= 2 && (
+          {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
             <div
               className="aside-card"
               style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
@@ -461,7 +468,7 @@ export function SpaceAside({
                         </div>
                       </div>
                     </button>
-                    {!closed && (
+                    {!closed && canSandboxPython && (
                     <button
                       type="button"
                       className="icon-tiny"
@@ -480,6 +487,7 @@ export function SpaceAside({
         </AsideSection>
 
         {/* Calculators (Scenario models) */}
+        {canCalculators && (
         <AsideSection
           id="calculators"
           title="Calculators"
@@ -533,8 +541,10 @@ export function SpaceAside({
             </div>
           )}
         </AsideSection>
+        )}
 
         {/* Pinned context notes */}
+        {canPinnedMemory && (
         <AsideSection
           id="pinned"
           title="Pinned for the agents"
@@ -654,6 +664,7 @@ export function SpaceAside({
             </div>
           )}
         </AsideSection>
+        )}
 
         {/* Agent runs / tasks */}
         {recentTasks.length > 0 && (
@@ -736,7 +747,7 @@ export function SpaceAside({
           </AsideSection>
         )}
         {/* Connected channel bridges */}
-        {bindings.length > 0 && (
+        {canChatBridges && bindings.length > 0 && (
           <AsideSection id="bridges" title="Linked channels" count={bindings.length}>
             <div className="aside-list">
               {bindings.map((b) => (
@@ -775,9 +786,9 @@ export function SpaceAside({
         )}
 
         {/* Answer checking mode for this room */}
-        {!closed && <RoomVerificationSetting spaceId={space.space_id} />}
+        {!closed && canVerification && <RoomVerificationSetting spaceId={space.space_id} />}
       </div>
-      {scenarioPickerOpen && (
+      {canCalculators && scenarioPickerOpen && (
         <TemplatePickerModal
           spaceId={space.space_id}
           onClose={() => setScenarioPickerOpen(false)}

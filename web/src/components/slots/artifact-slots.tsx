@@ -1,4 +1,5 @@
 import type { Artifact } from "@/lib/api";
+import { FeatureGate } from "@/lib/feature-flags";
 import { ArtifactReviewAction } from "../review/ArtifactReviewAction";
 import { ArtifactScenarioAction } from "../scenarios/ArtifactScenarioAction";
 import { ArtifactDeskApproval } from "../verification/ArtifactDeskApproval";
@@ -7,9 +8,15 @@ import { ArtifactDeskApproval } from "../verification/ArtifactDeskApproval";
 export function ArtifactActionSlots({ artifact }: { artifact: Artifact }) {
   return (
     <>
-      <ArtifactDeskApproval artifact={artifact} />
-      <ArtifactReviewAction artifact={artifact} />
-      <ArtifactScenarioAction artifact={artifact} />
+      <FeatureGate flag="desk_signoff">
+        <ArtifactDeskApproval artifact={artifact} />
+      </FeatureGate>
+      <FeatureGate flag="document_review">
+        <ArtifactReviewAction artifact={artifact} />
+      </FeatureGate>
+      <FeatureGate flag="calculators">
+        <ArtifactScenarioAction artifact={artifact} />
+      </FeatureGate>
     </>
   );
 }

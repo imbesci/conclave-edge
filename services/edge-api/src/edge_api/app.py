@@ -13,7 +13,7 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -37,6 +37,7 @@ from .routes import (
     artifacts_files,
     compliance,
     diagrams,
+    features,
     file_sources,
     grids,
     memory_skills,
@@ -109,21 +110,22 @@ def auth_config() -> dict:
 app.include_router(spaces.router)
 app.include_router(messages_live.router)
 app.include_router(runs_approvals.router)
-app.include_router(artifacts_files.router)
-app.include_router(file_sources.router)
+app.include_router(artifacts_files.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(file_sources.router, dependencies=[Depends(features.require_feature("external_file_sources"))])
 app.include_router(access.router)
+app.include_router(features.router)
 app.include_router(compliance.router)
 app.include_router(memory_skills.router)
-app.include_router(admin_bridges.router)
-app.include_router(grids.router)
-app.include_router(verification.router)
+app.include_router(admin_bridges.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(grids.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(verification.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(search.router)
-app.include_router(monitors.router)
-app.include_router(notifications.router)
-app.include_router(reviews.router)
-app.include_router(scenarios.router)
-app.include_router(diagrams.router)
-app.include_router(workflows_events.router)
+app.include_router(monitors.router, dependencies=[Depends(features.require_feature("automations.monitors"))])
+app.include_router(notifications.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(reviews.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(scenarios.router, dependencies=[Depends(features.require_feature("calculators"))])
+app.include_router(diagrams.router, dependencies=[Depends(features.require_feature("diagrams"))])
+app.include_router(workflows_events.router, dependencies=[Depends(features.require_feature_by_path)])
 
 
 # ---------------------------------------------------------------- the web app

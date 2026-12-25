@@ -17,12 +17,13 @@ export const FEATURE_NAV: {
   label: string;
   icon: LucideIcon;
   ready: boolean;
+  flag?: string;
 }[] = [
-  { route: { view: "digest" }, views: ["digest"], label: "Digest", icon: Newspaper, ready: true },
-  { route: { view: "workflows" }, views: ["workflows"], label: "Workflows", icon: Workflow, ready: true },
-  { route: { view: "grids" }, views: ["grids", "grid"], label: "Data rooms", icon: Table2, ready: true },
-  { route: { view: "monitors" }, views: ["monitors"], label: "Monitors", icon: Radar, ready: true },
+  { route: { view: "digest" }, views: ["digest"], label: "Digest", icon: Newspaper, ready: true, flag: "digest" },
+  { route: { view: "workflows" }, views: ["workflows"], label: "Workflows", icon: Workflow, ready: true, flag: "automations.workflows" },
+  { route: { view: "grids" }, views: ["grids", "grid"], label: "Data rooms", icon: Table2, ready: true, flag: "data_rooms" },
+  { route: { view: "monitors" }, views: ["monitors"], label: "Monitors", icon: Radar, ready: true, flag: "automations.monitors" },
   { route: { view: "notifications" }, views: ["notifications"], label: "Notifications", icon: Bell, ready: true },
-  { route: { view: "scenarios" }, views: ["scenarios", "scenario"], label: "Calculators", icon: Calculator, ready: true },
-  { route: { view: "diagrams" }, views: ["diagrams", "diagram"], label: "Diagrams", icon: Shapes, ready: true },
+  { route: { view: "scenarios" }, views: ["scenarios", "scenario"], label: "Calculators", icon: Calculator, ready: true, flag: "calculators" },
+  { route: { view: "diagrams" }, views: ["diagrams", "diagram"], label: "Diagrams", icon: Shapes, ready: true, flag: "diagrams" },
 ];

@@ -18,6 +18,7 @@ type UseUnreadOptions = {
   reauthOverlay: boolean;
   onAuthExpired: () => void;
   onRoomsChanged: () => void;
+  onFeaturesChanged?: (features?: Record<string, boolean>) => void;
   navigate: (route: AppRoute, replace?: boolean) => void;
 };
 
@@ -26,6 +27,7 @@ export function useUnread({
   reauthOverlay,
   onAuthExpired,
   onRoomsChanged,
+  onFeaturesChanged,
   navigate,
 }: UseUnreadOptions) {
   const [summary, setSummary] = useState<UnreadSummary>({
@@ -39,8 +41,8 @@ export function useUnread({
   const probeTimesRef = useRef<number[]>([]);
   const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
-  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, navigate });
-  callbacksRef.current = { onAuthExpired, onRoomsChanged, navigate };
+  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, onFeaturesChanged, navigate });
+  callbacksRef.current = { onAuthExpired, onRoomsChanged, onFeaturesChanged, navigate };
 
   const principalId = me?.principal_id ?? "";
 
@@ -143,6 +145,7 @@ export function useUnread({
       }
       if (u.reconnected) {
         void refreshUnread();
+        callbacksRef.current.onFeaturesChanged?.(undefined);
         setLiveVersion((v) => v + 1);
         return;
       }
@@ -152,6 +155,9 @@ export function useUnread({
         void refreshUnread();
       }
       const what = u.what ?? [];
+      if (what.includes("features") || u.features) {
+        callbacksRef.current.onFeaturesChanged?.(u.features);
+      }
       if (what.includes("rooms")) {
         callbacksRef.current.onRoomsChanged();
       }

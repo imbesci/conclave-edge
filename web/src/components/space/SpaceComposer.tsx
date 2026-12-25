@@ -45,6 +45,7 @@ import {
   type AudienceMode,
 } from "@/lib/review";
 import { useUserPreferences } from "@/lib/preferences";
+import { useFeature } from "@/lib/feature-flags";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -146,6 +147,11 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const typingOnRef = useRef(false);
     const { preferences: userPrefs } = useUserPreferences();
     const enterToSend = userPrefs.enter_to_send;
+    const canExternalSources = useFeature("external_file_sources");
+    const canAgentModes = useFeature("agent_modes");
+    const canSkills = useFeature("automations.skills");
+    const canVerification = useFeature("verification");
+    const canModelPicker = useFeature("model_picker");
 
     const isPersonal = space?.kind === "personal";
     const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
@@ -423,6 +429,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           .slice(0, 8);
       }
       if (suggest.kind === "skill") {
+        if (!canSkills) return [];
         return skills
           .filter((s) => s.enabled)
           .filter((s) => !q || s.slug.toLowerCase().includes(q) || s.name.toLowerCase().includes(q))
@@ -447,7 +454,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           insert: "",
           artifact: f,
         }));
-    }, [suggest, space?.people, me, hiddenIds, skills, files, audience]);
+    }, [suggest, space?.people, me, hiddenIds, skills, files, audience, canSkills]);
 
     const applySuggest = (item: SuggestItem) => {
       if (!suggest) return;
@@ -501,7 +508,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     );
 
     const willAskAgent = effectiveAudience.to === "agent";
-    const effectiveRole: AgentRole = effectiveAudience.role ?? role;
+    const effectiveRole: AgentRole = canAgentModes ? (effectiveAudience.role ?? role) : "lead";
     const stagedArtifactIdsKey = useMemo(
       () => stagedArtifacts.map((a) => a.artifact_id).join(","),
       [stagedArtifacts],
@@ -576,8 +583,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         }
       }
 
-      // Check for leading /slug skill match
-      if (trimmed.startsWith("/") && willAskAgent) {
+      // Check for leading /slug skill match (disabled when automations.skills is turned off)
+      if (canSkills && trimmed.startsWith("/") && willAskAgent) {
         const slugMatch = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(trimmed);
         if (slugMatch) {
           const matched = skills.find(
@@ -917,7 +924,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   e.target.value = "";
                 }}
               />
-              {sources.length ? (
+              {canExternalSources && sources.length ? (
                 <Menu label="Attach files" triggerClassName="icon-tool-btn attach-btn" trigger={<Paperclip size={15} />}>
                   <MenuItem icon={<Laptop size={14} />} onClick={() => fileInputRef.current?.click()}>
                     From this computer
@@ -937,7 +944,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   <Paperclip size={15} />
                 </button>
               )}
-              {picking && space && (
+              {canExternalSources && picking && space && (
                 <FileSourcePicker
                   spaceId={space.space_id}
                   sources={sources}
@@ -959,7 +966,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               )}
 
               {/* What the agent should focus on */}
-              {willAskAgent && (
+              {willAskAgent && canAgentModes && (
                 <SegmentedControl<AgentRole>
                   size="sm"
                   variant="tray"
@@ -977,7 +984,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 />
               )}
 
-              {willAskAgent && skills.filter((s) => s.enabled).length > 0 && (
+              {willAskAgent && canSkills && skills.filter((s) => s.enabled).length > 0 && (
                 <button
                   type="button"
                   className="icon-tool-btn wand-btn"
@@ -1020,7 +1027,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             </div>
 
             <div className="composer-right-tools">
-              {willAskAgent && (
+              {willAskAgent && canVerification && (
                 <div className="composer-verify-slot" data-slot="composer-verify">
                   {!activeTaskId && (
                     <CheckAnswerToggle
@@ -1032,7 +1039,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   )}
                 </div>
               )}
-              {willAskAgent && (
+              {willAskAgent && canModelPicker && (
                 <ModelPickerPopover
                   me={me}
                   catalog={modelsCatalog}

@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useContext, type ReactNode } from "react";
 
+import { useFeatures } from "@/lib/feature-flags";
 import { NavigateContext } from "@/lib/navigate-context";
 import type { AppRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -45,19 +46,19 @@ const HUBS = {
     tabs: [
       { id: "inbox", label: "For you", route: { view: "inbox" } },
       { id: "notifications", label: "Activity", route: { view: "notifications", tab: "list" } },
-      { id: "digest", label: "Digest", route: { view: "digest" } },
-      { id: "brief", label: "Morning brief", route: { view: "notifications", tab: "brief" } },
+      { id: "digest", label: "Digest", route: { view: "digest" }, flag: "digest" },
+      { id: "brief", label: "Morning brief", route: { view: "notifications", tab: "brief" }, flag: "digest" },
     ],
   },
   automations: {
     title: "Automations",
     tabs: [
-      { id: "workflows", label: "Workflows", route: { view: "workflows" } },
-      { id: "monitors", label: "Monitors", route: { view: "monitors" } },
-      { id: "skills", label: "Skills", route: { view: "skills" } },
+      { id: "workflows", label: "Workflows", route: { view: "workflows" }, flag: "automations.workflows" },
+      { id: "monitors", label: "Monitors", route: { view: "monitors" }, flag: "automations.monitors" },
+      { id: "skills", label: "Skills", route: { view: "skills" }, flag: "automations.skills" },
     ],
   },
-} satisfies Record<string, { title: string; tabs: { id: string; label: string; route: AppRoute }[] }>;
+} satisfies Record<string, { title: string; tabs: { id: string; label: string; route: AppRoute; flag?: string }[] }>;
 
 export type HubTab = "inbox" | "notifications" | "digest" | "brief" | "workflows" | "monitors" | "skills";
 
@@ -83,7 +84,9 @@ type PageProps = {
 /** Every page of the app: the same title, the same place for actions and tabs, the same edges. */
 export function Page({ title, back, meta, hub, description, actions, tabs, width = "full", testId, busy, children }: PageProps) {
   const navigate = useContext(NavigateContext);
+  const features = useFeatures();
   const group = hub ? Object.values(HUBS).find((h) => h.tabs.some((t) => t.id === hub)) : undefined;
+  const visibleHubTabs = group ? group.tabs.filter((t) => !t.flag || features[t.flag] !== false) : [];
   return (
     <div className="page-view" data-testid={testId} data-loading={busy === undefined ? undefined : String(busy)}>
       <div className={cn("page-inner", width === "text" && "is-text")}>
@@ -103,9 +106,9 @@ export function Page({ title, back, meta, hub, description, actions, tabs, width
           {group ? (
             <Tabs
               label={group.title}
-              items={group.tabs as TabItem[]}
+              items={visibleHubTabs as TabItem[]}
               value={hub!}
-              onChange={(id) => navigate(group.tabs.find((t) => t.id === id)!.route)}
+              onChange={(id) => navigate(visibleHubTabs.find((t) => t.id === id)!.route)}
             />
           ) : (
             tabs

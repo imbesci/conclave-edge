@@ -441,6 +441,8 @@ def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
     stale = {"error": "changed", "reason": "Somebody changed this meanwhile."}
 
     async def core(_method, path, **kw):
+        if path == "/v1/features/effective":
+            return {"features": {}}
         sent.append((path, kw["json"]))
         if kw["json"].get("answer_id") == "old" or kw["json"].get("base_version") == 1:
             raise Upstream(409, stale)

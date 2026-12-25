@@ -33,6 +33,12 @@ import {
 } from "@/lib/api";
 import { can, seesAdmin, seesPlatform } from "@/lib/access";
 import {
+  featureFlagsApi,
+  featureForRoute,
+  FeaturesProvider,
+  type FeatureFlagMap,
+} from "@/lib/feature-flags";
+import {
   disableBrowserPush,
   dropPushOfOthers,
   formatBadgeCount,
@@ -175,6 +181,11 @@ export function App() {
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
   const prefWriteSeqRef = useRef(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const lastToolApprovalsRef = useRef(0);
+  const lastFeatRequestsRef = useRef(0);
+  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
+  const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
 
   // Resizable sidebar & overlays
@@ -353,15 +364,20 @@ export function App() {
     async (archived = showArchived) => {
       const session = sessionRef.current;
       try {
-        const [spList, apprList] = await Promise.all([
+        const [spList, apprList, featCount] = await Promise.all([
           api.spaces(archived),
           api.approvals().catch(() => null),
+          featureFlagsApi.pendingCount().catch(() => null),
         ]);
         if (sessionRef.current !== session) return null;
         // The same list again must not redraw the whole app every few seconds.
         setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
-        // A failed load says nothing about how many are waiting: keep the last count.
-        if (apprList) setPendingApprovals(apprList.filter((a) => a.status === "pending").length);
+        // Preserve the last known count for whichever list failed to load.
+        if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
+        if (featCount) lastFeatRequestsRef.current = featCount.count;
+        if (apprList || featCount) {
+          setPendingApprovals(lastToolApprovalsRef.current + lastFeatRequestsRef.current);
+        }
         return spList;
       } catch (err: any) {
         if (sessionRef.current === session && err?.status === 401) {
@@ -464,13 +480,69 @@ export function App() {
     [userPrefs, userPrefsLoaded, updateUserPreferences],
   );
 
+  const handleFeaturesChanged = useCallback((pushed?: FeatureFlagMap) => {
+    setFeaturesVersion((v) => v + 1);
+    if (pushed) {
+      setUserFeatures(pushed);
+      return;
+    }
+    const session = sessionRef.current;
+    void featureFlagsApi
+      .effective()
+      .then((res) => {
+        if (sessionRef.current === session) setUserFeatures(res.features);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const unread = useUnread({
     me,
     reauthOverlay,
     onAuthExpired: handleAuthExpired,
     onRoomsChanged: handleRoomsChanged,
+    onFeaturesChanged: handleFeaturesChanged,
     navigate,
   });
+
+  // Resolve space-scoped feature flags (for space rules and private-room intersection policy).
+  // Kept isolated from `userFeatures` so the Sidebar never changes or flickers across rooms.
+  useEffect(() => {
+    if (!me || !activeSpaceId) {
+      setSpaceFeatures(null);
+      return;
+    }
+    let alive = true;
+    const targetId = activeSpaceId;
+    void featureFlagsApi
+      .effective(targetId)
+      .then((res) => {
+        if (alive) setSpaceFeatures({ spaceId: targetId, map: res.features });
+      })
+      .catch(() => {
+        if (alive) setSpaceFeatures(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [me?.principal_id, activeSpaceId, featuresVersion]);
+
+  const activeSpaceFeatures = useMemo(
+    () =>
+      activeSpaceId && spaceFeatures?.spaceId === activeSpaceId
+        ? { ...userFeatures, ...spaceFeatures.map }
+        : userFeatures,
+    [activeSpaceId, userFeatures, spaceFeatures],
+  );
+
+  // Completely hide disabled top-level routes while respecting unsaved-change guards.
+  useEffect(() => {
+    if (!me) return;
+    const required = featureForRoute(route);
+    if (required && userFeatures[required] === false) {
+      const fallback = spaces.find((s) => s.member && !s.archived_at);
+      navigate(fallback ? { view: "space", spaceId: fallback.space_id } : { view: "inbox" }, true);
+    }
+  }, [me, route, userFeatures, spaces, navigate]);
 
   /** Nothing of the previous person stays behind in this tab. */
   const forgetPerson = useCallback(() => {
@@ -479,6 +551,10 @@ export function App() {
     clearDrafts();
     setSpaces([]);
     setPendingApprovals(0);
+    lastToolApprovalsRef.current = 0;
+    lastFeatRequestsRef.current = 0;
+    setUserFeatures({});
+    setSpaceFeatures(null);
     setModelsCatalog(undefined);
     setUserPrefs(DEFAULT_USER_PREFERENCES);
     setUserPrefsLoaded(false);
@@ -534,6 +610,8 @@ export function App() {
         setCacheOwner(person.principal_id);
         void dropPushOfOthers(person.principal_id);
         setMe(person);
+        setUserFeatures(person.features ?? {});
+        setSpaceFeatures(null);
         setAuthError(undefined);
         setReauthOverlay(false);
         setAuthChecked(true);
@@ -828,6 +906,7 @@ export function App() {
   }
 
   return (
+    <FeaturesProvider features={userFeatures}>
     <UserPreferencesContext value={userPrefsValue}>
     <NavigateContext value={navigate}>
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
@@ -928,6 +1007,7 @@ export function App() {
       {/* Main Content Stage */}
       <main className="main-stage">
         {route.view === "space" ? (
+          <FeaturesProvider features={activeSpaceFeatures}>
           <SpaceContext value={spaceContext}>
             <SpaceView
               key={me.principal_id}
@@ -998,6 +1078,7 @@ export function App() {
               }}
             />
           </SpaceContext>
+          </FeaturesProvider>
         ) : (
           <Suspense
             fallback={
@@ -1205,5 +1286,6 @@ export function App() {
     </EvidenceProvider>
     </NavigateContext>
     </UserPreferencesContext>
+    </FeaturesProvider>
   );
 }

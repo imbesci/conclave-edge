@@ -19,6 +19,7 @@ export type Permission =
   | "keys.manage"
   | "connectors.manage"
   | "notifications.manage"
+  | "features.govern"
   | "safety.pause"
   | "spend.view"
   | "spend.manage"
@@ -68,6 +69,7 @@ export function adminParts(me: Person | null | undefined) {
     connectors: platform,
     bridges: canSomewhere(me, "channels.manage") || platform,
     platform,
+    features: can(me, "features.govern", "safety.pause") || platform,
     quality: can(me, "models.manage"),
     spend: canSomewhere(me, "spend.view", "spend.manage"),
   };

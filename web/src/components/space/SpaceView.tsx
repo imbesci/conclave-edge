@@ -35,6 +35,7 @@ import { Menu, MenuItem } from "../ui/Menu";
 import { toast } from "sonner";
 
 import { closingApi } from "@/lib/access";
+import { useFeature } from "@/lib/feature-flags";
 import { SpaceContext } from "@/lib/space-context";
 import { confirmDialog } from "@/lib/confirm";
 import { modeLabel } from "@/lib/agent-modes";
@@ -417,6 +418,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     },
     ref,
   ) {
+    const canModelPicker = useFeature("model_picker");
+    const canAgentModes = useFeature("agent_modes");
+    const canVerification = useFeature("verification");
     const feedRef = useRef<HTMLDivElement>(null);
     const feedListRef = useRef<MessageFeedHandle>(null);
     const [following, setFollowing] = useState(true);
@@ -1560,11 +1564,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           await reviewApi.sendMessage(spaceId, {
             text: payload.text,
             to: payload.to,
-            role: payload.role,
+            role: canAgentModes ? payload.role : "lead",
             artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
-            model_id: modelPref.modelId,
-            thinking_level: modelPref.thinkingLevel,
-            check_answer: payload.checkAnswer,
+            model_id: canModelPicker ? modelPref.modelId : undefined,
+            thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+            check_answer: canVerification ? payload.checkAnswer : undefined,
           });
         }
         if (lastSpaceIdRef.current === spaceId) {

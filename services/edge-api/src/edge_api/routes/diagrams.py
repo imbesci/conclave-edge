@@ -198,6 +198,10 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
         return
     try:
         user, ws_subproto, ws_token_exp = await ws_user(ws)
+        from .features import effective_features_for
+
+        if not (await effective_features_for(user)).get("diagrams", True):
+            raise HTTPException(403, "Feature 'diagrams' is disabled")
         if not _ART_ID_RE.match(diagram_id):
             raise HTTPException(404, "diagram not found")
         initial_detail = await svc.core("GET", f"/v1/diagrams/{diagram_id}", params={"viewer": user})

@@ -30,6 +30,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Space } from "@/lib/api";
+import { useFeatures } from "@/lib/feature-flags";
 import { FEATURE_NAV } from "@/lib/features";
 import { routePath, type AppRoute } from "@/lib/router";
 import {
@@ -152,6 +153,7 @@ export function CommandPalette({
   onAuthExpired,
 }: CommandPaletteProps) {
   const { isDark, toggle } = useTheme();
+  const features = useFeatures();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchSeqRef = useRef(0);
@@ -409,16 +411,20 @@ export function CommandPalette({
         icon: <Inbox size={14} />,
         action: () => closeAnd(onOpenInbox),
       },
-      {
-        id: "skills",
-        label: "Skills",
-        keywords: "skills templates slash commands prompts",
-        meta: "Slash commands",
-        href: routePath({ view: "skills" }),
-        icon: <Wand2 size={14} />,
-        action: () => closeAnd(onOpenSkills),
-      },
-      ...FEATURE_NAV.filter((f) => f.ready).map((f) => ({
+      ...(features["automations.skills"] !== false
+        ? [
+            {
+              id: "skills",
+              label: "Skills",
+              keywords: "skills templates slash commands prompts",
+              meta: "Slash commands",
+              href: routePath({ view: "skills" }),
+              icon: <Wand2 size={14} />,
+              action: () => closeAnd(onOpenSkills),
+            },
+          ]
+        : []),
+      ...FEATURE_NAV.filter((f) => f.ready && (!f.flag || features[f.flag] !== false)).map((f) => ({
         id: `feature:${f.label.toLowerCase()}`,
         label: f.label,
         keywords: `${f.label.toLowerCase()} ${f.views.join(" ")}`,
@@ -747,6 +753,7 @@ export function CommandPalette({
     pendingApprovals,
     isDark,
     toggle,
+    features,
     closeAnd,
     openHit,
     onNavigate,

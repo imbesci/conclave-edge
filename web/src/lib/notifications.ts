@@ -247,6 +247,7 @@ export type MeLiveUpdate = {
   type?: "changed";
   what?: string[];
   unread?: UnreadSummary;
+  features?: Record<string, boolean>;
   reconnected?: boolean;
   closedCode?: number;
 };

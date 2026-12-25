@@ -32,6 +32,8 @@ export type Person = {
   roles?: RoleGrant[];
   /** What this person may do and where: "*" is the whole firm. Read it with lib/access. */
   permissions?: PermissionGrant[];
+  /** Effective feature flags resolved for this user (default true when omitted). */
+  features?: Record<string, boolean>;
   auth_mode?: "dev" | "alb" | "entra";
 };
 export type ThemePreference = "light" | "dark" | "system";
@@ -851,6 +853,7 @@ export type InboxAlert = {
 };
 export type InboxData = {
   approvals: Approval[];
+  feature_requests?: import("./feature-flags").FeatureChangeRequest[];
   alerts?: InboxAlert[];
   finished: {
     message_id: string;

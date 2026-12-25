@@ -89,6 +89,15 @@ async def process_one_file() -> bool:
                 raise _ClaimLostError() from exc
             raise
 
+    ocr_enabled = True
+    try:
+        from .routes.features import effective_features_for
+
+        feats = await effective_features_for(str(info.get("uploaded_by") or "system"), space_id=info.get("space_id"))
+        ocr_enabled = bool(feats.get("ocr_scans", True))
+    except Exception:  # noqa: BLE001
+        ocr_enabled = True
+
     try:
         async with artifact_file_path(uri) as path:
             summary = await asyncio.to_thread(
@@ -99,6 +108,7 @@ async def process_one_file() -> bool:
                 on_batch=_send_batch,
                 batch_size=50,
                 max_sections=MAX_SECTIONS,
+                leave_scans=not ocr_enabled,
             )
         await svc.core(
             "POST",

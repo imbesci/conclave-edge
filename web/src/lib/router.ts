@@ -7,6 +7,7 @@ export type AdminTab =
   | "spend"
   | "connectors"
   | "platform"
+  | "features"
   | "quality";
 
 export type NotificationTab = "list" | "brief" | "settings";
@@ -60,6 +61,7 @@ const ADMIN_TABS = new Set<AdminTab>([
   "spend",
   "connectors",
   "platform",
+  "features",
   "quality",
 ]);
 

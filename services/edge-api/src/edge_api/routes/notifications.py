@@ -227,6 +227,14 @@ async def me_live(ws: WebSocket) -> None:
                             msg: dict = {"type": "changed", "what": what}
                             if unread is not None:
                                 msg["unread"] = unread
+                            if "features" in what:
+                                from .features import effective_features_for, invalidate_feature_cache
+
+                                invalidate_feature_cache()
+                                try:
+                                    msg["features"] = await effective_features_for(user)
+                                except (Upstream, httpx.HTTPError, OSError):
+                                    pass
                             if not await send_safe(msg):
                                 return
                 except Upstream as exc:

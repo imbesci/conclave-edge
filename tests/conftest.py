@@ -228,6 +228,30 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
             "epoch": tr["epoch"],
         }
 
+    @app.post("/v1/feature-requests/{request_id}/start", status_code=202)
+    def start_feature_wf(request_id: str) -> dict:
+        wf_id = f"conclave-feature-req-{request_id}"
+        httpx.post(
+            f"{session_url}/v1/feature-requests/{request_id}/workflow",
+            headers=headers,
+            json={"workflow_id": wf_id},
+        ).raise_for_status()
+        seen.setdefault("feature_workflows", []).append(request_id)
+        return {"started": True, "workflow_id": wf_id}
+
+    @app.post("/v1/feature-requests/{request_id}/signal", status_code=202)
+    def signal_feature_wf(request_id: str) -> dict:
+        rec = httpx.get(f"{session_url}/v1/feature-requests/{request_id}", headers=headers).json()
+        if rec.get("status") == "approved" and not rec.get("scheduled_for"):
+            httpx.post(f"{session_url}/v1/feature-requests/{request_id}/apply", headers=headers).raise_for_status()
+        seen.setdefault("feature_signals", []).append(request_id)
+        return {"signaled": True}
+
+    @app.post("/v1/feature-requests/{request_id}/cancel", status_code=202)
+    def cancel_feature_wf(request_id: str) -> dict:
+        seen.setdefault("feature_cancelled", []).append(request_id)
+        return {"cancelled": True}
+
     return app, seen
 
 

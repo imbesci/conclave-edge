@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import auth, current_user
+from ..clients import Upstream
 from ..deps import _require_active_user, _space_for, svc
 
 router = APIRouter()
@@ -17,12 +19,19 @@ router = APIRouter()
 @router.get("/api/me")
 async def me(user: str = Depends(current_user)) -> dict:
     p = await _require_active_user(user)
+    features: dict[str, bool] = {}
+    try:
+        eff = await svc.core("GET", "/v1/features/effective", params={"principal_id": user})
+        features = dict(eff.get("features") or {})
+    except (Upstream, httpx.HTTPError, OSError):
+        features = {}
     return {
         "principal_id": p["principal_id"],
         "display_name": p["display_name"],
         "is_compliance": bool(p.get("is_compliance", False)),
         "roles": p.get("roles", []),
         "permissions": p.get("permissions", []),
+        "features": features,
         "auth_mode": auth().mode,
     }
 

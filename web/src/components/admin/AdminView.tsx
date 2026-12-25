@@ -18,6 +18,7 @@ import {
   type Space,
 } from "@/lib/api";
 import { adminParts, can, divisionsFrom, seesPlatform } from "@/lib/access";
+import { useFeatures } from "@/lib/feature-flags";
 import type { AdminTab } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
@@ -28,6 +29,7 @@ import { AdminApprovalsTab } from "./AdminApprovalsTab";
 import { AdminBridgesTab } from "./AdminBridgesTab";
 import { AdminConnectorsTab } from "./AdminConnectorsTab";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
+import { AdminFeaturesTab } from "./AdminFeaturesTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
 import { AdminRolesTab } from "./AdminRolesTab";
@@ -52,7 +54,11 @@ const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }
   {
     id: "platform",
     label: "Platform",
-    tabs: [{ id: "platform", label: "Settings" }, { id: "quality", label: "Model quality" }],
+    tabs: [
+      { id: "platform", label: "Settings" },
+      { id: "features", label: "Features" },
+      { id: "quality", label: "Model quality" },
+    ],
   },
   { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
 ];
@@ -76,10 +82,17 @@ export function AdminView({
 
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
+  const features = useFeatures();
   const groups = useMemo(() => {
-    const open: Record<AdminTab, boolean> = adminParts(me);
+    const rawOpen: Record<AdminTab, boolean> = adminParts(me);
+    const open: Record<AdminTab, boolean> = {
+      ...rawOpen,
+      playbooks: rawOpen.playbooks && features["automations.playbooks"] !== false,
+      bridges: rawOpen.bridges && features["chat_bridges"] !== false,
+      quality: rawOpen.quality && features["verification"] !== false,
+    };
     return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
-  }, [me]);
+  }, [me, features]);
 
   const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
   // A link to a tab this person can't use shows the first tab, not an empty page.
@@ -406,6 +419,14 @@ export function AdminView({
               onChanged={() => void loadAll()}
             />
           </div>
+        )}
+
+        {tab === "features" && (
+          <AdminFeaturesTab
+            divisions={divisions}
+            spaces={allSpacesForSelectors}
+            onChanged={() => void loadAll()}
+          />
         )}
 
         {tab === "quality" && <ModelQualityTab />}

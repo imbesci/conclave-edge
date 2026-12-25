@@ -2,6 +2,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
+import { useFeature } from "@/lib/feature-flags";
 import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/text-marks";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { isFigure, rehypeCitations } from "@/lib/citations";
@@ -12,8 +13,9 @@ import { RenderErrorBoundary } from "../ui/ErrorBoundary";
 import { ClaimMark, useClaimRanges } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const canInlineVisuals = useFeature("inline_visuals");
   const lowLang = lang.toLowerCase();
-  if (lowLang === "chart" || lowLang === "conclave-chart") {
+  if (canInlineVisuals && (lowLang === "chart" || lowLang === "conclave-chart")) {
     const parsed = parseChartSpec(code);
     if (parsed) {
       return (
@@ -25,7 +27,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       );
     }
   }
-  if (lowLang === "mermaid" && code.trim()) {
+  if (canInlineVisuals && lowLang === "mermaid" && code.trim()) {
     return (
       <div style={{ margin: "10px 0" }}>
         <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>

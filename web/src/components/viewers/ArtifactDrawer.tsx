@@ -43,6 +43,7 @@ import {
   type TrackedChange,
 } from "@/lib/review";
 import { SpaceContext, useSpace } from "@/lib/space-context";
+import { useFeature } from "@/lib/feature-flags";
 import { ifDiscardable } from "@/lib/unsaved-guard";
 import { cn, dateTime, formatBytes, typingInField } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
@@ -223,6 +224,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const directEditorRef = useRef<DirectEditorHandle>(null);
     const embeddedDiagramRef = useRef<EmbeddedDiagramPanelHandle>(null);
     const mermaidRef = useRef<MermaidDiagramHandle>(null);
+    const canInlineVisuals = useFeature("inline_visuals");
+    const canDiagrams = useFeature("diagrams");
     const loadSeqRef = useRef(0);
     const quoteMissedRef = useRef(-1);
 
@@ -1145,7 +1148,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 </div>
               ) : mode === "chart" ? (
                 <div style={{ padding: 14 }}>
-                  {chartSpec ? (
+                  {canInlineVisuals && chartSpec ? (
                     <InlineChart
                       spec={chartSpec}
                       comments={comments}
@@ -1158,43 +1161,55 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   )}
                 </div>
               ) : mode === "diagram" ? (
-                <EmbeddedDiagramPanel
-                  ref={embeddedDiagramRef}
-                  artifact={artifact}
-                  content={textContent}
-                  isLatest={
-                    versions.length === 0 ||
-                    artifact.artifact_id ===
-                      [...versions].sort((a, b) => b.version - a.version)[0]?.artifact_id
-                  }
-                  readOnly={closed}
-                  onSaved={(created) => onVersionSaved?.(created)}
-                  onSelectVersion={handleSwitchVersion}
-                  onSelectionChange={(els) => {
-                    setSelectedDiagramElements(els);
-                    if (els.length > 0) setScopeDiagramSelection(true);
-                  }}
-                />
+                canDiagrams ? (
+                  <EmbeddedDiagramPanel
+                    ref={embeddedDiagramRef}
+                    artifact={artifact}
+                    content={textContent}
+                    isLatest={
+                      versions.length === 0 ||
+                      artifact.artifact_id ===
+                        [...versions].sort((a, b) => b.version - a.version)[0]?.artifact_id
+                    }
+                    readOnly={closed}
+                    onSaved={(created) => onVersionSaved?.(created)}
+                    onSelectVersion={handleSwitchVersion}
+                    onSelectionChange={(els) => {
+                      setSelectedDiagramElements(els);
+                      if (els.length > 0) setScopeDiagramSelection(true);
+                    }}
+                  />
+                ) : (
+                  <pre className="mono" style={{ padding: 14 }}>{textContent}</pre>
+                )
               ) : mode === "mermaid" ? (
                 <div style={{ padding: 14 }}>
-                  <RenderErrorBoundary
-                    resetKey={`${artifact.artifact_id}:${textContent.length}`}
-                    fallback={<pre className="sandbox-source"><code>{textContent}</code></pre>}
-                  >
-                    <MermaidDiagram ref={mermaidRef} code={textContent} title={artifact.title || artifact.name} />
-                  </RenderErrorBoundary>
+                  {canInlineVisuals ? (
+                    <RenderErrorBoundary
+                      resetKey={`${artifact.artifact_id}:${textContent.length}`}
+                      fallback={<pre className="sandbox-source"><code>{textContent}</code></pre>}
+                    >
+                      <MermaidDiagram ref={mermaidRef} code={textContent} title={artifact.title || artifact.name} />
+                    </RenderErrorBoundary>
+                  ) : (
+                    <pre className="sandbox-source"><code>{textContent}</code></pre>
+                  )}
                 </div>
               ) : mode === "html" || mode === "svg" ? (
                 <div style={{ padding: 12, height: "100%" }}>
-                  <SandboxedArtifactFrame
-                    content={textContent}
-                    mode={mode === "svg" ? "svg" : "html"}
-                    title={artifact.title || artifact.name}
-                    comments={comments}
-                    focusAnchor={focusAnchor}
-                    onRequestComment={onRequestComment}
-                    onClickCommentMark={handleClickCommentMark}
-                  />
+                  {canInlineVisuals ? (
+                    <SandboxedArtifactFrame
+                      content={textContent}
+                      mode={mode === "svg" ? "svg" : "html"}
+                      title={artifact.title || artifact.name}
+                      comments={comments}
+                      focusAnchor={focusAnchor}
+                      onRequestComment={onRequestComment}
+                      onClickCommentMark={handleClickCommentMark}
+                    />
+                  ) : (
+                    <pre className="mono">{textContent}</pre>
+                  )}
                 </div>
               ) : mode === "markdown" || mode === "text" || mode === "json" || mode === "csv" ? (
                 <TextReviewViewer

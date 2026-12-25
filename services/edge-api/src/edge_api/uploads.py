@@ -1601,13 +1601,14 @@ def extract_file_streaming(
     on_batch: BatchCallback | None = None,
     batch_size: int = 50,
     max_sections: int = MAX_SECTIONS,
+    leave_scans: bool = False,
 ) -> ExtractSummary:
     """Stream-parse a file on disk into bounded batches of sections."""
     clean = sanitize_filename(filename)
     resolved_kind = kind or ALLOWED_EXTENSIONS.get(Path(clean).suffix.lower())
     if not resolved_kind:
         raise ValueError(f"unsupported file type for '{clean}'")
-    sink = _SectionSink(on_batch=on_batch, batch_size=batch_size, max_sections=max_sections)
+    sink = _SectionSink(on_batch=on_batch, batch_size=batch_size, max_sections=max_sections, leave_scans=leave_scans)
     with _BACKGROUND_SEM:
         page_count, meta, notice = _dispatch_parse(path, resolved_kind, sink)
         sink.flush()
