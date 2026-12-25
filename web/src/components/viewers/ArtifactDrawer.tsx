@@ -34,6 +34,11 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import {
+  formatSelectedElementsContext,
+  triggerBlobDownload,
+  type SelectedDiagramElement,
+} from "@/lib/diagrams";
+import {
   reviewApi,
   type ArtifactReview,
   type DocumentBlock,
@@ -55,7 +60,7 @@ import { Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
 import { ExtractedTextTab } from "../grids/ExtractedTextTab";
 import { InlineChart } from "./InlineChart";
-import { MermaidDiagram } from "./MermaidDiagram";
+import { MermaidDiagram, type MermaidDiagramHandle } from "./MermaidDiagram";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
 import { EmbeddedDiagramPanel, type EmbeddedDiagramPanelHandle } from "../diagrams/EmbeddedDiagramPanel";
@@ -214,6 +219,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const officeRef = useRef<OfficeViewerHandle>(null);
     const directEditorRef = useRef<DirectEditorHandle>(null);
     const embeddedDiagramRef = useRef<EmbeddedDiagramPanelHandle>(null);
+    const mermaidRef = useRef<MermaidDiagramHandle>(null);
     const loadSeqRef = useRef(0);
     const quoteMissedRef = useRef(-1);
 
@@ -252,6 +258,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
     const [includeComments, setIncludeComments] = useState(true);
     const [revising, setRevising] = useState(false);
+    const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
+    const [scopeDiagramSelection, setScopeDiagramSelection] = useState(true);
+
+    useEffect(() => {
+      setSelectedDiagramElements([]);
+    }, [artifactId]);
 
     const getDirtyReason = useCallback((): string | null => {
       if (officeRef.current?.hasUnsavedChanges()) {
@@ -671,8 +683,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     );
 
     const submitRevision = async (instructionOverride?: string) => {
-      const instruction = (instructionOverride ?? revisePrompt).trim();
-      if (!instruction || revising) return;
+      const rawInstruction = (instructionOverride ?? revisePrompt).trim();
+      if (!rawInstruction || revising) return;
+      const instruction =
+        mode === "diagram" && scopeDiagramSelection && selectedDiagramElements.length > 0
+          ? formatSelectedElementsContext(selectedDiagramElements, rawInstruction)
+          : rawInstruction;
       setRevising(true);
       try {
         const res = await api.reviseArtifactWithAgent(spaceId, artifactId, {
@@ -688,6 +704,38 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         toast.error((err as Error).message || "Could not start revision");
       } finally {
         setRevising(false);
+      }
+    };
+
+    const handleDownloadVisual = async (fmt: "png" | "jpeg") => {
+      if (!artifact) return;
+      if (tab !== "preview") {
+        toast.info("Switch to Preview to export this diagram as an image.");
+        return;
+      }
+      const baseSlug =
+        (artifact.title || artifact.name || "diagram")
+          .replace(/\.[^.]+$/, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]+/g, "-")
+          .replace(/^-|-$/g, "") || "diagram";
+      const ext = fmt === "jpeg" ? "jpg" : "png";
+      try {
+        const blob =
+          mode === "diagram"
+            ? fmt === "jpeg"
+              ? await embeddedDiagramRef.current?.exportJpegBlob()
+              : await embeddedDiagramRef.current?.exportPngBlob()
+            : fmt === "jpeg"
+              ? await mermaidRef.current?.exportJpegBlob()
+              : await mermaidRef.current?.exportPngBlob();
+        if (!blob) {
+          toast.error("Diagram preview is not ready to export yet.");
+          return;
+        }
+        triggerBlobDownload(blob, `${baseSlug}.${ext}`);
+      } catch (err) {
+        toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
       }
     };
 
@@ -871,16 +919,32 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <Button
                 size="sm"
-                variant={reviseOpen ? "accent" : "outline"}
+                variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
                 onClick={() => setReviseOpen((o) => !o)}
               >
-                Revise with agent
+                {mode === "diagram" && selectedDiagramElements.length > 0
+                  ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                  : "Revise with agent"}
               </Button>
               <ArtifactActionSlots artifact={artifact} />
               <Menu label="More for this file" align="end" triggerClassName="head-icon-btn">
-                <MenuItem icon={<Download size={14} />} onClick={() => void api.download(artifact)}>
-                  Download
-                </MenuItem>
+                {mode === "diagram" || mode === "mermaid" ? (
+                  <>
+                    <MenuItem icon={<Download size={14} />} onClick={() => void handleDownloadVisual("png")}>
+                      Download PNG (.png)
+                    </MenuItem>
+                    <MenuItem icon={<Download size={14} />} onClick={() => void handleDownloadVisual("jpeg")}>
+                      Download JPEG (.jpg)
+                    </MenuItem>
+                    <MenuItem icon={<Download size={14} />} onClick={() => void api.download(artifact)}>
+                      Download raw ({mode === "diagram" ? ".excalidraw" : ".mmd"})
+                    </MenuItem>
+                  </>
+                ) : (
+                  <MenuItem icon={<Download size={14} />} onClick={() => void api.download(artifact)}>
+                    Download
+                  </MenuItem>
+                )}
                 {prevVersion && onCompareVersions && (
                   <MenuItem
                     icon={<GitCompare size={14} />}
@@ -949,6 +1013,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     Mode:
                     <ModeSelect value={reviseRole} onChange={setReviseRole} className="version-select" />
                   </label>
+                  {mode === "diagram" && selectedDiagramElements.length > 0 && (
+                    <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      <input
+                        type="checkbox"
+                        checked={scopeDiagramSelection}
+                        onChange={(e) => setScopeDiagramSelection(e.target.checked)}
+                      />
+                      Focus on {selectedDiagramElements.length} selected element
+                      {selectedDiagramElements.length === 1 ? "" : "s"}
+                    </label>
+                  )}
                   {openComments.length > 0 && (
                     <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                       <input
@@ -1047,10 +1122,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   }
                   onSaved={(created) => onVersionSaved?.(created)}
                   onSelectVersion={handleSwitchVersion}
+                  onSelectionChange={(els) => {
+                    setSelectedDiagramElements(els);
+                    if (els.length > 0) setScopeDiagramSelection(true);
+                  }}
                 />
               ) : mode === "mermaid" ? (
                 <div style={{ padding: 14 }}>
-                  <MermaidDiagram code={textContent} />
+                  <MermaidDiagram ref={mermaidRef} code={textContent} title={artifact.title || artifact.name} />
                 </div>
               ) : mode === "html" || mode === "svg" ? (
                 <div style={{ padding: 12, height: "100%" }}>

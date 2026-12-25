@@ -27,11 +27,13 @@ import { toast } from "sonner";
 
 import {
   liveDiagram,
+  summarizeSelectedElements,
   type DiagramCollaboratorWire,
   type DiagramDocument,
   type DiagramLiveHandle,
   type DiagramLiveStatus,
   type ExcalidrawElementLike,
+  type SelectedDiagramElement,
 } from "@/lib/diagrams";
 import { useTheme } from "@/lib/theme";
 
@@ -58,6 +60,7 @@ export type RemoteVersionEvent = {
 export type DiagramCanvasHandle = {
   getElements: () => ExcalidrawElementLike[];
   getAppState: () => Record<string, unknown>;
+  getSelectedElements: () => SelectedDiagramElement[];
   isDirty: () => boolean;
   getClientId: () => string | null;
   markClean: (elements?: ExcalidrawElementLike[]) => void;
@@ -65,6 +68,7 @@ export type DiagramCanvasHandle = {
   zoomToFit: () => void;
   exportSvgString: () => Promise<string>;
   exportPngBlob: () => Promise<Blob>;
+  exportJpegBlob: () => Promise<Blob>;
   exportJsonString: (title: string, description?: string) => string;
 };
 
@@ -77,6 +81,7 @@ type DiagramCanvasProps = {
   reconnectKey?: number;
   compact?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
   onCollaboratorsChange?: (collaborators: DiagramCollaboratorWire[]) => void;
   onStatusChange?: (status: DiagramConnectionStatus) => void;
   onRemoteVersion?: (ev: RemoteVersionEvent) => void;
@@ -122,6 +127,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
       reconnectKey = 0,
       compact = false,
       onDirtyChange,
+      onSelectionChange,
       onCollaboratorsChange,
       onStatusChange,
       onRemoteVersion,
@@ -157,10 +163,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     const prevLiveEnabledRef = useRef(effectiveLive);
     const readOnlyRef = useRef(readOnly);
     readOnlyRef.current = readOnly;
+    const lastSelectionKeyRef = useRef("");
     const [ready, setReady] = useState(false);
 
     const onDirtyRef = useRef(onDirtyChange);
     onDirtyRef.current = onDirtyChange;
+    const onSelectionRef = useRef(onSelectionChange);
+    onSelectionRef.current = onSelectionChange;
     const onCollabRef = useRef(onCollaboratorsChange);
     onCollabRef.current = onCollaboratorsChange;
     const onStatusRef = useRef(onStatusChange);
@@ -271,6 +280,8 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
         // M7: Record baseline from Excalidraw's normalized scene elements (after syncInvalidIndices).
         const mounted = api.getSceneElementsIncludingDeleted() as unknown as ExcalidrawElementLike[];
         recordAckedBaseline(mounted);
+        lastSelectionKeyRef.current = "";
+        onSelectionRef.current?.([]);
         setDirty(false);
         window.setTimeout(() => {
           try {
@@ -644,9 +655,24 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     ]);
 
     const handleChange = useCallback(
-      (elements: readonly unknown[]) => {
-        if (readOnly || !effectiveLive || livePausedRef.current || applyingRemoteRef.current) return;
+      (elements: readonly unknown[], appState?: AppState) => {
         const list = elements as ExcalidrawElementLike[];
+        // Track native Excalidraw selection changes without marking the scene dirty.
+        if (!applyingRemoteRef.current && appState) {
+          const selMap = appState.selectedElementIds as Record<string, boolean> | undefined;
+          const selKey = selMap
+            ? Object.entries(selMap)
+                .filter(([, on]) => Boolean(on))
+                .map(([id]) => id)
+                .sort()
+                .join(",")
+            : "";
+          if (selKey !== lastSelectionKeyRef.current) {
+            lastSelectionKeyRef.current = selKey;
+            onSelectionRef.current?.(summarizeSelectedElements(list, selMap));
+          }
+        }
+        if (readOnly || !effectiveLive || livePausedRef.current || applyingRemoteRef.current) return;
         // Quick scan to see if anything actually changed since acked/in-flight state (avoid noise on zoom/pan).
         let anyDiff = false;
         for (const el of list) {
@@ -694,6 +720,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
             viewBackgroundColor: st?.viewBackgroundColor ?? "#ffffff",
             gridSize: st?.gridSize ?? null,
           };
+        },
+        getSelectedElements() {
+          const api = apiRef.current;
+          if (!api) return [];
+          const els = api.getSceneElements() as unknown as ExcalidrawElementLike[];
+          const st = api.getAppState();
+          return summarizeSelectedElements(els, st.selectedElementIds as Record<string, boolean> | undefined);
         },
         isDirty() {
           return dirtyRef.current;
@@ -749,6 +782,26 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
             appState,
             files: api?.getFiles() ?? null,
             mimeType: "image/png",
+          });
+        },
+        async exportJpegBlob() {
+          const api = apiRef.current;
+          const elements = api ? api.getSceneElements() : (initialDocument.elements as never);
+          const st = api?.getAppState();
+          const appState: Partial<AppState> = st
+            ? {
+                ...st,
+                viewBackgroundColor: st.viewBackgroundColor || "#ffffff",
+                exportWithDarkMode: isDark,
+                exportBackground: true,
+              }
+            : { viewBackgroundColor: "#ffffff", exportBackground: true };
+          return await exportToBlob({
+            elements,
+            appState,
+            files: api?.getFiles() ?? null,
+            mimeType: "image/jpeg",
+            quality: 0.92,
           });
         },
         exportJsonString(title: string, description = "") {

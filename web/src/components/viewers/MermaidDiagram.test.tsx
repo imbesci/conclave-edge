@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { describe, expect, it } from "vitest";
 
-import { MermaidDiagram } from "./MermaidDiagram";
+import { MermaidDiagram, type MermaidDiagramHandle } from "./MermaidDiagram";
 
 const HARBOR_UTILITIES_MERMAID = `---
 config:
@@ -125,11 +126,19 @@ describe("MermaidDiagram renderer", () => {
   A["Left"]:::accent & B["Right"] --> C["Target"]
   classDef accent fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
 `;
-    const { container } = render(<MermaidDiagram code={code} title="Fan-in" />);
+    const ref = createRef<MermaidDiagramHandle>();
+    const { container } = render(<MermaidDiagram ref={ref} code={code} title="Fan-in" />);
     expect(screen.getByRole("img", { name: "Fan-in" })).toBeTruthy();
     expect(screen.getByText("Left")).toBeTruthy();
     expect(screen.getByText("Right")).toBeTruthy();
     expect(screen.getByText("Target")).toBeTruthy();
     expect(container.querySelector('rect[fill="#e0f2fe"]')).toBeTruthy();
+    expect(screen.getByRole("button", { name: "PNG" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "JPEG" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "SVG" })).toBeTruthy();
+    // Standalone SVG export resolves CSS variables cleanly so raster/file export works outside the page.
+    const standalone = ref.current!.exportSvgString();
+    expect(standalone).not.toContain("var(--");
+    expect(standalone).toContain('xmlns="http://www.w3.org/2000/svg"');
   });
 });

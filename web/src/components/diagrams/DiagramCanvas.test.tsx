@@ -2,11 +2,20 @@ import { act, render } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DiagramDocument, DiagramLiveHandle, DiagramLiveMessage, ExcalidrawElementLike } from "@/lib/diagrams";
+import {
+  formatSelectedElementsContext,
+  summarizeSelectedElements,
+  type DiagramDocument,
+  type DiagramLiveHandle,
+  type DiagramLiveMessage,
+  type ExcalidrawElementLike,
+  type SelectedDiagramElement,
+} from "@/lib/diagrams";
 
 // Captured test hooks for mocked Excalidraw & liveDiagram
 let mockScene: ExcalidrawElementLike[] = [];
-let mockOnChange: ((els: readonly unknown[]) => void) | null = null;
+let mockOnChange: ((els: readonly unknown[], appState?: Record<string, unknown>) => void) | null = null;
+const mockExportToBlob = vi.fn(async (opts: { mimeType?: string }) => new Blob(["img"], { type: opts.mimeType || "image/png" }));
 let mockScrollToContent = vi.fn();
 let mockLiveOnEvent: ((msg: DiagramLiveMessage) => void) | null = null;
 let mockLiveConnectCount = 0;
@@ -76,7 +85,7 @@ vi.mock("@excalidraw/excalidraw", () => {
       return out;
     },
     exportToSvg: vi.fn(),
-    exportToBlob: vi.fn(),
+    exportToBlob: (opts: { mimeType?: string }) => mockExportToBlob(opts),
     MainMenu: Object.assign(({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children), {
       DefaultItems: {
         ClearCanvas: () => null,
@@ -98,7 +107,7 @@ vi.mock("@excalidraw/excalidraw", () => {
     }: {
       excalidrawAPI?: (api: unknown) => void;
       initialData?: { elements?: ExcalidrawElementLike[] };
-      onChange?: (els: readonly unknown[]) => void;
+      onChange?: (els: readonly unknown[], appState?: Record<string, unknown>) => void;
     }) => {
       mockOnChange = onChange ?? null;
       const calledRef = React.useRef(false);
@@ -435,5 +444,76 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     expect(mockScene.find((e) => e.id === "del_me")?.isDeleted).toBe(true);
     expect(mockScene.find((e) => e.id === "post_ver_el")?.isDeleted).toBe(false);
     expect(mockSentBatches.at(-1)?.elements.map((e) => e.id)).toEqual(["del_me"]);
+  });
+
+  it("reports native selected elements without marking dirty and exports JPEG/PNG via Excalidraw exportToBlob", async () => {
+    const ref = createRef<DiagramCanvasHandle>();
+    const dirtySpy = vi.fn();
+    const selSpy = vi.fn<(selected: SelectedDiagramElement[]) => void>();
+    const rectEl = el("box_1", 1, 10, {
+      type: "rectangle",
+      boundElements: [{ id: "txt_1", type: "text" }],
+    });
+    const textEl = el("txt_1", 1, 11, {
+      type: "text",
+      containerId: "box_1",
+      text: "FERC Transmission\nROE 10.35%",
+    });
+    const arrowEl = el("arr_1", 1, 12, {
+      type: "arrow",
+      boundElements: [{ id: "arr_lbl", type: "text" }],
+    });
+    const arrowLbl = el("arr_lbl", 1, 13, {
+      type: "text",
+      containerId: "arr_1",
+      text: "funds",
+    });
+
+    render(
+      <DiagramCanvas
+        ref={ref}
+        diagramId="art_v1"
+        seriesId="ser_5"
+        initialDocument={docWith([rectEl, textEl, arrowEl, arrowLbl])}
+        onDirtyChange={dirtySpy}
+        onSelectionChange={selSpy}
+      />,
+    );
+
+    dirtySpy.mockClear();
+    mockSentBatches = [];
+
+    act(() => {
+      // Selecting both the rectangle and its bound text should deduplicate into a single labeled rectangle + arrow.
+      mockOnChange?.(mockScene, { selectedElementIds: { box_1: true, txt_1: true, arr_1: true } });
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(dirtySpy).not.toHaveBeenCalled();
+    expect(mockSentBatches).toHaveLength(0);
+    expect(selSpy).toHaveBeenCalledTimes(1);
+    const selected = selSpy.mock.calls[0]![0];
+    expect(selected).toEqual([
+      { id: "box_1", type: "rectangle", label: "FERC Transmission ROE 10.35%" },
+      { id: "arr_1", type: "arrow", label: "funds" },
+    ]);
+
+    const prompt = formatSelectedElementsContext(selected, "Verify ROE assumptions");
+    expect(prompt).toContain('rectangle "FERC Transmission ROE 10.35%" (id: box_1)');
+    expect(prompt).toContain('arrow "funds" (id: arr_1)');
+    expect(prompt).toContain("Verify ROE assumptions");
+
+    // Helper sanity check for empty selection
+    expect(summarizeSelectedElements(mockScene, {})).toEqual([]);
+
+    // Native PNG & JPEG export calls Excalidraw's exportToBlob with proper mimeType & background
+    mockExportToBlob.mockClear();
+    const png = await ref.current!.exportPngBlob();
+    const jpg = await ref.current!.exportJpegBlob();
+    expect(png.type).toBe("image/png");
+    expect(jpg.type).toBe("image/jpeg");
+    expect(mockExportToBlob).toHaveBeenCalledWith(
+      expect.objectContaining({ mimeType: "image/jpeg", quality: 0.92 }),
+    );
   });
 });

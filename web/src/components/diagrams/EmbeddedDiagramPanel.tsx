@@ -10,6 +10,7 @@ import {
   type DiagramCollaboratorWire,
   type DiagramDocument,
   type DiagramVersionConflict,
+  type SelectedDiagramElement,
 } from "@/lib/diagrams";
 import { registerUnsavedSource } from "@/lib/unsaved-guard";
 import { Button } from "../ui/primitives";
@@ -23,6 +24,9 @@ const LazyDiagramCanvas = lazy(() =>
 
 export type EmbeddedDiagramPanelHandle = {
   hasUnsavedChanges: () => boolean;
+  exportPngBlob: () => Promise<Blob>;
+  exportJpegBlob: () => Promise<Blob>;
+  exportSvgString: () => Promise<string>;
 };
 
 export const EmbeddedDiagramPanel = forwardRef<
@@ -33,9 +37,10 @@ export const EmbeddedDiagramPanel = forwardRef<
     isLatest?: boolean;
     onSaved?: (created: Artifact) => void;
     onSelectVersion?: (artifactId: string) => void;
+    onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
   }
 >(function EmbeddedDiagramPanel(
-  { artifact, content, isLatest = true, onSaved, onSelectVersion },
+  { artifact, content, isLatest = true, onSaved, onSelectVersion, onSelectionChange },
   ref,
 ) {
   const canvasRef = useRef<DiagramCanvasHandle>(null);
@@ -57,6 +62,18 @@ export const EmbeddedDiagramPanel = forwardRef<
     ref,
     () => ({
       hasUnsavedChanges: () => dirtyRef.current,
+      exportPngBlob: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportPngBlob();
+      },
+      exportJpegBlob: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportJpegBlob();
+      },
+      exportSvgString: async () => {
+        if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
+        return await canvasRef.current.exportSvgString();
+      },
     }),
     [],
   );
@@ -250,6 +267,7 @@ export const EmbeddedDiagramPanel = forwardRef<
             liveEnabled={isLatest}
             compact
             onDirtyChange={setDirty}
+            onSelectionChange={onSelectionChange}
             onCollaboratorsChange={setCollabs}
             onStatusChange={setStatus}
             onRemoteVersion={handleRemoteVersion}

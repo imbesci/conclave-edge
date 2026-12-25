@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   Download,
   ExternalLink,
   History,
@@ -18,15 +19,19 @@ import { toast } from "sonner";
 import { api, type ArtifactComment, type ArtifactDetail, type Person } from "@/lib/api";
 import {
   diagramsApi,
+  formatSelectedElementsContext,
   parseDiagramVersionConflict,
+  triggerBlobDownload,
   type DiagramCollaboratorWire,
   type DiagramDetail,
   type DiagramVersionConflict,
+  type SelectedDiagramElement,
 } from "@/lib/diagrams";
 import type { FeatureViewProps } from "@/lib/features";
 import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
 import { dateTime } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
+import { Menu, MenuItem } from "../ui/Menu";
 import { Badge, Button, Input } from "../ui/primitives";
 import {
   DiagramCanvas,
@@ -36,15 +41,6 @@ import {
 } from "./DiagramCanvas";
 
 import "./diagrams.css";
-
-function triggerDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 export function DiagramView({
   diagramId,
@@ -76,6 +72,8 @@ export function DiagramView({
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentBusy, setAgentBusy] = useState(false);
+  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
+  const [scopeToSelection, setScopeToSelection] = useState(true);
 
   // Comments side drawer
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -100,6 +98,7 @@ export function DiagramView({
       setTitleDraft(data.title);
       setDirty(false);
       setConflict(null);
+      setSelectedElements([]);
       void api
         .space(data.space_id)
         .then((sp) => setPeople(sp.people ?? []))
@@ -238,8 +237,12 @@ export function DiagramView({
     if (!detail || !agentPrompt.trim() || agentBusy || isOldVersion) return;
     setAgentBusy(true);
     try {
+      const instruction =
+        scopeToSelection && selectedElements.length > 0
+          ? formatSelectedElementsContext(selectedElements, agentPrompt)
+          : agentPrompt.trim();
       await api.reviseArtifactWithAgent(detail.space_id, detail.latest_diagram_id || detail.artifact_id, {
-        instruction: agentPrompt.trim(),
+        instruction,
         role: "lead",
         include_open_comments: comments.some((c) => c.status === "open" && !c.deleted_at),
       });
@@ -253,22 +256,28 @@ export function DiagramView({
     }
   };
 
-  const handleExport = async (fmt: "svg" | "png" | "json") => {
+  const handleExport = async (fmt: "png" | "jpeg" | "svg" | "json") => {
     if (!detail || !canvasRef.current) return;
     const slug = (titleDraft || detail.title || "diagram")
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/^-|-$/g, "") || "diagram";
     try {
-      if (fmt === "svg") {
-        const svg = await canvasRef.current.exportSvgString();
-        triggerDownload(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${slug}-v${detail.version}.svg`);
-      } else if (fmt === "png") {
+      if (fmt === "png") {
         const blob = await canvasRef.current.exportPngBlob();
-        triggerDownload(blob, `${slug}-v${detail.version}.png`);
+        triggerBlobDownload(blob, `${slug}-v${detail.version}.png`);
+      } else if (fmt === "jpeg") {
+        const blob = await canvasRef.current.exportJpegBlob();
+        triggerBlobDownload(blob, `${slug}-v${detail.version}.jpg`);
+      } else if (fmt === "svg") {
+        const svg = await canvasRef.current.exportSvgString();
+        triggerBlobDownload(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${slug}-v${detail.version}.svg`);
       } else {
         const json = canvasRef.current.exportJsonString(titleDraft || detail.title, detail.description);
-        triggerDownload(new Blob([json], { type: "application/json;charset=utf-8" }), `${slug}-v${detail.version}.excalidraw`);
+        triggerBlobDownload(
+          new Blob([json], { type: "application/json;charset=utf-8" }),
+          `${slug}-v${detail.version}.excalidraw`,
+        );
       }
     } catch (err) {
       toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
@@ -404,12 +413,14 @@ export function DiagramView({
           </Button>
           <Button
             size="sm"
-            variant={agentOpen ? "accent" : "outline"}
+            variant={agentOpen || selectedElements.length > 0 ? "accent" : "outline"}
             onClick={() => setAgentOpen((o) => !o)}
             disabled={!canEditLive}
           >
             <Sparkles size={13} />
-            Edit with agent
+            {selectedElements.length > 0
+              ? `Edit with agent (${selectedElements.length} selected)`
+              : "Edit with agent"}
           </Button>
           <Button
             size="sm"
@@ -419,16 +430,31 @@ export function DiagramView({
             <MessageSquare size={13} />
             Comments{openCommentsCount ? ` (${openCommentsCount})` : ""}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => void handleExport("svg")} title="Export SVG">
-            <Download size={13} />
-            SVG
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => void handleExport("png")} title="Export PNG">
-            PNG
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => void handleExport("json")} title="Export .excalidraw JSON">
-            .excalidraw
-          </Button>
+          <Menu
+            label="Download diagram"
+            align="end"
+            triggerClassName="btn small"
+            trigger={
+              <>
+                <Download size={13} />
+                Download
+                <ChevronDown size={12} />
+              </>
+            }
+          >
+            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("png")}>
+              Download PNG (.png)
+            </MenuItem>
+            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("jpeg")}>
+              Download JPEG (.jpg)
+            </MenuItem>
+            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("svg")}>
+              Download SVG (.svg)
+            </MenuItem>
+            <MenuItem icon={<Download size={14} />} onClick={() => void handleExport("json")}>
+              Download raw (.excalidraw)
+            </MenuItem>
+          </Menu>
           {isOldVersion ? (
             <Button
               size="sm"
@@ -547,7 +573,11 @@ export function DiagramView({
             <Input
               value={agentPrompt}
               onChange={(e) => setAgentPrompt(e.target.value)}
-              placeholder="Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
+              placeholder={
+                selectedElements.length > 0
+                  ? "Ask Conclave to review, explain, or revise the selected elements…"
+                  : "Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
+              }
               style={{ flex: "1 1 320px" }}
               autoFocus
             />
@@ -558,6 +588,23 @@ export function DiagramView({
               Cancel
             </Button>
           </div>
+          {selectedElements.length > 0 && (
+            <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+              <input
+                type="checkbox"
+                checked={scopeToSelection}
+                onChange={(e) => setScopeToSelection(e.target.checked)}
+              />
+              <span>
+                Focus on {selectedElements.length} selected element{selectedElements.length === 1 ? "" : "s"}:{" "}
+                {selectedElements
+                  .slice(0, 3)
+                  .map((el) => el.label || el.type)
+                  .join(", ")}
+                {selectedElements.length > 3 ? ` +${selectedElements.length - 3} more` : ""}
+              </span>
+            </label>
+          )}
           <div className="lbl" style={{ fontSize: 11.5 }}>
             Your live canvas edits are visible to the agent and preserved when it applies updates.
           </div>
@@ -574,6 +621,10 @@ export function DiagramView({
           liveEnabled={Boolean(detail.can_edit && !isOldVersion)}
           reconnectKey={reconnectKey}
           onDirtyChange={setDirty}
+          onSelectionChange={(els) => {
+            setSelectedElements(els);
+            if (els.length > 0) setScopeToSelection(true);
+          }}
           onCollaboratorsChange={setCollaborators}
           onStatusChange={setConnStatus}
           onRemoteVersion={handleRemoteVersion}

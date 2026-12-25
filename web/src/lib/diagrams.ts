@@ -419,6 +419,87 @@ export function liveDiagram(
   };
 }
 
+export type SelectedDiagramElement = {
+  id: string;
+  type: string;
+  label?: string;
+};
+
+/** Extract human-readable summaries for Excalidraw's native `appState.selectedElementIds`. */
+export function summarizeSelectedElements(
+  elements: readonly ExcalidrawElementLike[],
+  selectedIds: Record<string, boolean> | undefined | null,
+): SelectedDiagramElement[] {
+  if (!selectedIds) return [];
+  const selectedSet = new Set(
+    Object.entries(selectedIds)
+      .filter(([, on]) => Boolean(on))
+      .map(([id]) => id),
+  );
+  if (selectedSet.size === 0) return [];
+
+  const byId = new Map<string, ExcalidrawElementLike>();
+  for (const el of elements) {
+    if (!el.isDeleted) byId.set(el.id, el);
+  }
+
+  const out: SelectedDiagramElement[] = [];
+  for (const el of elements) {
+    if (el.isDeleted || !selectedSet.has(el.id)) continue;
+    // If a bound text element's container is also selected, omit the duplicate inner text row.
+    const containerId = typeof el.containerId === "string" ? el.containerId : null;
+    if (el.type === "text" && containerId && selectedSet.has(containerId)) continue;
+
+    let rawLabel = "";
+    if (el.type === "text" && typeof el.text === "string") {
+      rawLabel = el.text;
+    } else if (Array.isArray(el.boundElements)) {
+      for (const b of el.boundElements) {
+        if (b && typeof b === "object" && (b as { type?: unknown }).type === "text") {
+          const textId = (b as { id?: unknown }).id;
+          if (typeof textId === "string") {
+            const textEl = byId.get(textId);
+            if (textEl && typeof textEl.text === "string" && textEl.text.trim()) {
+              rawLabel = textEl.text;
+              break;
+            }
+          }
+        }
+      }
+    }
+    const clean = rawLabel.replace(/\s+/g, " ").trim().slice(0, 96);
+    out.push({
+      id: el.id,
+      type: String(el.type || "element"),
+      ...(clean ? { label: clean } : {}),
+    });
+  }
+  return out;
+}
+
+/** Prepend selected Excalidraw elements as structured context for an agent review/revision request. */
+export function formatSelectedElementsContext(
+  selected: readonly SelectedDiagramElement[],
+  instruction: string,
+): string {
+  const cleanInstruction = instruction.trim();
+  if (!selected.length) return cleanInstruction;
+  const lines = selected.slice(0, 25).map((el) =>
+    el.label ? `- ${el.type} "${el.label}" (id: ${el.id})` : `- ${el.type} (id: ${el.id})`,
+  );
+  const more = selected.length > 25 ? `\n- ...and ${selected.length - 25} more selected elements` : "";
+  return `Focus on these selected diagram elements:\n${lines.join("\n")}${more}\n\nRequest:\n${cleanInstruction}`;
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const diagramsApi = {
   templates: () => req<DiagramTemplate[]>("GET", "/api/diagrams/templates"),
   listAll: (q = "") =>
