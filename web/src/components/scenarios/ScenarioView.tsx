@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import { ApiError } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
@@ -812,7 +813,7 @@ export function ScenarioView({
 
   const handleDeleteCase = async (nameToDelete: string) => {
     if (!detail || saving) return;
-    if (!window.confirm(`Remove saved case "${nameToDelete}"? This creates a new version of the calculator.`)) {
+    if (!(await confirmDialog({ title: `Remove saved case “${nameToDelete}”?`, body: "This creates a new version of the calculator.", confirm: "Remove", danger: true }))) {
       return;
     }
     const remaining = (detail.document.cases ?? []).filter(

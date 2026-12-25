@@ -2,6 +2,7 @@ import { CheckCircle2, Stamp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import type { Artifact } from "@/lib/api";
 import { dateTime } from "@/lib/utils";
 import { verificationApi, type DeskApprovalList } from "@/lib/verification";
@@ -78,7 +79,7 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   };
 
   const withdraw = async (id: string) => {
-    if (!window.confirm("Withdraw your desk approval from this file version?")) return;
+    if (!(await confirmDialog({ title: "Withdraw your desk approval?", body: "This file version will no longer show your approval.", confirm: "Withdraw", danger: true }))) return;
     setBusy(true);
     try {
       await verificationApi.withdrawDeskApproval(id);

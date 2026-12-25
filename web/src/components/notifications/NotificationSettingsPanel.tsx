@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import {
   CHANNEL_LABELS,
   currentPushEndpoint,
@@ -229,7 +230,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
 
   const handleUnlinkChat = async (provider: "slack" | "teams") => {
     const label = CHANNEL_LABELS[provider];
-    if (!window.confirm(`Disconnect your ${label} account from Conclave?`)) return;
+    if (!(await confirmDialog({ title: `Disconnect your ${label} account?`, body: `Conclave will stop sending you messages in ${label}.`, confirm: "Disconnect", danger: true }))) return;
     setUnlinking(provider);
     try {
       await notificationsApi.unlinkChat(provider);

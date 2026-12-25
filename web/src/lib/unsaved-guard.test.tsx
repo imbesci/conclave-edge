@@ -88,6 +88,14 @@ const MD_DETAIL: ArtifactDetail = {
   comments: [],
 };
 
+const asking = () => screen.queryByRole("alertdialog");
+
+/** Answers the app's own question, then waits for it to go away. */
+async function answer(button: "Keep editing" | "Discard") {
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  await waitFor(() => expect(asking()).toBeNull());
+}
+
 describe("Unsaved document changes guard (A56)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -106,8 +114,6 @@ describe("Unsaved document changes guard (A56)", () => {
     vi.spyOn(api, "artifactDetail").mockResolvedValue(XLSX_DETAIL);
     vi.spyOn(reviewApi, "listReviews").mockResolvedValue([]);
     vi.spyOn(reviewApi, "blocks").mockResolvedValue({ blocks: [], partial: false });
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-
     render(
       <ArtifactDrawer
         spaceId="sp_1"
@@ -127,7 +133,7 @@ describe("Unsaved document changes guard (A56)", () => {
     // Click "Comment on C14" -> switches to Comments tab WITHOUT prompting and keeps editor alive
     fireEvent.click(screen.getByTestId("office-comment-c14"));
     await screen.findByTestId("review-comments-panel");
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(asking()).toBeNull();
 
     // Switch back to Preview -> same OfficeViewer instance is still mounted with local edits intact
     fireEvent.click(screen.getByRole("button", { name: /^Preview$/i }));
@@ -136,15 +142,13 @@ describe("Unsaved document changes guard (A56)", () => {
 
     // Switching to Extracted text WOULD unmount OfficeViewer -> MUST ask and stay if declined
     fireEvent.click(screen.getByRole("button", { name: /Extracted text/i }));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answer("Keep editing");
     expect(screen.getByTestId("office-local-state").textContent).toBe("edited-in-office");
   });
 
   it("keeps DirectEditor alive when switching to Comments tab without asking, and guards switching to Preview", async () => {
     vi.spyOn(api, "artifactDetail").mockResolvedValue(MD_DETAIL);
     vi.spyOn(reviewApi, "listReviews").mockResolvedValue([]);
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-
     render(
       <ArtifactDrawer
         spaceId="sp_1"
@@ -164,7 +168,7 @@ describe("Unsaved document changes guard (A56)", () => {
     // Switch to Comments -> NO prompt, editor stays alive in background
     fireEvent.click(screen.getByTestId("artifact-comments-tab"));
     await screen.findByTestId("review-comments-panel");
-    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(asking()).toBeNull();
 
     // Switch back to Edit -> draft text is still there!
     fireEvent.click(screen.getByTestId("artifact-edit-tab"));
@@ -174,7 +178,7 @@ describe("Unsaved document changes guard (A56)", () => {
 
     // Switch to Preview tab (first Preview button in drawer toolbar) while dirty -> asks and stays if user cancels
     fireEvent.click(screen.getAllByRole("button", { name: /^Preview$/i })[0]!);
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answer("Keep editing");
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Updated memo draft",
     );
@@ -189,8 +193,6 @@ describe("Unsaved document changes guard (A56)", () => {
   it("guards EvidenceProvider against Back, route changes, and opening Cmd+K when edits are unsaved", async () => {
     vi.spyOn(api, "artifactDetail").mockResolvedValue(MD_DETAIL);
     vi.spyOn(reviewApi, "listReviews").mockResolvedValue([]);
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-
     function Trigger() {
       const open = useOpenEvidence();
       return (
@@ -228,7 +230,14 @@ describe("Unsaved document changes guard (A56)", () => {
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Unsaved evidence edit",
     );
-    void confirmSpy;
+    // Closing it for real asks first
+    expect(asking()).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await answer("Keep editing");
+    expect(screen.getByTestId("evidence-panel")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await answer("Discard");
+    expect(screen.queryByTestId("evidence-panel")).toBeNull();
   });
 
   it("guards Back button in App and keeps the address bar at the current document when user stays", async () => {
@@ -282,8 +291,6 @@ describe("Unsaved document changes guard (A56)", () => {
       },
     });
 
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-
     // Start at /inbox then navigate to /spaces/sp_1/artifacts/art_md via history
     window.history.replaceState(null, "", "/inbox");
     window.history.pushState(null, "", "/spaces/sp_1/artifacts/art_md");
@@ -301,7 +308,7 @@ describe("Unsaved document changes guard (A56)", () => {
         fn({ data: { type: "conclave:navigate", link: "/spaces/sp_1/artifacts/art_other" } });
       }
     });
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Dirty doc edit",
@@ -312,7 +319,7 @@ describe("Unsaved document changes guard (A56)", () => {
       window.history.back();
       await new Promise((r) => setTimeout(r, 60));
     });
-    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Dirty doc edit",
@@ -320,13 +327,13 @@ describe("Unsaved document changes guard (A56)", () => {
 
     // 3. Same-space notification / route change (e.g. clicking Inbox in sidebar) -> asks, stays if declined
     fireEvent.click(screen.getByRole("button", { name: /^Inbox$/i }));
-    expect(confirmSpy).toHaveBeenCalledTimes(3);
+    await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
 
     // 4. Opening Cmd+K does not discard or close edits; picking a result goes through the guard
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await screen.findByTestId("conclave-command-palette");
-    expect(confirmSpy).toHaveBeenCalledTimes(3);
+    expect(asking()).toBeNull();
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Dirty doc edit",
     );
@@ -338,16 +345,17 @@ describe("Unsaved document changes guard (A56)", () => {
         fn({ data: { type: "conclave:navigate", link: "/spaces/sp_1/artifacts/art_md?page=3" } });
       }
     });
-    expect(confirmSpy).toHaveBeenCalledTimes(4);
+    await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     expect(window.location.search).toBe("");
 
     // 6. Confirming discard lets Back succeed, then navigate forward to test Forward guard too
-    confirmSpy.mockReturnValue(true);
     await act(async () => {
       window.history.back();
       await new Promise((r) => setTimeout(r, 60));
     });
+    expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md"); // stays put while asking
+    await answer("Discard");
     await waitFor(() => expect(window.location.pathname).toBe("/inbox"));
 
     // Navigate from /inbox -> /spaces/sp_1/artifacts/art_md -> /skills -> Back to art_md, then edit & try Forward
@@ -373,13 +381,11 @@ describe("Unsaved document changes guard (A56)", () => {
       target: { value: "Dirty before Forward" },
     });
 
-    confirmSpy.mockReturnValue(false);
-    const beforeFwdCount = confirmSpy.mock.calls.length;
     await act(async () => {
       window.history.forward();
       await new Promise((r) => setTimeout(r, 80));
     });
-    expect(confirmSpy.mock.calls.length).toBe(beforeFwdCount + 1);
+    await answer("Keep editing");
     expect(window.location.pathname).toBe("/spaces/sp_1/artifacts/art_md");
     expect((screen.getByLabelText(/Document source editor/i) as HTMLTextAreaElement).value).toBe(
       "Dirty before Forward",

@@ -104,11 +104,14 @@ export function EvidenceProvider({
   const [jumpPage, setJumpPage] = useState<number | null>(null);
 
   const open = useCallback((evidence: EvidenceRef, context: EvidenceContext) => {
-    if (artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) return;
-    setDiffReq(null);
-    setLineageReq(null);
-    setJumpPage(null);
-    setOpened({ evidence, context, seq: ++seqRef.current });
+    const show = () => {
+      setDiffReq(null);
+      setLineageReq(null);
+      setJumpPage(null);
+      setOpened({ evidence, context, seq: ++seqRef.current });
+    };
+    if (artifactRef.current) artifactRef.current.ifDiscardable(show);
+    else show();
   }, []);
 
   const closeImmediate = useCallback(() => {
@@ -119,8 +122,8 @@ export function EvidenceProvider({
   }, []);
 
   const close = useCallback(() => {
-    if (artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) return;
-    closeImmediate();
+    if (artifactRef.current) artifactRef.current.ifDiscardable(closeImmediate);
+    else closeImmediate();
   }, [closeImmediate]);
 
   // Close when navigating to another page/view or when another drawer/dialog opens.
@@ -135,11 +138,17 @@ export function EvidenceProvider({
   useEffect(() => {
     const onCloseEvent = (ev: Event) => {
       const force = Boolean((ev as CustomEvent<{ force?: boolean }>).detail?.force);
-      if (!force && artifactRef.current && !artifactRef.current.confirmDiscardIfDirty()) {
-        ev.preventDefault();
+      if (force || !artifactRef.current) {
+        closeImmediate();
         return;
       }
-      closeImmediate();
+      // Prevented means "not closed yet": it closes later if the person agrees to discard their edits.
+      let closed = false;
+      artifactRef.current.ifDiscardable(() => {
+        closed = true;
+        closeImmediate();
+      });
+      if (!closed) ev.preventDefault();
     };
     window.addEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
     return () => {

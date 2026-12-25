@@ -34,6 +34,7 @@ import {
 } from "react";
 import { Toaster, toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import {
   api,
   bearerToken,
@@ -69,7 +70,7 @@ import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
 import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
-import { confirmDiscardUnsaved, hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
+import { confirmDiscardUnsaved, hasAnyUnsavedChanges, ifDiscardable } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { useUnread } from "./components/notifications/useUnread";
 import "./components/notifications/notifications.css";
@@ -205,6 +206,7 @@ export function App() {
       : 0,
   );
   const revertingPopRef = useRef(false);
+  const allowPopRef = useRef(false);
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
@@ -266,8 +268,11 @@ export function App() {
       const url = routePath(next);
       if (!opts?.confirmed) {
         if (url !== curUrl) {
-          if (!confirmDiscardUnsaved()) return;
-          closeEvidencePanel({ force: true });
+          ifDiscardable(() => {
+            closeEvidencePanel({ force: true });
+            navigateRef.current(next, replace, { confirmed: true });
+          });
+          return;
         } else if (!closeEvidencePanel()) {
           return;
         }
@@ -287,6 +292,7 @@ export function App() {
     },
     [],
   );
+  const navigateRef = useRef(navigate);
 
   useEffect(() => {
     // Stamp initial history entry so Back/Forward can revert to the exact entry if the user stays.
@@ -309,17 +315,26 @@ export function App() {
           ? ((ev.state as any).__conclaveIdx as number)
           : null;
 
-      if (nextUrl !== curUrl && hasAnyUnsavedChanges()) {
-        if (!confirmDiscardUnsaved()) {
-          if (incomingIdx !== null && incomingIdx !== historyIdxRef.current) {
-            const delta = historyIdxRef.current - incomingIdx;
-            revertingPopRef.current = true;
-            window.history.go(delta);
-          } else {
-            window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", curUrl);
-          }
-          return;
+      const allowed = allowPopRef.current;
+      allowPopRef.current = false;
+      if (nextUrl !== curUrl && !allowed && hasAnyUnsavedChanges()) {
+        // The browser has already moved. Go back to the open document while asking, then repeat the move if they agree.
+        if (incomingIdx !== null && incomingIdx !== historyIdxRef.current) {
+          const delta = historyIdxRef.current - incomingIdx;
+          revertingPopRef.current = true;
+          window.history.go(delta);
+          ifDiscardable(() => {
+            allowPopRef.current = true;
+            window.history.go(-delta);
+          });
+        } else {
+          window.history.pushState({ __conclaveIdx: historyIdxRef.current }, "", curUrl);
+          ifDiscardable(() => {
+            closeEvidencePanel({ force: true });
+            navigateRef.current(nextRoute, false, { confirmed: true });
+          });
         }
+        return;
       }
 
       if (nextUrl !== curUrl) {
@@ -719,7 +734,7 @@ export function App() {
     [route.view, spaces, navigate],
   );
   const handleNewPersonalSession = async () => {
-    if (!confirmDiscardUnsaved()) return;
+    if (!(await confirmDiscardUnsaved())) return;
     try {
       const created = await api.newPersonalSession("New session");
       await refreshSpaces(showArchived);
@@ -744,7 +759,7 @@ export function App() {
   const handleArchiveSession = async (sp: Space, archived: boolean) => {
     if (
       archived &&
-      !window.confirm(`Archive "${sp.name}"? You can restore it later from Archived sessions.`)
+      !(await confirmDialog({ title: `Archive “${sp.name}”?`, body: "You can restore it later from Archived sessions.", confirm: "Archive" }))
     ) {
       return;
     }
@@ -765,7 +780,7 @@ export function App() {
   };
 
   const handleSignOut = async () => {
-    if (!confirmDiscardUnsaved()) return;
+    if (!(await confirmDiscardUnsaved())) return;
     closeEvidencePanel({ force: true });
     // While still signed in: the next person at this browser must not see this person's notifications.
     await Promise.race([

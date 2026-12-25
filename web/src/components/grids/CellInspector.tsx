@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import { ApiError } from "@/lib/api";
 import {
   ANSWER_TYPE_LABELS,
@@ -227,7 +228,7 @@ export function CellInspector({
     const isCorrected = currentDetail.answer?.kind === "correction";
     let replace = false;
     if (isCorrected) {
-      if (!window.confirm("A person corrected this cell. Ask the agent again and replace the correction?")) {
+      if (!(await confirmDialog({ title: "Replace this correction?", body: "A person corrected this cell. The agent's new answer will take its place.", confirm: "Ask again", danger: true }))) {
         return;
       }
       replace = true;

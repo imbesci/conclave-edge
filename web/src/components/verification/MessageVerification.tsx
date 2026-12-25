@@ -13,6 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import type { Message } from "@/lib/api";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
@@ -167,7 +168,7 @@ export function MessageVerification({ message }: { message: Message }) {
   };
 
   const handleWithdraw = async (deskApprovalId: string) => {
-    if (!window.confirm("Withdraw your desk approval from this answer?")) return;
+    if (!(await confirmDialog({ title: "Withdraw your desk approval?", body: "This answer will no longer show your approval.", confirm: "Withdraw", danger: true }))) return;
     try {
       await verificationApi.withdrawDeskApproval(deskApprovalId);
       updateLocal({

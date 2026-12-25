@@ -2,6 +2,7 @@ import { Check, CheckCheck, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import { ApiError, type Artifact } from "@/lib/api";
 import { reviewApi, type TrackedChange } from "@/lib/review";
 import { cn, dateTime } from "@/lib/utils";
@@ -146,8 +147,8 @@ export function TrackedChangesPanel({
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => {
-              if (window.confirm(`Reject all ${changes.length} tracked changes and save a new version?`)) {
+            onClick={async () => {
+              if (await confirmDialog({ title: `Reject all ${changes.length} tracked changes?`, body: "This saves a new version without them.", confirm: "Reject all", danger: true })) {
                 void settle({ all: "reject" });
               }
             }}

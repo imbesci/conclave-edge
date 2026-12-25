@@ -9,7 +9,7 @@ import {
   type ReviewAnchor,
 } from "@/lib/review";
 import { useTheme } from "@/lib/theme";
-import { confirmDiscardUnsaved, registerUnsavedSource } from "@/lib/unsaved-guard";
+import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
 
 export type OfficeKind = "docx" | "xlsx" | "pptx";
 
@@ -489,23 +489,21 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
 
     const toggleEditMode = () => {
       const next = !editMode;
-      if (!next && kind === "xlsx" && dirtyRef.current) {
-        if (
-          !confirmDiscardUnsaved(() =>
-            dirtyRef.current
-              ? "Turning off live editing reloads the spreadsheet and loses your unsaved edits."
-              : null,
-          )
-        ) {
-          return;
-        }
-        updateDirty(false);
-      }
-      setEditMode(next);
-      setSaveStatus(null);
-      setSaveError(null);
-      setSaveConflict(null);
-      handleRef.current?.setEditable?.(next);
+      const losesEdits = !next && kind === "xlsx";
+      ifDiscardable(
+        () => {
+          if (losesEdits && dirtyRef.current) updateDirty(false);
+          setEditMode(next);
+          setSaveStatus(null);
+          setSaveError(null);
+          setSaveConflict(null);
+          handleRef.current?.setEditable?.(next);
+        },
+        () =>
+          losesEdits && dirtyRef.current
+            ? "Turning off live editing reloads the spreadsheet and loses your unsaved edits."
+            : null,
+      );
     };
 
     const saveNewVersion = async (onlyIfLatest = true) => {

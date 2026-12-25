@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import { ApiError, type Artifact, type ChartSpec, type DiffResult } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { reviewApi } from "@/lib/review";
-import { confirmDiscardUnsaved, registerUnsavedSource } from "@/lib/unsaved-guard";
+import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { InlineChart } from "../viewers/InlineChart";
@@ -274,15 +274,9 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
-              if (
-                confirmDiscardUnsaved(() =>
-                  dirtyRef.current ? "You have unsaved edits to this document." : null,
-                )
-              ) {
-                onCancel();
-              }
-            }}
+            onClick={() =>
+              ifDiscardable(onCancel, () => (dirtyRef.current ? "You have unsaved edits to this document." : null))
+            }
           >
             <X size={13} />
             Cancel

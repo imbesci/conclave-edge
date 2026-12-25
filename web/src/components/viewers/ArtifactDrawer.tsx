@@ -41,7 +41,7 @@ import {
   type TrackedChange,
 } from "@/lib/review";
 import { useSpace } from "@/lib/space-context";
-import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
+import { ifDiscardable } from "@/lib/unsaved-guard";
 import { cn, dateTime, formatBytes, typingInField } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
 import { DirectEditor, type DirectEditorHandle } from "../review/DirectEditor";
@@ -59,7 +59,8 @@ import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
 import { WorkbookCheckPanel } from "../verification/WorkbookCheckPanel";
 
 export type ArtifactDrawerHandle = {
-  confirmDiscardIfDirty: () => boolean;
+  /** Runs it now, or once the person agrees to discard unsaved edits here. */
+  ifDiscardable: (proceed: () => void) => void;
 };
 
 type ArtifactDrawerProps = {
@@ -250,12 +251,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return null;
     }, []);
 
-    const confirmDiscardIfDirty = useCallback(
-      (): boolean => confirmDiscardUnsaved(getDirtyReason),
+    const ifDocDiscardable = useCallback(
+      (proceed: () => void) => ifDiscardable(proceed, getDirtyReason),
       [getDirtyReason],
     );
 
-    useImperativeHandle(ref, () => ({ confirmDiscardIfDirty }), [confirmDiscardIfDirty]);
+    useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
 
     const computeBounds = useCallback(() => {
       const shellW =
@@ -318,9 +319,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     };
 
     const requestClose = useCallback(() => {
-      if (!confirmDiscardIfDirty()) return;
-      onClose();
-    }, [confirmDiscardIfDirty, onClose]);
+      ifDocDiscardable(onClose);
+    }, [ifDocDiscardable, onClose]);
 
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
@@ -573,36 +573,41 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     }, [artifact, versions]);
 
     const handleSwitchTab = useCallback(
-      (next: typeof tab): boolean => {
-        if (next === tab) return true;
+      (next: typeof tab, then?: () => void) => {
+        if (next === tab) {
+          then?.();
+          return;
+        }
         if (next === "comments") {
           if (isOffice && tab === "preview") setOfficeAlive(true);
           if (canDirectEdit && tab === "edit") setDirectEditorAlive(true);
           setTab("comments");
-          return true;
+          then?.();
+          return;
         }
-        if (isOffice && (tab === "preview" || officeAlive) && next !== "preview") {
-          if (!confirmDiscardIfDirty()) return false;
-          setOfficeAlive(false);
-        }
-        if (canDirectEdit && (tab === "edit" || directEditorAlive) && next !== "edit") {
-          if (!confirmDiscardIfDirty()) return false;
-          setDirectEditorAlive(false);
-        }
-        if (next === "preview" && isOffice) setOfficeAlive(true);
-        if (next === "edit" && canDirectEdit) setDirectEditorAlive(true);
-        setTab(next);
-        return true;
+        const leavesOffice = isOffice && (tab === "preview" || officeAlive) && next !== "preview";
+        const leavesEditor = canDirectEdit && (tab === "edit" || directEditorAlive) && next !== "edit";
+        const go = () => {
+          if (leavesOffice) setOfficeAlive(false);
+          if (leavesEditor) setDirectEditorAlive(false);
+          if (next === "preview" && isOffice) setOfficeAlive(true);
+          if (next === "edit" && canDirectEdit) setDirectEditorAlive(true);
+          setTab(next);
+          then?.();
+        };
+        if (leavesOffice || leavesEditor) ifDocDiscardable(go);
+        else go();
       },
-      [tab, isOffice, canDirectEdit, officeAlive, directEditorAlive, confirmDiscardIfDirty],
+      [tab, isOffice, canDirectEdit, officeAlive, directEditorAlive, ifDocDiscardable],
     );
 
     const handleSwitchVersion = (nextId: string) => {
       if (nextId === artifactId) return;
-      if (!confirmDiscardIfDirty()) return;
-      setOfficeAlive(false);
-      setDirectEditorAlive(false);
-      onSelectArtifact(nextId);
+      ifDocDiscardable(() => {
+        setOfficeAlive(false);
+        setDirectEditorAlive(false);
+        onSelectArtifact(nextId);
+      });
     };
 
     // Viewer -> open Comments tab pre-anchored to clicked/selected place (keeps active editor alive)
@@ -628,9 +633,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       (comment: ArtifactComment) => {
         setSelectedCommentId(comment.comment_id);
         if (comment.anchor && Object.keys(comment.anchor).length > 0) {
-          if (handleSwitchTab("preview")) {
-            setFocusAnchor({ ...comment.anchor });
-          }
+          const anchor = comment.anchor;
+          handleSwitchTab("preview", () => setFocusAnchor({ ...anchor }));
         }
       },
       [handleSwitchTab],
@@ -1151,13 +1155,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <WorkbookCheckPanel
               artifactId={artifact.artifact_id}
               onJumpToCell={(sheet, cell) => {
-                if (handleSwitchTab("preview")) {
+                handleSwitchTab("preview", () =>
                   setFocusAnchor({
                     kind: "cell",
                     ...(sheet ? { sheet } : {}),
                     range: cell || "",
-                  });
-                }
+                  }),
+                );
               }}
             />
           )}

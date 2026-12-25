@@ -10,6 +10,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import {
   api,
   getCachedSkills,
@@ -185,7 +186,7 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
   };
 
   const deleteSkill = async (sk: Skill) => {
-    if (!window.confirm(`Delete skill /${sk.slug}?`)) return;
+    if (!(await confirmDialog({ title: `Delete skill /${sk.slug}?`, confirm: "Delete", danger: true }))) return;
     try {
       await api.deleteSkill(sk.skill_id);
       toast.success(`Deleted /${sk.slug}`);

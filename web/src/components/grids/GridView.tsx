@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import { api, ApiError, live } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
@@ -507,17 +508,21 @@ export function GridView({
     try {
       const res = await gridsApi.askAgain(gridId, opts);
       if (res.corrected_kept > 0 && !opts.replace_corrections) {
-        const msg =
-          res.asked > 0
-            ? `Queued ${res.asked} cell${res.asked === 1 ? "" : "s"}. Kept ${res.corrected_kept} corrected cell${res.corrected_kept === 1 ? "" : "s"} unchanged.`
-            : `${res.corrected_kept} cell${res.corrected_kept === 1 ? " was" : "s were"} corrected by a person. Ask again and replace corrections?`;
         if (res.asked === 0) {
-          if (window.confirm(msg)) {
+          const replace = await confirmDialog({
+            title: `Replace ${res.corrected_kept} correction${res.corrected_kept === 1 ? "" : "s"}?`,
+            body: `${res.corrected_kept} cell${res.corrected_kept === 1 ? " was" : "s were"} corrected by a person. The agent's new answers will take their place.`,
+            confirm: "Ask again",
+            danger: true,
+          });
+          if (replace) {
             await handleAskAgain({ ...opts, replace_corrections: true });
             return;
           }
         } else {
-          toast.info(msg);
+          toast.info(
+            `Queued ${res.asked} cell${res.asked === 1 ? "" : "s"}. Kept ${res.corrected_kept} corrected cell${res.corrected_kept === 1 ? "" : "s"} unchanged.`,
+          );
         }
       } else if (res.asked > 0) {
         toast.success(`Queued ${res.asked} cell${res.asked === 1 ? "" : "s"} to be answered`);
@@ -633,7 +638,7 @@ export function GridView({
       setEditCol(null);
       await loadFull();
       if (res.should_ask_again && grid?.can_ask) {
-        if (window.confirm("The question wording changed. Ask this question again across all files?")) {
+        if (await confirmDialog({ title: "Ask this question again?", body: "The wording changed. The agent will answer it again for every file.", confirm: "Ask again" })) {
           await handleAskAgain({ column_ids: [editCol.columnId] });
         }
       } else {
@@ -661,7 +666,7 @@ export function GridView({
   };
 
   const handleRemoveCol = async (col: GridColumn) => {
-    if (!window.confirm(`Remove column “${col.title}” and all its answers from this grid?`)) return;
+    if (!(await confirmDialog({ title: `Remove column “${col.title}”?`, body: "All its answers are removed from this grid too.", confirm: "Remove", danger: true }))) return;
     try {
       await gridsApi.removeColumn(gridId, col.column_id);
       if (selected?.columnId === col.column_id) setSelected(null);
@@ -673,7 +678,7 @@ export function GridView({
   };
 
   const handleRemoveRow = async (row: GridRow) => {
-    if (!window.confirm(`Remove “${row.name}” from this grid? The file itself stays in the room.`)) return;
+    if (!(await confirmDialog({ title: `Remove “${row.name}” from this grid?`, body: "The file itself stays in the room.", confirm: "Remove", danger: true }))) return;
     try {
       await gridsApi.removeRow(gridId, row.row_id);
       if (selected?.rowId === row.row_id) setSelected(null);
@@ -928,9 +933,9 @@ export function GridView({
                   <button
                     type="button"
                     className="grid-menu-item"
-                    onClick={() => {
+                    onClick={async () => {
                       setAskMenuOpen(false);
-                      if (window.confirm("Ask every cell in this grid again? Person corrections are kept unless you confirm.")) {
+                      if (await confirmDialog({ title: "Ask every cell in this grid again?", body: "Cells a person corrected are kept.", confirm: "Ask again" })) {
                         void handleAskAgain({ only: "all" });
                       }
                     }}

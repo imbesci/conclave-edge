@@ -31,6 +31,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import {
   api,
   ApiError,
@@ -80,10 +81,9 @@ import {
 import { SpaceInviteModal } from "./SpaceInviteModal";
 import { SpaceShareDrawer } from "./SpaceShareDrawer";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
-import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
+import { ifDiscardable } from "@/lib/unsaved-guard";
 
 export type SpaceViewHandle = {
-  confirmDiscardIfDirty: () => boolean;
   reconnectLive: () => void;
   prefillPrompt: (prompt: string) => void;
 };
@@ -585,23 +585,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       saveThreadModelPref(me, spaceId, next);
     };
 
-    const confirmDiscardIfDirty = useCallback((): boolean => {
-      if (artifactDrawerRef.current) {
-        return artifactDrawerRef.current.confirmDiscardIfDirty();
-      }
-      return true;
-    }, []);
-
     useImperativeHandle(
       ref,
       () => ({
-        confirmDiscardIfDirty,
         reconnectLive: () => liveRef.current?.reconnect(),
         prefillPrompt: (prompt: string) => {
           composerRef.current?.setPromptAndFocus(prompt);
         },
       }),
-      [confirmDiscardIfDirty],
+      [],
     );
 
     // Apply prompt prefill when navigating here from search / ⌘K "Ask the agent about ..."
@@ -1849,7 +1841,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const handleLeaveSpace = async () => {
       if (!space) return;
-      if (!window.confirm(`Leave "${space.name}"?`)) return;
+      if (!(await confirmDialog({ title: `Leave “${space.name}”?`, body: "You'll stop seeing its messages and files.", confirm: "Leave", danger: true }))) return;
       try {
         await api.leave(space.space_id);
         toast.success(`Left ${space.name}`);
@@ -1897,15 +1889,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (!opts?.confirmed && !closeEvidencePanel()) return;
         return;
       }
-      if (!opts?.confirmed && !confirmDiscardUnsaved()) return;
-      closeEvidencePanel({ force: true });
-      setCitationTarget(null);
-      setShareMessage(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      setActiveArtifact({ id, page: nextPage, ord: nextOrd, highlight: nextHighlight });
-      onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
+      const show = () => {
+        closeEvidencePanel({ force: true });
+        setCitationTarget(null);
+        setShareMessage(null);
+        setThreadRoot(null);
+        setFocusThreadReplyId(null);
+        setMobileAsideOpen(false);
+        setActiveArtifact({ id, page: nextPage, ord: nextOrd, highlight: nextHighlight });
+        onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
+      };
+      if (opts?.confirmed) show();
+      else ifDiscardable(show);
     };
 
     const closeArtifact = () => {
@@ -1914,37 +1909,40 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     };
 
     const openCitation = (target: CitationTarget) => {
-      if (!confirmDiscardUnsaved()) return;
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setShareMessage(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      setCitationTarget(target);
+      ifDiscardable(() => {
+        closeEvidencePanel({ force: true });
+        if (activeArtifact || initialArtifactId) closeArtifact();
+        setShareMessage(null);
+        setThreadRoot(null);
+        setFocusThreadReplyId(null);
+        setMobileAsideOpen(false);
+        setCitationTarget(target);
+      });
     };
 
     const openShare = (m: Message) => {
-      if (!confirmDiscardUnsaved()) return;
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setCitationTarget(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      setShareMessage(m);
+      ifDiscardable(() => {
+        closeEvidencePanel({ force: true });
+        if (activeArtifact || initialArtifactId) closeArtifact();
+        setCitationTarget(null);
+        setThreadRoot(null);
+        setFocusThreadReplyId(null);
+        setMobileAsideOpen(false);
+        setShareMessage(m);
+      });
     };
 
     const openThread = (m: Message) => {
-      if (!confirmDiscardUnsaved()) return;
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setCitationTarget(null);
-      setShareMessage(null);
-      setMobileAsideOpen(false);
-      setFocusThreadReplyId(null);
-      setThreadRoot(m);
-      markThreadSeen(m.message_id, m.last_reply_at);
+      ifDiscardable(() => {
+        closeEvidencePanel({ force: true });
+        if (activeArtifact || initialArtifactId) closeArtifact();
+        setCitationTarget(null);
+        setShareMessage(null);
+        setMobileAsideOpen(false);
+        setFocusThreadReplyId(null);
+        setThreadRoot(m);
+        markThreadSeen(m.message_id, m.last_reply_at);
+      });
     };
 
     useEffect(() => {
@@ -2200,12 +2198,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   if (window.innerWidth <= 960) {
                     setMobileAsideOpen((o) => !o);
                   } else if (hasCustomRightDrawer) {
-                    if (activeArtifact && !confirmDiscardIfDirty()) return;
-                    closeArtifact();
-                    setCitationTarget(null);
-                    setShareMessage(null);
-                    setThreadRoot(null);
-                    setAsideOpen(true);
+                    const showAside = () => {
+                      closeArtifact();
+                      setCitationTarget(null);
+                      setShareMessage(null);
+                      setThreadRoot(null);
+                      setAsideOpen(true);
+                    };
+                    if (activeArtifact && artifactDrawerRef.current) artifactDrawerRef.current.ifDiscardable(showAside);
+                    else showAside();
                   } else {
                     setAsideOpen((o) => !o);
                   }

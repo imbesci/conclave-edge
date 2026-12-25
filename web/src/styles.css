@@ -1579,6 +1579,27 @@
     letter-spacing: -0.02em;
     color: var(--text);
   }
+  .overlay.confirm-overlay {
+    z-index: 130;
+    align-items: center;
+  }
+  .confirm-dialog {
+    max-width: 400px;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .confirm-dialog p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--soft);
+  }
+  .confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
   .field {
     display: flex;
     flex-direction: column;

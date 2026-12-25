@@ -14,6 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import type {
   Artifact,
   ArtifactComment,
@@ -415,7 +416,7 @@ export function CommentsPanel({
   };
 
   const deleteComment = async (c: ArtifactComment) => {
-    if (!window.confirm("Delete this comment? This cannot be undone.")) return;
+    if (!(await confirmDialog({ title: "Delete this comment?", body: "This cannot be undone.", confirm: "Delete", danger: true }))) return;
     try {
       await reviewApi.deleteComment(spaceId, artifact.artifact_id, c.comment_id);
       onCommentsChanged();

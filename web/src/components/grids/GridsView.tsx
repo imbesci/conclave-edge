@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { confirmDialog } from "@/lib/confirm";
 import { api, type Person, type Space } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
@@ -207,7 +208,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
 
   const handleDeleteGrid = async (e: React.MouseEvent, g: GridSummary) => {
     e.stopPropagation();
-    if (!window.confirm(`Delete review grid “${g.title}”? The files stay in ${g.space_name}.`)) return;
+    if (!(await confirmDialog({ title: `Delete review grid “${g.title}”?`, body: `The files stay in ${g.space_name}.`, confirm: "Delete", danger: true }))) return;
     try {
       await gridsApi.deleteGrid(g.grid_id);
       setGrids((prev) => prev.filter((x) => x.grid_id !== g.grid_id));
@@ -245,7 +246,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   };
 
   const handleDeleteSet = async (s: QuestionSet) => {
-    if (!window.confirm(`Delete question set “${s.name}”?`)) return;
+    if (!(await confirmDialog({ title: `Delete question set “${s.name}”?`, confirm: "Delete", danger: true }))) return;
     try {
       await gridsApi.deleteQuestionSet(s.set_id);
       setSets((prev) => prev.filter((x) => x.set_id !== s.set_id));

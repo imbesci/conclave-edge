@@ -1,5 +1,7 @@
 /** Single source of truth for guarding unsaved document edits across drawers, tabs, navigation, and unload. */
 
+import { confirmDialog } from "./confirm";
+
 export type DirtyReasonFn = () => string | null;
 
 let nextEntryId = 1;
@@ -50,11 +52,23 @@ export function hasAnyUnsavedChanges(scopeCheck?: DirtyReasonFn): boolean {
 }
 
 /**
- * The single confirmation dialog used everywhere an action would close or replace a dirty document.
- * Returns true if there are no unsaved edits or the person chose to discard them.
+ * The single question used everywhere an action would close or replace a dirty document.
+ * Resolves true if there are no unsaved edits or the person chose to discard them.
  */
-export function confirmDiscardUnsaved(scopeCheck?: DirtyReasonFn): boolean {
+export async function confirmDiscardUnsaved(scopeCheck?: DirtyReasonFn): Promise<boolean> {
   const reason = getUnsavedReason(scopeCheck);
   if (!reason) return true;
-  return window.confirm(`${reason} Discard your changes?`);
+  return confirmDialog({
+    title: "Discard your changes?",
+    body: reason,
+    confirm: "Discard",
+    cancel: "Keep editing",
+    danger: true,
+  });
+}
+
+/** Runs `proceed` right away if nothing would be lost, otherwise only once the person agrees to discard their edits. */
+export function ifDiscardable(proceed: () => void, scopeCheck?: DirtyReasonFn): void {
+  if (!hasAnyUnsavedChanges(scopeCheck)) proceed();
+  else void confirmDiscardUnsaved(scopeCheck).then((yes) => yes && proceed());
 }
