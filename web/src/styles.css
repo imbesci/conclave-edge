@@ -1549,6 +1549,18 @@
   .drop-host {
     position: relative;
   }
+  .mermaid-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .mermaid-stage {
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .mermaid-stage svg {
+    display: block;
+  }
   .steer-bubble {
     max-width: min(560px, 85%);
     padding: 8px 13px;

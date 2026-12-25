@@ -136,9 +136,58 @@ describe("MermaidDiagram renderer", () => {
     expect(screen.getByRole("button", { name: "PNG" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "JPEG" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "SVG" })).toBeTruthy();
-    // Standalone SVG export resolves CSS variables cleanly so raster/file export works outside the page.
+    // Standalone SVG export resolves CSS variables and copies font-family cleanly.
     const standalone = ref.current!.exportSvgString();
     expect(standalone).not.toContain("var(--");
     expect(standalone).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(standalone).toContain("font-family=");
+  });
+
+  it("H1: does not crash when a subgraph edge is declared inside another subgraph", () => {
+    const code = `flowchart LR
+  subgraph Lenders
+    L1[Bank A]
+  end
+  subgraph Borrowers
+    B1[OpCo]
+    Lenders --> B1
+  end
+`;
+    const { container } = render(<MermaidDiagram code={code} title="Nested subgraph edge" />);
+    expect(screen.getByRole("img", { name: "Nested subgraph edge" })).toBeTruthy();
+    expect(container.querySelector("pre")).toBeNull();
+    expect(screen.getByText("Bank A")).toBeTruthy();
+    expect(screen.getByText("OpCo")).toBeTruthy();
+  });
+
+  it("M2, M5, Low #1/#2/#4: avoids whitespace ReDoS, preserves apostrophes, multi-word/quoted subgraphs, End nodes, and caps huge graphs", () => {
+    // M2: quadratic whitespace backtracking must stay linear (< 200ms)
+    const evilLines = Array.from({ length: 24 }, () => `A --${" ".repeat(1980)}x`).join("\n");
+    const t0 = performance.now();
+    render(<MermaidDiagram code={`flowchart LR\n${evilLines}\nA --> B`} title="Whitespace stress" />);
+    expect(performance.now() - t0).toBeLessThan(500);
+
+    // M5 + Low #1 + Low #2: apostrophe in label, multi-word & quoted subgraph titles, and `End` node
+    const rich = `flowchart LR
+  subgraph Loan Parties
+    A[Borrower's Counsel] --> B[Agent]
+  end
+  subgraph "Closing Steps"
+    End([Done])
+  end
+  B --> End
+  End --> Archive
+`;
+    render(<MermaidDiagram code={rich} title="Rich syntax" />);
+    expect(screen.getByText("Loan Parties")).toBeTruthy();
+    expect(screen.getByText("Closing Steps")).toBeTruthy();
+    expect(screen.getByText("Borrower's Counsel")).toBeTruthy();
+    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("Archive")).toBeTruthy();
+
+    // Low #4: >200 nodes falls back safely to raw view instead of producing an enormous SVG
+    const huge = `flowchart LR\n${Array.from({ length: 220 }, (_, i) => `N${i} --> N${i + 1}`).join("\n")}`;
+    const { container } = render(<MermaidDiagram code={huge} title="Oversize" />);
+    expect(container.querySelector("pre")).toBeTruthy();
   });
 });

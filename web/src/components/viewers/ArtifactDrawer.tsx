@@ -33,11 +33,7 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
-import {
-  formatSelectedElementsContext,
-  triggerBlobDownload,
-  type SelectedDiagramElement,
-} from "@/lib/diagrams";
+import { triggerBlobDownload, type SelectedDiagramElement } from "@/lib/diagrams";
 import {
   reviewApi,
   type ArtifactReview,
@@ -56,6 +52,7 @@ import { TextReviewViewer } from "../review/TextReviewViewer";
 import { TrackedChangesPanel } from "../review/TrackedChangesPanel";
 import "../review/review.css";
 import { ArtifactActionSlots } from "../slots/artifact-slots";
+import { RenderErrorBoundary } from "../ui/ErrorBoundary";
 import { Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
 import { ExtractedTextTab } from "../grids/ExtractedTextTab";
@@ -693,16 +690,21 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const submitRevision = async (instructionOverride?: string) => {
       const rawInstruction = (instructionOverride ?? revisePrompt).trim();
       if (!rawInstruction || revising) return;
-      const instruction =
-        mode === "diagram" && scopeDiagramSelection && selectedDiagramElements.length > 0
-          ? formatSelectedElementsContext(selectedDiagramElements, rawInstruction)
-          : rawInstruction;
+      const liveSelected =
+        mode === "diagram"
+          ? (embeddedDiagramRef.current?.getSelectedElements() ?? selectedDiagramElements)
+          : [];
+      const chosen =
+        mode === "diagram" && scopeDiagramSelection && liveSelected.length > 0
+          ? liveSelected.slice(0, 50)
+          : undefined;
       setRevising(true);
       try {
         const res = await api.reviseArtifactWithAgent(spaceId, artifactId, {
-          instruction,
+          instruction: rawInstruction,
           role: reviseRole,
           include_open_comments: includeComments && openComments.length > 0,
+          ...(chosen ? { selected_elements: chosen } : {}),
         });
         setRevisePrompt("");
         setReviseOpen(false);
@@ -1143,7 +1145,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 />
               ) : mode === "mermaid" ? (
                 <div style={{ padding: 14 }}>
-                  <MermaidDiagram ref={mermaidRef} code={textContent} title={artifact.title || artifact.name} />
+                  <RenderErrorBoundary
+                    resetKey={`${artifact.artifact_id}:${textContent.length}`}
+                    fallback={<pre className="sandbox-source"><code>{textContent}</code></pre>}
+                  >
+                    <MermaidDiagram ref={mermaidRef} code={textContent} title={artifact.title || artifact.name} />
+                  </RenderErrorBoundary>
                 </div>
               ) : mode === "html" || mode === "svg" ? (
                 <div style={{ padding: 12, height: "100%" }}>

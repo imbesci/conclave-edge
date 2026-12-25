@@ -8,6 +8,7 @@ import { isFigure, rehypeCitations } from "@/lib/citations";
 import { cn } from "@/lib/utils";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { RenderErrorBoundary } from "../ui/ErrorBoundary";
 import { ClaimMark, useClaimRanges } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
@@ -17,7 +18,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     if (parsed) {
       return (
         <div style={{ margin: "10px 0" }}>
-          <InlineChart spec={parsed} compact />
+          <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>
+            <InlineChart spec={parsed} compact />
+          </RenderErrorBoundary>
         </div>
       );
     }
@@ -25,7 +28,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   if (lowLang === "mermaid" && code.trim()) {
     return (
       <div style={{ margin: "10px 0" }}>
-        <MermaidDiagram code={code} />
+        <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>
+          <MermaidDiagram code={code} />
+        </RenderErrorBoundary>
       </div>
     );
   }

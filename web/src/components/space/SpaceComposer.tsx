@@ -1043,28 +1043,18 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
               <div className="composer-submit-group">
                 {activeTaskId && willAskAgent && (
-                  <div className="steer-mode-switch" role="radiogroup" aria-label="Delivery mode">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={steerMode === "steer"}
-                      className={cn("steer-mode-opt", steerMode === "steer" && "is-on")}
-                      title="Deliver immediately to the running agent"
-                      onClick={() => setSteerMode("steer")}
-                    >
-                      Steer
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={steerMode === "follow_up"}
-                      className={cn("steer-mode-opt", steerMode === "follow_up" && "is-on")}
-                      title="Wait until the current run finishes"
-                      onClick={() => setSteerMode("follow_up")}
-                    >
-                      Queue
-                    </button>
-                  </div>
+                  <SegmentedControl<"steer" | "follow_up">
+                    className="steer-mode-switch"
+                    size="sm"
+                    variant="tray"
+                    aria-label="Delivery mode"
+                    value={steerMode}
+                    onChange={(next) => setSteerMode(next)}
+                    options={[
+                      { value: "steer", label: "Steer" },
+                      { value: "follow_up", label: "Queue" },
+                    ]}
+                  />
                 )}
                 {activeTaskId && !hasInput && onCancelActive ? (
                   <button
@@ -1093,7 +1083,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     )}
                     <button
                       type="submit"
-                      className={cn("send-btn", !(activeTaskId && willAskAgent) && "is-icon")}
+                      className="send-btn is-icon"
                       disabled={!hasInput || !space || sending || uploading || steering}
                       title={
                         !willAskAgent
@@ -1116,19 +1106,17 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     >
                       {sending || uploading || steering ? (
                         <Spinner size={13} className="text-current" />
-                      ) : !willAskAgent ? (
-                        <>
-                          <span className="sr-only">Send</span>
-                          <ArrowUp size={16} />
-                        </>
-                      ) : activeTaskId ? (
-                        <>
-                          <span>{steerMode === "follow_up" ? "Queue" : "Steer"}</span>
-                          <ArrowUp size={13} />
-                        </>
                       ) : (
                         <>
-                          <span className="sr-only">Ask agent</span>
+                          <span className="sr-only">
+                            {!willAskAgent
+                              ? "Send"
+                              : activeTaskId
+                                ? steerMode === "follow_up"
+                                  ? "Queue"
+                                  : "Steer"
+                                : "Ask agent"}
+                          </span>
                           <ArrowUp size={16} />
                         </>
                       )}

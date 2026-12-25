@@ -2103,6 +2103,7 @@ export const api = {
       role?: "lead" | "analyst" | "researcher" | "reviewer";
       include_open_comments?: boolean;
       runtime_error?: string;
+      selected_elements?: Array<{ id: string; type: string; label?: string }>;
     },
   ) =>
     req<{ task_id: string }>(

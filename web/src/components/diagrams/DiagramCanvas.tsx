@@ -170,6 +170,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     onDirtyRef.current = onDirtyChange;
     const onSelectionRef = useRef(onSelectionChange);
     onSelectionRef.current = onSelectionChange;
+
+    // Clear parent selection state whenever the canvas unmounts (e.g. switching drawer tabs).
+    useEffect(() => {
+      return () => {
+        onSelectionRef.current?.([]);
+      };
+    }, []);
     const onCollabRef = useRef(onCollaboratorsChange);
     onCollabRef.current = onCollaboratorsChange;
     const onStatusRef = useRef(onStatusChange);
@@ -788,10 +795,12 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
           const api = apiRef.current;
           const elements = api ? api.getSceneElements() : (initialDocument.elements as never);
           const st = api?.getAppState();
+          const rawBg = st?.viewBackgroundColor;
+          const safeBg = rawBg && rawBg !== "transparent" ? rawBg : "#ffffff";
           const appState: Partial<AppState> = st
             ? {
                 ...st,
-                viewBackgroundColor: st.viewBackgroundColor || "#ffffff",
+                viewBackgroundColor: safeBg,
                 exportWithDarkMode: isDark,
                 exportBackground: true,
               }

@@ -477,20 +477,6 @@ export function summarizeSelectedElements(
   return out;
 }
 
-/** Prepend selected Excalidraw elements as structured context for an agent review/revision request. */
-export function formatSelectedElementsContext(
-  selected: readonly SelectedDiagramElement[],
-  instruction: string,
-): string {
-  const cleanInstruction = instruction.trim();
-  if (!selected.length) return cleanInstruction;
-  const lines = selected.slice(0, 25).map((el) =>
-    el.label ? `- ${el.type} "${el.label}" (id: ${el.id})` : `- ${el.type} (id: ${el.id})`,
-  );
-  const more = selected.length > 25 ? `\n- ...and ${selected.length - 25} more selected elements` : "";
-  return `Focus on these selected diagram elements:\n${lines.join("\n")}${more}\n\nRequest:\n${cleanInstruction}`;
-}
-
 export function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

@@ -57,7 +57,7 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
-import { mergeSteps, type RunStep } from "@/lib/run-steps";
+import { groupSteps, isStepRunning, mergeSteps, type RunStep } from "@/lib/run-steps";
 import {
   cn,
   dateTime,
@@ -150,16 +150,17 @@ export function LiveStreamCard({
   onCancel?: (taskId: string) => void;
 }) {
   const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
-  const hasRunningStep = useMemo(
-    () => steps.some((s) => s.status === "running" || s.status === "waiting"),
+  const hasVisibleRunningStep = useMemo(
+    () => groupSteps(steps).some((g) => g.steps.length === 1 && isStepRunning(g.steps[0]!)),
     [steps],
   );
   const livePhase = useMemo(() => {
-    if (hasRunningStep) return undefined;
+    const running = [...steps].reverse().find(isStepRunning);
+    if (running) return hasVisibleRunningStep ? undefined : running.label || running.tool;
     if (draft.text) return "Writing";
     if (draft.thinking) return "Reasoning";
     return "Working";
-  }, [hasRunningStep, draft.text, draft.thinking]);
+  }, [steps, hasVisibleRunningStep, draft.text, draft.thinking]);
 
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
@@ -205,7 +206,7 @@ export function LiveStreamCard({
         <WorkingLine
           startKey={draft.task_id}
           phaseLabel={livePhase}
-          showSpinner={!hasRunningStep}
+          showSpinner={!hasVisibleRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
           onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
         />
@@ -357,16 +358,17 @@ export function TaskRun({
   );
   const stopped = status === "failed" ? "Run failed" : status.startsWith("cancel") ? "Run stopped" : null;
 
-  const hasRunningStep = useMemo(
-    () => steps.some((s) => s.status === "running" || s.status === "waiting"),
+  const hasVisibleRunningStep = useMemo(
+    () => groupSteps(steps).some((g) => g.steps.length === 1 && isStepRunning(g.steps[0]!)),
     [steps],
   );
   const activeStepLabel = useMemo(() => {
-    if (hasRunningStep) return undefined;
+    const running = [...steps].reverse().find(isStepRunning);
+    if (running) return hasVisibleRunningStep ? undefined : running.label || running.tool;
     if (lastDraft?.text) return "Writing";
     if (lastDraft?.thinking) return "Reasoning";
     return "Working";
-  }, [hasRunningStep, lastDraft?.text, lastDraft?.thinking]);
+  }, [steps, hasVisibleRunningStep, lastDraft?.text, lastDraft?.thinking]);
 
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
@@ -376,7 +378,7 @@ export function TaskRun({
         <WorkingLine
           startKey={taskId}
           phaseLabel={activeStepLabel}
-          showSpinner={!hasRunningStep}
+          showSpinner={!hasVisibleRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
           onCancel={onCancel ? () => onCancel(taskId) : undefined}
         />

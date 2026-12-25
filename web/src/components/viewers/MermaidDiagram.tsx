@@ -1,5 +1,6 @@
 import { Code2, GitFork } from "lucide-react";
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { triggerBlobDownload } from "@/lib/diagrams";
 
 type NodeStyle = {
@@ -61,6 +62,8 @@ type ParsedMermaid =
 
 const MAX_MERMAID_CHARS = 50_000;
 const MAX_LINE_CHARS = 2000;
+const MAX_MERMAID_NODES = 200;
+const MAX_MERMAID_EDGES = 400;
 
 function stripFrontmatterAndDirectives(raw: string): string {
   let s = raw.replace(/\r\n/g, "\n").trim();
@@ -152,22 +155,22 @@ function parseNodeToken(
   return null;
 }
 
-/** Split an operand segment on top-level `&` (e.g. `D1 & D2`) outside brackets and quotes. */
+/** Split an operand segment on top-level `&` (e.g. `D1 & D2`) outside brackets and double quotes. */
 function splitAmpOperands(segment: string): string[] {
   const parts: string[] = [];
   let start = 0;
   let sq = 0;
   let pa = 0;
   let cu = 0;
-  let quote: string | null = null;
+  let inQuote = false;
   for (let i = 0; i < segment.length; i++) {
     const ch = segment[i]!;
-    if (quote) {
-      if (ch === quote && segment[i - 1] !== "\\") quote = null;
+    if (inQuote) {
+      if (ch === '"' && segment[i - 1] !== "\\") inQuote = false;
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
+    if (ch === '"') {
+      inQuote = true;
       continue;
     }
     if (ch === "[") sq++;
@@ -190,7 +193,7 @@ function splitAmpOperands(segment: string): string[] {
 function parseFlowChain(
   line: string,
 ): { nodes: string[]; edges: { label: string; dashed: boolean; undirected: boolean }[] } | null {
-  const cleanLine = line.trim().replace(/;+$/, "");
+  const cleanLine = line.trim().replace(/[ \t]{2,}/g, " ").replace(/;+$/, "");
   const n = cleanLine.length;
   const nodes: string[] = [];
   const edges: { label: string; dashed: boolean; undirected: boolean }[] = [];
@@ -199,19 +202,19 @@ function parseFlowChain(
   let depthSquare = 0;
   let depthParen = 0;
   let depthCurly = 0;
-  let inQuote: string | null = null;
+  let inQuote = false;
 
   const isBalanced = () => depthSquare === 0 && depthParen === 0 && depthCurly === 0 && !inQuote;
 
   while (i < n) {
     const ch = cleanLine[i]!;
     if (inQuote) {
-      if (ch === inQuote && cleanLine[i - 1] !== "\\") inQuote = null;
+      if (ch === '"' && cleanLine[i - 1] !== "\\") inQuote = false;
       i++;
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      inQuote = ch;
+    if (ch === '"') {
+      inQuote = true;
       i++;
       continue;
     }
@@ -224,10 +227,10 @@ function parseFlowChain(
 
     if (isBalanced()) {
       const rest = cleanLine.slice(i);
-      const mPipe = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)\s*\|([^|\n]{0,120})\|/.exec(rest);
+      const mPipe = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)[ \t]?\|([^|\n]{0,120})\|/.exec(rest);
       const mPlain = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)/.exec(rest);
-      const mInline = /^--\s+([^-\n]{1,120}?)\s+-->/.exec(rest);
-      const mDashInline = /^-\.\s*([^.\n]{1,120}?)\s*\.->/.exec(rest);
+      const mInline = /^--[ \t]([^-\n]{1,120}?)[ \t]-->/.exec(rest);
+      const mDashInline = /^-\.[ \t]?([^.\n]{1,120}?)[ \t]?\.->/.exec(rest);
 
       let matchedLen = 0;
       let label = "";
@@ -278,6 +281,14 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   if (source.length > MAX_MERMAID_CHARS) {
     return { kind: "raw", source, reason: "Diagram exceeds 50 KB render limit." };
   }
+  try {
+    return parseMermaidInner(source);
+  } catch {
+    return { kind: "raw", source };
+  }
+}
+
+function parseMermaidInner(source: string): ParsedMermaid {
   const stripped = stripFrontmatterAndDirectives(source);
   const lines = stripped
     .split("\n")
@@ -365,18 +376,38 @@ function parseMermaid(rawCode: string): ParsedMermaid {
     }
   };
 
+  let autoSubgraphIdx = 0;
   for (const ln of lines.slice(1)) {
     if (ln.length > MAX_LINE_CHARS) continue;
-    const subMatch = /^subgraph\s+([A-Za-z0-9_-]+)(?:\s*\[\s*["']?([^\]"']+)["']?\s*\])?(?:\s+(.+))?$/i.exec(ln);
-    if (subMatch) {
-      const gid = subMatch[1]!;
-      const title = (subMatch[2] || subMatch[3] || gid).trim().replace(/^["']|["']$/g, "");
-      if (!groupTitles.has(gid)) groupOrder.push(gid);
-      groupTitles.set(gid, title);
-      groupStack.push(gid);
+    if (/^subgraph\b/i.test(ln)) {
+      const rest = ln.replace(/^subgraph\s+/i, "").trim();
+      if (rest) {
+        let gid: string;
+        let title: string;
+        const bracketMatch = /^([A-Za-z0-9_-]+)\s*\[\s*["']?([^\]"']+)["']?\s*\]$/.exec(rest);
+        const quotedOnlyMatch = /^"([^"]+)"$/.exec(rest);
+        const singleIdMatch = /^([A-Za-z0-9_-]+)$/.exec(rest);
+        if (bracketMatch) {
+          gid = bracketMatch[1]!;
+          title = bracketMatch[2]!.trim();
+        } else if (quotedOnlyMatch) {
+          gid = `__sg_${autoSubgraphIdx++}`;
+          title = quotedOnlyMatch[1]!.trim();
+        } else if (singleIdMatch) {
+          gid = singleIdMatch[1]!;
+          title = gid;
+        } else {
+          // Unbracketed multi-word title (e.g. `subgraph Loan Parties`)
+          gid = `__sg_${autoSubgraphIdx++}`;
+          title = rest.replace(/^["']|["']$/g, "").trim();
+        }
+        if (!groupTitles.has(gid)) groupOrder.push(gid);
+        groupTitles.set(gid, title || gid);
+        groupStack.push(gid);
+      }
       continue;
     }
-    if (/^end\b/i.test(ln)) {
+    if (/^end\s*;?$/.test(ln)) {
       groupStack.pop();
       continue;
     }
@@ -429,20 +460,39 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   }
 
   if (!nodeMap.size) return { kind: "raw", source };
+  if (nodeMap.size > MAX_MERMAID_NODES || rawEdges.length > MAX_MERMAID_EDGES) {
+    return { kind: "raw", source, reason: "Diagram exceeds render size limit." };
+  }
 
-  // Build subgraph membership and expand group-referenced edges for topological ranking.
-  const membersByGroup = new Map<string, string[]>();
+  // Build subgraph membership, first dropping synthetic placeholder nodes that were actually subgraph IDs (H1).
+  const candidateMembersByGroup = new Map<string, string[]>();
   for (const n of nodeMap.values()) {
     if (n.groupId) {
-      const arr = membersByGroup.get(n.groupId) ?? [];
+      const arr = candidateMembersByGroup.get(n.groupId) ?? [];
       arr.push(n.id);
-      membersByGroup.set(n.groupId, arr);
+      candidateMembersByGroup.set(n.groupId, arr);
     }
   }
+  const removedGroupPlaceholders = new Set<string>();
+  for (const gid of groupTitles.keys()) {
+    if (candidateMembersByGroup.has(gid) && nodeMap.get(gid)?.label === gid) {
+      nodeMap.delete(gid);
+      removedGroupPlaceholders.add(gid);
+    }
+  }
+  if (!nodeMap.size) return { kind: "raw", source };
+
+  const membersByGroup = new Map<string, string[]>();
+  for (const [gid, ids] of candidateMembersByGroup.entries()) {
+    const clean = ids.filter((id) => nodeMap.has(id) && !removedGroupPlaceholders.has(id));
+    if (clean.length > 0) membersByGroup.set(gid, clean);
+  }
+
   const rankEdges: { from: string; to: string }[] = [];
   for (const e of rawEdges) {
-    const srcs = membersByGroup.get(e.from) ?? [e.from];
-    const dsts = membersByGroup.get(e.to) ?? [e.to];
+    const srcs = (membersByGroup.get(e.from) ?? [e.from]).filter((id) => nodeMap.has(id));
+    const dsts = (membersByGroup.get(e.to) ?? [e.to]).filter((id) => nodeMap.has(id));
+    if (!srcs.length || !dsts.length) continue;
     // Keep undirected edges inside the same subgraph stacked in the same rank column.
     if (e.undirected && !membersByGroup.has(e.from) && !membersByGroup.has(e.to)) {
       const aGroup = nodeMap.get(e.from)?.groupId;
@@ -453,12 +503,6 @@ function parseMermaid(rawCode: string): ParsedMermaid {
       for (const d of dsts) {
         if (s !== d) rankEdges.push({ from: s, to: d });
       }
-    }
-  }
-  // Remove synthetic placeholder nodes that were actually subgraph IDs.
-  for (const gid of groupTitles.keys()) {
-    if (membersByGroup.has(gid) && nodeMap.get(gid)?.label === gid) {
-      nodeMap.delete(gid);
     }
   }
 
@@ -473,6 +517,7 @@ function parseMermaid(rawCode: string): ParsedMermaid {
     for (let pass = 0; pass < nodeMap.size; pass++) {
       let changed = false;
       for (const e of rankEdges) {
+        if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) continue;
         const rFrom = ranks.get(e.from) ?? 0;
         const rTo = ranks.get(e.to) ?? 0;
         if (rTo <= rFrom && e.from !== e.to) {
@@ -490,12 +535,12 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   let alignedAny = false;
   for (const members of membersByGroup.values()) {
     const positiveRanks = members
-      .filter((id) => hasIncoming.has(id) && (ranks.get(id) ?? 0) > 0)
+      .filter((id) => nodeMap.has(id) && hasIncoming.has(id) && (ranks.get(id) ?? 0) > 0)
       .map((id) => ranks.get(id) ?? 0);
     if (!positiveRanks.length) continue;
     const minGroupRank = Math.min(...positiveRanks);
     for (const id of members) {
-      if (!hasIncoming.has(id) && (ranks.get(id) ?? 0) < minGroupRank) {
+      if (nodeMap.has(id) && !hasIncoming.has(id) && (ranks.get(id) ?? 0) < minGroupRank) {
         ranks.set(id, minGroupRank);
         alignedAny = true;
       }
@@ -509,6 +554,7 @@ function parseMermaid(rawCode: string): ParsedMermaid {
 
   const byRank = new Map<number, string[]>();
   for (const [id, r] of ranks) {
+    if (!nodeMap.has(id)) continue;
     const arr = byRank.get(r) ?? [];
     arr.push(id);
     byRank.set(r, arr);
@@ -725,6 +771,8 @@ function buildStandaloneSvg(svg: SVGSVGElement, includeBackground: boolean): { x
   if (!clone.getAttribute("xmlns")) {
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   }
+  const fontFamily = cs?.fontFamily?.trim() || 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  clone.setAttribute("font-family", fontFamily);
   const width = Number(svg.getAttribute("width")) || svg.viewBox?.baseVal?.width || 800;
   const height = Number(svg.getAttribute("height")) || svg.viewBox?.baseVal?.height || 400;
   if (includeBackground) {
@@ -807,8 +855,12 @@ export const MermaidDiagram = forwardRef<MermaidDiagramHandle, { code: string; t
     const exportRaster = async (fmt: "png" | "jpeg") => {
       const svg = svgRef.current;
       if (!svg) return;
-      const blob = await rasterizeSvgToBlob(svg, fmt === "jpeg" ? "image/jpeg" : "image/png");
-      triggerBlobDownload(blob, `${fileSlug}.${fmt === "jpeg" ? "jpg" : "png"}`);
+      try {
+        const blob = await rasterizeSvgToBlob(svg, fmt === "jpeg" ? "image/jpeg" : "image/png");
+        triggerBlobDownload(blob, `${fileSlug}.${fmt === "jpeg" ? "jpg" : "png"}`);
+      } catch (err) {
+        toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
+      }
     };
 
     return (

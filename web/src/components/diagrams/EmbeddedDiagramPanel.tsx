@@ -24,6 +24,7 @@ const LazyDiagramCanvas = lazy(() =>
 
 export type EmbeddedDiagramPanelHandle = {
   hasUnsavedChanges: () => boolean;
+  getSelectedElements: () => SelectedDiagramElement[];
   exportPngBlob: () => Promise<Blob>;
   exportJpegBlob: () => Promise<Blob>;
   exportSvgString: () => Promise<string>;
@@ -63,6 +64,7 @@ export const EmbeddedDiagramPanel = forwardRef<
     ref,
     () => ({
       hasUnsavedChanges: () => dirtyRef.current,
+      getSelectedElements: () => canvasRef.current?.getSelectedElements() ?? [],
       exportPngBlob: async () => {
         if (!canvasRef.current) throw new Error("Diagram canvas is still loading.");
         return await canvasRef.current.exportPngBlob();

@@ -19,7 +19,6 @@ import { toast } from "sonner";
 import { api, type ArtifactComment, type ArtifactDetail, type Person } from "@/lib/api";
 import {
   diagramsApi,
-  formatSelectedElementsContext,
   parseDiagramVersionConflict,
   triggerBlobDownload,
   type DiagramCollaboratorWire,
@@ -237,14 +236,13 @@ export function DiagramView({
     if (!detail || !agentPrompt.trim() || agentBusy || isOldVersion) return;
     setAgentBusy(true);
     try {
-      const instruction =
-        scopeToSelection && selectedElements.length > 0
-          ? formatSelectedElementsContext(selectedElements, agentPrompt)
-          : agentPrompt.trim();
+      const liveSelected = canvasRef.current?.getSelectedElements() ?? selectedElements;
+      const chosen = scopeToSelection && liveSelected.length > 0 ? liveSelected.slice(0, 50) : undefined;
       await api.reviseArtifactWithAgent(detail.space_id, detail.latest_diagram_id || detail.artifact_id, {
-        instruction,
+        instruction: agentPrompt.trim(),
         role: "lead",
         include_open_comments: comments.some((c) => c.status === "open" && !c.deleted_at),
+        ...(chosen ? { selected_elements: chosen } : {}),
       });
       setAgentPrompt("");
       setAgentOpen(false);

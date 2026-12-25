@@ -3,7 +3,6 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  formatSelectedElementsContext,
   summarizeSelectedElements,
   type DiagramDocument,
   type DiagramLiveHandle,
@@ -14,8 +13,9 @@ import {
 
 // Captured test hooks for mocked Excalidraw & liveDiagram
 let mockScene: ExcalidrawElementLike[] = [];
+let mockAppState: Record<string, unknown> = { viewBackgroundColor: "#ffffff", gridSize: null, selectedElementIds: {} };
 let mockOnChange: ((els: readonly unknown[], appState?: Record<string, unknown>) => void) | null = null;
-const mockExportToBlob = vi.fn(async (opts: { mimeType?: string }) => new Blob(["img"], { type: opts.mimeType || "image/png" }));
+const mockExportToBlob = vi.fn(async (opts: { mimeType?: string; appState?: Record<string, unknown> }) => new Blob(["img"], { type: opts.mimeType || "image/png" }));
 let mockScrollToContent = vi.fn();
 let mockLiveOnEvent: ((msg: DiagramLiveMessage) => void) | null = null;
 let mockLiveConnectCount = 0;
@@ -122,7 +122,7 @@ vi.mock("@excalidraw/excalidraw", () => {
         excalidrawAPI?.({
           getSceneElementsIncludingDeleted: () => mockScene,
           getSceneElements: () => mockScene.filter((e) => !e.isDeleted),
-          getAppState: () => ({ viewBackgroundColor: "#ffffff", gridSize: null, selectedElementIds: {} }),
+          getAppState: () => mockAppState,
           getFiles: () => ({}),
           updateScene: ({ elements }: { elements?: ExcalidrawElementLike[] }) => {
             if (elements) mockScene = elements.map((e) => ({ ...e }));
@@ -161,6 +161,7 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
   beforeEach(() => {
     vi.useFakeTimers();
     mockScene = [];
+    mockAppState = { viewBackgroundColor: "#ffffff", gridSize: null, selectedElementIds: {} };
     mockOnChange = null;
     mockScrollToContent = vi.fn();
     mockLiveOnEvent = null;
@@ -469,7 +470,7 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       text: "funds",
     });
 
-    render(
+    const { unmount } = render(
       <DiagramCanvas
         ref={ref}
         diagramId="art_v1"
@@ -498,22 +499,27 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
       { id: "arr_1", type: "arrow", label: "funds" },
     ]);
 
-    const prompt = formatSelectedElementsContext(selected, "Verify ROE assumptions");
-    expect(prompt).toContain('rectangle "FERC Transmission ROE 10.35%" (id: box_1)');
-    expect(prompt).toContain('arrow "funds" (id: arr_1)');
-    expect(prompt).toContain("Verify ROE assumptions");
-
     // Helper sanity check for empty selection
     expect(summarizeSelectedElements(mockScene, {})).toEqual([]);
 
-    // Native PNG & JPEG export calls Excalidraw's exportToBlob with proper mimeType & background
+    // Native PNG & JPEG export — including transparent canvas background coerced to #ffffff for JPEG (Low #6)
     mockExportToBlob.mockClear();
+    mockAppState = { viewBackgroundColor: "transparent", gridSize: null, selectedElementIds: {} };
     const png = await ref.current!.exportPngBlob();
     const jpg = await ref.current!.exportJpegBlob();
     expect(png.type).toBe("image/png");
     expect(jpg.type).toBe("image/jpeg");
     expect(mockExportToBlob).toHaveBeenCalledWith(
-      expect.objectContaining({ mimeType: "image/jpeg", quality: 0.92 }),
+      expect.objectContaining({
+        mimeType: "image/jpeg",
+        quality: 0.92,
+        appState: expect.objectContaining({ viewBackgroundColor: "#ffffff", exportBackground: true }),
+      }),
     );
+
+    // M4: Unmounting canvas clears parent selection so stale counts don't survive tab switches
+    selSpy.mockClear();
+    unmount();
+    expect(selSpy).toHaveBeenCalledWith([]);
   });
 });
