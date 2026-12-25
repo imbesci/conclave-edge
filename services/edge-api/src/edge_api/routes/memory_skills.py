@@ -11,6 +11,7 @@ from ..auth import current_user
 from ..deps import (
     _MEM_ID_RE,
     _SKILL_ID_RE,
+    MAX_ATTACHED_ARTIFACTS,
     ArtifactId,
     ThinkingLevel,
     _launch_room_run,
@@ -108,7 +109,7 @@ class SkillRunBody(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
     extra_note: str = Field(default="", max_length=4000)
     thread_root_id: str | None = None
-    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=MAX_ATTACHED_ARTIFACTS)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
 

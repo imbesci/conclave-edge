@@ -17,6 +17,7 @@ from ..clients import delete_artifact
 from ..deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
+    MAX_ATTACHED_ARTIFACTS,
     ArtifactId,
     ThinkingLevel,
     _launch_room_run,
@@ -594,7 +595,7 @@ class AddressIn(BaseModel):
     to: Literal["people", "agent"] = "people"
     role: Literal["lead", "analyst", "researcher", "reviewer"] | None = None
     thread_root_id: str | None = Field(default=None, max_length=120)
-    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=MAX_ATTACHED_ARTIFACTS)
 
 
 class SendIn(BaseModel):
@@ -602,7 +603,7 @@ class SendIn(BaseModel):
     to: Literal["people", "agent"] = "people"
     role: Literal["lead", "analyst", "researcher", "reviewer"] | None = None
     thread_root_id: str | None = Field(default=None, max_length=120)
-    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=MAX_ATTACHED_ARTIFACTS)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
     check_answer: bool = False

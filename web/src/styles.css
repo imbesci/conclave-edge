@@ -1674,6 +1674,9 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .md-streaming > .md-p:has(+ .stream-caret) {
+    display: inline;
+  }
   .stream-caret {
     display: inline-block;
     width: 2px;

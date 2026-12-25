@@ -20,13 +20,14 @@ svc = Services()
 
 ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
 ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+MAX_ATTACHED_ARTIFACTS = 50
 
 
 class RunIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=16_500)
     role: str = "lead"
     thread_root_id: str | None = None
-    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=10)
+    artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=MAX_ATTACHED_ARTIFACTS)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
     check_answer: bool = False
@@ -129,23 +130,28 @@ async def _launch_room_run(
             raise
         if root_msg.get("thread_root_id") is not None:
             raise HTTPException(404, "unknown thread")
+    unique_aids = list(dict.fromkeys(artifact_ids or []))
     attached: list[dict] = []
-    for aid in artifact_ids or []:
-        try:
-            art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
-        except Upstream as exc:
-            raise HTTPException(404, "unknown attached file") from exc
-        if art["space_id"] != space_id:
-            raise HTTPException(404, "unknown attached file")
-        attached.append(
-            {
-                "artifact_id": art["artifact_id"],
-                "name": art["name"],
-                "kind": art["kind"],
-                "size_bytes": art.get("size_bytes"),
-                "page_count": art.get("page_count"),
-            }
-        )
+    if unique_aids:
+        sem = asyncio.Semaphore(10)
+
+        async def _load_attached(aid: str) -> dict:
+            async with sem:
+                try:
+                    art = await svc.core("GET", f"/v1/artifacts/{aid}", params={"viewer": user})
+                except Upstream as exc:
+                    raise HTTPException(404, "unknown attached file") from exc
+                if art["space_id"] != space_id:
+                    raise HTTPException(404, "unknown attached file")
+                return {
+                    "artifact_id": art["artifact_id"],
+                    "name": art["name"],
+                    "kind": art["kind"],
+                    "size_bytes": art.get("size_bytes"),
+                    "page_count": art.get("page_count"),
+                }
+
+        attached = list(await asyncio.gather(*(_load_attached(aid) for aid in unique_aids)))
     effective_prompt = prompt
     if attached:
         desc = ", ".join(

@@ -388,20 +388,18 @@ export function TaskRun({
         />
       ) : (
         (stopped || steps.length > 0) && (
-          <div className="trace-foot">
+          <div className="trace-foot" style={{ flexWrap: "wrap", gap: 10 }}>
             {stopped && <span className="trace-failed">{stopped}</span>}
             {onOpenTask && (
               <button type="button" className="link-btn" onClick={() => onOpenTask(taskId)}>
                 Run details
               </button>
             )}
+            {steps.some((s) => s.tool.startsWith("sandbox.")) && (
+              <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
+            )}
           </div>
         )
-      )}
-      {steps.some((s) => s.tool.startsWith("sandbox.")) && (
-        <div className="trace-foot">
-          <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
-        </div>
       )}
     </div>
   );
@@ -2215,15 +2213,28 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           />
         )}
 
-        {visibleMessages.map((m) => {
+        {visibleMessages.map((m, idx) => {
           const isHighlighted = highlightedMessageId === m.message_id;
+          const absIdx = windowRange.start + idx;
+          const nextMsg = messages[absIdx + 1];
+          const isFollowedByOwnAnswer =
+            m.kind === "task" &&
+            Boolean(m.task_id) &&
+            nextMsg?.kind === "agent" &&
+            nextMsg.task_id === m.task_id;
+          const isLastWithLiveStream =
+            absIdx === messages.length - 1 &&
+            m.kind === "task" &&
+            Boolean(m.task_id && (drafts[m.task_id]?.text || drafts[m.task_id]?.steers.length));
+          const slotPaddingBottom = isLastWithLiveStream ? 0 : isFollowedByOwnAnswer ? 6 : ROW_GAP_PX;
           return (
             <div
               key={m.message_id}
               ref={registerSlot(m.message_id)}
               data-message-id={m.message_id}
               data-highlighted={isHighlighted ? "true" : undefined}
-              style={{ paddingBottom: ROW_GAP_PX, minWidth: 0 }}
+              data-task-streaming={isLastWithLiveStream ? "true" : undefined}
+              style={{ paddingBottom: slotPaddingBottom, minWidth: 0 }}
             >
               <div className={cn("feed-msg-wrap", isHighlighted && "is-search-focus")}>
                 {firstUnreadMessageId === m.message_id && (

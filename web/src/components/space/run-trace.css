@@ -8,6 +8,19 @@
   gap: 1px;
 }
 
+/* Keep the thinking/steps/status lines tightly grouped and closely attached to the response below. */
+.ai-turn.task-run {
+  gap: 4px;
+}
+
+.feed-list-stack:has(> [data-task-streaming="true"]:last-child) + [data-testid="conclave-stream-card"] {
+  margin-top: -14px;
+}
+
+.thread-msg-slot:has(> .task-turn) + [data-testid="conclave-stream-card"] {
+  margin-top: -4px;
+}
+
 /* Reasoning / Thinking disclosure row — borderless inline line until expanded */
 .reasoning-panel {
   border: 0;
