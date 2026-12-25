@@ -76,3 +76,14 @@
 @media (max-width: 960px) {
   .aside-toggle-btn:not(:hover) { background: transparent; border-color: transparent; }
 }
+
+/* A closed room: a quiet line where the box was. */
+.closed-bar {
+  display: flex; align-items: center; gap: 12px;
+  width: calc(100% - 32px); max-width: 820px; margin: 0 auto 20px; padding: 12px 14px 12px 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card);
+  font-size: 13px; line-height: 1.5; color: var(--muted-text);
+}
+.closed-bar > svg { flex: none; }
+.closed-bar > p { flex: 1; margin: 0; }
+.closed-bar strong { font-weight: 550; color: var(--text); }

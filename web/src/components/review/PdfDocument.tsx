@@ -13,6 +13,7 @@ import {
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
+import { api, type ScannedLine } from "@/lib/api";
 import { findAll, findQuoteRanges, type TextRange } from "@/lib/pdf-text";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
@@ -27,6 +28,9 @@ export type PdfDocumentHandle = { goToPage: (page: number) => void; find: (words
 
 type PdfDocumentProps = {
   url: string;
+  /** Which file it is, so the words read from its scanned pages can be found, marked and selected too. */
+  spaceId?: string;
+  artifactId?: string;
   /** The page to show. A new `target` shows it again, even when nothing else changed. */
   page?: number | null;
   target?: string | number;
@@ -57,12 +61,58 @@ async function loadPdfJs(): Promise<PdfJs> {
   return pdfjs;
 }
 
-type Opened = { pdfjs: PdfJs; doc: PDFDocumentProxy; url: string };
+type Opened = {
+  pdfjs: PdfJs;
+  doc: PDFDocumentProxy;
+  url: string;
+  /** What was read from a scanned page, or null for a page with its own text. */
+  linesOf: (page: number) => Promise<ScannedLine[] | null>;
+};
 type Size = { width: number; height: number };
+
+/** Which pages of the file were scanned, and their lines, each fetched once. */
+async function scanReader(spaceId?: string, artifactId?: string): Promise<Opened["linesOf"]> {
+  if (!spaceId || !artifactId) return async () => null;
+  const { pages } = await api.scannedPages(spaceId, artifactId).catch(() => ({ pages: [] as number[] }));
+  const scanned = new Set(pages);
+  const known = new Map<number, Promise<ScannedLine[]>>();
+  return async (p) => {
+    if (!scanned.has(p)) return null;
+    let lines = known.get(p);
+    if (!lines) {
+      lines = api.scannedLines(spaceId, artifactId, p).then((r) => r.lines);
+      known.set(p, lines);
+      lines.catch(() => known.delete(p));
+    }
+    return lines;
+  };
+}
+
+/** Lays the lines of a scanned page over its picture, unseen, the way pdf.js lays a page's own text. */
+function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height: number): HTMLElement[] {
+  const spans = lines.map(([str, x, y, w, h]) => {
+    const span = document.createElement("span");
+    span.textContent = str;
+    span.className = "scan-line";
+    // A line that runs down the page belongs to a sheet scanned on its side.
+    const down = h * height > 1.5 * w * width && str.length > 2;
+    if (down) span.style.writingMode = "vertical-rl";
+    span.style.left = `${x * width}px`;
+    span.style.top = `${y * height}px`;
+    span.style.fontSize = `${down ? w * width : h * height}px`;
+    return { span, down, long: down ? h * height : w * width };
+  });
+  into.append(...spans.map((s) => s.span));
+  const natural = spans.map((s) => (s.down ? s.span.offsetHeight : s.span.offsetWidth));
+  spans.forEach((s, i) => {
+    if (natural[i]) s.span.style.transform = `scale${s.down ? "Y" : "X"}(${s.long / natural[i]!})`;
+  });
+  return spans.map((s) => s.span);
+}
 
 /** A PDF as one long scroll of pages, drawn by the app itself: text can be searched and selected, and passages marked. */
 export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
-  { url, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, selectionAction, overlay, tools },
+  { url, spaceId, artifactId, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, selectionAction, overlay, tools },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -99,7 +149,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     setSelection(null);
     textsRef.current = new Map();
     (async () => {
-      const pdfjs = await loadPdfJs();
+      const [pdfjs, linesOf] = await Promise.all([loadPdfJs(), scanReader(spaceId, artifactId)]);
       doc = await pdfjs.getDocument({
         url,
         wasmUrl: `${ASSETS}/wasm/`,
@@ -111,7 +161,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       const first = (await doc.getPage(1)).getViewport({ scale: 1 });
       if (!live) return void doc.loadingTask.destroy();
       setSizes({ 1: { width: first.width, height: first.height } });
-      setOpened({ pdfjs, doc, url });
+      setOpened({ pdfjs, doc, url, linesOf });
       callbacks.current.onPageCount?.(doc.numPages);
     })().catch(() => {
       if (!live) return;
@@ -122,6 +172,8 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
       live = false;
       void doc?.loadingTask.destroy();
     };
+    // The names of the file come with its address and never change without it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
   useEffect(() => {
@@ -203,8 +255,10 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
     const known = textsRef.current.get(p);
     if (known) return known;
-    const content = await (await from.doc.getPage(p)).getTextContent();
-    const items = content.items.flatMap((i) => ("str" in i ? [i.str] : []));
+    const lines = await from.linesOf(p);
+    const items = lines
+      ? lines.map((l) => l[0])
+      : (await (await from.doc.getPage(p)).getTextContent()).items.flatMap((i) => ("str" in i ? [i.str] : []));
     textsRef.current.set(p, items);
     return items;
   }, []);
@@ -542,11 +596,18 @@ function PdfPageView({
         canvas.width = aside.width;
         canvas.height = aside.height;
         canvas.getContext("2d")?.drawImage(aside, 0, 0);
-        const content = await p.getTextContent();
+        const lines = await opened.linesOf(page).catch(() => null);
+        const content = lines ? null : await p.getTextContent();
         if (!live) return;
         const fresh = document.createElement("div");
         fresh.className = "textLayer";
         holder.replaceChildren(fresh);
+        if (lines || !content) {
+          const divs = layLines(fresh, lines ?? [], viewport.width, viewport.height);
+          setText({ divs, strs: (lines ?? []).map((l) => l[0]), scale });
+          setFailed(false);
+          return;
+        }
         const layer = new opened.pdfjs.TextLayer({ textContentSource: content, container: fresh, viewport });
         await layer.render();
         if (!live) return;

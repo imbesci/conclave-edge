@@ -438,7 +438,7 @@ export function ExtractedTextTab({
       {win && win.state === "no_text" && (
         <div className="safe-note" style={{ borderColor: "var(--warn-line)", background: "var(--warn-bg)", color: "var(--warn-ink)" }}>
           <AlertTriangle size={13} style={{ display: "inline", marginRight: 5, verticalAlign: -2 }} />
-          {win.notice || "No readable text was found in this file. It looks like a scan."}
+          {win.notice || "No readable text was found in this file."}
         </div>
       )}
 

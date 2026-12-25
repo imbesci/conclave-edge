@@ -27,13 +27,15 @@ import {
   type TokenMintRow,
   type WallCrossing,
 } from "@/lib/api";
+import { can } from "@/lib/access";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
+import { ClosedRooms } from "./ClosedRooms";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { LineageModal } from "../viewers/LineageModal";
 import { Page, Tabs } from "../ui/Page";
 
-type ComplianceTab = "crossings" | "releases" | "audit" | "explorer" | "walls";
+type ComplianceTab = "crossings" | "releases" | "audit" | "explorer" | "walls" | "closed";
 type ExplorerSubTab = "events" | "mints" | "entitlements";
 
 export function ComplianceView({ me }: { me: Person }) {
@@ -79,9 +81,9 @@ export function ComplianceView({ me }: { me: Person }) {
   const [wallDesc, setWallDesc] = useState("");
   const [savingWall, setSavingWall] = useState(false);
 
-  const isCompliance = Boolean(
-    me.is_compliance || me.roles?.some((r) => r.role === "compliance_admin"),
-  );
+  const managesWalls = can(me, "barriers.manage");
+  const decidesReleases = can(me, "approvals.compliance");
+  const seesAudit = can(me, "audit.view");
 
   /** Lists that loaded at least once: until then an empty one means nothing. */
   const [loaded, setLoaded] = useState({
@@ -99,8 +101,8 @@ export function ComplianceView({ me }: { me: Person }) {
     const [wc, rel, aud, bc] = await Promise.allSettled([
       api.wallCrossings(),
       api.releases(),
-      isCompliance ? api.auditExports() : Promise.resolve([]),
-      isCompliance ? api.barrierConflicts() : Promise.resolve([]),
+      seesAudit ? api.auditExports() : Promise.resolve([]),
+      managesWalls ? api.barrierConflicts() : Promise.resolve([]),
     ]);
     if (loadSeqRef.current !== seq) return;
     // A list that could not be loaded keeps what it last showed, and the page says so.
@@ -124,7 +126,7 @@ export function ComplianceView({ me }: { me: Person }) {
   };
 
   const loadExplorer = async (sub: ExplorerSubTab = explorerSub) => {
-    if (!isCompliance) return;
+    if (!seesAudit) return;
     setExplorerBusy(true);
     try {
       if (sub === "events") {
@@ -165,7 +167,7 @@ export function ComplianceView({ me }: { me: Person }) {
   }, []);
 
   useEffect(() => {
-    if (tab === "explorer" && isCompliance) {
+    if (tab === "explorer" && seesAudit) {
       void loadExplorer(explorerSub);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -285,11 +287,12 @@ export function ComplianceView({ me }: { me: Person }) {
           items={[
             { id: "crossings", label: "Wall-crossings", count: loaded.crossings ? pendingCrossings : undefined },
             { id: "releases", label: "Redacted releases", count: loaded.releases ? pendingReleases : undefined },
-            ...(isCompliance
+            ...(managesWalls ? [{ id: "walls" as const, label: "Ethical walls" }] : []),
+            ...(can(me, "rooms.hold") ? [{ id: "closed" as const, label: "Closed rooms" }] : []),
+            ...(seesAudit
               ? ([
-                  { id: "audit", label: "Audit exports" },
                   { id: "explorer", label: "Investigate" },
-                  { id: "walls", label: "Ethical walls" },
+                  { id: "audit", label: "Audit exports" },
                 ] as const)
               : []),
           ]}
@@ -363,7 +366,7 @@ export function ComplianceView({ me }: { me: Person }) {
                     Requested by {wc.requester_name || wc.requested_by} for {wc.duration_hours} hours
                     {wc.expires_at ? ` · Expires ${dateTime(wc.expires_at)}` : ""}
                   </div>
-                  {isCompliance && (
+                  {managesWalls && (
                     <div className="inbox-card-actions">
                       {wc.status === "pending" && (
                         <>
@@ -473,7 +476,7 @@ export function ComplianceView({ me }: { me: Person }) {
                     >
                       <GitFork size={12} /> Inspect lineage
                     </Button>
-                    {isCompliance && r.status === "pending" && (
+                    {decidesReleases && r.status === "pending" && (
                       <>
                         <Button
                           size="sm"
@@ -504,7 +507,7 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         )}
 
-        {tab === "audit" && isCompliance && (
+        {tab === "audit" && seesAudit && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Button variant="accent" disabled={busyAudit} onClick={() => void exportNow()}>
@@ -550,7 +553,7 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         )}
 
-        {tab === "explorer" && isCompliance && (
+        {tab === "explorer" && seesAudit && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
               <div className="tab-strip compact">
@@ -780,7 +783,7 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         )}
 
-        {tab === "walls" && isCompliance && (
+        {tab === "walls" && managesWalls && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <form
               className="inbox-card"
@@ -854,6 +857,8 @@ export function ComplianceView({ me }: { me: Person }) {
             </div>
           </div>
         )}
+
+        {tab === "closed" && <ClosedRooms />}
 
       {lineageMsgId && (
         <LineageModal

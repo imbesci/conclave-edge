@@ -642,3 +642,28 @@
 .page-body > .mon-two-col {
   margin: 0;
 }
+
+/* Closed rooms, in Compliance. */
+.closed-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.closed-hold {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.closed-hold > input {
+  flex: 1 1 240px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}

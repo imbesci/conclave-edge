@@ -4,6 +4,8 @@ import {
   Bot,
   Code2,
   FileSearch,
+  Cloud,
+  Laptop,
   Paperclip,
   ShieldCheck,
   Sparkles,
@@ -45,6 +47,9 @@ import {
 import { useUserPreferences } from "@/lib/preferences";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
+import { Menu, MenuItem } from "../ui/Menu";
+import { FileSourcePicker } from "../sources/FileSourcePicker";
+import { useFileSources } from "../sources/useFileSources";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 
@@ -102,6 +107,8 @@ type SpaceComposerProps = {
   /** "ended" when that run is over: the text then goes out as a new question. */
   onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean | "ended">;
   onCancelActive?: () => void;
+  /** Files were copied into the room from somewhere else. */
+  onFilesBrought?: () => void;
   onRunSkill: (payload: {
     skill: Skill;
     values: Record<string, string>;
@@ -128,6 +135,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       onSend,
       onSteer,
       onCancelActive,
+      onFilesBrought,
       onRunSkill,
     },
     ref,
@@ -155,6 +163,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const draftKeyRef = useRef(draftKey);
     /** A question handed over from search while the room was still loading. */
     const askAgentRef = useRef(false);
+    const { sources, reload: reloadSources } = useFileSources();
+    const [picking, setPicking] = useState(false);
     const [attachmentNotice, setAttachmentNotice] = useState("");
     const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
     const prevFilesIdsRef = useRef<Set<string>>(new Set());
@@ -907,15 +917,46 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                className="icon-tool-btn attach-btn"
-                title="Attach files to this room"
-                aria-label="Attach files"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Paperclip size={15} />
-              </button>
+              {sources.length ? (
+                <Menu label="Attach files" triggerClassName="icon-tool-btn attach-btn" trigger={<Paperclip size={15} />}>
+                  <MenuItem icon={<Laptop size={14} />} onClick={() => fileInputRef.current?.click()}>
+                    From this computer
+                  </MenuItem>
+                  <MenuItem icon={<Cloud size={14} />} onClick={() => setPicking(true)}>
+                    {sources.length === 1 ? `From ${sources[0]!.name}` : "From other places"}
+                  </MenuItem>
+                </Menu>
+              ) : (
+                <button
+                  type="button"
+                  className="icon-tool-btn attach-btn"
+                  title="Attach files to this room"
+                  aria-label="Attach files"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip size={15} />
+                </button>
+              )}
+              {picking && space && (
+                <FileSourcePicker
+                  spaceId={space.space_id}
+                  sources={sources}
+                  onSourcesChanged={reloadSources}
+                  onClose={() => setPicking(false)}
+                  onBrought={(brought) => {
+                    for (const f of brought)
+                      stageArtifactForSandbox({
+                        artifact_id: f.artifact_id,
+                        name: f.name,
+                        kind: "",
+                        size_bytes: null,
+                        created_at: "",
+                        task_id: null,
+                      });
+                    onFilesBrought?.();
+                  }}
+                />
+              )}
 
               {/* What the agent should focus on */}
               {willAskAgent && (

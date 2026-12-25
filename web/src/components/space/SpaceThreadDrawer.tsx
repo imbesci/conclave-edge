@@ -71,6 +71,8 @@ type SpaceThreadDrawerProps = {
   onInspectCitation?: (target: CitationTarget) => void;
   onOpenTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
+  /** The room is closed: read, but don't write. */
+  readOnly?: boolean;
   onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void;
   onShare?: (message: Message) => void;
@@ -105,6 +107,7 @@ export function SpaceThreadDrawer({
   onInspectCitation,
   onOpenTask,
   onCancelTask,
+  readOnly = false,
   onPin,
   onUnpin,
   onShare,
@@ -702,7 +705,7 @@ export function SpaceThreadDrawer({
         )}
       </div>
 
-      {!loadError && (
+      {!loadError && !readOnly && (
         <form
           onSubmit={(e) => {
             e.preventDefault();

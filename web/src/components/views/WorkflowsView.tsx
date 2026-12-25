@@ -29,6 +29,7 @@ import {
   type WorkflowStateEntry,
   type WorkflowTrigger,
 } from "@/lib/api";
+import { can, divisionsWith } from "@/lib/access";
 import { confirmDialog } from "@/lib/confirm";
 import { Badge, Button } from "../ui/primitives";
 import { Page } from "../ui/Page";
@@ -48,16 +49,8 @@ const WRITE_POLICY_LABELS: Record<WorkflowAgent["write_policy"], string> = {
 };
 
 export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
-  const isPlatformAdmin = Boolean(me.roles?.some((r) => r.role === "platform_admin"));
-  const adminDivisions = useMemo(
-    () =>
-      new Set(
-        (me.roles ?? [])
-          .filter((r) => r.role === "division_admin")
-          .map((r) => r.scope_id),
-      ),
-    [me.roles],
-  );
+  const isPlatformAdmin = can(me, "automations.manage");
+  const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
   const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
 
   const [tab, setTab] = useState<WorkflowsTab>("agents");

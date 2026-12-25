@@ -8,6 +8,8 @@ import { PdfDocument } from "./PdfDocument";
 
 type PdfReviewViewerProps = {
   blobUrl: string;
+  spaceId: string;
+  artifactId: string;
   initialPage?: number | null;
   /** The quoted words somebody came here to see. */
   highlight?: string | null;
@@ -22,6 +24,8 @@ type PdfReviewViewerProps = {
 /** A PDF to read and to comment on, by page or by marking a region of one. */
 export function PdfReviewViewer({
   blobUrl,
+  spaceId,
+  artifactId,
   initialPage,
   highlight,
   comments,
@@ -125,6 +129,8 @@ export function PdfReviewViewer({
       )}
       <PdfDocument
         url={blobUrl}
+        spaceId={spaceId}
+        artifactId={artifactId}
         page={focus.page}
         target={focus.seq}
         quotes={quotes}

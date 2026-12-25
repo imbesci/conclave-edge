@@ -8,6 +8,7 @@ import {
   GitBranch,
   Hash,
   Loader2,
+  Download,
   Lock,
   Mail,
   PanelRight,
@@ -33,6 +34,7 @@ import { LogOut } from "lucide-react";
 import { Menu, MenuItem } from "../ui/Menu";
 import { toast } from "sonner";
 
+import { closingApi } from "@/lib/access";
 import { confirmDialog } from "@/lib/confirm";
 import { modeLabel } from "@/lib/agent-modes";
 import {
@@ -81,6 +83,7 @@ import {
   type AgentRole,
   type SpaceComposerHandle,
 } from "./SpaceComposer";
+import { ClosedBar } from "./ClosedBar";
 import { SpaceInviteModal } from "./SpaceInviteModal";
 import { SpaceShareDrawer } from "./SpaceShareDrawer";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
@@ -1842,6 +1845,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
     };
 
+    const closed = Boolean(space?.closed_at);
+    const [closing, setClosing] = useState(false);
+    const [exporting, setExporting] = useState(false);
+    const setClosed = async (what: typeof closingApi.close) => {
+      setClosing(true);
+      try {
+        const state = await what(spaceId);
+        setSpace((s) => (s?.space_id === spaceId ? { ...s, ...state } : s));
+        void refreshSpaceData(spaceId);
+        onRefreshSpaces();
+      } catch (err) {
+        toast.error((err as Error).message);
+      } finally {
+        setClosing(false);
+      }
+    };
+    const closeRoom = async () => {
+      if (
+        await confirmDialog({
+          title: `Close “${space!.name}”?`,
+          body: "Everyone in it can still read it, but nobody can change it. Runs, workflows and schedules in it stop. You can reopen it later.",
+          confirm: "Close room",
+        })
+      )
+        await setClosed(closingApi.close);
+    };
+    const reopenRoom = () => setClosed(closingApi.reopen);
+    const exportRecord = async () => {
+      setExporting(true);
+      try {
+        await closingApi.record(space!);
+      } catch (err) {
+        toast.error((err as Error).message);
+      } finally {
+        setExporting(false);
+      }
+    };
+
     const handleLeaveSpace = async () => {
       if (!space) return;
       if (!(await confirmDialog({ title: `Leave “${space.name}”?`, body: "You'll stop seeing its messages and files.", confirm: "Leave", danger: true }))) return;
@@ -2139,7 +2180,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {space?.kind === "private" && (
+              {space?.kind === "private" && !closed && (
                 <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
                   <UserPlus size={13} />
                   Invite
@@ -2176,6 +2217,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                       }}
                     >
                       Rename
+                    </MenuItem>
+                  )}
+                  <MenuItem icon={<Download size={14} />} disabled={exporting} onClick={() => void exportRecord()}>
+                    {exporting ? "Making the record…" : "Export record"}
+                  </MenuItem>
+                  {space.can_close && !closed && (
+                    <MenuItem icon={<Lock size={14} />} onClick={() => void closeRoom()}>
+                      Close room
                     </MenuItem>
                   )}
                   {space.kind !== "personal" && (
@@ -2237,7 +2286,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               </div>
             )}
 
-            {!loadingSpace && !loadingPage && !loadError && messages.length === 0 && mainStreams.length === 0 && space && (
+            {!loadingSpace && !loadingPage && !loadError && messages.length === 0 && mainStreams.length === 0 && space && !closed && (
               <div className="launchpad">
                 <div className="launchpad-hero">
                   <div className="launchpad-badge">
@@ -2389,13 +2438,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 onOpenThread={stableOpenThread}
                 onOpenTask={stableOpenTask}
                 onCancelTask={stableCancelTask}
-                onPin={stablePin}
-                onUnpin={stableUnpin}
+                onPin={closed ? undefined : stablePin}
+                onUnpin={closed ? undefined : stableUnpin}
                 onShare={stableShare}
                 onDiverge={stableDiverge}
                 onLineage={stableLineage}
                 onApprovalDecided={stableApprovalDecided}
-                onRerun={stableRerun}
+                onRerun={closed ? undefined : stableRerun}
               />
 
               {newerCursor !== null && (
@@ -2458,6 +2507,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           </section>
 
           {/* Composer */}
+          {space && closed ? (
+            <ClosedBar space={space} busy={closing} onReopen={() => void reopenRoom()} />
+          ) : (
           <SpaceComposer
             ref={composerRef}
             me={me}
@@ -2477,8 +2529,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onCancelActive={
               activeTaskId ? () => void handleCancelTask(activeTaskId) : undefined
             }
+            onFilesBrought={() => {
+              const sid = spaceId;
+              void api.artifacts(sid).then((arts) => {
+                if (lastSpaceIdRef.current === sid) setFiles(arts);
+              });
+            }}
             onRunSkill={handleRunSkill}
           />
+          )}
         </main>
 
         {/* Mobile overlay scrim for right drawers */}
@@ -2559,6 +2618,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         ) : liveThreadRoot ? (
           <SpaceThreadDrawer
+            readOnly={closed}
             key={liveThreadRoot.message_id}
             spaceId={spaceId}
             me={me}
@@ -2588,8 +2648,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onInspectCitation={openCitation}
             onOpenTask={onOpenTask}
             onCancelTask={(tid) => void handleCancelTask(tid)}
-            onPin={stablePin}
-            onUnpin={stableUnpin}
+            onPin={closed ? undefined : stablePin}
+            onUnpin={closed ? undefined : stableUnpin}
             onShare={stableShare}
             onLineage={stableLineage}
             onApprovalDecided={stableApprovalDecided}

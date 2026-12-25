@@ -17,16 +17,21 @@ export type Space = {
   last_agent_at?: string | null;
   activity_state?: "working" | "needs_input" | "idle";
   archived_at?: string | null;
+  /** Closed for good (or until reopened): it can be read, not changed. */
+  closed?: boolean;
 };
 export type RoleGrant = {
-  role: "platform_admin" | "division_admin" | "compliance_admin";
+  role: "super_admin" | "platform_admin" | "division_admin" | "compliance_admin";
   scope_id: string;
 };
+export type PermissionGrant = { permission: string; scopes: string[] };
 export type Person = {
   principal_id: string;
   display_name: string;
   is_compliance?: boolean;
   roles?: RoleGrant[];
+  /** What this person may do and where: "*" is the whole firm. Read it with lib/access. */
+  permissions?: PermissionGrant[];
   auth_mode?: "dev" | "alb" | "entra";
 };
 export type ThemePreference = "light" | "dark" | "system";
@@ -334,7 +339,15 @@ export type ScheduleStatus = {
   num_actions: number;
   running_actions: number;
 };
-export type SpaceDetail = Space & { members: string[]; people: Person[] };
+export type SpaceDetail = Space & {
+  members: string[];
+  people: Person[];
+  closed_at?: string | null;
+  closed_by?: string | null;
+  held?: boolean;
+  keep_until?: string | null;
+  can_close?: boolean;
+};
 export type SourceCitation = {
   server: string;
   object_ref: string;
@@ -483,6 +496,8 @@ export type Artifact = {
   epoch?: number;
   meta?: Record<string, any>;
 };
+/** A line read from a picture of a page: its text, then left, top, width and height as shares of the page. */
+export type ScannedLine = [string, number, number, number, number];
 export type ArtifactVersion = {
   artifact_id: string;
   version: number;
@@ -1314,7 +1329,7 @@ export function prefetchCompliance(): void {
   });
 }
 
-export function prefetchAdmin(canPlat: boolean, isPlatform: boolean): void {
+export function prefetchAdmin(canPlat: boolean, mayManageKeys: boolean): void {
   if (adminCache && Date.now() - adminCache.fetchedAt < PREFETCH_FRESH_MS) return;
   const key = "view:admin";
   if (inflightPrefetch.has(key)) return;
@@ -1329,7 +1344,7 @@ export function prefetchAdmin(canPlat: boolean, isPlatform: boolean): void {
     canPlat ? api.connectors() : Promise.resolve([]),
     api.channelBindings(),
     api.adminDivisionSpaces(),
-    isPlatform ? api.providerSecrets() : Promise.resolve(undefined),
+    mayManageKeys ? api.providerSecrets() : Promise.resolve(undefined),
   ])
     .then(([policies, playbooks, schedules, divisions, platform, platformHistory, connectors, bindings, adminDivSpaces, secrets]) =>
       setCachedAdmin(
@@ -1428,6 +1443,11 @@ export const api = {
         up_to_message_id: string;
       }
     >("POST", `/api/spaces/${encodeURIComponent(spaceId)}/fork`, body),
+  /** The pages of a file that were read from a picture of them. */
+  scannedPages: (spaceId: string, artifactId: string) =>
+    req<{ pages: number[] }>("GET", `/api/spaces/${spaceId}/files/${artifactId}/scanned-pages`),
+  scannedLines: (spaceId: string, artifactId: string, page: number) =>
+    req<{ lines: ScannedLine[] }>("GET", `/api/spaces/${spaceId}/files/${artifactId}/scanned-pages?page=${page}`),
   updateSpace: (id: string, patch: { name?: string; archived?: boolean }) =>
     req<Space>("PATCH", `/api/spaces/${encodeURIComponent(id)}`, patch),
   space: (id: string) => req<SpaceDetail>("GET", `/api/spaces/${id}`),

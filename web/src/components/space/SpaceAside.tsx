@@ -103,6 +103,7 @@ export function SpaceAside({
   onBindingsChanged,
   onApprovalsChanged,
 }: SpaceAsideProps) {
+  const closed = Boolean(space.closed_at);
   const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
   const [resizing, setResizing] = useState(false);
   const asideScrollRef = useRef<HTMLDivElement>(null);
@@ -340,18 +341,20 @@ export function SpaceAside({
                   <GitCompare size={13} />
                 </button>
               )}
-              <label className="icon-tiny" title="Upload files" aria-label="Upload files">
-                <Plus size={14} />
-                <input
-                  type="file"
-                  multiple
-                  className="sr-only"
-                  onChange={(e) => {
-                    if (e.target.files?.length) onUploadFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
+              {!closed && (
+                <label className="icon-tiny" title="Upload files" aria-label="Upload files">
+                  <Plus size={14} />
+                  <input
+                    type="file"
+                    multiple
+                    className="sr-only"
+                    onChange={(e) => {
+                      if (e.target.files?.length) onUploadFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
             </>
           }
         >
@@ -442,9 +445,9 @@ export function SpaceAside({
                           {state === "no_text" && (
                             <Badge
                               variant="warning"
-                              title={rf?.notice || "No readable text found (looks like a scan)"}
+                              title={rf?.notice || "No readable text was found in this file"}
                             >
-                              Scan (no text)
+                              No text found
                             </Badge>
                           )}
                           {state === "failed" && (
@@ -534,15 +537,17 @@ export function SpaceAside({
           count={memories.length}
           forceOpen={pinFormOpen || Boolean(highlightedNoteId)}
           actions={
-            <button
-              type="button"
-              className="icon-tiny"
-              title="Add a note the agents always keep in mind"
-              aria-label="Add a pinned note"
-              onClick={() => setPinFormOpen((o) => !o)}
-            >
-              <Plus size={14} />
-            </button>
+            closed ? undefined : (
+              <button
+                type="button"
+                className="icon-tiny"
+                title="Add a note the agents always keep in mind"
+                aria-label="Add a pinned note"
+                onClick={() => setPinFormOpen((o) => !o)}
+              >
+                <Plus size={14} />
+              </button>
+            )
           }
         >
 
@@ -689,7 +694,7 @@ export function SpaceAside({
             title="People"
             count={space.people.length}
             actions={
-              space.kind === "private" ? (
+              space.kind === "private" && !closed ? (
                 <button
                   type="button"
                   className="icon-tiny"
@@ -764,7 +769,7 @@ export function SpaceAside({
         )}
 
         {/* Answer checking mode for this room */}
-        <RoomVerificationSetting spaceId={space.space_id} />
+        {!closed && <RoomVerificationSetting spaceId={space.space_id} />}
       </div>
       {scenarioPickerOpen && (
         <TemplatePickerModal

@@ -1559,7 +1559,8 @@ type MessageFeedListProps = {
   onOpenThread: (message: Message) => void;
   onOpenTask: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
-  onPin: (message: Message) => void;
+  /** Left out in a room that can only be read. */
+  onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void;
   onShare: (message: Message) => void;
   onDiverge?: (message: Message) => void;

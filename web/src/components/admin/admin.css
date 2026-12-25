@@ -434,3 +434,17 @@
     max-height: 92dvh;
   }
 }
+.admin-parts {
+  align-self: flex-start;
+  margin-bottom: 16px;
+}
+.source-copy {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+  user-select: all;
+}

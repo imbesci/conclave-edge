@@ -1223,7 +1223,7 @@ export function GridView({
                                 <span>Reading{row.pages_read ? ` p. ${row.pages_read}` : "…"}</span>
                               )}
                               {row.text_state === "no_text" && (
-                                <span style={{ color: "var(--warn-ink)" }}>Scan (no text)</span>
+                                <span style={{ color: "var(--warn-ink)" }}>No text found</span>
                               )}
                               {row.text_state === "failed" && (
                                 <span style={{ color: "var(--alert-ink)" }}>Couldn&apos;t read</span>

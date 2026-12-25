@@ -67,7 +67,6 @@ type SidebarProps = {
   resizing: boolean;
   width: number;
   navRef: React.RefObject<HTMLElement | null>;
-  showArchived: boolean;
   onShowArchived: (show: boolean) => void;
   onCollapse: (collapsed: boolean) => void;
   onCloseMobile: () => void;
@@ -95,6 +94,14 @@ export function Sidebar(p: SidebarProps) {
     const busy = (s: Space) => s.activity_state === "working" || s.activity_state === "needs_input";
     return [...list.filter(busy), ...list.filter((s) => !busy(s))];
   }, [mine]);
+  const closed = useMemo(() => mine.filter((s) => s.kind !== "personal" && s.archived_at), [mine]);
+  // Archived chats and closed rooms come in one list from the server, but open on their own.
+  const [open, setOpen] = useState({ archived: false, closed: false });
+  const reveal = (next: Partial<typeof open>) => {
+    const now = { ...open, ...next };
+    setOpen(now);
+    p.onShowArchived(now.archived || now.closed);
+  };
   const archived = useMemo(() => mine.filter((s) => s.kind === "personal" && s.archived_at), [mine]);
   const shared = useMemo(
     () => [
@@ -249,7 +256,7 @@ export function Sidebar(p: SidebarProps) {
             empty="No chats yet"
             footer={
               <>
-                {p.showArchived &&
+                {open.archived &&
                   archived.map((s) => (
                     <div key={s.space_id} className="session-item is-archived">
                       <button
@@ -276,8 +283,8 @@ export function Sidebar(p: SidebarProps) {
                       </div>
                     </div>
                   ))}
-                <button type="button" className="nav-more" onClick={() => p.onShowArchived(!p.showArchived)}>
-                  {p.showArchived ? (archived.length ? "Hide archived" : "Nothing archived. Hide") : "Archived"}
+                <button type="button" className="nav-more" onClick={() => reveal({ archived: !open.archived })}>
+                  {open.archived ? (archived.length ? "Hide archived" : "Nothing archived. Hide") : "Archived"}
                 </button>
               </>
             }
@@ -291,6 +298,14 @@ export function Sidebar(p: SidebarProps) {
             row={row}
             add={{ label: "Start a shared space", onClick: () => p.onNavigate({ view: "new-room" }) }}
             empty="No shared spaces yet"
+            footer={
+              <>
+                {open.closed && closed.map(row)}
+                <button type="button" className="nav-more" onClick={() => reveal({ closed: !open.closed })}>
+                  {open.closed ? (closed.length ? "Hide closed" : "Nothing closed. Hide") : "Closed"}
+                </button>
+              </>
+            }
           />
         </div>
       )}

@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ConnectorConfig, type Division, type PlatformConfig } from "@/lib/api";
+import { sourcesApi } from "@/lib/file-sources";
+import { AdminConnectorsTab } from "./AdminConnectorsTab";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 
@@ -25,7 +27,7 @@ describe("saving platform settings", () => {
     ...more,
   });
   const tab = (platform: PlatformConfig) => (
-    <AdminPlatformTab platform={platform} platformHistory={[]} connectors={[]} divisions={[]} spaces={[]} isPlatform onChanged={() => {}} />
+    <AdminPlatformTab platform={platform} platformHistory={[]} connectors={[]} may={{ models: true, safety: true, relax: true, keys: true }} onChanged={() => {}} />
   );
   const lead = () => screen.getByLabelText("Lead model") as HTMLInputElement;
   const freeze = () => screen.getByRole("checkbox", { name: /Freeze all/ }) as HTMLInputElement;
@@ -120,7 +122,7 @@ describe("saving a division", () => {
   it("sends only the changes, and shows another admin's change first", async () => {
     const list = vi.spyOn(api, "divisions").mockResolvedValue([division({ label_mode: "strict" })]);
     const patch = vi.spyOn(api, "patchDivision").mockResolvedValue(division());
-    render(<AdminDivisionsTab divisions={[division()]} divisionSpaces={[]} isPlatform adminDivisions={[]} onChanged={() => {}} />);
+    render(<AdminDivisionsTab divisions={[division()]} divisionSpaces={[]} settingsIn={["credit"]} spacesIn={[]} onChanged={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: /Edit division/ }));
     const budget = screen.getByLabelText("Token budget / task") as HTMLInputElement;
     const save = () => act(async () => void fireEvent.submit(budget.closest("form")!));
@@ -138,6 +140,9 @@ describe("saving a division", () => {
 });
 
 describe("dynamic MCP connectors", () => {
+  beforeEach(() => {
+    vi.spyOn(sourcesApi, "admin").mockResolvedValue({ sources: [], groups: [], redirect_uri: "", folders_allowed: false });
+  });
   const sampleConnector = (more: Partial<ConnectorConfig> = {}): ConnectorConfig => ({
     server_id: "netsuite",
     display_name: "NetSuite ERP",
@@ -172,13 +177,11 @@ describe("dynamic MCP connectors", () => {
     });
     const onChanged = vi.fn();
     render(
-      <AdminPlatformTab
-        platform={undefined}
-        platformHistory={[]}
+      <AdminConnectorsTab
         connectors={[]}
         divisions={[]}
         spaces={[]}
-        isPlatform
+        mayEdit
         onChanged={onChanged}
       />,
     );
@@ -237,13 +240,11 @@ describe("dynamic MCP connectors", () => {
     const onChanged = vi.fn();
 
     render(
-      <AdminPlatformTab
-        platform={undefined}
-        platformHistory={[]}
+      <AdminConnectorsTab
         connectors={[sampleConnector()]}
         divisions={[]}
         spaces={[]}
-        isPlatform
+        mayEdit
         onChanged={onChanged}
       />,
     );

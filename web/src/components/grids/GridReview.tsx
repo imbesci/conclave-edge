@@ -258,6 +258,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
             <PdfPane
               key={row.artifact_id}
               pdfRef={pdfRef}
+              spaceId={grid.space_id}
               artifactId={row.artifact_id}
               nextArtifactId={following?.kind.toLowerCase() === "pdf" ? following.artifact_id : null}
               page={shown?.evidence?.page ?? pageOfWhere(row.cells[column.column_id]?.where)}
@@ -706,6 +707,7 @@ function forgetPdfs() {
 
 function PdfPane({
   pdfRef,
+  spaceId,
   artifactId,
   nextArtifactId,
   page,
@@ -716,6 +718,7 @@ function PdfPane({
   onUse,
 }: {
   pdfRef: React.RefObject<PdfDocumentHandle | null>;
+  spaceId: string;
   artifactId: string;
   nextArtifactId: string | null;
   page: number | null;
@@ -756,6 +759,8 @@ function PdfPane({
     <PdfDocument
       ref={pdfRef}
       url={url}
+      spaceId={spaceId}
+      artifactId={artifactId}
       page={page}
       target={target}
       quotes={quotes}

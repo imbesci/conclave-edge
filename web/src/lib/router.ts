@@ -3,6 +3,9 @@ export type AdminTab =
   | "playbooks"
   | "bridges"
   | "divisions"
+  | "roles"
+  | "spend"
+  | "connectors"
   | "platform"
   | "quality";
 
@@ -44,6 +47,8 @@ export type AppRoute =
   | { view: "compliance" }
   | { view: "preferences" }
   | { view: "admin"; tab: AdminTab }
+  /** Where Microsoft sends people back to after they sign in to SharePoint or OneDrive. */
+  | { view: "connect-files"; code?: string; state?: string; problem?: string }
   | { view: "root" };
 
 const ADMIN_TABS = new Set<AdminTab>([
@@ -51,6 +56,9 @@ const ADMIN_TABS = new Set<AdminTab>([
   "playbooks",
   "bridges",
   "divisions",
+  "roles",
+  "spend",
+  "connectors",
   "platform",
   "quality",
 ]);
@@ -125,6 +133,15 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (head === "connect" && (segs[1] === "slack" || segs[1] === "teams")) {
     return { view: "connect-chat", provider: segs[1] };
   }
+  if (head === "connect" && segs[1] === "files") {
+    const q = new URLSearchParams(search);
+    return {
+      view: "connect-files",
+      code: q.get("code") ?? undefined,
+      state: q.get("state") ?? undefined,
+      problem: q.get("error_description") ?? q.get("error") ?? undefined,
+    };
+  }
   if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
   if (head === "digest") return { view: "digest" };
@@ -133,7 +150,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (head === "preferences") return { view: "preferences" };
   if (head === "admin") {
     const t = segs[1] as AdminTab | undefined;
-    return { view: "admin", tab: t && ADMIN_TABS.has(t) ? t : "approvals" };
+    return { view: "admin", tab: t && ADMIN_TABS.has(t) ? t : "roles" };
   }
   return { view: "root" };
 }
@@ -190,6 +207,8 @@ export function routePath(route: AppRoute): string {
     }
     case "connect-chat":
       return `/connect/${route.provider}`;
+    case "connect-files":
+      return "/connect/files"; // never with the code in it
     case "scenarios":
       return "/scenarios";
     case "scenario":

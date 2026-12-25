@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Cloud,
   FolderOpen,
   Loader2,
   RefreshCw,
@@ -16,6 +17,8 @@ import {
   sha256File,
 } from "@/lib/grids";
 import { cn, formatBytes } from "@/lib/utils";
+import { FileSourcePicker } from "../sources/FileSourcePicker";
+import { useFileSources } from "../sources/useFileSources";
 import { Badge, Button } from "../ui/primitives";
 
 type QueueStatus = "queued" | "checking" | "uploading" | "done" | "skipped" | "error";
@@ -46,6 +49,8 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
   const [dragging, setDragging] = useState(false);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const { sources, reload } = useFileSources();
+  const [picking, setPicking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const seqRef = useRef(0);
@@ -231,6 +236,11 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
           <Button size="sm" variant="outline" disabled={busy} onClick={() => folderInputRef.current?.click()}>
             <FolderOpen size={13} /> Choose folder
           </Button>
+          {sources.length > 0 && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setPicking(true)}>
+              <Cloud size={13} /> {sources.length === 1 ? sources[0]!.name : "Other places"}
+            </Button>
+          )}
         </div>
         <input
           ref={fileInputRef}
@@ -255,6 +265,24 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
           }}
         />
       </div>
+
+      {picking && (
+        <FileSourcePicker
+          many
+          spaceId={spaceId}
+          sources={sources}
+          onSourcesChanged={reload}
+          onClose={() => setPicking(false)}
+          onBrought={(files) => {
+            onArtifactsAdded([...new Set(files.map((f) => f.artifact_id))]);
+            const here = files.filter((f) => f.already_here).length;
+            const added = files.length - here;
+            toast.success(
+              [added && `${added} added`, here && `${here} already in the room`].filter(Boolean).join(", "),
+            );
+          }}
+        />
+      )}
 
       {items.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

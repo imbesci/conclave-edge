@@ -17,6 +17,8 @@ import {
   type ScheduleStatus,
   type Space,
 } from "@/lib/api";
+import { can, canSomewhere, divisionsFrom, seesPlatform } from "@/lib/access";
+import type { AdminTab } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
@@ -24,14 +26,36 @@ import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 import { AdminApprovalsTab } from "./AdminApprovalsTab";
 import { AdminBridgesTab } from "./AdminBridgesTab";
+import { AdminConnectorsTab } from "./AdminConnectorsTab";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
+import { AdminRolesTab } from "./AdminRolesTab";
+import { AdminSpendTab } from "./AdminSpendTab";
 import { ModelQualityTab } from "../verification/ModelQualityTab";
 import "./admin.css";
 import { Page, Tabs } from "../ui/Page";
 
-type AdminTab = "approvals" | "playbooks" | "bridges" | "divisions" | "platform" | "quality";
+/** What belongs together in Admin. A group with one part open to this person shows that part alone. */
+const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }[] }[] = [
+  { id: "access", label: "Access", tabs: [{ id: "roles", label: "Roles" }, { id: "divisions", label: "Divisions" }] },
+  {
+    id: "rules",
+    label: "Rules",
+    tabs: [{ id: "approvals", label: "Approval rules" }, { id: "playbooks", label: "Playbooks" }],
+  },
+  {
+    id: "connections",
+    label: "Connections",
+    tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Slack and Teams" }],
+  },
+  {
+    id: "platform",
+    label: "Platform",
+    tabs: [{ id: "platform", label: "Settings" }, { id: "quality", label: "Model quality" }],
+  },
+  { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
+];
 
 type AdminViewProps = {
   me: Person;
@@ -44,29 +68,34 @@ type AdminViewProps = {
 export function AdminView({
   me,
   spaces,
-  initialTab = "approvals",
+  initialTab = "roles",
   onTabChange,
   onSpacesChanged,
 }: AdminViewProps) {
   const cached = getCachedAdmin();
 
-  const roles = me.roles ?? [];
-  const isPlatform = roles.some((r) => r.role === "platform_admin");
-  const isCompliance = Boolean(
-    me.is_compliance || roles.some((r) => r.role === "compliance_admin"),
-  );
-  const adminDivisions = useMemo(
-    () => roles.filter((r) => r.role === "division_admin").map((r) => r.scope_id),
-    [roles],
-  );
-  const canViewPlatform = isPlatform || isCompliance;
+  const canViewPlatform = seesPlatform(me);
+  const mayManageKeys = can(me, "keys.manage");
+  const groups = useMemo(() => {
+    const open: Record<AdminTab, boolean> = {
+      roles: can(me, "roles.manage", "divisions.manage"),
+      divisions: canSomewhere(me, "divisions.manage", "divisions.settings", "spaces.manage"),
+      approvals: canSomewhere(me, "policies.division", "policies.platform", "policies.compliance"),
+      playbooks: canSomewhere(me, "automations.manage", "audit.view"),
+      connectors: canViewPlatform,
+      bridges: canSomewhere(me, "channels.manage") || canViewPlatform,
+      platform: canViewPlatform,
+      quality: can(me, "models.manage"),
+      spend: canSomewhere(me, "spend.view"),
+    };
+    return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
+  }, [me, canViewPlatform]);
 
   const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
   // A link to a tab this person can't use shows the first tab, not an empty page.
-  const tab: AdminTab =
-    (chosenTab === "platform" && !canViewPlatform) || (chosenTab === "quality" && !isPlatform)
-      ? "approvals"
-      : chosenTab;
+  const group = groups.find((g) => g.tabs.some((t) => t.id === chosenTab)) ?? groups[0];
+  const tab = group?.tabs.some((t) => t.id === chosenTab) ? chosenTab : group?.tabs[0]?.id;
+  const opens = (id: AdminTab) => groups.some((g) => g.tabs.some((t) => t.id === id));
   const setTab = useCallback(
     (next: AdminTab) => {
       setTabState(next);
@@ -113,7 +142,7 @@ export function AdminView({
         canViewPlatform ? api.connectors() : Promise.resolve([]),
         api.channelBindings(),
         api.adminDivisionSpaces(),
-        isPlatform ? api.providerSecrets() : Promise.resolve(undefined),
+        mayManageKeys ? api.providerSecrets() : Promise.resolve(undefined),
       ]);
       const labels = [
         "Approval rules",
@@ -186,17 +215,12 @@ export function AdminView({
     } finally {
       setRefreshing(false);
     }
-  }, [canViewPlatform, isPlatform]);
+  }, [canViewPlatform, mayManageKeys]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  const activePolicies = policies.filter((p) => p.enabled).length;
-  const activePlaybooks = playbooks.filter(
-    (pb) => !pb.schedule_cron || pb.schedule_enabled,
-  ).length;
-  const activeBridges = bindings.filter((b) => b.enabled).length;
   const activeSafeguards = useMemo(() => {
     const items: string[] = [];
     if (platform?.actions_frozen) items.push("ALL actions.* frozen");
@@ -225,16 +249,6 @@ export function AdminView({
       title="Admin"
       testId="conclave-admin"
       actions={
-        <>
-          <span className="lbl">
-            {[
-              isPlatform && "Platform admin",
-              isCompliance && "Compliance admin",
-              ...adminDivisions.map((d) => `Admin of ${d}`),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
           <Button
             size="icon"
             variant="ghost"
@@ -245,21 +259,13 @@ export function AdminView({
           >
             <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />
           </Button>
-        </>
       }
       tabs={
         <Tabs
           label="Admin configuration sections"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { id: "approvals", label: "Approval rules", count: activePolicies },
-            { id: "playbooks", label: "Playbooks", count: activePlaybooks },
-            { id: "bridges", label: "Channels", count: activeBridges },
-            { id: "divisions", label: "Divisions", count: divisions.length },
-            ...(canViewPlatform ? [{ id: "platform" as const, label: "Platform" }] : []),
-            ...(isPlatform ? [{ id: "quality" as const, label: "Model quality" }] : []),
-          ]}
+          value={group?.id ?? ""}
+          onChange={(id) => setTab(groups.find((g) => g.id === id)!.tabs[0]!.id)}
+          items={groups}
         />
       }
     >
@@ -303,54 +309,92 @@ export function AdminView({
           </div>
         )}
 
+        {group && group.tabs.length > 1 && (
+          <div className="seg admin-parts" role="group" aria-label={group.label}>
+            {group.tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={cn(t.id === tab && "on")}
+                aria-pressed={t.id === tab}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {tab === "roles" && <AdminRolesTab me={me.principal_id} divisions={divisions} />}
+        {tab === "spend" && <AdminSpendTab />}
+        {opens("connectors") && (
+          <div hidden={tab !== "connectors"}>
+            <AdminConnectorsTab
+              connectors={connectors}
+              divisions={divisions}
+              spaces={allSpacesForSelectors}
+              mayEdit={can(me, "connectors.manage")}
+              onChanged={() => void loadAll()}
+            />
+          </div>
+        )}
+
         {/* Mounted hidden panels so in-flight mutations & one-time HMAC secrets survive tab switches */}
-        <div hidden={tab !== "approvals"}>
-          <AdminApprovalsTab
-            policies={policies}
-            divisions={divisions}
-            spaces={allSpacesForSelectors}
-            platform={platform}
-            isPlatform={isPlatform}
-            isCompliance={isCompliance}
-            adminDivisions={adminDivisions}
-            onChanged={() => void loadAll()}
-          />
-        </div>
+        {opens("approvals") && (
+          <div hidden={tab !== "approvals"}>
+            <AdminApprovalsTab
+              policies={policies}
+              divisions={divisions}
+              spaces={allSpacesForSelectors}
+              platform={platform}
+              isPlatform={can(me, "policies.platform")}
+              isCompliance={can(me, "policies.compliance")}
+              adminDivisions={divisionsFrom(divisions, me, "policies.division")}
+              onChanged={() => void loadAll()}
+            />
+          </div>
+        )}
 
-        <div hidden={tab !== "playbooks"}>
-          <AdminPlaybooksTab
-            playbooks={playbooks}
-            schedules={schedules}
-            divisions={divisions}
-            spaces={allSpacesForSelectors}
-            isPlatform={isPlatform}
-            adminDivisions={adminDivisions}
-            onChanged={() => void loadAll()}
-            onOpenDiff={setDiffReq}
-          />
-        </div>
+        {opens("playbooks") && (
+          <div hidden={tab !== "playbooks"}>
+            <AdminPlaybooksTab
+              playbooks={playbooks}
+              schedules={schedules}
+              divisions={divisions}
+              spaces={allSpacesForSelectors}
+              isPlatform={can(me, "automations.manage")}
+              adminDivisions={divisionsFrom(divisions, me, "automations.manage")}
+              onChanged={() => void loadAll()}
+              onOpenDiff={setDiffReq}
+            />
+          </div>
+        )}
 
-        <div hidden={tab !== "bridges"}>
-          <AdminBridgesTab
-            bindings={bindings}
-            spaces={allSpacesForSelectors}
-            canViewPlatform={canViewPlatform}
-            onChanged={() => void loadAll()}
-          />
-        </div>
+        {opens("bridges") && (
+          <div hidden={tab !== "bridges"}>
+            <AdminBridgesTab
+              bindings={bindings}
+              spaces={allSpacesForSelectors}
+              canViewPlatform={canViewPlatform}
+              onChanged={() => void loadAll()}
+            />
+          </div>
+        )}
 
-        <div hidden={tab !== "divisions"}>
-          <AdminDivisionsTab
-            divisions={divisions}
-            divisionSpaces={adminDivSpaces}
-            isPlatform={isPlatform}
-            adminDivisions={adminDivisions}
-            onChanged={() => {
-              void loadAll();
-              onSpacesChanged();
-            }}
-          />
-        </div>
+        {opens("divisions") && (
+          <div hidden={tab !== "divisions"}>
+            <AdminDivisionsTab
+              divisions={divisions}
+              divisionSpaces={adminDivSpaces}
+              settingsIn={divisionsFrom(divisions, me, "divisions.manage", "divisions.settings")}
+              spacesIn={divisionsFrom(divisions, me, "spaces.manage")}
+              onChanged={() => {
+                void loadAll();
+                onSpacesChanged();
+              }}
+            />
+          </div>
+        )}
 
         {canViewPlatform && (
           <div hidden={tab !== "platform"}>
@@ -358,16 +402,19 @@ export function AdminView({
               platform={platform}
               platformHistory={platformHistory}
               connectors={connectors}
-              divisions={divisions}
-              spaces={allSpacesForSelectors}
               secrets={secrets}
-              isPlatform={isPlatform}
+              may={{
+                models: can(me, "models.manage"),
+                safety: can(me, "safety.pause"),
+                relax: can(me, "sharing.relax"),
+                keys: mayManageKeys,
+              }}
               onChanged={() => void loadAll()}
             />
           </div>
         )}
 
-        {isPlatform && tab === "quality" && <ModelQualityTab />}
+        {tab === "quality" && <ModelQualityTab />}
 
       {citation && (
         <div className="drawer-overlay-host" onClick={() => setCitation(null)}>

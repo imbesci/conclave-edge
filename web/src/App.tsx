@@ -31,6 +31,7 @@ import {
   type UserPreferences,
   type UserPreferencesPatch,
 } from "@/lib/api";
+import { can, seesPlatform } from "@/lib/access";
 import {
   disableBrowserPush,
   dropPushOfOthers,
@@ -56,6 +57,9 @@ import { SignIn } from "./components/views/SignIn";
 
 const AdminView = lazy(() =>
   import("./components/admin/AdminView").then((m) => ({ default: m.AdminView })),
+);
+const ConnectFilesView = lazy(() =>
+  import("./components/views/ConnectFilesView").then((m) => ({ default: m.ConnectFilesView })),
 );
 const ComplianceView = lazy(() =>
   import("./components/views/ComplianceView").then((m) => ({ default: m.ComplianceView })),
@@ -212,29 +216,9 @@ export function App() {
   const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
   if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
 
-  const hasAdminRole = useMemo(() => {
-    if (!me) return false;
-    return Boolean(
-      me.is_compliance ||
-        (me.roles ?? []).some((r) =>
-          ["platform_admin", "division_admin", "compliance_admin"].includes(r.role),
-        ),
-    );
-  }, [me]);
-
-  const isPlatform = useMemo(
-    () => Boolean(me?.roles?.some((r) => r.role === "platform_admin")),
-    [me],
-  );
-  const canPlat = useMemo(
-    () =>
-      Boolean(
-        isPlatform ||
-          me?.is_compliance ||
-          me?.roles?.some((r) => r.role === "compliance_admin"),
-      ),
-    [me, isPlatform],
-  );
+  const hasAdminRole = Boolean(me?.permissions?.length);
+  const canPlat = seesPlatform(me);
+  const mayManageKeys = can(me, "keys.manage");
 
   const navigate = useCallback(
     (next: AppRoute, replace = false, opts?: { confirmed?: boolean }) => {
@@ -914,7 +898,6 @@ export function App() {
         resizing={navResizing}
         width={navWidth}
         navRef={navRef}
-        showArchived={showArchived}
         onShowArchived={setShowArchived}
         onCollapse={setNavCollapsed}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -935,7 +918,7 @@ export function App() {
               : view === "compliance"
                 ? prefetchCompliance
                 : view === "admin"
-                  ? () => prefetchAdmin(canPlat, isPlatform)
+                  ? () => prefetchAdmin(canPlat, mayManageKeys)
                   : null;
           if (fetch) scheduleHoverPrefetch(fetch);
         }}
@@ -1095,6 +1078,9 @@ export function App() {
             )}
             {route.view === "connect-chat" && (
               <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
+            )}
+            {route.view === "connect-files" && (
+              <ConnectFilesView code={route.code} state={route.state} problem={route.problem} navigate={navigate} />
             )}
             {route.view === "scenarios" && (
               <ScenariosView me={me} spaces={spaces} navigate={navigate} />

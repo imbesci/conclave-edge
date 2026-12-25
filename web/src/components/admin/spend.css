@@ -1,0 +1,212 @@
+/* Spend: a month, its total against the cap, a bar per day, and where it went. */
+.spend {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.spend[aria-busy="true"] {
+  opacity: 0.6;
+}
+.spend-month {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+.spend-month strong {
+  min-width: 132px;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+.spend-top {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 20px 48px;
+  align-items: end;
+}
+.spend-total {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: start;
+}
+.spend-figure {
+  font-size: 38px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12.5px;
+  color: var(--muted-text);
+}
+.cap:not(.is-small) {
+  margin-top: 14px;
+}
+.cap-meter {
+  flex: 1 0 100%;
+  height: 6px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  background: var(--seg);
+  overflow: hidden;
+}
+.cap-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand-accent);
+}
+.cap.is-near .cap-meter > i {
+  background: #d97706;
+}
+.cap.is-full .cap-meter > i {
+  background: var(--destructive);
+}
+.cap .cap-words.state {
+  white-space: normal;
+}
+.cap-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cap-form:not(.is-small) {
+  margin-top: 14px;
+}
+.cap-form label {
+  position: relative;
+}
+.cap-form label > span {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  translate: 0 -50%;
+  font-size: 13px;
+  color: var(--muted-text);
+}
+.cap-form input {
+  width: 112px;
+  height: 30px;
+  padding: 0 8px 0 22px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.days {
+  min-width: 0;
+  margin: 0;
+}
+.days-plot {
+  position: relative;
+  display: flex;
+  height: 132px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.days-top {
+  position: absolute;
+  top: -20px;
+  right: 0;
+  font-variant-numeric: tabular-nums;
+}
+.day {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+}
+.day > i {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brand-accent);
+}
+.days-plot:hover .day:not(.on) > i {
+  opacity: 0.45;
+}
+.days-tip {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.days-tip > span {
+  color: var(--muted-text);
+}
+.days-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 6px;
+}
+
+.spend-line {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) minmax(60px, 1fr) 84px 84px;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 44px;
+  padding-block: 9px;
+  font-size: 13px;
+}
+.spend-name {
+  font-weight: 500;
+}
+.spend-bar {
+  height: 6px;
+}
+.spend-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--brand-accent);
+}
+.spend-runs,
+.spend-usd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.spend-usd {
+  font-weight: 550;
+}
+.spend-line > .cap,
+.spend-line > .cap-form {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .spend-top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+  .spend-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .spend-bar {
+    display: none;
+  }
+  .spend-runs {
+    width: auto;
+  }
+}

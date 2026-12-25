@@ -22,6 +22,7 @@ import {
   type SkillParam,
   type Space,
 } from "@/lib/api";
+import { can, divisionsWith } from "@/lib/access";
 import { Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
 import { Page } from "../ui/Page";
@@ -69,11 +70,8 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
   const [runExtra, setRunExtra] = useState("");
   const [running, setRunning] = useState(false);
 
-  const roles = me.roles ?? [];
-  const isPlatform = roles.some((r) => r.role === "platform_admin");
-  const adminDivisions = roles
-    .filter((r) => r.role === "division_admin")
-    .map((r) => r.scope_id);
+  const isPlatform = can(me, "skills.manage");
+  const adminDivisions = divisionsWith(me, "skills.manage");
 
   const memberSpaces = useMemo(
     () => spaces.filter((s) => s.member && !s.archived_at),

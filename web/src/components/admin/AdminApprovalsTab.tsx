@@ -72,12 +72,9 @@ function canManagePolicy(
   isCompliance: boolean,
   adminDivisions: string[],
 ): boolean {
-  if (isPlatform) return true;
+  if (p.owner_tier === "platform") return isPlatform;
   if (p.owner_tier === "compliance") return isCompliance;
-  if (p.owner_tier === "division") {
-    return Boolean(p.division_id && adminDivisions.includes(p.division_id));
-  }
-  return false;
+  return isCompliance || Boolean(p.division_id && adminDivisions.includes(p.division_id));
 }
 
 function formatArgRulesBadges(rules?: Record<string, any>): string[] {
@@ -782,8 +779,8 @@ export function AdminApprovalsTab({
                     }}
                   >
                     {isPlatform && <option value="platform">Platform</option>}
-                    {(isPlatform || isCompliance) && <option value="compliance">Compliance</option>}
-                    {(isPlatform || adminDivisions.length > 0) && (
+                    {isCompliance && <option value="compliance">Compliance</option>}
+                    {(adminDivisions.length > 0 || form.owner_tier === "division") && (
                       <option value="division">Division</option>
                     )}
                   </select>
@@ -839,7 +836,8 @@ export function AdminApprovalsTab({
                           (d) =>
                             isPlatform ||
                             isCompliance ||
-                            adminDivisions.includes(d.division_id),
+                            adminDivisions.includes(d.division_id) ||
+                            d.division_id === form.division_id,
                         )
                         .map((d) => (
                           <option key={d.division_id} value={d.division_id}>

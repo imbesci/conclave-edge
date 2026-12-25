@@ -17,8 +17,9 @@ import { Badge, Button } from "../ui/primitives";
 type AdminDivisionsTabProps = {
   divisions: Division[];
   divisionSpaces: Space[];
-  isPlatform: boolean;
-  adminDivisions: string[];
+  /** The divisions this person may change the settings of, and those they may make spaces in. */
+  settingsIn: string[];
+  spacesIn: string[];
   onChanged: () => void;
 };
 
@@ -68,8 +69,8 @@ function formatAdmission(adm?: string[][]): string {
 export function AdminDivisionsTab({
   divisions,
   divisionSpaces,
-  isPlatform,
-  adminDivisions,
+  settingsIn,
+  spacesIn,
   onChanged,
 }: AdminDivisionsTabProps) {
   const [search, setSearch] = useState("");
@@ -119,9 +120,6 @@ export function AdminDivisionsTab({
       );
     });
   }, [divisions, divisionSpaces, search, modeFilter]);
-
-  const canManageDiv = (divId: string) =>
-    isPlatform || adminDivisions.includes(divId);
 
   const openEditDiv = (d: Division) => {
     setEditDiv(d);
@@ -306,7 +304,8 @@ export function AdminDivisionsTab({
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {filteredDivisions.map((d) => {
             const spaces = divisionSpaces.filter((s) => s.division_id === d.division_id);
-            const manageable = canManageDiv(d.division_id);
+            const maySet = settingsIn.includes(d.division_id);
+            const mayMakeSpaces = spacesIn.includes(d.division_id);
 
             return (
               <article key={d.division_id} className="policy-card">
@@ -323,18 +322,18 @@ export function AdminDivisionsTab({
                       )}
                     </div>
                   </div>
-                  {manageable && (
+                  {(maySet || mayMakeSpaces) && (
                     <div className="policy-actions">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openCreateSpace(d)}
-                      >
-                        <Plus size={12} /> New space
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => openEditDiv(d)}>
-                        <Pencil size={12} /> Edit division
-                      </Button>
+                      {mayMakeSpaces && (
+                        <Button size="sm" variant="outline" onClick={() => openCreateSpace(d)}>
+                          <Plus size={12} /> New space
+                        </Button>
+                      )}
+                      {maySet && (
+                        <Button size="sm" variant="ghost" onClick={() => openEditDiv(d)}>
+                          <Pencil size={12} /> Edit division
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -396,7 +395,7 @@ export function AdminDivisionsTab({
                             </span>
                           )}
                         </div>
-                        {manageable && (
+                        {mayMakeSpaces && (
                           <Button
                             size="sm"
                             variant="outline"

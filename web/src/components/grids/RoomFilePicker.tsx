@@ -30,7 +30,7 @@ function FileStateBadge({ file }: { file: RoomFileItem }) {
       </Badge>
     );
   }
-  if (file.text_state === "no_text") return <Badge variant="warning">Scan (no text)</Badge>;
+  if (file.text_state === "no_text") return <Badge variant="warning">No text found</Badge>;
   if (file.text_state === "failed") return <Badge variant="destructive">Couldn&apos;t read</Badge>;
   return <Badge variant="success">Ready</Badge>;
 }

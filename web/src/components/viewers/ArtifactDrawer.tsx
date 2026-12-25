@@ -1157,6 +1157,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               ) : mode === "pdf" && blobUrl ? (
                 <PdfReviewViewer
                   blobUrl={blobUrl}
+                  spaceId={spaceId}
+                  artifactId={artifact.artifact_id}
                   initialPage={initialPage}
                   highlight={highlight}
                   onQuoteMissing={() => showWordsInstead(artifact)}
