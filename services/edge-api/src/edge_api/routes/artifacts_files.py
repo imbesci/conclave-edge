@@ -58,7 +58,22 @@ async def upload_file(
     background: Annotated[bool, Form()] = False,
     user: str = Depends(current_user),
 ) -> dict:
-    """Stream an uploaded file to storage, then parse inline (small files) or in the background (large / bulk)."""
+    return await store_room_file(
+        space_id, user, file, post_message=post_message, caption=caption, skip_known=skip_known, background=background
+    )
+
+
+async def store_room_file(
+    space_id: str,
+    user: str,
+    file: UploadFile,
+    *,
+    post_message: bool = True,
+    caption: str | None = None,
+    skip_known: bool = False,
+    background: bool = False,
+) -> dict:
+    """Stream a file to storage, then parse inline (small files) or in the background (large, bulk or scanned)."""
     sp = await _space_for(space_id, user)
     raw_name = file.filename or "upload"
     try:
@@ -174,6 +189,18 @@ async def preview_uploaded_file(
     if page is not None and page >= 1:
         params["page"] = page
     return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}", params=params)
+
+
+@router.get("/api/spaces/{space_id}/files/{artifact_id}/scanned-pages")
+async def scanned_pages(
+    space_id: str, artifact_id: str, page: int | None = None, user: str = Depends(current_user)
+) -> dict:
+    """Which pages were read from a picture or, with ``page``, where each line of that one is."""
+    if not _ART_ID_RE.match(artifact_id):
+        raise HTTPException(404, "no such file")
+    await _space_for(space_id, user)
+    params: dict[str, str | int] = {"viewer": user, **({"page": page} if page is not None else {})}
+    return await svc.core("GET", f"/v1/spaces/{space_id}/uploads/{artifact_id}/scanned-pages", params=params)
 
 
 def _needs_sandbox(media: str) -> bool:

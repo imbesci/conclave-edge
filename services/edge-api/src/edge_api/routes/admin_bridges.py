@@ -10,20 +10,20 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _require_any_admin, _require_platform_or_compliance_user, _space_for, post_run_card, svc
+from ..deps import _require_any_admin, _require_platform_reader, _space_for, holds, post_run_card, svc
 
 router = APIRouter()
 
 
 @router.get("/api/config/platform")
 async def get_platform_config(user: str = Depends(current_user)) -> dict:
-    await _require_platform_or_compliance_user(user)
+    await _require_platform_reader(user)
     return await svc.core("GET", "/v1/config/platform")
 
 
 @router.get("/api/config/platform/history")
 async def get_platform_config_history(user: str = Depends(current_user)) -> list[dict]:
-    await _require_platform_or_compliance_user(user)
+    await _require_platform_reader(user)
     return await svc.core("GET", "/v1/config/platform/history")
 
 
@@ -39,7 +39,7 @@ class ProviderSecretBody(BaseModel):
 
 @router.get("/api/admin/provider-secrets")
 async def get_provider_secrets(user: str = Depends(current_user)) -> dict:
-    """Return masked status of configured LLM provider API keys (platform_admin only; NEVER plaintext)."""
+    """Return masked status of configured LLM provider API keys (never plaintext)."""
     return await svc.core("GET", "/v1/config/provider-secrets", params={"actor": user})
 
 
@@ -70,7 +70,7 @@ class ConnectorSecretBody(BaseModel):
 
 @router.get("/api/connectors")
 async def list_connectors(user: str = Depends(current_user)) -> list[dict]:
-    await _require_platform_or_compliance_user(user)
+    await _require_platform_reader(user)
     return await svc.core("GET", "/v1/connectors")
 
 
@@ -215,16 +215,11 @@ async def list_schedules(user: str = Depends(current_user)) -> list[dict]:
 
 @router.post("/api/playbooks/{playbook_id}/trigger-schedule", status_code=202)
 async def trigger_playbook_schedule_now(playbook_id: str, user: str = Depends(current_user)) -> dict:
-    """Immediately fire a playbook's Temporal Schedule (division_admin for that division or platform_admin)."""
+    """Immediately fire a playbook's Temporal Schedule (whoever manages automations there)."""
     p = await _require_any_admin(user)
     pb = await svc.core("GET", f"/v1/playbooks/{playbook_id}", params={"viewer": user})
-    roles = p.get("roles", [])
-    is_plat = any(r["role"] == "platform_admin" for r in roles)
-    is_div = pb.get("division_id") and any(
-        r["role"] == "division_admin" and r["scope_id"] in ("*", pb["division_id"]) for r in roles
-    )
-    if not (is_plat or is_div):
-        raise HTTPException(403, "division_admin or platform_admin role required to trigger schedules")
+    if not holds(p, "automations.manage", division_id=pb.get("division_id")):
+        raise HTTPException(403, "you need the 'manage automations' permission to start a schedule")
     if not pb.get("schedule_cron"):
         raise HTTPException(400, "playbook has no schedule configured")
     if not pb.get("space_id"):

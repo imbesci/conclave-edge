@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..auth import auth, current_user, ws_user
 from ..clients import Upstream
-from ..deps import _require_platform_or_compliance_user, _space_for, svc
+from ..deps import _require_platform_reader, _space_for, svc
 from .messages_live import _ws_origin_ok
 
 router = APIRouter()
@@ -433,7 +433,7 @@ async def unlink_chat_account(
 
 @router.get("/api/notification-channels")
 async def list_notification_channels(user: str = Depends(current_user)) -> dict:
-    await _require_platform_or_compliance_user(user)
+    await _require_platform_reader(user)
     return await svc.core("GET", "/v1/notification-channels", params={"viewer": user})
 
 

@@ -30,6 +30,8 @@ SPACE_ROUTE_CORE_DELEGATED = frozenset(
     {
         ("POST", "/api/spaces/{space_id}/join"),  # validates admission in core /v1/spaces/{id}/members
         ("PATCH", "/api/spaces/{space_id}/admission"),  # validates division/compliance admin in core
+        ("POST", "/api/spaces/{space_id}/close"),  # core checks membership and who may close
+        ("POST", "/api/spaces/{space_id}/reopen"),  # core checks membership and who may close
         ("POST", "/api/spaces/{space_id}/admission/preview"),  # validates division/compliance admin in core
     }
 )
@@ -40,8 +42,13 @@ EDGE_ACCESS_HELPERS = frozenset(
         "_task_for",
         "_require_active_user",
         "_require_any_admin",
-        "_require_compliance_user",
-        "_require_platform_or_compliance_user",
+        "_require_permission",
+        "_require_platform_reader",
+        "store_room_file",
+        # file_sources: each asks core for the source as this person first
+        "browse",
+        "start_sign_in",
+        "finish_sign_in",
         "_launch_room_run",
         "_authorized_artifact",
         "_load_authorized_artifact_bytes",
@@ -120,7 +127,9 @@ def test_every_edge_route_authenticates_and_checks_space_access(client):
                 continue
 
             if full_path.startswith("/api/spaces/{space_id}"):
-                if (method, full_path) not in SPACE_ROUTE_CORE_DELEGATED and not (calls & {"_space_for", "_launch_room_run"}):
+                if (method, full_path) not in SPACE_ROUTE_CORE_DELEGATED and not (
+                    calls & {"_space_for", "_launch_room_run", "store_room_file"}
+                ):
                     unchecked_space_routes.append(f"{method} {full_path} ({mod}.{fn})")
             elif full_path.startswith("/api/") and not (calls & (EDGE_ACCESS_HELPERS | {"core", "core_stream"})):
                 # Every non-space /api route must either call core (passing viewer/actor) or call a shared edge access helper

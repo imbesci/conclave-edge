@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 from ..auth import current_user
 from ..deps import (
     DecisionIn,
-    _require_compliance_user,
-    _require_platform_or_compliance_user,
+    _require_permission,
+    _require_platform_reader,
     _space_for,
     svc,
 )
@@ -168,19 +168,19 @@ async def get_citation(
 
 @router.get("/api/audit/exports")
 async def audit_exports(user: str = Depends(current_user)) -> list[dict]:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     return await svc.core("GET", "/v1/audit/exports")
 
 
 @router.post("/api/audit/export")
 async def audit_export_now(user: str = Depends(current_user)) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     return await svc.core("POST", "/v1/audit/export")
 
 
 @router.get("/api/audit/verify")
 async def audit_verify(user: str = Depends(current_user)) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     return await svc.core("GET", "/v1/audit/verify")
 
 
@@ -195,7 +195,7 @@ async def audit_events(
     offset: int = 0,
     user: str = Depends(current_user),
 ) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     params: dict[str, object] = {"actor": user, "limit": limit, "offset": offset}
     if stream:
         params["stream"] = stream
@@ -220,7 +220,7 @@ async def audit_token_mints(
     limit: int = 100,
     user: str = Depends(current_user),
 ) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     params: dict[str, object] = {"actor": user, "limit": limit}
     if task_id:
         params["task_id"] = task_id
@@ -243,7 +243,7 @@ async def audit_entitlements(
     limit: int = 100,
     user: str = Depends(current_user),
 ) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "audit.view")
     params: dict[str, object] = {"actor": user, "limit": limit}
     if principal_id:
         params["principal_id"] = principal_id
@@ -262,7 +262,7 @@ class BarrierConflictBody(BaseModel):
 
 @router.get("/api/barriers/conflicts")
 async def list_barrier_conflicts(user: str = Depends(current_user)) -> list[dict]:
-    await _require_platform_or_compliance_user(user)
+    await _require_platform_reader(user)
     return await svc.core("GET", "/v1/barriers/conflicts", params={"viewer": user})
 
 
@@ -270,7 +270,7 @@ async def list_barrier_conflicts(user: str = Depends(current_user)) -> list[dict
 async def upsert_barrier_conflict(
     body: BarrierConflictBody, user: str = Depends(current_user)
 ) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "barriers.manage")
     return await svc.core(
         "POST",
         "/v1/barriers/conflicts",
@@ -287,7 +287,7 @@ async def upsert_barrier_conflict(
 async def delete_barrier_conflict(
     barrier_a: str, barrier_b: str, user: str = Depends(current_user)
 ) -> dict:
-    await _require_compliance_user(user)
+    await _require_permission(user, "barriers.manage")
     return await svc.core(
         "DELETE",
         "/v1/barriers/conflicts",

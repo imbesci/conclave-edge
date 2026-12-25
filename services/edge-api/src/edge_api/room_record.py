@@ -1,0 +1,247 @@
+"""A room's record as one zip: the conversation as a page to read, the same as data, and every file.
+
+It holds exactly what the person exporting may read. The zip is made while it is sent, so its size costs neither memory
+nor disk here. ``Contents.csv`` comes last and lists every file with its SHA-256, so the copy can be checked later.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import csv
+import hashlib
+import io
+import json
+import logging
+import zipfile
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from html import escape
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from fastapi import HTTPException
+
+from .clients import Upstream, open_artifact
+from .deps import svc
+from .grid_excel import build_grid_workbook
+from .uploads import sanitize_filename
+
+log = logging.getLogger("conclave.edge.room_record")
+
+_PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg"}  # no use packing these again
+_UNREADABLE = (Upstream, HTTPException, httpx.HTTPError, OSError, ValueError, KeyError)
+
+_STYLE = """
+:root{color-scheme:light}body{font:15px/1.55 system-ui,sans-serif;color:#1c1f24;max-width:760px;margin:48px auto;padding:0 24px}
+h1{font-size:24px;margin:0 0 4px}header p,time,.by small{color:#666c76}header{border-bottom:1px solid #d9dce1;padding-bottom:20px}
+article{padding:18px 0;border-bottom:1px solid #eceef1;break-inside:avoid-page}article.reply{margin-left:32px}
+.by{font-weight:600;margin-bottom:4px}.by small,time{font-weight:400;font-size:13px;margin-left:8px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}.event{color:#666c76;font-size:13px;padding:10px 0}ul{margin:8px 0 0;padding-left:20px}
+"""
+
+
+class _Pipe(io.RawIOBase):
+    """Where the zip is written; what is there is taken out and sent on."""
+
+    def __init__(self) -> None:
+        self.waiting: list[bytes] = []
+        self.sent = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        block = bytes(data)
+        self.waiting.append(block)
+        self.sent += len(block)
+        return len(block)
+
+    def tell(self) -> int:
+        return self.sent
+
+    def take(self) -> bytes:
+        out, self.waiting = b"".join(self.waiting), []
+        return out
+
+
+async def _all_messages(space_id: str, viewer: str, thread: str | None = None) -> list[dict]:
+    pages: list[list[dict]] = []
+    params: dict[str, Any] = {"viewer": viewer, "limit": 200, **({"thread_root_id": thread} if thread else {})}
+    while True:
+        got = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/messages/page", params=params)
+        pages.append(got["messages"])
+        if not got.get("older"):
+            return [m for page in reversed(pages) for m in page]
+        params["before"] = got["older"]
+
+
+def _replies(message: dict) -> int:
+    return int(message.get("reply_count") or (message.get("thread") or {}).get("reply_count") or 0)
+
+
+def _words(message: dict) -> str:
+    body = message.get("body") or {}
+    if message["kind"] == "task":
+        return str(body.get("prompt") or "")
+    if message["kind"] == "approval":
+        about = [body.get("action") or body.get("tool"), body.get("subject"), body.get("preview")]
+        return "\n".join(str(x) if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in about if x)
+    return str(body.get("text") or "")
+
+
+_KINDS = {"agent": "Answer", "task": "Request", "approval": "Approval"}
+
+
+def _when(value: Any) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).astimezone(UTC).strftime("%-d %B %Y, %H:%M UTC")
+    except ValueError:
+        return str(value or "")
+
+
+def _page(space: dict, messages: list[dict], names: dict[str, str], paths: dict[str, str], who: str, notes: list[dict]) -> str:
+    parts = []
+    for m in messages:
+        when = f"<time>{escape(_when(m.get('created_at')))}</time>"
+        if m["kind"] == "event":
+            parts.append(f'<div class="event">{escape(_words(m))}{when}</div>')
+            continue
+        body = m.get("body") or {}
+        name = "Conclave" if m["kind"] == "agent" else names.get(m["author"], body.get("author_name") or m["author"])
+        kind = f"<small>{_KINDS[m['kind']]}</small>" if m["kind"] in _KINDS else ""
+        ids = [a.get("artifact_id") for a in (body.get("attachments") or []) + (body.get("artifacts") or []) if isinstance(a, dict)]
+        files = "".join(
+            f'<li><a href="{escape(quote(paths[i]))}">{escape(Path(paths[i]).name)}</a></li>' for i in dict.fromkeys(ids) if i in paths
+        )
+        parts.append(
+            f'<article{" class=reply" if m.get("thread_root_id") else ""}><div class="by">{escape(str(name))}{kind}{when}</div>'
+            f'<div class="text">{escape(_words(m))}</div>{f"<ul>{files}</ul>" if files else ""}</article>'
+        )
+    noted = "".join(
+        f'<article><div class="by">{escape(str(n.get("title") or "Note"))}<time>{escape(_when(n.get("created_at")))}</time></div>'
+        f'<div class="text">{escape(str(n.get("body") or ""))}</div></article>'
+        for n in notes
+    )
+    people = ", ".join(escape(names[m]) for m in names)
+    title = escape(str(space.get("name") or "Chat"))
+    return (
+        f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{title}</title><style>{_STYLE}</style>'
+        f"<header><h1>{title}</h1><p>People: {people}</p><p>Exported by {escape(who)} on {_when(datetime.now(UTC).isoformat())}. "
+        f"It holds what they could read.</p></header>{''.join(parts)}{f'<h1>Notes</h1>{noted}' if notes else ''}</html>"
+    )
+
+
+async def _grids(space_id: str, viewer: str) -> list[dict]:
+    try:
+        return await svc.core("GET", "/v1/grids", params={"viewer": viewer, "space_id": space_id, "limit": 200})
+    except _UNREADABLE:
+        return []
+
+
+async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
+    """The zip, a block at a time."""
+    from .routes.artifacts_files import _authorized_artifact
+
+    space_id = space["space_id"]
+    top = await _all_messages(space_id, user)
+    messages: list[dict] = []
+    for m in top:
+        messages.append(m)
+        if _replies(m):
+            messages += [r for r in await _all_messages(space_id, user, m["message_id"]) if r["message_id"] != m["message_id"]]
+    files = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/artifacts", params={"viewer": user})
+    try:
+        notes = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/memories", params={"viewer": user, "limit": 200})
+    except _UNREADABLE:
+        notes = []
+
+    names = dict(space.get("member_names") or {})
+    for pid in dict.fromkeys([*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))]):
+        if pid not in names:
+            try:
+                names[pid] = (await svc.core("GET", f"/v1/principals/{quote(pid, safe='')}"))["display_name"]
+            except _UNREADABLE:
+                names[pid] = pid
+
+    taken: set[str] = set()
+
+    def place(folder: str, name: str) -> str:
+        """A path in the zip that nothing else has: a second file of a name becomes "Name (2).pdf"."""
+        clean, n = Path(sanitize_filename(name, "file")), 1
+        path = f"{folder}/{clean}"
+        while path.lower() in taken:
+            n += 1
+            path = f"{folder}/{clean.stem} ({n}){clean.suffix}"
+        taken.add(path.lower())
+        return path
+
+    paths = {a["artifact_id"]: place("Files", a["name"]) for a in reversed(files)}
+    pipe = _Pipe()
+    contents: list[tuple[str, str, str, str]] = []
+    with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+
+        def write(path: str, data: bytes, about: str = "") -> None:
+            zf.writestr(path, data)
+            contents.append((path, str(len(data)), hashlib.sha256(data).hexdigest(), about))
+
+        write("Conversation.html", _page(space, messages, names, paths, names[user], notes).encode())
+        keep = ("message_id", "thread_root_id", "kind", "author", "created_at", "body")
+        data = {
+            "room": {k: space.get(k) for k in ("space_id", "name", "kind", "created_at", "closed_at", "closed_by")},
+            "people": names,
+            "exported_by": user,
+            "exported_at": datetime.now(UTC).isoformat(),
+            "messages": [{k: m.get(k) for k in keep} for m in messages],
+            "notes": notes,
+            "files": [
+                {"path": paths[a["artifact_id"]], **{k: a.get(k) for k in ("artifact_id", "name", "kind", "version", "created_at")}}
+                for a in files
+            ],
+        }
+        write("Record.json", json.dumps(data, ensure_ascii=False, indent=1, default=str).encode())
+        yield pipe.take()
+
+        for a in reversed(files):
+            path = paths[a["artifact_id"]]
+            info = zipfile.ZipInfo(path, datetime.now(UTC).timetuple()[:6])
+            info.compress_type = zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            try:
+                art, inline, _, _ = await _authorized_artifact(a["artifact_id"], user)
+                if inline is not None:
+                    write(path, inline)
+                    yield pipe.take()
+                    continue
+                _, blocks = await open_artifact(art["uri"])
+            except _UNREADABLE as exc:
+                log.warning("left %s out of a room record: %s", a["artifact_id"], exc)
+                contents.append((path, "", "", "Left out: it couldn't be read"))
+                continue
+            digest, size = hashlib.sha256(), 0
+            with zf.open(info, "w", force_zip64=True) as out:
+                async for block in blocks:
+                    digest.update(block)
+                    size += len(block)
+                    await asyncio.to_thread(out.write, block)
+                    yield pipe.take()
+            contents.append((path, str(size), digest.hexdigest(), ""))
+
+        for g in await _grids(space_id, user):
+            path = place("Data rooms", f"{str(g.get('title') or 'Data room').replace('/', '-')}.xlsx")
+            try:
+                payload = await svc.core("POST", f"/v1/grids/{g['grid_id']}/export", json={"viewer": user})
+                write(path, await asyncio.to_thread(build_grid_workbook, payload))
+            except _UNREADABLE as exc:
+                log.warning("left grid %s out of a room record: %s", g.get("grid_id"), exc)
+                contents.append((path, "", "", "Left out: it couldn't be read"))
+            yield pipe.take()
+
+        table = io.StringIO()
+        rows = csv.writer(table)
+        rows.writerow(("File", "Bytes", "SHA-256", "Note"))
+        # A name that starts like a formula would be run by a spreadsheet.
+        rows.writerows((f"'{p}" if p[:1] in "=+-@" else p, n, h, note) for p, n, h, note in contents)
+        zf.writestr("Contents.csv", table.getvalue())
+    yield pipe.take()

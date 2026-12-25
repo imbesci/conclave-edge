@@ -32,10 +32,12 @@ from .middleware import (
 )
 from .review_worker import start_review_worker
 from .routes import (
+    access,
     admin_bridges,
     artifacts_files,
     compliance,
     diagrams,
+    file_sources,
     grids,
     memory_skills,
     messages_live,
@@ -108,6 +110,8 @@ app.include_router(spaces.router)
 app.include_router(messages_live.router)
 app.include_router(runs_approvals.router)
 app.include_router(artifacts_files.router)
+app.include_router(file_sources.router)
+app.include_router(access.router)
 app.include_router(compliance.router)
 app.include_router(memory_skills.router)
 app.include_router(admin_bridges.router)

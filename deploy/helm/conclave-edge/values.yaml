@@ -28,7 +28,7 @@ entra:
   groupMapJson: ""                       # Optional JSON map: {"<entra-group-guid>": "<conclave-acg-group>"}
   acgPrefix: ""                          # Optional ACG group prefix filter (e.g. "ACG-")
   barrierGroupsJson: ""                  # Optional JSON map: {"<group>": "public"|"private"}
-  roleMapJson: ""                        # Optional JSON map: {"Entra.Role": "platform_admin"|"compliance_admin"|"division_admin:<id>"}
+  roleMapJson: ""                        # Optional JSON map: {"Entra.Role": "super_admin"|"platform_admin"|"compliance_admin"|"division_admin:<id>"}
   syncRoles: false
   allowUnknownGroups: false
   syncCacheTtlSeconds: 60
@@ -89,8 +89,19 @@ chatAdapter:
     certificateArn: arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000
     albSubnetCidr: 10.0.0.0/16
 
+# Where people open Conclave, such as https://conclave.example.com. Microsoft sends them back there after signing in to
+# SharePoint or OneDrive; register <publicUrl>/connect/files as the app's redirect address. Empty uses the request's host.
+publicUrl: ""
+
+# Network folders people may bring files in from, as volumes mounted read-only under /mnt/shares/<name>. Admins then add
+# the ones to offer, and who may use them, under Admin > Connectors.
+fileShares: []
+#  - name: deals
+#    volume: { persistentVolumeClaim: { claimName: deals-share } }
+
 replicas: 2
-# Two files are read in the background and a few documents are opened or changed at a time, each up to 100 MB.
-resources: { requests: { cpu: 200m, memory: 512Mi, ephemeral-storage: 2Gi }, limits: { memory: 2Gi } }
+# Two files are read in the background and a few documents are opened or changed at a time, each up to 100 MB. Reading a
+# scanned file takes about 1 GB while it lasts.
+resources: { requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi }, limits: { memory: 4Gi } }
 # Files being read are copied here from S3, and each file of a zip is unpacked here. A pod that goes over it is evicted.
 tmpSizeLimit: 2Gi

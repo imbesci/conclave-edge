@@ -189,23 +189,44 @@ async def _launch_room_run(
     return run
 
 
-async def _require_compliance_user(user: str) -> None:
+def holds(person: dict, *permissions: str, division_id: str | None = None) -> bool:
+    """Whether this person holds any of ``permissions`` for the firm, or for ``division_id``."""
+    return any(
+        p["permission"] in permissions and ("*" in p["scopes"] or (division_id and division_id in p["scopes"]))
+        for p in person.get("permissions", [])
+    )
+
+
+async def _require_permission(user: str, *permissions: str) -> dict:
     p = await _require_active_user(user)
-    if not p.get("is_compliance"):
-        raise HTTPException(403, "compliance officer authority required")
+    if not holds(p, *permissions):
+        raise HTTPException(403, "your role doesn't allow this")
+    return p
 
 
 async def _require_any_admin(user: str) -> dict:
+    """Anybody with something to look after, if only in one division."""
     p = await _require_active_user(user)
-    roles = p.get("roles", [])
-    if not roles and not p.get("is_compliance"):
-        raise HTTPException(403, "admin role required")
+    if not p.get("permissions"):
+        raise HTTPException(403, "your role doesn't allow this")
     return p
 
 
-async def _require_platform_or_compliance_user(user: str) -> dict:
-    p = await _require_active_user(user)
-    role_names = {r["role"] for r in p.get("roles", [])}
-    if not (p.get("is_compliance") or "platform_admin" in role_names or "compliance_admin" in role_names):
-        raise HTTPException(403, "platform_admin or compliance_admin role required")
-    return p
+# Whoever looks after part of the platform for the firm, or oversees it, may read how it is set up. Never secrets.
+PLATFORM_READERS = (
+    "models.manage",
+    "keys.manage",
+    "connectors.manage",
+    "notifications.manage",
+    "safety.pause",
+    "policies.platform",
+    "policies.compliance",
+    "barriers.manage",
+    "sharing.relax",
+    "audit.view",
+    "oversight.read",
+)
+
+
+async def _require_platform_reader(user: str) -> dict:
+    return await _require_permission(user, *PLATFORM_READERS)

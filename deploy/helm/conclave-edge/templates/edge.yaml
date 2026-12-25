@@ -83,6 +83,12 @@ spec:
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
             - { name: PORT, value: "8080" }
+            {{- with .Values.publicUrl }}
+            - { name: CONCLAVE_PUBLIC_URL, value: {{ . | quote }} }
+            {{- end }}
+            {{- if .Values.fileShares }}
+            - { name: CONCLAVE_FILE_SHARE_ROOTS, value: /mnt/shares }
+            {{- end }}
           readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
           livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 10 }
           resources: {{- toYaml .Values.resources | nindent 12 }}
@@ -90,7 +96,14 @@ spec:
           volumeMounts:
             - { name: conclave-token, mountPath: /var/run/secrets/conclave, readOnly: true }
             - { name: tmp, mountPath: /tmp }
+            {{- range .Values.fileShares }}
+            - { name: share-{{ .name }}, mountPath: /mnt/shares/{{ .name }}, readOnly: true }
+            {{- end }}
       volumes:
+        {{- range .Values.fileShares }}
+        - name: share-{{ .name }}
+          {{- toYaml .volume | nindent 10 }}
+        {{- end }}
         - { name: tmp, emptyDir: { sizeLimit: {{ .Values.tmpSizeLimit }} } }
         - name: conclave-token
           projected:
@@ -188,7 +201,7 @@ spec:
       ports: [{ port: 80 }, { port: 8080 }]
     - to: [{ ipBlock: { cidr: 169.254.170.23/32 } }]
       ports: [{ port: 80 }]       # EKS Pod Identity Agent
-    - ports: [{ port: 443 }]      # S3 artifacts and the ALB's public keys
+    - ports: [{ port: 443 }]      # S3 artifacts, the ALB's public keys, and SharePoint and OneDrive
     - ports: [{ port: 4318 }]     # OTel collector
     - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]

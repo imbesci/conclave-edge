@@ -36,7 +36,28 @@ filtered exactly as their own reads are.
 | `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams/Slack channel bridges & self-confirmed external identity links |
 | `POST /api/bridges/{provider}/webhook` | HMAC-SHA256 + replay-protected interactive Adaptive Card / Slack Block Kit callbacks |
 
+| `/api/access/roles` | Roles as sets of permissions; give them for the firm or one division |
+| `GET /api/spend`, `PUT /api/spend/caps` | Cost by month, division, person and model; monthly caps |
+| `POST /api/spaces/{id}/close`, `/reopen`, `GET /record.zip` | Make a room read-only; take a copy of what you can read in it |
+| `/api/file-sources`, `POST /api/spaces/{id}/files/from-source` | Browse SharePoint, OneDrive and network folders; copy a file into a room |
+
 A space you aren't in answers 404, the same as one that doesn't exist.
+
+## Files
+
+**Scanned documents** are read on this machine, in a separate process that is given no secrets (`scanned_pages.py`). Where
+each line is on the page is kept, so a citation is highlighted on the scan. `CONCLAVE_READ_SCANS=0` turns it off.
+
+**SharePoint and OneDrive.** Register an app in Microsoft Entra ID with the redirect address
+`<where people open Conclave>/connect/files` (type: Web) and the delegated permissions `User.Read`, `Files.Read.All`,
+`Sites.Read.All` and `offline_access`; then add it under Admin > Connectors. Everybody signs in as themselves, so they see
+what Microsoft lets them see. Set `CONCLAVE_PUBLIC_URL` when the edge can't tell its own address from requests.
+
+**Network folders** are mounted where the edge runs and named in `CONCLAVE_FILE_SHARE_ROOTS` (separated by `:`). An admin
+offers one, or a folder inside it, and must say which groups may use it: the edge reads it as itself, so the share's own
+permissions don't tell people apart.
+
+A file brought in is a copy. Changes and deletions at the source don't reach it.
 
 ## Sign-in
 

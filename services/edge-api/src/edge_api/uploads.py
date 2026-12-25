@@ -32,6 +32,8 @@ from typing import Any
 from urllib.parse import quote
 from xml.parsers import expat
 
+from . import scanned_pages
+
 MAX_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
 MAX_ZIP_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_ZIP_UPLOAD_BYTES", str(250 * 1024 * 1024)))
 MAX_ZIP_ENTRIES = 500
@@ -67,6 +69,7 @@ MAX_CSV_COLS = 64
 MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
+SCAN_TEXT_CHARS = 60  # a page with less text than this may be a scan with a stamp or a page number typed over it
 MAX_TEXT_CHARS = 20_000_000
 MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024  # a larger JSON file is read as it is written: parsing takes many times its size
 
@@ -93,7 +96,7 @@ _EMPTY_ATTRS: dict[str, str] = {}
 _ASCII = bytes(range(128))
 _UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
-BatchCallback = Callable[[int, list[dict[str, Any]], int], None]
+BatchCallback = Callable[[int, list[dict[str, Any]], int, list[dict[str, Any]]], None]
 
 
 @dataclass
@@ -203,6 +206,7 @@ class _SectionSink:
         on_batch: BatchCallback | None = None,
         batch_size: int = 50,
         max_sections: int = MAX_SECTIONS,
+        leave_scans: bool = False,
     ) -> None:
         self._on_batch = on_batch
         self._batch_size = max(1, batch_size)
@@ -213,6 +217,14 @@ class _SectionSink:
         self._buf: list[dict[str, Any]] = []
         self._buf_start = 0
         self.collected: list[dict[str, Any]] = []
+        self.leave_scans = leave_scans  # stop at a scanned page and set ``met_scan``: the background reader does those
+        self.met_scan = False
+        self._layouts: list[dict[str, Any]] = []
+
+    def layout(self, page: int, lines: list[list[Any]]) -> None:
+        """Where the lines of a scanned page are, sent along with its words."""
+        if self._on_batch is not None:
+            self._layouts.append({"page": page, "lines": lines})
 
     def add(self, section: dict[str, Any], *, pages_read: int | None = None) -> bool:
         if pages_read is not None and pages_read > self.pages_read:
@@ -245,14 +257,11 @@ class _SectionSink:
     def flush(self, *, force_heartbeat: bool = False) -> None:
         if self._on_batch is None:
             return
-        if self._buf:
-            batch = self._buf
-            start = self._buf_start
-            self._buf = []
+        if self._buf or self._layouts or force_heartbeat:
+            batch, layouts, start = self._buf, self._layouts, self._buf_start
+            self._buf, self._layouts = [], []
             self._buf_start = start + len(batch)
-            self._on_batch(start, batch, self.pages_read)
-        elif force_heartbeat:
-            self._on_batch(self._buf_start, [], self.pages_read)
+            self._on_batch(start, batch, self.pages_read, layouts)
 
 
 def _pack_chunks(
@@ -488,6 +497,19 @@ def _format_page_ranges(pages: list[int], max_ranges: int = 12) -> str:
     return text
 
 
+def _may_be_scan(page: Any, text: str) -> bool:
+    """Whether a page with little or no text has something on it to look at."""
+    if len(re.sub(r"\s", "", text)) >= SCAN_TEXT_CHARS:
+        return False
+    try:
+        if text:
+            return bool(len(page.images))
+        content = page.get_contents()
+        return content is not None and len(content.get_data()) > 20
+    except Exception:  # noqa: BLE001 - a damaged page is still worth a look
+        return True
+
+
 def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     if isinstance(source, Path):
         with open(source, "rb") as fh:
@@ -517,23 +539,51 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     if total_pages == 0:
         raise ValueError("PDF has no pages")
 
+    scans = scanned_pages.PageReader(source) if isinstance(source, Path) and scanned_pages.available() else None
+    try:
+        return _read_pdf_pages(reader, total_pages, sink, scans)
+    finally:
+        if scans:
+            scans.close()
+
+
+def _read_pdf_pages(
+    reader: Any, total_pages: int, sink: _SectionSink, scans: scanned_pages.PageReader | None
+) -> tuple[int, dict[str, Any], str]:
     extracted_pages = 0
     empty_pages = 0
+    recognized: list[int] = []
     unreadable_pages: list[int] = []
     last_page_read = 0
     notices: list[str] = []
     page_limit = min(total_pages, MAX_PDF_PAGES)
 
     for idx in range(1, page_limit + 1):
+        failed = False
         try:
-            txt = (reader.pages[idx - 1].extract_text() or "").strip()
+            page = reader.pages[idx - 1]
+            txt = (page.extract_text() or "").strip()
+            look = scans is not None and _may_be_scan(page, txt)
         except Exception:  # noqa: BLE001
+            txt, failed, look = "", True, scans is not None
+        if look and sink.leave_scans:
+            sink.met_scan = True
+            break
+        if look:
+            seen = scans.read(idx, unless_text=bool(txt))
+            if seen and len(seen.text) > len(txt):
+                txt, failed = seen.text, False
+                recognized.append(idx)
+                sink.layout(idx, seen.lines)
+            elif seen is None and not txt:
+                failed = True
+            sink.heartbeat(idx)
+        last_page_read = idx
+        if failed:
             unreadable_pages.append(idx)
-            last_page_read = idx
             if idx % 25 == 0:
                 sink.heartbeat(idx)
             continue
-        last_page_read = idx
         if txt:
             extracted_pages += 1
             for ch in _pack_chunks(txt, page=idx, heading=f"Page {idx}"):
@@ -551,9 +601,15 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
         notices.append(f"Could not read text from {_format_page_ranges(unreadable_pages)}.")
     if not sink.capped and total_pages > MAX_PDF_PAGES:
         notices.append(f"Pages {MAX_PDF_PAGES + 1:,} to {total_pages:,} were not read.")
+    if recognized:
+        what = "All pages are scans." if len(recognized) == page_limit > 1 else (
+            f"{_format_page_ranges(recognized).capitalize()} {'is a scan' if len(recognized) == 1 else 'are scans'}."
+        )
+        notices.append(f"{what} The words were recognized from the picture, so check figures against the page.")
     if extracted_pages == 0 and not unreadable_pages:
         notices.append(
-            f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text. It looks like a scan."
+            f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text."
+            " It may be photos, drawings or a very faint scan."
         )
     truncated = total_pages > MAX_PDF_PAGES or sink.capped
     notice = " ".join(dict.fromkeys(notices))[:600]
@@ -567,6 +623,8 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
     if unreadable_pages:
         meta["unreadable_pages"] = unreadable_pages[:200]
         meta["unreadable_page_count"] = len(unreadable_pages)
+    if recognized:
+        meta["scanned_page_count"] = len(recognized)
     if extracted_pages == 0:
         meta["no_text"] = True
     if notice:
@@ -1562,13 +1620,14 @@ def parse_upload_path(
     raw_sha256: str,
     max_sections: int = MAX_INLINE_SECTIONS,
 ) -> tuple[ParsedUpload, bool]:
-    """Parse a file on disk for inline registration. Returns ``(parsed, overflowed_inline_cap)``."""
+    """Parse a file on disk for inline registration. Returns ``(parsed, needs_the_background_reader)``: a file with too
+    many sections, or with scanned pages, takes too long for somebody to wait for."""
     clean = sanitize_filename(filename)
     kind = ALLOWED_EXTENSIONS.get(Path(clean).suffix.lower())
     if not kind:
         allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
         raise ValueError(f"unsupported file type '{Path(clean).suffix.lower() or '(none)'}'; allowed: {allowed}")
-    sink = _SectionSink(on_batch=None, max_sections=max_sections)
+    sink = _SectionSink(on_batch=None, max_sections=max_sections, leave_scans=True)
     with _PARSE_UPLOAD_SEM:
         page_count, meta, notice = _dispatch_parse(path, kind, sink)
     meta["raw_sha256"] = raw_sha256
@@ -1581,7 +1640,7 @@ def parse_upload_path(
             chunks=sink.collected,
             notice=notice,
         ),
-        sink.capped,
+        sink.capped or sink.met_scan,
     )
 
 

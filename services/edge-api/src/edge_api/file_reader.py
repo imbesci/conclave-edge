@@ -65,12 +65,20 @@ async def process_one_file() -> bool:
 
     loop = asyncio.get_running_loop()
 
-    def _send_batch(from_ord: int, sections: list[dict[str, Any]], pages_read: int) -> None:
+    def _send_batch(
+        from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]
+    ) -> None:
         fut = asyncio.run_coroutine_threadsafe(
             svc.core(
                 "POST",
                 f"/v1/file-text/{artifact_id}/sections",
-                json={"claim": claim, "from_ord": from_ord, "sections": sections, "pages_read": pages_read},
+                json={
+                    "claim": claim,
+                    "from_ord": from_ord,
+                    "sections": sections,
+                    "pages_read": pages_read,
+                    "layouts": layouts,
+                },
             ),
             loop,
         )

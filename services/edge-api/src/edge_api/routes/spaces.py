@@ -22,6 +22,7 @@ async def me(user: str = Depends(current_user)) -> dict:
         "display_name": p["display_name"],
         "is_compliance": bool(p.get("is_compliance", False)),
         "roles": p.get("roles", []),
+        "permissions": p.get("permissions", []),
         "auth_mode": auth().mode,
     }
 

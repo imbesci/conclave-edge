@@ -11,7 +11,16 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import DecisionIn, RunIn, _launch_room_run, _require_active_user, _space_for, _task_for, svc
+from ..deps import (
+    DecisionIn,
+    RunIn,
+    _launch_room_run,
+    _require_active_user,
+    _space_for,
+    _task_for,
+    holds,
+    svc,
+)
 
 router = APIRouter()
 
@@ -153,19 +162,8 @@ async def cancel_run(task_id: str, user: str = Depends(current_user)) -> dict:
             if not p.get("active", True):
                 raise HTTPException(403, "account is inactive")
             space = await svc.core("GET", f"/v1/spaces/{task['space_id']}")
-            roles = p.get("roles", [])
-            is_plat = any(r["role"] == "platform_admin" for r in roles)
-            div_id = space.get("division_id")
-            is_div = bool(
-                div_id
-                and any(
-                    r["role"] == "division_admin" and r["scope_id"] in ("*", div_id) for r in roles
-                )
-            )
-            if not (is_plat or is_div):
-                raise HTTPException(
-                    403, "division_admin or platform_admin role required to cancel a scheduled run"
-                )
+            if not holds(p, "automations.manage", division_id=space.get("division_id")):
+                raise HTTPException(403, "you need the 'manage automations' permission to stop a scheduled run")
         else:
             raise HTTPException(403, "only the person who asked can stop this")
     return await svc.agents_call("POST", f"/v1/runs/{task_id}/cancel")

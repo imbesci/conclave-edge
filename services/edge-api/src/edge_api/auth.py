@@ -41,6 +41,7 @@ _MAX_OVERAGE_GROUPS = 2_000
 _MAX_CACHE_ENTRIES = 2_048
 
 _DEFAULT_ROLE_MAP = {
+    "Conclave.SuperAdmin": "super_admin",
     "Conclave.PlatformAdmin": "platform_admin",
     "Conclave.ComplianceAdmin": "compliance_admin",
 }
@@ -90,7 +91,7 @@ def _derive_graph_me_url(graph_url: str) -> str:
 
 
 def _parse_role_spec(spec: str) -> dict[str, str] | None:
-    if spec in ("platform_admin", "compliance_admin"):
+    if spec in ("super_admin", "platform_admin", "compliance_admin"):
         return {"role": spec, "scope_id": "*"}
     if spec.startswith("division_admin:"):
         scope = spec.split(":", 1)[1].strip()
