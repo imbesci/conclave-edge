@@ -25,7 +25,16 @@ DPI = 170
 MAX_SIDE = 3000  # pixels: a large drawing is read at a lower resolution
 MAX_LINES = 1500
 MAX_CRASHES = 3
-FILE_SECONDS = 60 * float(os.environ.get("CONCLAVE_SCAN_MINUTES", "30"))  # then the rest of the file's scans are left
+
+
+def _minutes(said: str) -> float:
+    try:
+        return max(1.0, float(said))
+    except ValueError:
+        return 30.0
+
+
+FILE_SECONDS = 60 * _minutes(os.environ.get("CONCLAVE_SCAN_MINUTES", ""))  # then the rest of the file's scans are left
 MIN_SCORE = 0.5  # below this a line is a smudge or part of a picture, not words
 
 

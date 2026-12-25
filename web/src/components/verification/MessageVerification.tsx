@@ -48,7 +48,7 @@ function scoreLabel(passed: number, total: number): string {
 }
 
 export function MessageVerification({ message }: { message: Message }) {
-  const { spaceId } = useSpace();
+  const { spaceId, closed } = useSpace();
   const scope = useMessageVerificationScope();
   const fallback = useAnswerVerification(
     scope ? "" : spaceId,
@@ -353,7 +353,7 @@ export function MessageVerification({ message }: { message: Message }) {
                   <div style={{ color: "var(--soft)", marginTop: 2 }}>{a.note}</div>
                 )}
               </div>
-              {a.mine && (
+              {a.mine && !closed && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -472,17 +472,19 @@ export function MessageVerification({ message }: { message: Message }) {
                           <span className="verif-claim-context">{c.context}</span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        className="verif-quiet-btn"
-                        onClick={() => {
-                          setReportingClaim(reportingClaim === c.n ? null : c.n);
-                          setReportReason("");
-                        }}
-                      >
-                        <Flag size={11} />
-                        Report bad citation
-                      </button>
+                      {!closed && (
+                        <button
+                          type="button"
+                          className="verif-quiet-btn"
+                          onClick={() => {
+                            setReportingClaim(reportingClaim === c.n ? null : c.n);
+                            setReportReason("");
+                          }}
+                        >
+                          <Flag size={11} />
+                          Report bad citation
+                        </button>
+                      )}
                     </div>
 
                     <div className="verif-claim-text">{c.text}</div>

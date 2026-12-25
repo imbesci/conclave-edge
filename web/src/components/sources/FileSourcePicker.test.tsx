@@ -65,3 +65,23 @@ it("asks people to sign in before it lists anything", async () => {
   expect(items).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Sign in with Microsoft" })).toBeTruthy();
 });
+
+it("gives the focus back to the button that opened it", async () => {
+  vi.spyOn(sourcesApi, "items").mockResolvedValue({ items: [file("a.pdf")], more: null });
+  const opener = document.body.appendChild(document.createElement("button"));
+  opener.focus();
+  const { unmount } = render(
+    <FileSourcePicker
+      spaceId="sp"
+      sources={[{ source_id: "s1", kind: "folder", name: "Archive", connected: true, account: "" }]}
+      onSourcesChanged={async () => {}}
+      onBrought={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await wait();
+  expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+  unmount();
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
+});

@@ -70,11 +70,12 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
     };
   }, [load, q]);
 
+  // Noted before the search field takes the focus, so it goes back to the button that opened this.
+  const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    if (!dialog.current?.contains(before)) dialog.current?.focus();
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
     return () => before?.focus?.();
-  }, []);
+  }, [before]);
   useEffect(() => {
     open.current = true;
     return () => {
