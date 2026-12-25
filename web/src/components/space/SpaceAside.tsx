@@ -483,15 +483,17 @@ export function SpaceAside({
           title="Calculators"
           count={roomScenarios.length}
           actions={
-            <button
-              type="button"
-              className="icon-tiny"
-              title="New calculator"
-              aria-label="New calculator"
-              onClick={() => setScenarioPickerOpen(true)}
-            >
-              <Plus size={14} />
-            </button>
+            closed ? undefined : (
+              <button
+                type="button"
+                className="icon-tiny"
+                title="New calculator"
+                aria-label="New calculator"
+                onClick={() => setScenarioPickerOpen(true)}
+              >
+                <Plus size={14} />
+              </button>
+            )
           }
         >
           {roomScenarios.length > 0 && (

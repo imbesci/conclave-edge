@@ -1,4 +1,4 @@
-import { Pencil, Plug, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -195,28 +195,24 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
       {mayEdit && <FileSourcesSection />}
 
       {/* MCP Connectors */}
-      <section className="policy-card">
-        <div className="admin-section-head">
-          <h2 className="admin-section-title">
-            <Plug size={16} /> Tools for agents ({connectors.length})
-          </h2>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <div className="admin-search-wrap" style={{ minWidth: 160 }}>
-              <Search
-                size={13}
-                className="nav-search-icon"
-                style={{ position: "absolute", top: "50%", transform: "translateY(-50%)", color: "var(--muted-text)" }}
-              />
-              <input
-                className="admin-search-input"
-                value={connSearch}
-                onChange={(e) => setConnSearch(e.target.value)}
-                placeholder="Filter connectors…"
-              />
-            </div>
+      <section className="page-sec">
+        <div className="page-sec-head">
+          <h2 className="page-sec-title">Tools for agents</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {connectors.length > 8 && (
+              <div className="page-search">
+                <Search size={14} />
+                <input
+                  aria-label="Find a connector"
+                  value={connSearch}
+                  onChange={(e) => setConnSearch(e.target.value)}
+                  placeholder="Find a connector…"
+                />
+              </div>
+            )}
             {mayEdit && (
-              <Button size="sm" variant="accent" onClick={openConnCreate}>
-                <Plus size={12} /> Add connector
+              <Button size="sm" variant="outline" onClick={openConnCreate}>
+                <Plus size={13} /> Add connector
               </Button>
             )}
           </div>
@@ -224,9 +220,12 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
 
         <div className="admin-sublist" style={{ borderTop: 0, paddingTop: 0 }}>
           {filteredConnectors.length === 0 ? (
-            <div className="lbl">
-              No custom MCP connectors configured. Add any remote Streamable HTTP MCP server here
-              — agents discover its tools automatically on the next run via <code>tool_search</code>.
+            <div className="row-list">
+              <div className="list-row lbl">
+                {connSearch.trim()
+                  ? "No connector matches."
+                  : "None yet. Add an MCP server by its address, and agents can use its tools from their next run."}
+              </div>
             </div>
           ) : (
             filteredConnectors.map((c) => {

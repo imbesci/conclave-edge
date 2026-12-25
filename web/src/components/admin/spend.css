@@ -117,7 +117,7 @@
 .days-top {
   position: absolute;
   top: -20px;
-  right: 0;
+  translate: -50% 0;
   font-variant-numeric: tabular-nums;
 }
 .day {

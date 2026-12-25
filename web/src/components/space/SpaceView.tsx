@@ -2108,7 +2108,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         className={cn("space-shell", dragOver && "is-dragover")}
         onDragOver={(e) => {
           e.preventDefault();
-          if (!dragOver) setDragOver(true);
+          if (!dragOver && !closed) setDragOver(true);
         }}
         onDragLeave={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node)) return;

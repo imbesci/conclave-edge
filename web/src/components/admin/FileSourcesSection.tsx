@@ -88,7 +88,7 @@ export function FileSourcesSection() {
     [
       s.kind === "folder" && s.settings.path,
       s.allowed_groups.length ? `For ${s.allowed_groups.map(groupName).join(", ")}` : "For everyone",
-      s.kind === "microsoft" && (s.people === 1 ? "1 person signed in" : `${s.people} people signed in`),
+      s.kind === "microsoft" && (s.people === 0 ? "Nobody has signed in yet" : s.people === 1 ? "1 person signed in" : `${s.people} people signed in`),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -232,15 +232,17 @@ export function FileSourcesSection() {
 
               <fieldset className="form-field">
                 <legend className="lbl">Who can use it</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    className={cn("toggle-chip", !form.allowed_groups.length && "is-selected")}
-                    aria-pressed={!form.allowed_groups.length}
-                    onClick={() => set({ allowed_groups: [] })}
-                  >
-                    Everyone
-                  </button>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {form.kind === "microsoft" && (
+                    <button
+                      type="button"
+                      className={cn("toggle-chip", !form.allowed_groups.length && "is-selected")}
+                      aria-pressed={!form.allowed_groups.length}
+                      onClick={() => set({ allowed_groups: [] })}
+                    >
+                      Everyone
+                    </button>
+                  )}
                   {data.groups.map((g) => {
                     const on = form.allowed_groups.includes(g.group_id);
                     return (
@@ -264,7 +266,7 @@ export function FileSourcesSection() {
                 </div>
                 {form.kind === "folder" && (
                   <span className="lbl">
-                    A folder can’t tell people apart, so everyone picked here can open everything in it.
+                    Pick at least one group. A folder can’t tell people apart, so everyone in these can open everything in it.
                   </span>
                 )}
               </fieldset>
@@ -283,7 +285,7 @@ export function FileSourcesSection() {
               <Button variant="outline" onClick={() => setOpen(null)}>
                 Cancel
               </Button>
-              <Button type="submit" form="file-source-form" variant="accent" disabled={saving}>
+              <Button type="submit" form="file-source-form" variant="accent" disabled={saving || (form.kind === "folder" && !form.allowed_groups.length)}>
                 {saving ? "Saving…" : open.source ? "Save" : "Add"}
               </Button>
             </div>

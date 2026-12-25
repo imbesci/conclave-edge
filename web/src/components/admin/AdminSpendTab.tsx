@@ -11,6 +11,8 @@ const FIRM = "*";
 const whole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const cents = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usd = (n: number) => (n > 0 && n < 0.01 ? "<$0.01" : n >= 1000 ? whole.format(n) : cents.format(n));
+/** A cap is a round number somebody chose, so it shows without cents unless they gave some. */
+const capUsd = (n: number) => (Number.isInteger(n) ? whole.format(n) : cents.format(n));
 const runs = (n: number) => (n === 1 ? "1 run" : `${n.toLocaleString()} runs`);
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -232,12 +234,21 @@ function Cap({
       </form>
     );
 
+  if (cap === undefined && mayEdit)
+    return (
+      <div className={cn("cap", small && "is-small")}>
+        <button type="button" className="link-btn" onClick={() => setValue("")}>
+          Set a monthly cap
+        </button>
+      </div>
+    );
+
   const words =
     cap === undefined
       ? "No cap"
       : full && now
-        ? `Cap of ${usd(cap)} reached. New runs can’t start.`
-        : `${small ? "Cap" : "of a cap of"} ${usd(cap)} a month`;
+        ? `Cap of ${capUsd(cap)} reached. New runs can’t start.`
+        : `${small ? "Cap" : "of a cap of"} ${capUsd(cap)} a month`;
   return (
     <div className={cn("cap", small && "is-small", full && "is-full", near && "is-near")}>
       {!small && cap !== undefined && (
@@ -260,9 +271,9 @@ function Cap({
         <button
           type="button"
           className="icon-tiny"
-          title={cap === undefined ? "Set a monthly cap" : "Change the cap"}
-          aria-label={cap === undefined ? `Set a monthly cap for ${name}` : `Change the cap for ${name}`}
-          onClick={() => setValue(cap === undefined ? "" : String(cap))}
+          title="Change the cap"
+          aria-label={`Change the cap for ${name}`}
+          onClick={() => setValue(String(cap))}
         >
           <Pencil size={13} />
         </button>
@@ -284,7 +295,11 @@ function Days({ month, days }: { month: string; days: Spend["days"] }) {
   return (
     <figure className="days" aria-label={`Spend per day in ${monthName(month)}`}>
       <div className="days-plot" onMouseLeave={() => setAt(null)}>
-        {top > 0 && <span className="days-top lbl">{usd(top)}</span>}
+        {top > 0 && at === null && (
+          <span className="days-top lbl" style={{ left: `${((all.indexOf(top) + 0.5) / count) * 100}%` }}>
+            {usd(top)}
+          </span>
+        )}
         {all.map((v, i) => (
           <div
             key={i}

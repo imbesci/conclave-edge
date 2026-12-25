@@ -293,7 +293,8 @@
     min-height: 0;
     padding: 0 4px;
   }
-  .role-list-head > span {
+  .role-list-head > span,
+  .role-list-head:not(:has(button)) {
     display: none;
   }
   .role-item + .role-list-head {
