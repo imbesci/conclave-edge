@@ -226,7 +226,7 @@ export function routePath(route: AppRoute): string {
     case "preferences":
       return "/preferences";
     case "admin":
-      return route.tab === "approvals" ? "/admin" : `/admin/${route.tab}`;
+      return route.tab === "roles" ? "/admin" : `/admin/${route.tab}`;
     case "root":
       return "/";
   }

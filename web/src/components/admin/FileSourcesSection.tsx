@@ -86,9 +86,9 @@ export function FileSourcesSection() {
   const groupName = (id: string) => data?.groups.find((g) => g.group_id === id)?.display_name ?? id;
   const about = (s: AdminFileSource) =>
     [
-      s.kind === "folder" && s.settings.path,
       s.allowed_groups.length ? `For ${s.allowed_groups.map(groupName).join(", ")}` : "For everyone",
       s.kind === "microsoft" && (s.people === 0 ? "Nobody has signed in yet" : s.people === 1 ? "1 person signed in" : `${s.people} people signed in`),
+      s.kind === "folder" && s.settings.path,
     ]
       .filter(Boolean)
       .join(" · ");

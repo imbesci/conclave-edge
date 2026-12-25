@@ -215,24 +215,26 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
         ) : (
           <>
             <div className="source-bar">
-              <nav className="source-path" aria-label="Folder">
-                <button type="button" className="link-btn" disabled={!path.length} onClick={() => goTo([])}>
-                  {source.name}
-                </button>
-                {path.map((p, i) => (
-                  <span key={p.at}>
-                    <ChevronRight size={12} aria-hidden />
-                    <button
-                      type="button"
-                      className="link-btn truncate"
-                      disabled={i === path.length - 1}
-                      onClick={() => goTo(path.slice(0, i + 1))}
-                    >
-                      {p.name}
-                    </button>
-                  </span>
-                ))}
-              </nav>
+              {path.length > 0 && (
+                <nav className="source-path" aria-label="Folder">
+                  <button type="button" className="link-btn" onClick={() => goTo([])}>
+                    {source.name}
+                  </button>
+                  {path.map((p, i) => (
+                    <span key={p.at}>
+                      <ChevronRight size={12} aria-hidden />
+                      <button
+                        type="button"
+                        className="link-btn truncate"
+                        disabled={i === path.length - 1}
+                        onClick={() => goTo(path.slice(0, i + 1))}
+                      >
+                        {p.name}
+                      </button>
+                    </span>
+                  ))}
+                </nav>
+              )}
               <div className="page-search">
                 <Search size={14} />
                 <input autoFocus aria-label="Search files" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
