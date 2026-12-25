@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSo
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from ..auth import auth, current_user, ws_user
+from ..auth import auth, current_user, ws_user_session
 from ..clients import Upstream
 from ..deps import _require_platform_reader, _space_for, svc
 from .messages_live import _ws_origin_ok
@@ -140,7 +140,8 @@ async def me_live(ws: WebSocket) -> None:
         await ws.close(code=4403)
         return
     try:
-        user, ws_subproto, ws_token_exp = await ws_user(ws)
+        ws_sess = await ws_user_session(ws)
+        user, ws_subproto, ws_token_exp = ws_sess.principal_id, ws_sess.subprotocol, ws_sess.token_exp
         initial_unread = await svc.core("GET", "/v1/unread", params={"principal_id": user})
     except HTTPException as exc:
         raw_proto = ws.headers.get("sec-websocket-protocol") or ""
@@ -164,6 +165,24 @@ async def me_live(ws: WebSocket) -> None:
     await ws.accept(subprotocol=ws_subproto)
     send_lock = asyncio.Lock()
     stop_flag = asyncio.Event()
+    close_tasks: set[asyncio.Task] = set()
+
+    def _close_async(code: int) -> None:
+        if stop_flag.is_set():
+            return
+        stop_flag.set()
+
+        async def _do_close() -> None:
+            try:
+                await ws.close(code=code)
+            except RuntimeError:
+                pass
+
+        t = asyncio.create_task(_do_close())
+        close_tasks.add(t)
+        t.add_done_callback(close_tasks.discard)
+
+    unreg_live = auth().register_live_session(user, ws_sess.external_oid, lambda: _close_async(4403))
 
     async def send_safe(payload: dict) -> bool:
         async with send_lock:
@@ -254,19 +273,38 @@ async def me_live(ws: WebSocket) -> None:
             return
 
     async def expiry_watcher() -> None:
-        if ws_token_exp is None:
+        if ws_token_exp is None and ws_sess.verified is None:
             return
+        recheck_every = max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 30.0))
+        last_recheck = time.monotonic()
         try:
             while not stop_flag.is_set():
-                remaining = (ws_token_exp + auth().entra_clock_skew) - time.time()
-                if remaining <= 0:
-                    stop_flag.set()
+                if ws_token_exp is not None:
+                    remaining = (ws_token_exp + auth().entra_clock_skew) - time.time()
+                    if remaining <= 0:
+                        stop_flag.set()
+                        try:
+                            await ws.close(code=4401)
+                        except RuntimeError:
+                            pass
+                        return
+                else:
+                    remaining = recheck_every
+                # H-1: Periodically re-check Entra group cache/entry gate on open /api/me/live sockets.
+                now_m = time.monotonic()
+                if ws_sess.verified is not None and now_m - last_recheck >= recheck_every:
+                    last_recheck = now_m
                     try:
-                        await ws.close(code=4401)
-                    except RuntimeError:
-                        pass
-                    return
-                await asyncio.sleep(min(remaining, 2.0))
+                        await auth().recheck_ws(ws_sess, svc.core)
+                    except HTTPException as exc:
+                        code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
+                        stop_flag.set()
+                        try:
+                            await ws.close(code=code)
+                        except RuntimeError:
+                            pass
+                        return
+                await asyncio.sleep(min(remaining, 2.0, recheck_every))
         except asyncio.CancelledError:
             return
 
@@ -298,8 +336,9 @@ async def me_live(ws: WebSocket) -> None:
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
     finally:
+        unreg_live()
         stop_flag.set()
-        tasks: list[asyncio.Task] = [relay_task, exp_task, stop_waiter]
+        tasks: list[asyncio.Task] = [relay_task, exp_task, stop_waiter, *close_tasks]
         if recv_task is not None and not recv_task.done():
             tasks.append(recv_task)
         for t in tasks:

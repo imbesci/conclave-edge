@@ -1,4 +1,4 @@
-import { ApiError, bearerToken, req, signedInAs, type Artifact } from "./api";
+import { ApiError, req, signedInAs, wsAuthProtocols, type Artifact } from "./api";
 
 export type ExcalidrawElementLike = Record<string, unknown> & {
   id: string;
@@ -327,10 +327,10 @@ export function liveDiagram(
     retry = undefined;
     onEvent({ type: "status", state: backoffMs > 1000 ? "reconnecting" : "connecting" });
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const tok = bearerToken();
+    const wsProtos = wsAuthProtocols();
     const path = `/api/diagrams/${encodeURIComponent(activeDiagramId)}/live`;
-    const sock = tok
-      ? new WebSocket(`${proto}://${location.host}${path}`, ["conclave-v1", `conclave-bearer.${tok}`])
+    const sock = wsProtos
+      ? new WebSocket(`${proto}://${location.host}${path}`, wsProtos)
       : (() => {
           const who = signedInAs();
           return new WebSocket(

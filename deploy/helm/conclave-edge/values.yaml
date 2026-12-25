@@ -22,7 +22,16 @@ entra:
   issuers: ""                            # Optional comma-separated issuer override
   tokenHeaders: "authorization,x-ms-token-aad-id-token,x-forwarded-access-token"
   graphTokenHeader: "x-ms-token-aad-access-token"
-  graphUrl: "https://graph.microsoft.com/v1.0/me/transitiveMemberOf?$select=id&$top=999"
+  graphUrl: "https://graph.microsoft.com/v1.0/me/getMemberGroups"
+  graphMeUrl: ""                         # Optional override for /me?$select=id binding URL
+  graphMode: "auto"                      # "auto" | "getMemberGroups" | "checkMemberGroups" | "transitiveMemberOf"
+  graphSecurityOnly: false               # false keeps M365 + security groups; set true for security groups only
+  graphLeaseSeconds: 30                  # Distributed refresh lease duration (seconds)
+  graphClientSecretName: ""              # Optional K8s Secret (keys "clientId", "clientSecret") for app-only Graph lookups
+  graphTokenUrl: ""                      # Optional override for OAuth2 client_credentials token endpoint
+  authEvictStream: true                  # Cluster-wide SCIM/revocation SSE L1 eviction stream
+  groupSource: "auto"                    # "auto" (defaults to "graph" when entryGroups is set) | "graph" | "jwt"
+  entryGroups: ""                        # Optional comma-separated required site-entry ACG group IDs/GUIDs (fail-closed 403)
   principalClaim: preferred_username
   emailDomain: ""                        # Required: see oidc.emailDomain
   groupMapJson: ""                       # Optional JSON map: {"<entra-group-guid>": "<conclave-acg-group>"}
@@ -31,7 +40,10 @@ entra:
   roleMapJson: ""                        # Optional JSON map: {"Entra.Role": "super_admin"|"platform_admin"|"compliance_admin"|"division_admin:<id>"}
   syncRoles: false
   allowUnknownGroups: false
-  syncCacheTtlSeconds: 60
+  syncCacheTtlSeconds: 60                # L1 in-replica memory cache TTL (seconds)
+  groupCacheTtlSeconds: 1200             # L2 shared hard cutoff across all replicas (max 1200s = 20 min; fails closed after)
+  groupRefreshAfterSeconds: 900          # L2 soft background stale-while-revalidate threshold (default 15 min)
+  negativeCacheTtlSeconds: 30            # Short negative cache TTL for entry-denied callers (seconds)
 
 # Optional AWS ALB OIDC mode (used when authMode=alb).
 oidc:

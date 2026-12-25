@@ -1,6 +1,6 @@
 /** Notifications, room read state, morning brief, browser push, chat linking, and live badges. */
 
-import { bearerToken, req, signedInAs } from "./api";
+import { req, signedInAs, wsAuthProtocols } from "./api";
 import { parseRoute, type AppRoute } from "./router";
 
 export type NotificationSeverity = "info" | "action" | "alert";
@@ -268,12 +268,9 @@ export function liveMe(onUpdate: (u: MeLiveUpdate) => void): MeLiveHandle {
     window.clearTimeout(retry);
     retry = undefined;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const tok = bearerToken();
-    const sock = tok
-      ? new WebSocket(`${proto}://${location.host}/api/me/live`, [
-          "conclave-v1",
-          `conclave-bearer.${tok}`,
-        ])
+    const wsProtos = wsAuthProtocols();
+    const sock = wsProtos
+      ? new WebSocket(`${proto}://${location.host}/api/me/live`, wsProtos)
       : (() => {
           const who = signedInAs();
           return new WebSocket(

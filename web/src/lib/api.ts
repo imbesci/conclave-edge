@@ -1079,6 +1079,7 @@ export function rememberCustomModel(me: string, modelId: string): string[] {
 
 const KEY = "conclave.user";
 const BEARER_KEY = "conclave.bearer";
+const GRAPH_TOKEN_KEY = "conclave.graphToken";
 export const signedInAs = () => localStorage.getItem(KEY);
 export const signInAs = (who: string | null) => {
   clearClientCaches();
@@ -1102,6 +1103,28 @@ export const setBearerToken = (tok: string | null) => {
     /* ignore storage errors */
   }
 };
+export const graphToken = () => {
+  try {
+    return sessionStorage.getItem(GRAPH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+};
+export const setGraphToken = (tok: string | null) => {
+  try {
+    const clean = tok?.trim() || null;
+    if (clean) sessionStorage.setItem(GRAPH_TOKEN_KEY, clean);
+    else sessionStorage.removeItem(GRAPH_TOKEN_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+};
+export function wsAuthProtocols(): string[] | null {
+  const tok = bearerToken();
+  if (!tok) return null;
+  const gtok = graphToken();
+  return gtok ? ["conclave-v1", `conclave-bearer.${tok}`, `conclave-graph.${gtok}`] : ["conclave-v1", `conclave-bearer.${tok}`];
+}
 export function getCacheEpoch(): number {
   return cacheEpoch;
 }
@@ -1385,6 +1408,8 @@ export function authHeaders(): Record<string, string> {
   const tok = bearerToken();
   if (tok) {
     headers["Authorization"] = `Bearer ${tok}`;
+    const gtok = graphToken();
+    if (gtok) headers["X-MS-Token-AAD-Access-Token"] = gtok;
     return headers;
   }
   const who = signedInAs();
@@ -2172,12 +2197,9 @@ export function live(
     retry = undefined;
     unanswered = undefined;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const tok = bearerToken();
-    const sock = tok
-      ? new WebSocket(
-          `${proto}://${location.host}/api/spaces/${spaceId}/live`,
-          ["conclave-v1", `conclave-bearer.${tok}`],
-        )
+    const wsProtos = wsAuthProtocols();
+    const sock = wsProtos
+      ? new WebSocket(`${proto}://${location.host}/api/spaces/${spaceId}/live`, wsProtos)
       : (() => {
           const who = signedInAs();
           return new WebSocket(

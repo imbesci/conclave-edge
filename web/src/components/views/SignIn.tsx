@@ -1,7 +1,7 @@
 import { KeyRound, Moon, Shield, Sparkles, Sun } from "lucide-react";
 import { useState } from "react";
 
-import { setBearerToken, signInAs } from "@/lib/api";
+import { setBearerToken, setGraphToken, signInAs } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import { Button } from "../ui/primitives";
 
@@ -30,11 +30,13 @@ export function SignIn({
   const { isDark, toggle } = useTheme();
   const [customUser, setCustomUser] = useState("");
   const [token, setToken] = useState("");
+  const [graphTok, setGraphTok] = useState("");
 
   const pickDev = (id: string) => {
     const clean = id.trim();
     if (!clean) return;
     setBearerToken(null);
+    setGraphToken(null);
     signInAs(clean);
     onSignedIn();
   };
@@ -45,6 +47,7 @@ export function SignIn({
     if (!clean) return;
     signInAs(null);
     setBearerToken(clean);
+    setGraphToken(graphTok.trim() || null);
     onSignedIn();
   };
 
@@ -175,6 +178,22 @@ export function SignIn({
               onChange={(e) => setToken(e.target.value)}
               placeholder="Paste Entra ID Bearer token…"
               aria-label="Entra ID Bearer token"
+              style={{
+                height: 38,
+                borderRadius: 8,
+                border: "1px solid var(--input)",
+                background: "var(--card)",
+                color: "var(--text)",
+                padding: "0 12px",
+                fontSize: 13,
+              }}
+            />
+            <input
+              type="password"
+              value={graphTok}
+              onChange={(e) => setGraphTok(e.target.value)}
+              placeholder="Optional Microsoft Graph access token…"
+              aria-label="Microsoft Graph access token"
               style={{
                 height: 38,
                 borderRadius: 8,

@@ -14,7 +14,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from ..auth import auth, current_user, ws_user
+from ..auth import auth, current_user, ws_user_session
 from ..clients import Upstream
 from ..deps import _space_for, svc
 from ..middleware import same_host
@@ -100,7 +100,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
         await ws.close(code=4403)
         return
     try:
-        user, ws_subproto, ws_token_exp = await ws_user(ws)
+        ws_sess = await ws_user_session(ws)
+        user, ws_subproto, ws_token_exp = ws_sess.principal_id, ws_sess.subprotocol, ws_sess.token_exp
         await _space_for(space_id, user)
     except HTTPException as exc:
         # M4: Accept with non-sensitive subprotocol (`conclave-v1` only, NEVER echoing `conclave-bearer.<jwt>`)
@@ -126,6 +127,38 @@ async def live(ws: WebSocket, space_id: str) -> None:
     initial_sent = asyncio.Event()
     stop_flag = asyncio.Event()
     client_id = uuid.uuid4().hex[:16]
+    close_tasks: set[asyncio.Task] = set()
+
+    def _close_async(code: int) -> None:
+        if stop_flag.is_set():
+            return
+        stop_flag.set()
+        wake.set()
+
+        async def _do_close() -> None:
+            try:
+                await ws.close(code=code)
+            except RuntimeError:
+                pass
+
+        t = asyncio.create_task(_do_close())
+        close_tasks.add(t)
+        t.add_done_callback(close_tasks.discard)
+
+    unreg_live = auth().register_live_session(user, ws_sess.external_oid, lambda: _close_async(4403))
+
+    async def _recheck_auth() -> bool:
+        try:
+            await auth().recheck_ws(ws_sess, svc.core)
+            return True
+        except HTTPException as exc:
+            code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
+            stop_flag.set()
+            try:
+                await ws.close(code=code)
+            except RuntimeError:
+                pass
+            return False
 
     async def send_safe(payload: dict) -> bool:
         async with send_lock:
@@ -151,7 +184,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
 
     async def sync_snapshot(*, force_files: bool = False, initial: bool = False) -> bool:
         nonlocal approvals, files_sig, memories_sig, last_presence
-        # B2: Match HTTP JWT expiry leeway (`entra_clock_skew`) so WS never closes 4401 while /api/me still returns 200!
+        # H-1: Re-check JWT expiry AND Entra group cache/entry gate on every sync tick (not just at connect).
+        if not initial and not await _recheck_auth():
+            return False
         if ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew:
             stop_flag.set()
             try:
@@ -297,6 +332,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 return
             while not stop_flag.is_set():
                 wait = interval
+                if ws_sess.verified is not None:
+                    wait = min(wait, max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 30.0)))
                 if ws_token_exp is not None:  # the next look also closes the page when the sign-in has run out
                     wait = max(0.05, min(wait, ws_token_exp + auth().entra_clock_skew - time.time()))
                 try:
@@ -403,10 +440,11 @@ async def live(ws: WebSocket, space_id: str) -> None:
     except (WebSocketDisconnect, asyncio.CancelledError):
         pass
     finally:
+        unreg_live()
         stop_flag.set()
         wake.set()
         initial_sent.set()
-        tasks: list[asyncio.Task] = [relay_task, sync_task, hb_task, stop_waiter]
+        tasks: list[asyncio.Task] = [relay_task, sync_task, hb_task, stop_waiter, *close_tasks]
         if recv_task is not None and not recv_task.done():
             tasks.append(recv_task)
         for t in tasks:

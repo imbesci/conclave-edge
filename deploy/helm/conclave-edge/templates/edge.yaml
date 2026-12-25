@@ -50,6 +50,32 @@ spec:
             {{- if .Values.entra.graphUrl }}
             - { name: CONCLAVE_ENTRA_GRAPH_URL, value: {{ .Values.entra.graphUrl | quote }} }
             {{- end }}
+            {{- if .Values.entra.graphMeUrl }}
+            - { name: CONCLAVE_ENTRA_GRAPH_ME_URL, value: {{ .Values.entra.graphMeUrl | quote }} }
+            {{- end }}
+            {{- if .Values.entra.graphMode }}
+            - { name: CONCLAVE_ENTRA_GRAPH_MODE, value: {{ .Values.entra.graphMode | quote }} }
+            {{- end }}
+            - { name: CONCLAVE_ENTRA_GRAPH_SECURITY_ONLY, value: {{ ternary "1" "0" (default false .Values.entra.graphSecurityOnly) | quote }} }
+            {{- if .Values.entra.graphLeaseSeconds }}
+            - { name: CONCLAVE_ENTRA_GRAPH_LEASE_SECONDS, value: {{ .Values.entra.graphLeaseSeconds | quote }} }
+            {{- end }}
+            {{- if .Values.entra.graphClientSecretName }}
+            - name: CONCLAVE_ENTRA_GRAPH_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ .Values.entra.graphClientSecretName | quote }}, key: clientId } }
+            - name: CONCLAVE_ENTRA_GRAPH_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ .Values.entra.graphClientSecretName | quote }}, key: clientSecret } }
+            {{- end }}
+            {{- if .Values.entra.graphTokenUrl }}
+            - { name: CONCLAVE_ENTRA_GRAPH_TOKEN_URL, value: {{ .Values.entra.graphTokenUrl | quote }} }
+            {{- end }}
+            - { name: CONCLAVE_AUTH_EVICT_STREAM, value: {{ ternary "1" "0" (default true .Values.entra.authEvictStream) | quote }} }
+            {{- if .Values.entra.groupSource }}
+            - { name: CONCLAVE_ENTRA_GROUP_SOURCE, value: {{ .Values.entra.groupSource | quote }} }
+            {{- end }}
+            {{- if .Values.entra.entryGroups }}
+            - { name: CONCLAVE_ENTRA_ENTRY_GROUPS, value: {{ .Values.entra.entryGroups | quote }} }
+            {{- end }}
             {{- if .Values.entra.groupMapJson }}
             - { name: CONCLAVE_ENTRA_GROUP_MAP, value: {{ .Values.entra.groupMapJson | quote }} }
             {{- end }}
@@ -68,6 +94,12 @@ spec:
             {{- end }}
             {{- $ttl := .Values.entra.syncCacheTtlSeconds }}
             - { name: CONCLAVE_ENTRA_SYNC_CACHE_TTL, value: {{ if eq ($ttl | toString) "<nil>" }}"60"{{ else }}{{ $ttl | quote }}{{ end }} }
+            {{- $gttl := .Values.entra.groupCacheTtlSeconds }}
+            - { name: CONCLAVE_ENTRA_GROUP_CACHE_TTL, value: {{ if eq ($gttl | toString) "<nil>" }}"1200"{{ else }}{{ $gttl | quote }}{{ end }} }
+            {{- $rttl := .Values.entra.groupRefreshAfterSeconds }}
+            - { name: CONCLAVE_ENTRA_GROUP_REFRESH_AFTER, value: {{ if eq ($rttl | toString) "<nil>" }}"900"{{ else }}{{ $rttl | quote }}{{ end }} }
+            {{- $nttl := .Values.entra.negativeCacheTtlSeconds }}
+            - { name: CONCLAVE_ENTRA_NEGATIVE_CACHE_TTL, value: {{ if eq ($nttl | toString) "<nil>" }}"30"{{ else }}{{ $nttl | quote }}{{ end }} }
             {{- else }}
             - { name: CONCLAVE_ALB_ARN, value: {{ .Values.oidc.albArn | quote }} }
             {{- if .Values.oidc.allowAnyAlbBootstrap }}

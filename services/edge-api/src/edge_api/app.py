@@ -7,6 +7,8 @@ A space you aren't in answers 404, the same as one that doesn't exist.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import mimetypes
 import os
 import re
@@ -57,6 +59,45 @@ from .routes import (
 mimetypes.add_type("application/wasm", ".wasm")
 
 
+log = logging.getLogger("conclave.edge.app")
+
+
+async def _auth_eviction_loop() -> None:
+    """Subscribe to core's cluster-wide auth eviction SSE stream so SCIM revocations drop L1 across all pods immediately."""
+    backoff = 0.5
+    seen_ready = False
+    while True:
+        try:
+            async for ev in svc.core_sse("/v1/auth/evictions/stream"):
+                backoff = 0.5
+                if not isinstance(ev, dict):
+                    continue
+                etype = ev.get("type")
+                if etype == "ready":
+                    # M-2: On every reconnect, flush L1 so any eviction missed while disconnected cannot linger.
+                    auth().set_eviction_stream_connected(True, reconnected=seen_ready)
+                    if seen_ready:
+                        auth().evict_all()
+                    seen_ready = True
+                elif etype == "auth_evict":
+                    auth().evict_oid(
+                        external_oid=ev.get("external_oid"),
+                        principal_id=ev.get("principal_id"),
+                    )
+            # M-3: Clean EOF from upstream must still back off instead of tight-spinning.
+            auth().set_eviction_stream_connected(False)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2.0, 10.0)
+        except asyncio.CancelledError:
+            auth().set_eviction_stream_connected(False)
+            return
+        except Exception as exc:  # noqa: BLE001 - M-3: catch all stream errors (e.g. httpx.StreamError) so loop never dies
+            auth().set_eviction_stream_connected(False)
+            log.warning("auth eviction SSE reconnecting in %.1fs: %s", backoff, exc)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2.0, 10.0)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
@@ -64,9 +105,21 @@ async def _lifespan(_app: FastAPI):
     async with svc.connected():
         stop_worker = start_review_worker()
         start_file_reader()
+        evict_task = (
+            asyncio.create_task(_auth_eviction_loop())
+            if os.environ.get("CONCLAVE_AUTH_EVICT_STREAM", "1") != "0"
+            else None
+        )
         try:
             yield
         finally:
+            if evict_task is not None:
+                evict_task.cancel()
+                try:
+                    await evict_task
+                except asyncio.CancelledError:
+                    pass
+            auth().close()
             await stop_file_reader()
             await stop_worker()
 

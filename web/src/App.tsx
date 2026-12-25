@@ -21,6 +21,7 @@ import {
   prefetchInbox,
   prefetchSpace,
   setBearerToken,
+  setGraphToken,
   setCacheOwner,
   signedInAs,
   signInAs,
@@ -829,6 +830,7 @@ export function App() {
     ]);
     signInAs(null);
     setBearerToken(null);
+    setGraphToken(null);
     forgetPerson();
     setMe(null);
     setReauthOverlay(false);

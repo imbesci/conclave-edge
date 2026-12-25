@@ -16,7 +16,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from ..auth import auth, current_user, ws_user
+from ..auth import auth, current_user, ws_user_session
 from ..clients import Upstream
 from ..deps import _ART_ID_RE, _require_active_user, _space_for, svc
 from ..middleware import same_host
@@ -197,7 +197,8 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
         await ws.close(code=4403)
         return
     try:
-        user, ws_subproto, ws_token_exp = await ws_user(ws)
+        ws_sess = await ws_user_session(ws)
+        user, ws_subproto, ws_token_exp = ws_sess.principal_id, ws_sess.subprotocol, ws_sess.token_exp
         from .features import effective_features_for
 
         if not (await effective_features_for(user)).get("diagrams", True):
@@ -229,6 +230,37 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
     ops_bucket = _TokenBucket(ELEMENTS_OPS_PER_SEC, ELEMENTS_OPS_BURST)
     bytes_bucket = _TokenBucket(ELEMENTS_BYTES_PER_SEC, ELEMENTS_BYTES_BURST)
     counted = False
+    close_tasks: set[asyncio.Task] = set()
+
+    def _close_async(code: int) -> None:
+        if stop_flag.is_set():
+            return
+        stop_flag.set()
+
+        async def _do_close() -> None:
+            try:
+                await ws.close(code=code)
+            except RuntimeError:
+                pass
+
+        t = asyncio.create_task(_do_close())
+        close_tasks.add(t)
+        t.add_done_callback(close_tasks.discard)
+
+    unreg_live = auth().register_live_session(user, ws_sess.external_oid, lambda: _close_async(4403))
+
+    async def _recheck_auth() -> bool:
+        try:
+            await auth().recheck_ws(ws_sess, svc.core)
+            return True
+        except HTTPException as exc:
+            code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
+            stop_flag.set()
+            try:
+                await ws.close(code=code)
+            except RuntimeError:
+                pass
+            return False
 
     def _token_expired() -> bool:
         return ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew
@@ -356,17 +388,13 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
             return
 
     async def heartbeat() -> None:
+        recheck_every = max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 15.0))
         try:
             while not stop_flag.is_set():
-                await asyncio.sleep(15.0)
+                await asyncio.sleep(recheck_every)
                 if stop_flag.is_set():
                     return
-                if _token_expired():
-                    stop_flag.set()
-                    try:
-                        await ws.close(code=4401)
-                    except RuntimeError:
-                        pass
+                if not await _recheck_auth():
                     return
                 await _post_op({"op": "cursor"})
         except asyncio.CancelledError:
@@ -460,6 +488,9 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
                 last_cursor_ts = now
                 await _post_op(op_body)
             elif mtype == "elements" and isinstance(data.get("elements"), list):
+                # H-1: Re-check group cache before accepting live diagram writes (hits L1 RAM in <0.3ms).
+                if not await _recheck_auth():
+                    break
                 batch_id = str(data.get("batch_id") or "")[:64] or None
                 if not (ops_bucket.allow(1.0) and bytes_bucket.allow(float(raw_size))):
                     if batch_id:
@@ -496,12 +527,13 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
     except (WebSocketDisconnect, asyncio.CancelledError, RuntimeError):
         pass
     finally:
+        unreg_live()
         stop_flag.set()
         if counted:
             _ACTIVE_SOCKETS_BY_USER[user] = max(0, _ACTIVE_SOCKETS_BY_USER[user] - 1)
             if _ACTIVE_SOCKETS_BY_USER[user] == 0:
                 _ACTIVE_SOCKETS_BY_USER.pop(user, None)
-        tasks = [t for t in (relay_task, hb_task, stop_waiter, recv_task) if t is not None and not t.done()]
+        tasks = [t for t in (relay_task, hb_task, stop_waiter, recv_task, *close_tasks) if t is not None and not t.done()]
         for t in tasks:
             t.cancel()
         if tasks:
