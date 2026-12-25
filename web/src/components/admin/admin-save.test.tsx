@@ -77,6 +77,31 @@ describe("saving platform settings", () => {
     expect(bad).toHaveBeenCalledWith("Max task runtime must be a whole number from 30 to 14400.");
     expect(update).not.toHaveBeenCalled();
   });
+
+  it("saves and clears per-role system prompts sending only the changed role", async () => {
+    vi.spyOn(api, "platformConfig").mockResolvedValue(config({ system_prompts: { reviewer: "Check sources." } }));
+    const update = vi
+      .spyOn(api, "updatePlatformConfig")
+      .mockResolvedValue(config({ version: 8, system_prompts: { lead: "Be crisp.", reviewer: "Check sources." } }));
+    render(tab(config({ system_prompts: { reviewer: "Check sources." } })));
+    const box = screen.getByLabelText(/Lead system prompt/) as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    fireEvent.change(box, { target: { value: "Be crisp." } });
+    await save();
+    expect(update.mock.calls).toEqual([
+      [{ system_prompts: { lead: "Be crisp." }, base_version: 7, reason: "Updated via Admin & Policy Console" }],
+    ]);
+
+    vi.spyOn(api, "platformConfig").mockResolvedValue(
+      config({ version: 8, system_prompts: { lead: "Be crisp.", reviewer: "Check sources." } }),
+    );
+    update.mockResolvedValueOnce(config({ version: 9, system_prompts: { reviewer: "Check sources." } }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear Lead prompt" }));
+    await save();
+    expect(update.mock.calls[1]).toEqual([
+      { system_prompts: { lead: "" }, base_version: 8, reason: "Updated via Admin & Policy Console" },
+    ]);
+  });
 });
 
 describe("saving a division", () => {

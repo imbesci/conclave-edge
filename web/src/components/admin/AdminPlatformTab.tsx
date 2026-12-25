@@ -3,6 +3,7 @@ import {
   Cpu,
   History,
   KeyRound,
+  MessageSquareText,
   Pencil,
   Plug,
   Plus,
@@ -27,6 +28,19 @@ import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
 const KNOWN_SERVERS = ["store1", "docs", "crm", "sandbox", "actions"];
+const MAX_SYSTEM_PROMPT_CHARS = 32_000;
+
+const PROMPT_ROLES = [
+  { id: "lead", label: "Lead", group: "chat", hint: "Primary chat assistant. Leave blank to run with no system prompt." },
+  { id: "researcher", label: "Researcher", group: "chat", hint: "Delegated research specialist. Leave blank to run with no system prompt." },
+  { id: "reviewer", label: "Reviewer", group: "chat", hint: "Delegated review specialist. Leave blank to run with no system prompt." },
+  { id: "extractor", label: "Extractor", group: "background", hint: "Background review-grid worker. Leave blank to use the built-in structured extraction prompt." },
+  { id: "checker", label: "Checker", group: "background", hint: "Background answer-checking worker. Leave blank to use the built-in claim-checking prompt." },
+  { id: "watcher", label: "Watcher", group: "background", hint: "Background monitor worker. Leave blank to use the built-in monitor prompt." },
+] as const;
+type PromptRoleId = (typeof PROMPT_ROLES)[number]["id"];
+type PromptFieldKey = `prompt_${PromptRoleId}`;
+const promptKey = (role: PromptRoleId): PromptFieldKey => `prompt_${role}`;
 
 type PlatformForm = {
   actions_frozen: boolean;
@@ -40,6 +54,12 @@ type PlatformForm = {
   specialist_model: string;
   max_task_runtime_seconds: string;
   max_concurrent_tasks_per_room: string;
+  prompt_lead: string;
+  prompt_researcher: string;
+  prompt_reviewer: string;
+  prompt_extractor: string;
+  prompt_checker: string;
+  prompt_watcher: string;
 };
 
 const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
@@ -54,6 +74,12 @@ const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
   specialist_model: p.specialist_model ?? "",
   max_task_runtime_seconds: String(p.max_task_runtime_seconds ?? 300),
   max_concurrent_tasks_per_room: String(p.max_concurrent_tasks_per_room ?? 3),
+  prompt_lead: p.system_prompts?.lead ?? "",
+  prompt_researcher: p.system_prompts?.researcher ?? "",
+  prompt_reviewer: p.system_prompts?.reviewer ?? "",
+  prompt_extractor: p.system_prompts?.extractor ?? "",
+  prompt_checker: p.system_prompts?.checker ?? "",
+  prompt_watcher: p.system_prompts?.watcher ?? "",
 });
 const EMPTY_PLATFORM = platformForm({});
 
@@ -97,6 +123,7 @@ export function AdminPlatformTab({
   const exportDenyRegex = form.export_deny_regex;
   const [newToolPat, setNewToolPat] = useState("");
   const [dlpTestSample, setDlpTestSample] = useState("");
+  const [activePromptRole, setActivePromptRole] = useState<PromptRoleId>("lead");
   const [reason, setReason] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -195,8 +222,19 @@ export function AdminPlatformTab({
       return;
     }
     const body: Record<string, unknown> = {};
+    const promptPatch: Record<string, string> = {};
     for (const field of changed) {
       const value = form[field];
+      if (field.startsWith("prompt_")) {
+        const roleId = field.slice("prompt_".length);
+        const textVal = String(value);
+        if (textVal.length > MAX_SYSTEM_PROMPT_CHARS) {
+          toast.error(`${roleId} system prompt cannot exceed ${MAX_SYSTEM_PROMPT_CHARS.toLocaleString()} characters.`);
+          return;
+        }
+        promptPatch[roleId] = textVal.trim() ? textVal : "";
+        continue;
+      }
       const limit = NUMBER_LIMITS[field];
       if (limit) {
         const n = wholeNumberIn(String(value), limit.min, limit.max);
@@ -206,6 +244,9 @@ export function AdminPlatformTab({
         }
         body[field] = n;
       } else body[field] = typeof value === "string" ? value.trim() : value;
+    }
+    if (Object.keys(promptPatch).length > 0) {
+      body.system_prompts = promptPatch;
     }
     setSavingConfig(true);
     try {
@@ -597,47 +638,142 @@ export function AdminPlatformTab({
               </select>
             </label>
           </div>
-
-          {othersChanged && (
-            <div className="safe-note" role="status">
-              Someone else changed these settings while you were editing. The form shows the new settings with your edits
-              kept. Check them before you save.
-            </div>
-          )}
-
-          {isPlatform && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                flexWrap: "wrap",
-                paddingTop: 6,
-                borderTop: "1px solid var(--line)",
-              }}
-            >
-              <input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Audit reason for config change (optional)…"
-                style={{
-                  flex: 1,
-                  minWidth: 200,
-                  height: 34,
-                  borderRadius: 8,
-                  border: "1px solid var(--input)",
-                  background: "var(--card)",
-                  color: "var(--text)",
-                  padding: "0 10px",
-                  fontSize: 13,
-                }}
-              />
-              <Button type="submit" variant="accent" disabled={savingConfig}>
-                {savingConfig ? "Saving…" : "Apply guardrails & save"}
-              </Button>
-            </div>
-          )}
         </section>
+
+        {/* Agent System Prompts */}
+        {(() => {
+          const activeMeta = PROMPT_ROLES.find((r) => r.id === activePromptRole) ?? PROMPT_ROLES[0];
+          const field = promptKey(activeMeta.id);
+          const currentVal = form[field];
+          return (
+            <section className="policy-card">
+              <div className="admin-section-head">
+                <h2 className="admin-section-title">
+                  <MessageSquareText size={16} /> Agent System Prompts
+                </h2>
+                <span className="lbl">Takes effect on the next run · versioned &amp; audited</span>
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} role="tablist" aria-label="Agent roles">
+                {PROMPT_ROLES.map((r) => {
+                  const hasCustom = form[promptKey(r.id)].trim().length > 0;
+                  const active = r.id === activeMeta.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={cn("toggle-chip", active && "is-active")}
+                      style={
+                        active
+                          ? {
+                              borderColor: "var(--accent)",
+                              background: "var(--accent-soft, rgba(59, 130, 246, 0.12))",
+                              fontWeight: 600,
+                            }
+                          : undefined
+                      }
+                      onClick={() => setActivePromptRole(r.id)}
+                    >
+                      {r.label}
+                      {hasCustom ? " · Custom" : ""}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="form-field" style={{ gap: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <span className="lbl" style={{ fontWeight: 600 }}>
+                    {activeMeta.label} system prompt
+                  </span>
+                  <span className="lbl">
+                    {currentVal.length.toLocaleString()} / {MAX_SYSTEM_PROMPT_CHARS.toLocaleString()}
+                  </span>
+                </div>
+                <span className="lbl">{activeMeta.hint}</span>
+                <textarea
+                  rows={8}
+                  disabled={!isPlatform}
+                  maxLength={MAX_SYSTEM_PROMPT_CHARS}
+                  value={currentVal}
+                  onChange={(e) => set(field, e.target.value)}
+                  placeholder={
+                    activeMeta.group === "chat"
+                      ? `No system prompt set for ${activeMeta.label}. Enter instructions to apply to every ${activeMeta.label} run…`
+                      : `Using built-in structured worker prompt for ${activeMeta.label}. Enter text to override…`
+                  }
+                  style={{
+                    width: "100%",
+                    borderRadius: 8,
+                    border: "1px solid var(--input)",
+                    background: "var(--card)",
+                    color: "var(--text)",
+                    padding: "10px 12px",
+                    fontSize: 13,
+                    fontFamily: "var(--font-mono)",
+                    lineHeight: 1.5,
+                    resize: "vertical",
+                  }}
+                />
+              </label>
+
+              {isPlatform && currentVal.trim().length > 0 && (
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => set(field, "")}
+                  >
+                    Clear {activeMeta.label} prompt
+                  </Button>
+                </div>
+              )}
+
+              {othersChanged && (
+                <div className="safe-note" role="status">
+                  Someone else changed these settings while you were editing. The form shows the new settings with your edits
+                  kept. Check them before you save.
+                </div>
+              )}
+
+              {isPlatform && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                    paddingTop: 6,
+                    borderTop: "1px solid var(--line)",
+                  }}
+                >
+                  <input
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Audit reason for config change (optional)…"
+                    style={{
+                      flex: 1,
+                      minWidth: 200,
+                      height: 34,
+                      borderRadius: 8,
+                      border: "1px solid var(--input)",
+                      background: "var(--card)",
+                      color: "var(--text)",
+                      padding: "0 10px",
+                      fontSize: 13,
+                    }}
+                  />
+                  <Button type="submit" variant="accent" disabled={savingConfig}>
+                    {savingConfig ? "Saving…" : "Apply guardrails & save"}
+                  </Button>
+                </div>
+              )}
+            </section>
+          );
+        })()}
       </form>
 
       {/* OpenRouter API Key (Write-only AES-256-GCM) */}

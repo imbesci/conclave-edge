@@ -59,6 +59,7 @@ export type PlatformConfig = {
   disabled_tools: string[];
   export_deny_regex: string;
   verification_floor?: "off" | "on" | "required";
+  system_prompts?: Record<string, string>;
   changed_by?: string;
   reason?: string;
   created_at?: string;

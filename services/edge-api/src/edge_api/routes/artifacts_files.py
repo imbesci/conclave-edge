@@ -419,7 +419,7 @@ async def revise_artifact_with_agent(
     )
     mode = preflight.get("render_mode") or "file"
     is_office = mode in ("docx", "xlsx", "pptx")
-    role = body.role or ("analyst" if is_office else "lead")
+    role = body.role or "lead"
     title = preflight.get("title") or preflight.get("name") or artifact_id
     version = int(preflight.get("version") or 1)
     parts = [
