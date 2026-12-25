@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArtifactDetail } from "@/lib/api";
@@ -175,5 +175,25 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
     });
     expect(reviewCalls).toBe(3);
     expect(detailCalls).toBe(2);
+  });
+});
+
+describe("ArtifactDrawer full screen", () => {
+  it("covers the page, and Escape leaves full screen before it closes the document", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(api, "artifactDetail").mockResolvedValue(BASE_DETAIL);
+    vi.spyOn(reviewApi, "listComments").mockResolvedValue([]);
+    const onClose = vi.fn();
+    render(<ArtifactDrawer spaceId="sp_1" artifactId="art_1" me="ana" onClose={onClose} />);
+    await screen.findByText("Credit Memo");
+    const drawer = screen.getByTestId("conclave-artifact-drawer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    expect(drawer.classList).toContain("is-full");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(drawer.classList).not.toContain("is-full");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

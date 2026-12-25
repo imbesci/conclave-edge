@@ -9,7 +9,10 @@ export class FakeSocket {
   constructor(public url: string) {
     FakeSocket.all.push(this);
   }
-  send() {}
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {}
   static last(part = "/live"): FakeSocket {
     return FakeSocket.all.filter((s) => s.url.includes(part)).at(-1)!;

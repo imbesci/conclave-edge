@@ -1,8 +1,9 @@
-import { MapPin, MessageSquarePlus, Pencil, RefreshCw, Save } from "lucide-react";
+import { MapPin, MessageSquarePlus, Minus, Pencil, Plus, RefreshCw, Save, SquareFunction } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
 import { useSpace } from "@/lib/space-context";
+import type { SelectionSum } from "@/lib/formula-refs";
 import { findQuote } from "@/lib/quote";
 import {
   formatAnchorLabel,
@@ -10,7 +11,10 @@ import {
   type ReviewAnchor,
 } from "@/lib/review";
 import { useTheme } from "@/lib/theme";
+import { Spinner } from "@/components/affectui/spinner";
+import { readSelection } from "@/lib/sheet-cells";
 import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
+import { FormulaBar, SheetFoot, type SheetCell } from "./SheetBar";
 
 export type OfficeKind = "docx" | "xlsx" | "pptx";
 
@@ -26,7 +30,15 @@ type MountedHandle = {
   exportBytes?: () => Promise<Blob | null>;
   highlightCells?: (refs: string[], autoScroll: boolean) => void;
   focusAnchor?: (anchor: ReviewAnchor) => void;
+  goTo?: (sheet: string | undefined, range: string) => void;
+  enter?: (address: string, text: string) => void;
+  showFormulas?: (on: boolean) => void;
+  openTab?: (index: number) => void;
+  zoom?: (step: -1 | 0 | 1) => void;
+  setDark?: (dark: boolean) => void;
 };
+
+const KIND_WORDS: Record<OfficeKind, string> = { docx: "document", xlsx: "workbook", pptx: "slides" };
 
 let pptxCssLoaded = false;
 let docxWasmConfigured = false;
@@ -119,6 +131,12 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
     // Selection anchor tracked from the live Office viewer
     const [selectedAnchor, setSelectedAnchor] = useState<ReviewAnchor | null>(null);
     const [currentSlide, setCurrentSlide] = useState<number>(1);
+    const [cell, setCell] = useState<SheetCell | null>(null);
+    const [sums, setSums] = useState<SelectionSum | null>(null);
+    const [tabs, setTabs] = useState<{ list: { index: number; name: string }[]; active: number }>({ list: [], active: 0 });
+    const [zoom, setZoom] = useState(100);
+    const [formulasShown, setFormulasShown] = useState(false);
+    const [cameFrom, setCameFrom] = useState<SheetCell | null>(null);
 
     const openComments = useMemo(
       () => comments.filter((c) => c.status === "open" && !c.deleted_at),
@@ -178,6 +196,11 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       setSaveStatus(null);
       setSelectedAnchor(null);
       setCurrentSlide(1);
+      setCell(null);
+      setSums(null);
+      setZoom(100);
+      setFormulasShown(false);
+      setCameFrom(null);
 
       void (async () => {
         try {
@@ -196,6 +219,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               fileName,
               mode: "read-only",
               height: "100%",
+              loadingState: "",
               showTrackedChanges: true,
               showComments: true,
             });
@@ -204,6 +228,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
             unsubRef.current = viewer.subscribe(() => {
               if (mountSeqRef.current !== seq) return;
               const ctrl = viewer.getController();
+              if (ctrl?.error) setInitError(ctrl.error.message);
               if (!ctrl || ctrl.isLoading) return;
               if (!markedReady) {
                 markedReady = true;
@@ -306,11 +331,33 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               readOnly: true,
               isDark,
               height: "100%",
+              showDefaultToolbar: false,
+              rounded: false,
+              loadingState: "",
             });
+            let gone = false;
+            let selected = "";
+            let exact: string | null = null; // the selected number as stored, not as shown
+            let goingTo: { index: number; range: string; tries: number } | null = null;
+            const arrive = () => {
+              const ctrl = viewer.getController();
+              if (!goingTo || !ctrl || ctrl.activeSheetIndex !== goingTo.index) return;
+              const range = mod.parseXlsxRange(goingTo.range)?.range;
+              // Opening another sheet clears the selection a moment later, so this is asked again until it holds.
+              const now = ctrl.selection?.start;
+              if (!range || goingTo.tries++ > 5 || (now?.row === range.start.row && now.col === range.start.col)) {
+                goingTo = null;
+                return;
+              }
+              ctrl.selectRange(range);
+              ctrl.revealRange(range);
+            };
             let baseRev: number | null = null;
             let markedReady = false;
             const markXlsxReady = () => {
               const ctrl = viewer.getController();
+              if (ctrl?.error) setInitError(ctrl.error.message);
+              if (ctrl?.isLoadDeferred) setViewerReady(true); // a very large file: the viewer asks first
               if (!markedReady && ctrl && !ctrl.isLoading && Array.isArray(ctrl.sheets) && ctrl.sheets.length > 0) {
                 markedReady = true;
                 setViewerReady(true);
@@ -319,8 +366,18 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
             unsubRef.current = viewer.subscribe(() => {
               if (mountSeqRef.current !== seq) return;
               const ctrl = viewer.getController();
-              if (!ctrl || ctrl.isLoading) return;
               markXlsxReady();
+              if (!ctrl || ctrl.isLoading) return;
+              arrive();
+              setZoom(Math.round(ctrl.zoomScale));
+              const list = ctrl.tabs
+                .filter((t) => !t.visibility || t.visibility === "visible")
+                .map(({ index, name }) => ({ index, name }));
+              setTabs((was) =>
+                was.active === ctrl.activeTabIndex && JSON.stringify(was.list) === JSON.stringify(list)
+                  ? was
+                  : { list, active: ctrl.activeTabIndex },
+              );
               if (baseRev === null) {
                 baseRev = ctrl.revision;
               } else {
@@ -328,6 +385,28 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               }
               const sheet = ctrl.activeSheet?.name;
               const range = ctrl.selectedRangeAddress || ctrl.activeCellAddress;
+              const now = `${sheet}!${range}@${ctrl.revision}`;
+              if (now !== selected) {
+                selected = now;
+                exact = null;
+                setSums(null);
+                if (ctrl.selection)
+                  void readSelection(ctrl, ctrl.selection).then(
+                    (found) => {
+                      if (gone || selected !== now) return;
+                      setSums(found?.sums ?? null);
+                      if (found?.number == null) return;
+                      const text = (exact = String(found.number));
+                      setCell((c) => c && { ...c, value: text });
+                    },
+                    () => {}, // an extra: without it the sheet still reads
+                  );
+              }
+              setCell(
+                sheet && ctrl.activeCellAddress
+                  ? { sheet, address: ctrl.activeCellAddress, formula: ctrl.selectedFormula, value: exact ?? ctrl.selectedValue }
+                  : null,
+              );
               if (sheet && range) {
                 const quote = (ctrl.selectedFormula || ctrl.selectedValue || "").trim();
                 setSelectedAnchor({
@@ -336,14 +415,47 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                   range,
                   ...(quote ? { quote: quote.slice(0, 400) } : {}),
                 });
+              } else {
+                setSelectedAnchor(null); // another sheet was opened: the old cells aren't on it
               }
             });
             markXlsxReady();
             handleRef.current = {
               kind,
-              destroy: () => viewer.destroy(),
+              destroy: () => {
+                gone = true;
+                viewer.destroy();
+              },
               setEditable: (ed) => viewer.setOptions({ readOnly: !ed }),
               recalculate: () => viewer.getController()?.recalculate(),
+              setDark: (dark) => viewer.setOptions({ isDark: dark }),
+              showFormulas: (on) =>
+                viewer.setOptions({ formatDisplayedCell: on ? (c) => c.formula ?? undefined : undefined }),
+              openTab: (index) => viewer.getController()?.setActiveTabIndex(index),
+              zoom: (step) => {
+                const ctrl = viewer.getController();
+                if (step > 0) ctrl?.zoomIn();
+                else if (step < 0) ctrl?.zoomOut();
+                else ctrl?.resetZoom();
+              },
+              enter: (address, text) => {
+                const ctrl = viewer.getController();
+                const at = mod.parseXlsxRange(address)?.range.start;
+                if (!ctrl || !at) return;
+                if (text.startsWith("=")) ctrl.setCellFormula(at, text);
+                else ctrl.setCellValue(at, text);
+              },
+              goTo: (sheet, range) => {
+                const ctrl = viewer.getController();
+                if (!ctrl) return;
+                const index = sheet
+                  ? ctrl.sheets.findIndex((s) => s.name.toLowerCase() === sheet.toLowerCase())
+                  : ctrl.activeSheetIndex;
+                if (index < 0) return;
+                goingTo = { index, range, tries: 0 };
+                if (index === ctrl.activeSheetIndex) arrive();
+                else ctrl.setActiveSheetIndex(index);
+              },
               exportBytes: async () => {
                 const ctrl = viewer.getController();
                 if (!ctrl) return null;
@@ -444,6 +556,10 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [artifactId, kind, fileName]);
+
+    useEffect(() => {
+      handleRef.current?.setDark?.(isDark);
+    }, [isDark]);
 
     // Sync Excel highlighted comment ranges (do not clear an active cited-cell focus)
     useEffect(() => {
@@ -568,26 +684,15 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       [kind, openComments, currentSlide],
     );
 
-    const anchorPillText = formatAnchorLabel(effectiveCommentAnchor);
+    const ready = !loading && viewerReady;
+    const anchorLabel = formatAnchorLabel(effectiveCommentAnchor);
+    // In a workbook the sheet is the one on screen, so the cells are enough.
+    const anchorPillText = kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
 
     return (
       <div className="office-wrap">
         <div className="office-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span
-              className="lbl truncate"
-              style={{
-                fontWeight: 600,
-                color: "var(--text)",
-                fontSize: 12.5,
-                minWidth: 0,
-                flex: "1 1 120px",
-                maxWidth: "100%",
-              }}
-              title={fileName}
-            >
-              {fileName}
-            </span>
             {onRequestComment && !loading && !initError && (
               <button
                 className="btn small"
@@ -607,18 +712,33 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 {anchorPillText ? `Comment on ${anchorPillText}` : "Select to comment"}
               </button>
             )}
-            {!closed && (kind === "docx" || kind === "xlsx") && (
+            {!closed && ready && (kind === "docx" || kind === "xlsx") && (
               <button
                 className="btn small"
                 type="button"
-                disabled={loading || saving || Boolean(initError)}
+                disabled={saving || Boolean(initError)}
                 onClick={toggleEditMode}
               >
                 <Pencil size={13} />
-                {editMode ? "Editing enabled" : "Enable live editing"}
+                {editMode ? "Stop editing" : "Edit"}
               </button>
             )}
-            {kind === "xlsx" && !loading && !initError && (
+            {kind === "xlsx" && ready && !initError && (
+              <button
+                className="btn small"
+                type="button"
+                aria-pressed={formulasShown}
+                title="Show the formulas in the cells instead of their results"
+                onClick={() => {
+                  handleRef.current?.showFormulas?.(!formulasShown);
+                  setFormulasShown(!formulasShown);
+                }}
+              >
+                <SquareFunction size={13} />
+                Formulas
+              </button>
+            )}
+            {kind === "xlsx" && editMode && (
               <button
                 className="btn small"
                 type="button"
@@ -654,8 +774,37 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 </button>
               </>
             )}
+            {kind === "xlsx" && ready && !initError && (
+              <div className="sheet-zoom" role="group" aria-label="Zoom">
+                <button className="head-icon-btn" type="button" aria-label="Zoom out" onClick={() => handleRef.current?.zoom?.(-1)}>
+                  <Minus size={13} />
+                </button>
+                <button className="link-btn sheet-zoom-now" type="button" title="Back to normal size" onClick={() => handleRef.current?.zoom?.(0)}>
+                  {zoom}%
+                </button>
+                <button className="head-icon-btn" type="button" aria-label="Zoom in" onClick={() => handleRef.current?.zoom?.(1)}>
+                  <Plus size={13} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
+        {kind === "xlsx" && ready && !initError && (
+          <FormulaBar
+            cell={cell}
+            editable={editMode}
+            onEnter={(address, text) => handleRef.current?.enter?.(address, text)}
+            onGoTo={(sheet, range) => {
+              setCameFrom((was) => was ?? cell);
+              handleRef.current?.goTo?.(sheet, range);
+            }}
+            cameFrom={cameFrom && `${cameFrom.sheet === cell?.sheet ? "" : `${cameFrom.sheet} `}${cameFrom.address}`}
+            onBack={() => {
+              if (cameFrom) handleRef.current?.goTo?.(cameFrom.sheet, cameFrom.address);
+              setCameFrom(null);
+            }}
+          />
+        )}
 
         {/* Open comment pills for current slide in PowerPoint */}
         {kind === "pptx" && currentSlideComments.length > 0 && onClickCommentMark && (
@@ -748,18 +897,23 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
             </div>
           </div>
         )}
-        {loading && (
-          <div className="office-loading">
-            <span className="dot running" />
-            <span>Loading {fileName}…</span>
-          </div>
+        <div className="office-stage" style={initError ? { display: "none" } : undefined}>
+          <div
+            ref={mountRef}
+            onMouseUp={handleCanvasMouseUp}
+            className={`office-canvas kind-${kind}`}
+            style={{ display: kind === "pptx" ? "flex" : "block" }}
+          />
+          {!ready && (
+            <div className="office-loading" role="status">
+              <Spinner size={14} />
+              <span>Opening the {KIND_WORDS[kind]}…</span>
+            </div>
+          )}
+        </div>
+        {kind === "xlsx" && ready && !initError && (
+          <SheetFoot tabs={tabs.list} active={tabs.active} onTab={(i) => handleRef.current?.openTab?.(i)} sums={sums} />
         )}
-        <div
-          ref={mountRef}
-          onMouseUp={handleCanvasMouseUp}
-          className={`office-canvas kind-${kind}`}
-          style={{ display: initError ? "none" : kind === "pptx" ? "flex" : "block" }}
-        />
       </div>
     );
   },

@@ -364,6 +364,10 @@ def test_send_people_vs_agent_and_thread_deep_link(client, stack):
                     break
             assert saw_thread_typing
 
+        # A page that was in the background asks whether its connection still works
+        ws_ana.send_json({"type": "ping"})
+        assert any(ws_ana.receive_json().get("pong") for _ in range(15))
+
 
 def test_chrome_co_review_threads_audience_and_editors(client, stack):
     """Headless Chrome E2E of co-review: default-to-people composer, live thread drawer, Markdown/Chart direct editors,

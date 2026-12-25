@@ -34,6 +34,34 @@ const PLACES: Record<string, string> = {
   memory: "pinned context",
 };
 
+/** What the agent is at between its steps. A long script takes minutes to write, so say what it is and how far it is. */
+export function phaseWords(d: { phase?: string; writing?: { tool: string; lines: number } | null } | undefined, quietSec = 0): string {
+  if (d?.phase === "writing" && d.writing) {
+    const { tool, lines } = d.writing;
+    const what =
+      tool === "sandbox.python" || tool === "sandbox.exec"
+        ? "Writing code"
+        : MAKE.has(tool) || tool === "sandbox.write_file"
+          ? "Writing the file"
+          : tool.startsWith("diagrams.")
+            ? "Drawing the diagram"
+            : "Preparing the next step";
+    return lines > 1 ? `${what} · ${lines} lines` : what;
+  }
+  if (d?.phase !== "token" && d?.phase !== "thinking") return "Working";
+  // Some models send a tool call only once all of it is written.
+  if (quietSec >= 5) return "Preparing the next step";
+  return d.phase === "token" ? "Writing" : "Reasoning";
+}
+
+/** "42s", "3m 05s", "1h 02m" */
+export function elapsedWords(sec: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}m ${two(sec % 60)}s`;
+  return `${Math.floor(sec / 3600)}h ${two(Math.floor((sec % 3600) / 60))}m`;
+}
+
 export function isStepRunning(step: RunStep): boolean {
   return step.status === "running" || step.status === "waiting";
 }

@@ -1945,7 +1945,18 @@
     gap: 0;
     padding: 0;
   }
-  .drawer.artifact-drawer.is-overlay {
+  .drawer.artifact-drawer.is-full {
+    position: fixed;
+    inset: 0;
+    z-index: 74;
+    width: 100% !important;
+    min-width: 0;
+    max-width: none;
+  }
+  .drawer.artifact-drawer.is-full > .aside-resizer {
+    display: none;
+  }
+  .drawer.artifact-drawer.is-overlay:not(.is-full) {
     position: fixed;
     inset: 0 0 0 auto;
     z-index: 72;
@@ -2042,10 +2053,25 @@
     overflow: hidden;
     border: 0;
   }
+  .office-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  .office-stage > .office-loading {
+    position: absolute;
+    inset: 0;
+    background: var(--card);
+  }
   .office-loading {
     display: flex;
+    flex: 1;
     align-items: center;
+    justify-content: center;
     gap: 8px;
+    min-height: 120px;
     padding: 16px;
     font-size: 13px;
     color: var(--muted-text);

@@ -167,6 +167,8 @@ function reduceStreamEvent(
         thinking: !ev.thinking || cur.thinking.endsWith(ev.thinking) ? cur.thinking : ev.thinking,
         activities: ev.activities ?? cur.activities,
         steers: ev.steers ?? cur.steers,
+        phase: ev.phase,
+        writing: ev.writing,
         seq: ev.seq ?? cur.seq,
         updatedAt: Date.now(),
       },
@@ -181,9 +183,17 @@ function reduceStreamEvent(
         role: ev.role || cur.role,
         thread_root_id: threadRootId,
         text: ev.reset ? (ev.delta ?? "") : cur.text + (ev.delta ?? ""),
+        phase: ev.kind,
+        writing: null,
         seq: ev.seq ?? cur.seq,
         updatedAt: Date.now(),
       },
+    };
+  }
+  if (ev.kind === "writing") {
+    return {
+      ...prev,
+      [id]: { ...cur, thread_root_id: threadRootId, phase: ev.kind, writing: { tool: ev.tool ?? "", lines: ev.lines ?? 0 }, updatedAt: Date.now() },
     };
   }
   if (ev.kind === "thinking") {
@@ -194,6 +204,8 @@ function reduceStreamEvent(
         thread_root_id: threadRootId,
         // Each model turn starts its reasoning afresh. Keep the earlier turns so all of it can be read.
         thinking: ev.reset && cur.thinking ? `${cur.thinking.trimEnd()}\n\n${ev.delta ?? ""}` : cur.thinking + (ev.delta ?? ""),
+        phase: ev.kind,
+        writing: null,
         updatedAt: Date.now(),
       },
     };
@@ -216,7 +228,7 @@ function reduceStreamEvent(
         : [...cur.activities, item];
     return {
       ...prev,
-      [id]: { ...cur, activities: nextActs, updatedAt: Date.now() },
+      [id]: { ...cur, activities: nextActs, phase: ev.kind, writing: null, updatedAt: Date.now() },
     };
   }
   if (ev.kind === "steer" && ev.steer_id) {
@@ -1028,6 +1040,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       let reconnectSyncing = false;
       let skippedReconnectSnap = false;
       let sawLiveDuringReconnect = false;
+      const heardOf = new Set<string>(); // runs the present connection has told about
 
       const handle = live(spaceId, (u: LiveUpdate) => {
         if (lastSpaceIdRef.current !== spaceId) return;
@@ -1073,13 +1086,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.reconnected) {
-          // A run may have ended while the connection was down. The ones still going are sent again.
-          setStreams({});
+          // A run may have ended while the connection was down. The ones still going are sent again, first of all.
+          heardOf.clear();
           reconnectSyncing = true;
           skippedReconnectSnap = false;
           sawLiveDuringReconnect = false;
           void refreshSpaceData(spaceId).finally(() => {
             reconnectSyncing = false;
+            if (lastSpaceIdRef.current !== spaceId) return;
+            setStreams((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => heardOf.has(id))));
             if (sawLiveDuringReconnect && lastSpaceIdRef.current === spaceId) {
               sawLiveDuringReconnect = false;
               void refreshSpaceData(spaceId);
@@ -1179,6 +1194,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setTyping(u.typing.filter((p) => p.principal_id !== me));
         }
         if (u.stream) {
+          heardOf.add(u.stream.task_id);
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
           // A run that is stopped posts no answer: this is the only word of its end.
           if (u.stream.kind === "clear") refreshTasks(spaceId);
@@ -1473,6 +1489,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       return map;
     }, [tasks]);
 
+    const startOf = (taskId: string) => tasks.find((t) => t.task_id === taskId)?.created_at;
     const activeStreams = useMemo(() => Object.values(streams), [streams]);
     const mainStreams = useMemo(
       () => activeStreams.filter((d) => !d.thread_root_id),
@@ -2474,6 +2491,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   <LiveStreamCard
                     key={draft.task_id}
                     draft={draft}
+                    startedAt={startOf(draft.task_id)}
                     showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
                     onOpenTask={onOpenTask}
                     onCancel={(tid) => void handleCancelTask(tid)}
@@ -2640,6 +2658,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             typingInThread={threadTyping}
             modelPref={modelPref}
             streams={threadStreams}
+            startOf={startOf}
             onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
             onClose={() => {
               setThreadRoot(null);

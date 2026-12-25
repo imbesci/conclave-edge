@@ -159,6 +159,10 @@ function readInitialWidth(panel: boolean): number {
   return panel ? Math.max(DEFAULT_WIDTH, Math.min(1100, Math.round(window.innerWidth * 0.62))) : DEFAULT_WIDTH;
 }
 
+const leaveFullscreen = () => {
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+};
+
 export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(
   function ArtifactDrawer(
     {
@@ -350,6 +354,34 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
     };
+
+    // Full screen: over the whole page, and over the whole display where the browser allows it. The
+    // page as a whole goes full screen, so menus and dialogs still show.
+    const [full, setFull] = useState(false);
+    const toggleFull = () => {
+      setFull(!full);
+      if (full) leaveFullscreen();
+      else void document.documentElement.requestFullscreen?.()?.catch(() => {});
+    };
+    useEffect(() => {
+      if (!full) return;
+      const onChange = () => !document.fullscreenElement && setFull(false);
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "Escape" || document.querySelector(".overlay, [role='menu']:not([hidden]), [role='listbox']")) return;
+        if (typingInField(e.target)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setFull(false);
+        leaveFullscreen();
+      };
+      document.addEventListener("fullscreenchange", onChange);
+      window.addEventListener("keydown", onKey, true);
+      return () => {
+        document.removeEventListener("fullscreenchange", onChange);
+        window.removeEventListener("keydown", onKey, true);
+      };
+    }, [full]);
+    useEffect(() => leaveFullscreen, []);
 
     const requestClose = useCallback(() => {
       ifDocDiscardable(onClose);
@@ -749,7 +781,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       }
     };
 
-    const isWide = layout === "panel" ? drawerWidth >= maxDrawerWidth - 40 : drawerWidth > 800;
     const toggleExpand = () => {
       const { maxW } = computeBounds();
       const wide = Math.max(MIN_WIDTH, maxW);
@@ -765,6 +796,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           overlayMode && layout !== "embedded" && "is-overlay",
           layout === "embedded" && "is-embedded",
           resizing && "sidebar-resizing",
+          full && "is-full",
         )}
         data-testid="conclave-artifact-drawer"
         style={
@@ -786,13 +818,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           aria-valuenow={drawerWidth}
           tabIndex={0}
           onPointerDown={startResize}
+          onDoubleClick={toggleExpand}
           onKeyDown={(e) => {
             const step = e.key === "ArrowLeft" ? 20 : e.key === "ArrowRight" ? -20 : 0;
             if (!step) return;
             e.preventDefault();
             persistWidth(drawerWidth + step);
           }}
-          title="Drag to resize"
+          title="Drag to resize, double-click for full width"
         />}
 
         {layout !== "embedded" && <div className="artifact-head">
@@ -828,11 +861,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               size="icon"
               variant="ghost"
               className="hide-sm"
-              title={isWide ? "Compact width" : layout === "panel" ? "Fill the window" : "Expand split pane"}
-              aria-label={isWide ? "Compact width" : "Expand split pane"}
-              onClick={toggleExpand}
+              title={full ? "Leave full screen (Esc)" : "Full screen"}
+              aria-label={full ? "Leave full screen" : "Full screen"}
+              aria-pressed={full}
+              onClick={toggleFull}
             >
-              {isWide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </Button>
             <Button
               size="icon"

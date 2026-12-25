@@ -621,7 +621,7 @@ export type StreamSteer = {
 };
 export type StreamEvent = {
   type: "stream";
-  kind: "snapshot" | "token" | "thinking" | "activity" | "steer" | "clear";
+  kind: "snapshot" | "token" | "thinking" | "writing" | "activity" | "steer" | "clear";
   task_id: string;
   space_id: string;
   epoch?: number;
@@ -645,6 +645,10 @@ export type StreamEvent = {
   applied?: boolean;
   activities?: StreamActivity[];
   steers?: StreamSteer[];
+  lines?: number;
+  /** In a snapshot: the kind of the last frame, and the tool call being written, if that is what is going on. */
+  phase?: string;
+  writing?: { tool: string; lines: number } | null;
 };
 export type StreamDraft = {
   task_id: string;
@@ -654,6 +658,10 @@ export type StreamDraft = {
   thinking: string;
   activities: StreamActivity[];
   steers: StreamSteer[];
+  /** The kind of the last frame: what the agent is doing right now. */
+  phase?: string;
+  /** The tool call the model is still writing. */
+  writing?: { tool: string; lines: number } | null;
   seq: number;
   updatedAt?: number;
 };
@@ -2154,9 +2162,12 @@ export function live(
   let stopped = false;
   let retry: number | undefined;
   let openedOnce = false;
+  let unanswered: number | undefined;
   const open = () => {
     window.clearTimeout(retry);
+    window.clearTimeout(unanswered);
     retry = undefined;
+    unanswered = undefined;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const tok = bearerToken();
     const sock = tok
@@ -2178,8 +2189,11 @@ export function live(
     };
     sock.onmessage = (e) => {
       if (ws !== sock) return;
+      window.clearTimeout(unanswered);
+      unanswered = undefined;
       try {
-        onUpdate(JSON.parse(e.data));
+        const u = JSON.parse(e.data);
+        if (!u.pong) onUpdate(u);
       } catch {
         /* ignore malformed ws frame */
       }
@@ -2195,10 +2209,31 @@ export function live(
     };
   };
   open();
+  // A tab in the background or a laptop asleep can lose its connection without a word, and its timers run late.
+  const back = () => {
+    if (stopped || document.visibilityState !== "visible" || !ws) return;
+    if (retry !== undefined) return open();
+    if (ws.readyState !== WebSocket.OPEN || unanswered !== undefined) return;
+    try {
+      ws.send(JSON.stringify({ type: "ping" }));
+    } catch {
+      return open();
+    }
+    unanswered = window.setTimeout(() => {
+      const dead = ws;
+      open();
+      dead?.close();
+    }, 2500);
+  };
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("online", back);
   return {
     close: () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
       window.clearTimeout(retry);
+      window.clearTimeout(unanswered);
       ws?.close();
     },
     reconnect: () => {

@@ -359,6 +359,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
                         frame = json.loads(raw_txt)
                     except json.JSONDecodeError:
                         frame = None
+                    if isinstance(frame, dict) and frame.get("type") == "ping":
+                        await send_safe({"pong": True})  # a page that was away asks whether this connection still works
                     if isinstance(frame, dict) and frame.get("type") == "typing":
                         is_typing = bool(frame.get("typing"))
                         raw_thread = frame.get("thread_root_id")

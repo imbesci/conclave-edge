@@ -57,7 +57,7 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
-import { groupSteps, isStepRunning, mergeSteps, type RunStep } from "@/lib/run-steps";
+import { elapsedWords, groupSteps, isStepRunning, mergeSteps, phaseWords, type RunStep } from "@/lib/run-steps";
 import {
   cn,
   dateTime,
@@ -139,11 +139,13 @@ export function InlineImageCard({
 /* ---------- Live answer ---------- */
 export function LiveStreamCard({
   draft,
+  startedAt,
   showSteps = true,
   onOpenTask,
   onCancel,
 }: {
   draft: StreamDraft;
+  startedAt?: string;
   /** Off when the prompt above already shows this run's steps. */
   showSteps?: boolean;
   onOpenTask?: (taskId: string) => void;
@@ -156,11 +158,8 @@ export function LiveStreamCard({
   );
   const livePhase = useMemo(() => {
     const running = [...steps].reverse().find(isStepRunning);
-    if (running) return hasVisibleRunningStep ? undefined : running.label || running.tool;
-    if (draft.text) return "Writing";
-    if (draft.thinking) return "Reasoning";
-    return "Working";
-  }, [steps, hasVisibleRunningStep, draft.text, draft.thinking]);
+    return running && !hasVisibleRunningStep ? running.label || running.tool : undefined;
+  }, [steps, hasVisibleRunningStep]);
 
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
@@ -171,7 +170,7 @@ export function LiveStreamCard({
       className={cn("ai-turn", showSteps && "stream-live-shell")}
       data-testid="conclave-stream-card"
     >
-      {showSteps && draft.thinking && <ThinkingLine text={draft.thinking} live={!draft.text} />}
+      {showSteps && draft.thinking && <ThinkingLine text={draft.thinking} live={draft.phase === "thinking"} />}
       {showSteps && <RunTrace steps={steps} />}
 
       {draft.text && (
@@ -204,8 +203,9 @@ export function LiveStreamCard({
 
       {showSteps && (
         <WorkingLine
-          startKey={draft.task_id}
-          phaseLabel={livePhase}
+          startedAt={startedAt}
+          stepLabel={livePhase}
+          draft={draft}
           showSpinner={!hasVisibleRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
           onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
@@ -216,28 +216,32 @@ export function LiveStreamCard({
 }
 
 function WorkingLine({
-  startKey,
-  phaseLabel,
+  startedAt,
+  stepLabel,
+  draft,
   showSpinner = true,
   onDetails,
   onCancel,
 }: {
-  startKey: string;
-  phaseLabel?: string;
+  /** When the run began, so the count is right whenever the page was opened. */
+  startedAt?: string;
+  /** The step under way, when it isn't shown above. */
+  stepLabel?: string;
+  draft?: StreamDraft;
   showSpinner?: boolean;
   onDetails?: () => void;
   onCancel?: () => void;
 }) {
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [opened] = useState(() => Date.now());
+  const [now, setNow] = useState(opened);
   useEffect(() => {
-    const started = Date.now();
-    setElapsedSec(0);
-    const timer = window.setInterval(
-      () => setElapsedSec(Math.floor((Date.now() - started) / 1000)),
-      1000,
-    );
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [startKey]);
+  }, []);
+  const secondsSince = (at: number) => Math.max(0, Math.floor((now - at) / 1000));
+  const elapsedSec = secondsSince((startedAt && Date.parse(startedAt)) || opened);
+  // A spinner of its own means that no step above says what is going on.
+  const phaseLabel = stepLabel ?? (showSpinner ? phaseWords(draft, secondsSince(draft?.updatedAt ?? now)) : undefined);
 
   return (
     <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -248,7 +252,7 @@ function WorkingLine({
         </span>
       )}
       {elapsedSec > 2 && (
-        <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedSec}s</span>
+        <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedWords(elapsedSec)}</span>
       )}
       {onDetails && (
         <button type="button" className="link-btn" onClick={onDetails}>
@@ -300,6 +304,7 @@ const TERMINAL = ["done", "completed", "failed", "cancelled", "canceled"];
 /* ---------- What the agent did for a prompt ---------- */
 export function TaskRun({
   taskId,
+  startedAt,
   knownStatus,
   draft,
   inThread = false,
@@ -308,6 +313,7 @@ export function TaskRun({
   onCancel,
 }: {
   taskId: string;
+  startedAt?: string;
   knownStatus?: string;
   draft?: StreamDraft;
   inThread?: boolean;
@@ -334,7 +340,7 @@ export function TaskRun({
         setRun(state);
         if (!TERMINAL.includes(state.status)) poll = window.setTimeout(() => void load(), 2000);
       } catch {
-        /* ignore transient fetch failure */
+        if (alive) poll = window.setTimeout(() => void load(), 4000); // one failed look must not end the updates
       }
     };
 
@@ -364,20 +370,18 @@ export function TaskRun({
   );
   const activeStepLabel = useMemo(() => {
     const running = [...steps].reverse().find(isStepRunning);
-    if (running) return hasVisibleRunningStep ? undefined : running.label || running.tool;
-    if (lastDraft?.text) return "Writing";
-    if (lastDraft?.thinking) return "Reasoning";
-    return "Working";
-  }, [steps, hasVisibleRunningStep, lastDraft?.text, lastDraft?.thinking]);
+    return running && !hasVisibleRunningStep ? running.label || running.tool : undefined;
+  }, [steps, hasVisibleRunningStep]);
 
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
-      {lastDraft?.thinking && <ThinkingLine text={lastDraft.thinking} live={isActive && !lastDraft.text} />}
+      {lastDraft?.thinking && <ThinkingLine text={lastDraft.thinking} live={isActive && lastDraft.phase === "thinking"} />}
       <RunTrace steps={steps} />
       {isActive ? (
         <WorkingLine
-          startKey={taskId}
-          phaseLabel={activeStepLabel}
+          startedAt={startedAt}
+          stepLabel={activeStepLabel}
+          draft={lastDraft}
           showSpinner={!hasVisibleRunningStep}
           onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
           onCancel={onCancel ? () => onCancel(taskId) : undefined}
@@ -1376,6 +1380,7 @@ export function MessageRow({
         </div>
         <TaskRun
           taskId={message.task_id}
+          startedAt={message.created_at}
           knownStatus={taskStatuses[message.task_id]}
           draft={draft}
           inThread={inThread}

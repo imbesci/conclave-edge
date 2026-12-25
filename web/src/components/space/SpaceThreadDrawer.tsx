@@ -63,6 +63,7 @@ type SpaceThreadDrawerProps = {
   typingInThread?: PresenceViewer[];
   modelPref: ThreadModelPref;
   streams: StreamDraft[];
+  startOf?: (taskId: string) => string | undefined;
   onTypingChange?: (typing: boolean) => void;
   onClose: () => void;
   onReplied: () => void;
@@ -99,6 +100,7 @@ export function SpaceThreadDrawer({
   typingInThread = [],
   modelPref,
   streams,
+  startOf,
   onTypingChange,
   onClose,
   onReplied,
@@ -684,6 +686,7 @@ export function SpaceThreadDrawer({
           <LiveStreamCard
             key={draft.task_id}
             draft={draft}
+            startedAt={startOf?.(draft.task_id)}
             showSteps={!replies.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
             onOpenTask={onOpenTask}
             onCancel={onCancelTask}
