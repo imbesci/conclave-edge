@@ -58,5 +58,5 @@ it("lists the sheets and what the selection comes to", () => {
   expect(screen.getByRole("button", { name: "Summary" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Debt" }));
   expect(onTab).toHaveBeenCalledWith(2);
-  expect(screen.getByRole("status").textContent).toBe("Average 91Sum 182Count 3");
+  expect(screen.getByRole("group", { name: "Selected cells" }).textContent).toBe("Average 91Sum 182Count 3");
 });

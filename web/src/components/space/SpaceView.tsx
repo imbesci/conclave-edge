@@ -1041,6 +1041,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       let skippedReconnectSnap = false;
       let sawLiveDuringReconnect = false;
       const heardOf = new Set<string>(); // runs the present connection has told about
+      let forgetEnded: number | undefined;
 
       const handle = live(spaceId, (u: LiveUpdate) => {
         if (lastSpaceIdRef.current !== spaceId) return;
@@ -1088,13 +1089,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (u.reconnected) {
           // A run may have ended while the connection was down. The ones still going are sent again, first of all.
           heardOf.clear();
+          window.clearTimeout(forgetEnded);
           reconnectSyncing = true;
           skippedReconnectSnap = false;
           sawLiveDuringReconnect = false;
           void refreshSpaceData(spaceId).finally(() => {
             reconnectSyncing = false;
             if (lastSpaceIdRef.current !== spaceId) return;
-            setStreams((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => heardOf.has(id))));
+            // Shortly after, so that a run still going is not taken away for the moment until it is heard of.
+            forgetEnded = window.setTimeout(
+              () => setStreams((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => heardOf.has(id)))),
+              1000,
+            );
             if (sawLiveDuringReconnect && lastSpaceIdRef.current === spaceId) {
               sawLiveDuringReconnect = false;
               void refreshSpaceData(spaceId);
@@ -1233,6 +1239,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
       liveRef.current = handle;
       return () => {
+        window.clearTimeout(forgetEnded);
         handle.close();
         if (liveRef.current === handle) liveRef.current = null;
       };

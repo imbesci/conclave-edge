@@ -38,7 +38,7 @@ export function FormulaBar({
   }, [cell?.sheet, cell?.address]);
 
   return (
-    <div className="formula-bar" data-testid="conclave-formula-bar">
+    <div className="formula-bar" role="group" aria-label={cell ? `Cell ${cell.address}` : "Formula bar"} data-testid="conclave-formula-bar">
       <span className="formula-cell" title={cell ? `${cell.sheet}, ${cell.address}` : undefined}>
         {cell?.address ?? "–"}
       </span>
@@ -134,7 +134,7 @@ export function SheetFoot({
         ))}
       </div>
       {sums && (
-        <div className="sheet-sums" role="status">
+        <div className="sheet-sums" role="group" aria-label="Selected cells">
           {sums.numbers > 0 && (
             <>
               <span>

@@ -159,10 +159,6 @@ function readInitialWidth(panel: boolean): number {
   return panel ? Math.max(DEFAULT_WIDTH, Math.min(1100, Math.round(window.innerWidth * 0.62))) : DEFAULT_WIDTH;
 }
 
-const leaveFullscreen = () => {
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-};
-
 export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(
   function ArtifactDrawer(
     {
@@ -358,10 +354,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     // Full screen: over the whole page, and over the whole display where the browser allows it. The
     // page as a whole goes full screen, so menus and dialogs still show.
     const [full, setFull] = useState(false);
-    const toggleFull = () => {
-      setFull(!full);
-      if (full) leaveFullscreen();
-      else void document.documentElement.requestFullscreen?.()?.catch(() => {});
+    const enterFull = () => {
+      setFull(true);
+      void document.documentElement.requestFullscreen?.()?.catch(() => {});
     };
     useEffect(() => {
       if (!full) return;
@@ -372,16 +367,15 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         e.preventDefault();
         e.stopImmediatePropagation();
         setFull(false);
-        leaveFullscreen();
       };
       document.addEventListener("fullscreenchange", onChange);
       window.addEventListener("keydown", onKey, true);
       return () => {
         document.removeEventListener("fullscreenchange", onChange);
         window.removeEventListener("keydown", onKey, true);
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       };
     }, [full]);
-    useEffect(() => leaveFullscreen, []);
 
     const requestClose = useCallback(() => {
       ifDocDiscardable(onClose);
@@ -820,6 +814,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           onPointerDown={startResize}
           onDoubleClick={toggleExpand}
           onKeyDown={(e) => {
+            if (e.key === "Home" || e.key === "End") {
+              e.preventDefault();
+              persistWidth(e.key === "End" ? maxDrawerWidth : MIN_WIDTH);
+              return;
+            }
             const step = e.key === "ArrowLeft" ? 20 : e.key === "ArrowRight" ? -20 : 0;
             if (!step) return;
             e.preventDefault();
@@ -863,8 +862,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               className="hide-sm"
               title={full ? "Leave full screen (Esc)" : "Full screen"}
               aria-label={full ? "Leave full screen" : "Full screen"}
-              aria-pressed={full}
-              onClick={toggleFull}
+              onClick={() => (full ? setFull(false) : enterFull())}
             >
               {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </Button>

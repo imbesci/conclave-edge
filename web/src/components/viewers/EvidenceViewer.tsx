@@ -162,6 +162,7 @@ export function EvidenceProvider({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (diffReq || lineageReq) return;
+      if (document.querySelector(".artifact-drawer.is-full")) return; // Escape leaves full screen first
       if (e.target instanceof Element && e.target.closest(".office-canvas")) return;
       e.preventDefault();
       e.stopPropagation();

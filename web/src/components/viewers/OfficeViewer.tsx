@@ -12,7 +12,7 @@ import {
 } from "@/lib/review";
 import { useTheme } from "@/lib/theme";
 import { Spinner } from "@/components/affectui/spinner";
-import { readSelection } from "@/lib/sheet-cells";
+import { enterText, readSelection } from "@/lib/sheet-cells";
 import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
 import { FormulaBar, SheetFoot, type SheetCell } from "./SheetBar";
 
@@ -358,7 +358,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               const ctrl = viewer.getController();
               if (ctrl?.error) setInitError(ctrl.error.message);
               if (ctrl?.isLoadDeferred) setViewerReady(true); // a very large file: the viewer asks first
-              if (!markedReady && ctrl && !ctrl.isLoading && Array.isArray(ctrl.sheets) && ctrl.sheets.length > 0) {
+              if (!markedReady && ctrl && !ctrl.isLoading && ctrl.tabs.length > 0) {
                 markedReady = true;
                 setViewerReady(true);
               }
@@ -391,22 +391,22 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 exact = null;
                 setSums(null);
                 if (ctrl.selection)
-                  void readSelection(ctrl, ctrl.selection).then(
+                  void readSelection(ctrl, ctrl.selection, () => !gone && selected === now).then(
                     (found) => {
-                      if (gone || selected !== now) return;
-                      setSums(found?.sums ?? null);
-                      if (found?.number == null) return;
+                      if (!found || gone || selected !== now) return;
+                      setSums(found.sums);
+                      if (found.number === null) return;
                       const text = (exact = String(found.number));
                       setCell((c) => c && { ...c, value: text });
                     },
                     () => {}, // an extra: without it the sheet still reads
                   );
               }
-              setCell(
+              const next =
                 sheet && ctrl.activeCellAddress
                   ? { sheet, address: ctrl.activeCellAddress, formula: ctrl.selectedFormula, value: exact ?? ctrl.selectedValue }
-                  : null,
-              );
+                  : null;
+              setCell((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
               if (sheet && range) {
                 const quote = (ctrl.selectedFormula || ctrl.selectedValue || "").trim();
                 setSelectedAnchor({
@@ -441,9 +441,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               enter: (address, text) => {
                 const ctrl = viewer.getController();
                 const at = mod.parseXlsxRange(address)?.range.start;
-                if (!ctrl || !at) return;
-                if (text.startsWith("=")) ctrl.setCellFormula(at, text);
-                else ctrl.setCellValue(at, text);
+                if (ctrl && at) enterText(ctrl, at, text);
               },
               goTo: (sheet, range) => {
                 const ctrl = viewer.getController();
@@ -779,7 +777,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 <button className="head-icon-btn" type="button" aria-label="Zoom out" onClick={() => handleRef.current?.zoom?.(-1)}>
                   <Minus size={13} />
                 </button>
-                <button className="link-btn sheet-zoom-now" type="button" title="Back to normal size" onClick={() => handleRef.current?.zoom?.(0)}>
+                <button className="link-btn sheet-zoom-now" type="button" title="Back to normal size" aria-label={`Zoom ${zoom}%, back to normal size`} onClick={() => handleRef.current?.zoom?.(0)}>
                   {zoom}%
                 </button>
                 <button className="head-icon-btn" type="button" aria-label="Zoom in" onClick={() => handleRef.current?.zoom?.(1)}>
