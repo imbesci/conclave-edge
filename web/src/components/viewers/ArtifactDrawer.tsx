@@ -58,6 +58,7 @@ import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { OfficeViewer, type OfficeKind, type OfficeViewerHandle } from "./OfficeViewer";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
+import { EmbeddedDiagramPanel, type EmbeddedDiagramPanelHandle } from "../diagrams/EmbeddedDiagramPanel";
 import { WorkbookCheckPanel } from "../verification/WorkbookCheckPanel";
 
 export type ArtifactDrawerHandle = {
@@ -124,6 +125,7 @@ function effectiveRenderMode(artifact?: Artifact): string {
   const name = (artifact.name || "").toLowerCase();
   const kind = (artifact.kind || "").toLowerCase();
   if (kind === "chart" || name.endsWith(".chart.json")) return "chart";
+  if (kind === "diagram") return "diagram";
   if (kind === "mermaid" || name.endsWith(".mmd") || name.endsWith(".mermaid")) return "mermaid";
   if (kind === "html" || name.endsWith(".html") || name.endsWith(".htm")) return "html";
   if (kind === "svg" || name.endsWith(".svg")) return "svg";
@@ -211,6 +213,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const effectivePeople = people && people.length > 0 ? people : fetchedPeople;
     const officeRef = useRef<OfficeViewerHandle>(null);
     const directEditorRef = useRef<DirectEditorHandle>(null);
+    const embeddedDiagramRef = useRef<EmbeddedDiagramPanelHandle>(null);
     const loadSeqRef = useRef(0);
     const quoteMissedRef = useRef(-1);
 
@@ -256,6 +259,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       }
       if (directEditorRef.current?.hasUnsavedChanges()) {
         return "You have unsaved edits to this document.";
+      }
+      if (embeddedDiagramRef.current?.hasUnsavedChanges()) {
+        return "You have unsaved diagram edits.";
       }
       return null;
     }, []);
@@ -473,7 +479,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
           if (
             d.artifact.inline_content != null &&
-            ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
+            ["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
           ) {
             setTextContent(d.artifact.inline_content);
           }
@@ -506,11 +512,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       if (!isBinaryPreview && tab === "extracted") return;
       if (
         art.inline_content != null &&
-        ["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
+        ["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
       ) {
         return;
       }
-      if (!["chart", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
+      if (!["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
         return;
       }
       if (isBinaryPreview ? blobUrl : textContent) return;
@@ -1029,6 +1035,19 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     <pre className="mono">{textContent}</pre>
                   )}
                 </div>
+              ) : mode === "diagram" ? (
+                <EmbeddedDiagramPanel
+                  ref={embeddedDiagramRef}
+                  artifact={artifact}
+                  content={textContent}
+                  isLatest={
+                    versions.length === 0 ||
+                    artifact.artifact_id ===
+                      [...versions].sort((a, b) => b.version - a.version)[0]?.artifact_id
+                  }
+                  onSaved={(created) => onVersionSaved?.(created)}
+                  onSelectVersion={handleSwitchVersion}
+                />
               ) : mode === "mermaid" ? (
                 <div style={{ padding: 14 }}>
                   <MermaidDiagram code={textContent} />

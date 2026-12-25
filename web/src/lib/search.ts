@@ -10,6 +10,7 @@ export type SearchKind =
   | "grid"
   | "monitor"
   | "scenario"
+  | "diagram"
   | "answer"
   | "message"
   | "note"
@@ -106,6 +107,7 @@ export const SEARCH_KIND_OPTIONS: { kind: string; label: string; token: string }
   { kind: "grid", label: "Data rooms", token: "grid" },
   { kind: "monitor", label: "Monitors", token: "monitor" },
   { kind: "scenario", label: "Calculators", token: "scenario" },
+  { kind: "diagram", label: "Diagrams", token: "diagram" },
   { kind: "answer", label: "Agent answers", token: "answer" },
   { kind: "message", label: "Messages", token: "message" },
   { kind: "note", label: "Pinned notes", token: "note" },

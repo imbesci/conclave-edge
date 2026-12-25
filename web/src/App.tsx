@@ -103,6 +103,12 @@ const ConnectChatView = lazy(() =>
 const ScenarioView = lazy(() =>
   import("./components/scenarios/ScenarioView").then((m) => ({ default: m.ScenarioView })),
 );
+const DiagramsView = lazy(() =>
+  import("./components/diagrams/DiagramsView").then((m) => ({ default: m.DiagramsView })),
+);
+const DiagramView = lazy(() =>
+  import("./components/diagrams/DiagramView").then((m) => ({ default: m.DiagramView })),
+);
 const SearchView = lazy(() =>
   import("./components/search/SearchView").then((m) => ({ default: m.SearchView })),
 );
@@ -1095,6 +1101,12 @@ export function App() {
             )}
             {route.view === "scenario" && (
               <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "diagrams" && (
+              <DiagramsView me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "diagram" && (
+              <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "digest" && (
               <DigestView

@@ -48,6 +48,21 @@ function collectOfficeAssets(rootDir: string): CopyEntry[] {
     for (const file of fs.readdirSync(from)) addIfExists(path.join(from, file), `assets/pdf/${dir}/${file}`);
   }
 
+  // Excalidraw: self-hosted fonts so diagrams work 100% air-gapped under Conclave's strict CSP.
+  const excalFontsRoot = path.join(nm, "@excalidraw/excalidraw/dist/prod/fonts");
+  if (fs.existsSync(excalFontsRoot)) {
+    for (const family of fs.readdirSync(excalFontsRoot)) {
+      const famDir = path.join(excalFontsRoot, family);
+      if (!fs.statSync(famDir).isDirectory()) continue;
+      for (const file of fs.readdirSync(famDir)) {
+        const full = path.join(famDir, file);
+        if (fs.statSync(full).isFile()) {
+          entries.push({ src: full, relDest: `assets/excalidraw/fonts/${family}/${file}` });
+        }
+      }
+    }
+  }
+
   return entries;
 }
 
@@ -72,6 +87,7 @@ function officeWasmAssetsPlugin(): Plugin {
         if (filePath.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm");
         else if (filePath.endsWith(".js")) res.setHeader("Content-Type", "application/javascript");
         else if (filePath.endsWith(".css")) res.setHeader("Content-Type", "text/css");
+        else if (filePath.endsWith(".woff2")) res.setHeader("Content-Type", "font/woff2");
         fs.createReadStream(filePath).pipe(res);
       });
     },
@@ -118,6 +134,9 @@ export default defineConfig({
           }
           if (id.includes("@xyflow")) {
             return "vendor-flow";
+          }
+          if (id.includes("@excalidraw")) {
+            return "vendor-excalidraw";
           }
           if (id.includes("lucide-react")) {
             return "vendor-icons";

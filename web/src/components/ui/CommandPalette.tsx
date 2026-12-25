@@ -17,6 +17,7 @@ import {
   Radar,
   Search,
   Settings,
+  Shapes,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -113,6 +114,7 @@ function HitKindIcon({ kind }: { kind: string }) {
   if (kind === "grid") return <Table2 size={14} />;
   if (kind === "monitor") return <Radar size={14} />;
   if (kind === "scenario") return <Calculator size={14} />;
+  if (kind === "diagram") return <Shapes size={14} />;
   if (kind === "answer") return <Bot size={14} />;
   if (kind === "message") return <MessageSquare size={14} />;
   if (kind === "note") return <Pin size={14} />;

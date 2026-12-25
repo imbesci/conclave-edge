@@ -1,0 +1,654 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  History,
+  Loader2,
+  Maximize2,
+  MessageSquare,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { api, type ArtifactComment, type ArtifactDetail, type Person } from "@/lib/api";
+import {
+  diagramsApi,
+  parseDiagramVersionConflict,
+  type DiagramCollaboratorWire,
+  type DiagramDetail,
+  type DiagramVersionConflict,
+} from "@/lib/diagrams";
+import type { FeatureViewProps } from "@/lib/features";
+import { ifDiscardable, registerUnsavedSource } from "@/lib/unsaved-guard";
+import { dateTime } from "@/lib/utils";
+import { CommentsPanel } from "../review/CommentsPanel";
+import { Badge, Button, Input } from "../ui/primitives";
+import {
+  DiagramCanvas,
+  type DiagramCanvasHandle,
+  type DiagramConnectionStatus,
+  type RemoteVersionEvent,
+} from "./DiagramCanvas";
+
+import "./diagrams.css";
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function DiagramView({
+  diagramId,
+  me,
+  navigate,
+}: FeatureViewProps & { diagramId: string }) {
+  const canvasRef = useRef<DiagramCanvasHandle>(null);
+  const shownIdRef = useRef<string | null>(null);
+  const dirtyRef = useRef(false);
+
+  const [detail, setDetail] = useState<DiagramDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [dirty, setDirty] = useState(false);
+  dirtyRef.current = dirty;
+  const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
+  const [reconnectKey, setReconnectKey] = useState(0);
+  const [collaborators, setCollaborators] = useState<DiagramCollaboratorWire[]>([]);
+
+  // Save version modal + conflict handling
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveNote, setSaveNote] = useState("");
+  const [postToRoom, setPostToRoom] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
+
+  // Ask agent to collaborate / revise
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentPrompt, setAgentPrompt] = useState("");
+  const [agentBusy, setAgentBusy] = useState(false);
+
+  // Comments side drawer
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail | null>(null);
+  const [comments, setComments] = useState<ArtifactComment[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+
+  // M18: Guard navigation and browser close when diagram has unsaved edits.
+  useEffect(() => {
+    return registerUnsavedSource(() =>
+      dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
+    );
+  }, []);
+
+  const loadDiagram = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await diagramsApi.get(id);
+      shownIdRef.current = data.diagram_id;
+      setDetail(data);
+      setTitleDraft(data.title);
+      setDirty(false);
+      setConflict(null);
+      void api
+        .space(data.space_id)
+        .then((sp) => setPeople(sp.people ?? []))
+        .catch(() => undefined);
+      void api
+        .artifactDetail(data.space_id, data.artifact_id)
+        .then((ad) => {
+          setArtifactDetail(ad);
+          setComments(ad.comments ?? []);
+        })
+        .catch(() => undefined);
+    } catch (err) {
+      setError((err as Error).message || "Could not open this diagram.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (shownIdRef.current === diagramId && detail) return;
+    void loadDiagram(diagramId);
+  }, [diagramId, detail, loadDiagram]);
+
+  const refreshComments = useCallback(async () => {
+    if (!detail) return;
+    try {
+      const ad = await api.artifactDetail(detail.space_id, detail.artifact_id);
+      setArtifactDetail(ad);
+      setComments(ad.comments ?? []);
+    } catch {
+      /* ignore */
+    }
+  }, [detail]);
+
+  const isOldVersion = Boolean(detail && detail.diagram_id !== detail.latest_diagram_id);
+  const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
+  const canEditLive = Boolean(detail?.can_edit && !isOldVersion && !livePaused);
+
+  const handleSaveVersion = async (overwriteNewer = false) => {
+    if (!detail || saving || isOldVersion) return;
+    setSaving(true);
+    try {
+      const elements = canvasRef.current?.getElements() ?? detail.document.elements;
+      const appState = canvasRef.current?.getAppState() ?? detail.document.appState;
+      const clientId = canvasRef.current?.getClientId() ?? undefined;
+      const created = await diagramsApi.saveVersion(detail.diagram_id, {
+        title: titleDraft.trim() || detail.title,
+        description: detail.description,
+        elements,
+        app_state: appState,
+        note: saveNote.trim(),
+        post_message: postToRoom,
+        base_version: detail.version,
+        overwrite_newer: overwriteNewer,
+        ...(clientId ? { sender_client_id: clientId } : {}),
+      });
+      shownIdRef.current = created.diagram_id;
+      setDetail(created);
+      setTitleDraft(created.title);
+      canvasRef.current?.notifySavedVersion(created.diagram_id, created.document.elements);
+      setDirty(false);
+      setSaveOpen(false);
+      setSaveNote("");
+      setConflict(null);
+      toast.success(`Saved v${created.version}`);
+      if (created.warnings?.length) {
+        for (const w of created.warnings) toast.warning(w);
+      }
+      navigate({ view: "diagram", diagramId: created.diagram_id }, true);
+    } catch (err) {
+      const c = parseDiagramVersionConflict(err);
+      if (c) {
+        setConflict(c);
+        setSaveOpen(false);
+      } else {
+        toast.error((err as Error).message || "Could not save diagram version.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // C2 / M10: Explicit restore copies ONLY persisted historical elements server-side.
+  const handleRestoreVersion = async () => {
+    if (!detail || saving || !isOldVersion) return;
+    setSaving(true);
+    try {
+      const clientId = canvasRef.current?.getClientId() ?? undefined;
+      const restored = await diagramsApi.saveVersion(detail.diagram_id, {
+        restore_version: true,
+        note: `Restored from v${detail.version}`,
+        post_message: true,
+        ...(clientId ? { sender_client_id: clientId } : {}),
+      });
+      shownIdRef.current = restored.diagram_id;
+      setDetail(restored);
+      setTitleDraft(restored.title);
+      setDirty(false);
+      setConflict(null);
+      toast.success(`Restored v${detail.version} as v${restored.version}`);
+      navigate({ view: "diagram", diagramId: restored.diagram_id }, true);
+    } catch (err) {
+      const c = parseDiagramVersionConflict(err);
+      if (c) {
+        setConflict(c);
+      } else {
+        toast.error((err as Error).message || "Could not restore this version.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoteVersion = useCallback(
+    (ev: RemoteVersionEvent) => {
+      if (!detail) return;
+      if (ev.artifact_id === detail.diagram_id && ev.version === detail.version) return;
+      const who = ev.saved_by_name || ev.saved_by || "A collaborator";
+      toast.info(`${who} updated diagram to v${ev.version}${ev.save_note ? `: ${ev.save_note}` : ""}`);
+      void diagramsApi
+        .get(ev.artifact_id)
+        .then((fresh) => {
+          shownIdRef.current = fresh.diagram_id;
+          setDetail(fresh);
+          setTitleDraft(fresh.title);
+          setConflict(null);
+          navigate({ view: "diagram", diagramId: fresh.diagram_id }, true);
+        })
+        .catch(() => undefined);
+    },
+    [detail, navigate],
+  );
+
+  const handleAskAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail || !agentPrompt.trim() || agentBusy || isOldVersion) return;
+    setAgentBusy(true);
+    try {
+      await api.reviseArtifactWithAgent(detail.space_id, detail.latest_diagram_id || detail.artifact_id, {
+        instruction: agentPrompt.trim(),
+        role: "lead",
+        include_open_comments: comments.some((c) => c.status === "open" && !c.deleted_at),
+      });
+      setAgentPrompt("");
+      setAgentOpen(false);
+      toast.success("Agent is updating this diagram — edits will stream live onto your canvas.");
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start agent update.");
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
+  const handleExport = async (fmt: "svg" | "png" | "json") => {
+    if (!detail || !canvasRef.current) return;
+    const slug = (titleDraft || detail.title || "diagram")
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-|-$/g, "") || "diagram";
+    try {
+      if (fmt === "svg") {
+        const svg = await canvasRef.current.exportSvgString();
+        triggerDownload(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${slug}-v${detail.version}.svg`);
+      } else if (fmt === "png") {
+        const blob = await canvasRef.current.exportPngBlob();
+        triggerDownload(blob, `${slug}-v${detail.version}.png`);
+      } else {
+        const json = canvasRef.current.exportJsonString(titleDraft || detail.title, detail.description);
+        triggerDownload(new Blob([json], { type: "application/json;charset=utf-8" }), `${slug}-v${detail.version}.excalidraw`);
+      }
+    } catch (err) {
+      toast.error((err as Error).message || `Could not export ${fmt.toUpperCase()}.`);
+    }
+  };
+
+  const uniquePeopleOnline = useMemo(() => {
+    const byPid = new Map<string, DiagramCollaboratorWire>();
+    for (const c of collaborators) {
+      if (!byPid.has(c.principal_id)) byPid.set(c.principal_id, c);
+    }
+    return [...byPid.values()];
+  }, [collaborators]);
+
+  const openCommentsCount = useMemo(
+    () => comments.filter((c) => c.status === "open" && !c.deleted_at).length,
+    [comments],
+  );
+
+  if (loading && !detail) {
+    return (
+      <div className="dg-workspace" style={{ alignItems: "center", justifyContent: "center" }}>
+        <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Loader2 size={15} className="animate-spin" />
+          Loading collaborative canvas…
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !detail) {
+    return (
+      <div className="dg-page">
+        <div className="dg-inner">
+          <div className="alert-box">{error || "Diagram not found."}</div>
+          <div>
+            <Button variant="outline" onClick={() => navigate({ view: "diagrams" })}>
+              <ArrowLeft size={14} />
+              Back to Diagrams
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const latestVersionObj = detail.versions[0];
+  const livePillLabel = isOldVersion
+    ? "Historical (read-only)"
+    : connStatus === "connected"
+      ? "Live sync"
+      : connStatus === "reconnecting"
+        ? "Reconnecting…"
+        : connStatus === "expired"
+          ? "Session expired"
+          : connStatus === "paused"
+            ? "Live sync paused"
+            : connStatus === "revoked"
+              ? "Access ended"
+              : connStatus === "offline"
+                ? "Read-only"
+                : "Connecting…";
+
+  return (
+    <div className="dg-workspace" data-testid="diagram-workspace">
+      <header className="dg-topbar">
+        <div className="dg-topbar-left">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => ifDiscardable(() => navigate({ view: "space", spaceId: detail.space_id }))}
+            title={`Back to ${detail.space_name}`}
+          >
+            <ArrowLeft size={14} />
+            {detail.space_name}
+          </Button>
+          <input
+            aria-label="Diagram title"
+            className="dg-title-input"
+            value={titleDraft}
+            disabled={!canEditLive}
+            onChange={(e) => {
+              setTitleDraft(e.target.value);
+              setDirty(true);
+            }}
+          />
+          {detail.versions.length > 1 ? (
+            <select
+              aria-label="Diagram version"
+              className="version-select"
+              value={detail.diagram_id}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                ifDiscardable(() => navigate({ view: "diagram", diagramId: nextId }));
+              }}
+            >
+              {detail.versions.map((v) => (
+                <option key={v.diagram_id} value={v.diagram_id}>
+                  v{v.version} · {v.saved_by_name || v.saved_by || "Saved"} · {dateTime(v.created_at)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Badge variant="outline">v{detail.version}</Badge>
+          )}
+          <span className="dg-live-pill" title="Real-time multiplayer sync status">
+            <span className={`dg-live-dot ${isOldVersion ? "offline" : connStatus}`} />
+            {livePillLabel}
+          </span>
+          {!isOldVersion && uniquePeopleOnline.length > 0 && (
+            <div className="dg-collab-stack" aria-label="Active collaborators">
+              <Users size={12} className="text-muted-foreground" />
+              {uniquePeopleOnline.slice(0, 5).map((c) => (
+                <span
+                  key={c.principal_id}
+                  className="dg-collab-chip"
+                  style={{ borderColor: c.color.stroke, background: c.color.background, color: "#0f172a" }}
+                >
+                  <span
+                    style={{ width: 6, height: 6, borderRadius: "50%", background: c.color.stroke }}
+                  />
+                  {c.principal_id === me.principal_id ? `${c.display_name} (you)` : c.display_name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="dg-topbar-right">
+          <Button size="sm" variant="ghost" onClick={() => canvasRef.current?.zoomToFit()} title="Fit diagram to view">
+            <Maximize2 size={13} />
+            Fit
+          </Button>
+          <Button
+            size="sm"
+            variant={agentOpen ? "accent" : "outline"}
+            onClick={() => setAgentOpen((o) => !o)}
+            disabled={!canEditLive}
+          >
+            <Sparkles size={13} />
+            Edit with agent
+          </Button>
+          <Button
+            size="sm"
+            variant={commentsOpen ? "accent" : "outline"}
+            onClick={() => setCommentsOpen((o) => !o)}
+          >
+            <MessageSquare size={13} />
+            Comments{openCommentsCount ? ` (${openCommentsCount})` : ""}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void handleExport("svg")} title="Export SVG">
+            <Download size={13} />
+            SVG
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void handleExport("png")} title="Export PNG">
+            PNG
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void handleExport("json")} title="Export .excalidraw JSON">
+            .excalidraw
+          </Button>
+          {isOldVersion ? (
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={!detail.can_edit || saving}
+              onClick={() => void handleRestoreVersion()}
+            >
+              <RotateCcw size={13} />
+              {saving ? "Restoring…" : `Restore v${detail.version}`}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant={dirty ? "accent" : "outline"}
+              disabled={!canEditLive || saving}
+              onClick={() => setSaveOpen(true)}
+              data-testid="diagram-save-btn"
+            >
+              <Save size={13} />
+              {dirty ? `Save v${detail.version + 1}` : "Save version"}
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {isOldVersion && (
+        <div className="dg-conflict-banner" role="status">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <History size={15} />
+            <span>
+              Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on the
+              latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ view: "diagram", diagramId: detail.latest_diagram_id })}
+            >
+              <ExternalLink size={12} />
+              Open latest{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}
+            </Button>
+            {detail.can_edit && (
+              <Button size="sm" variant="accent" onClick={() => void handleRestoreVersion()} disabled={saving}>
+                <RotateCcw size={12} />
+                Restore v{detail.version}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!isOldVersion && connStatus === "expired" && (
+        <div className="dg-conflict-banner" role="alert">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <AlertTriangle size={15} />
+            <span>Your session expired. Sign in again or refresh the page to resume live sync.</span>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+            Refresh
+          </Button>
+        </div>
+      )}
+
+      {!isOldVersion && connStatus === "paused" && (
+        <div className="dg-conflict-banner" role="status">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <AlertTriangle size={15} />
+            <span>
+              This diagram was updated and live editing on this view is paused. Refresh to view available versions.
+            </span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setReconnectKey((k) => k + 1);
+              void loadDiagram(detail.diagram_id);
+            }}
+          >
+            Refresh
+          </Button>
+        </div>
+      )}
+
+      {conflict && (
+        <div className="dg-conflict-banner" role="alert">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <AlertTriangle size={15} />
+            <span>{conflict.message}</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {conflict.diagram_id && conflict.version && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ view: "diagram", diagramId: conflict.diagram_id! })}
+              >
+                <ExternalLink size={12} />
+                Open v{conflict.version}
+              </Button>
+            )}
+            {!conflict.opaque && conflict.version && (
+              <Button size="sm" variant="accent" onClick={() => void handleSaveVersion(true)} disabled={saving}>
+                Save mine as v{conflict.version + 1}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {agentOpen && canEditLive && (
+        <form className="dg-agent-bar" onSubmit={(e) => void handleAskAgent(e)}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Input
+              value={agentPrompt}
+              onChange={(e) => setAgentPrompt(e.target.value)}
+              placeholder="Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
+              style={{ flex: "1 1 320px" }}
+              autoFocus
+            />
+            <Button type="submit" size="sm" variant="accent" disabled={!agentPrompt.trim() || agentBusy}>
+              {agentBusy ? "Starting…" : "Ask agent"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setAgentOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+          <div className="lbl" style={{ fontSize: 11.5 }}>
+            Your live canvas edits are visible to the agent and preserved when it applies updates.
+          </div>
+        </form>
+      )}
+
+      <div className="dg-workspace-body">
+        <DiagramCanvas
+          ref={canvasRef}
+          diagramId={detail.diagram_id}
+          seriesId={detail.series_id}
+          initialDocument={detail.document}
+          readOnly={!canEditLive}
+          liveEnabled={Boolean(detail.can_edit && !isOldVersion)}
+          reconnectKey={reconnectKey}
+          onDirtyChange={setDirty}
+          onCollaboratorsChange={setCollaborators}
+          onStatusChange={setConnStatus}
+          onRemoteVersion={handleRemoteVersion}
+        />
+
+        {commentsOpen && artifactDetail && (
+          <aside className="dg-side-panel" aria-label="Diagram comments">
+            <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)", fontWeight: 600, fontSize: 13 }}>
+              Review comments
+            </div>
+            <div style={{ padding: 12, flex: 1 }}>
+              <CommentsPanel
+                spaceId={detail.space_id}
+                me={me.principal_id}
+                artifact={artifactDetail.artifact}
+                mode="diagram"
+                versions={artifactDetail.versions}
+                comments={comments}
+                reviews={[]}
+                people={people}
+                pendingAnchor={null}
+                selectedCommentId={null}
+                onClearPendingAnchor={() => undefined}
+                onSelectComment={() => undefined}
+                onCommentsChanged={() => void refreshComments()}
+                onReviewsChanged={() => undefined}
+                onOpenVersion={(id) => ifDiscardable(() => navigate({ view: "diagram", diagramId: id }))}
+              />
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {saveOpen && (
+        <div className="dg-modal-backdrop" onClick={() => !saving && setSaveOpen(false)}>
+          <form
+            className="dg-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleSaveVersion(false);
+            }}
+          >
+            <strong style={{ fontSize: 15.5 }}>Save diagram as v{detail.version + 1}</strong>
+            <div className="lbl" style={{ fontSize: 12.5 }}>
+              Saves an immutable version snapshot to {detail.space_name} with full provenance and version history.
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+              <span>Version note (optional)</span>
+              <Input
+                value={saveNote}
+                onChange={(e) => setSaveNote(e.target.value)}
+                placeholder="e.g. Added Redis cache and failover path"
+                autoFocus
+              />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5 }}>
+              <input
+                type="checkbox"
+                checked={postToRoom}
+                onChange={(e) => setPostToRoom(e.target.checked)}
+              />
+              Post updated diagram card to room feed
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)} disabled={saving}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="accent" disabled={saving}>
+                {saving ? "Saving…" : `Save v${detail.version + 1}`}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,362 @@
+import { ExternalLink, Loader2, Plus, Search, Shapes } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
+import type { FeatureViewProps } from "@/lib/features";
+import { diagramsApi, type DiagramSummary, type DiagramTemplate } from "@/lib/diagrams";
+import { dateTime } from "@/lib/utils";
+import { Page } from "../ui/Page";
+import { Badge, Button, Input } from "../ui/primitives";
+
+import "./diagrams.css";
+
+export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
+  const [items, setItems] = useState<DiagramSummary[]>([]);
+  const [templates, setTemplates] = useState<DiagramTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(true);
+  const [loadingItems, setLoadingItems] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [spaceFilter, setSpaceFilter] = useState<string>("all");
+  const [startingTemplate, setStartingTemplate] = useState<string | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newTemplateId, setNewTemplateId] = useState("blank");
+  const [newSpaceId, setNewSpaceId] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  const memberSpaces = useMemo(
+    () => spaces.filter((s) => s.member && !s.archived_at),
+    [spaces],
+  );
+  const [defaultSpaceId, setDefaultSpaceId] = useState<string>(() => pickDefaultSpace(memberSpaces));
+
+  useEffect(() => {
+    if (!defaultSpaceId && memberSpaces[0]) {
+      setDefaultSpaceId(pickDefaultSpace(memberSpaces));
+    }
+    if (!newSpaceId && memberSpaces[0]) {
+      setNewSpaceId(pickDefaultSpace(memberSpaces));
+    }
+  }, [defaultSpaceId, newSpaceId, memberSpaces]);
+
+  const loadAll = useCallback(() => {
+    setLoadingTemplates(true);
+    setLoadingItems(true);
+    setError(null);
+    void diagramsApi
+      .templates()
+      .then((tpls) => setTemplates(tpls))
+      .catch((err) => setError((err as Error).message || "Could not load diagram templates."))
+      .finally(() => setLoadingTemplates(false));
+    void diagramsApi
+      .listAll()
+      .then((list) => setItems(list))
+      .catch((err) => setError((err as Error).message || "Could not load diagrams."))
+      .finally(() => setLoadingItems(false));
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (spaceFilter !== "all" && item.space_id !== spaceFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.space_name.toLowerCase().includes(q)
+      );
+    });
+  }, [items, query, spaceFilter]);
+
+  const quickStartTemplate = async (templateId: string) => {
+    const sid = spaceFilter !== "all" ? spaceFilter : defaultSpaceId || pickDefaultSpace(memberSpaces);
+    if (!sid) {
+      toast.error("Join or create a room first.");
+      return;
+    }
+    setStartingTemplate(templateId);
+    try {
+      const created = await diagramsApi.create(sid, { template_id: templateId, post_message: true });
+      toast.success(`Created "${created.title}"`);
+      navigate({ view: "diagram", diagramId: created.diagram_id });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not create diagram.");
+    } finally {
+      setStartingTemplate(null);
+    }
+  };
+
+  const handleCreateCustom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sid = newSpaceId || defaultSpaceId || pickDefaultSpace(memberSpaces);
+    if (!sid) {
+      toast.error("Select a room first.");
+      return;
+    }
+    setCreating(true);
+    try {
+      const created = await diagramsApi.create(sid, {
+        template_id: newTemplateId,
+        ...(newTitle.trim() ? { title: newTitle.trim() } : {}),
+        post_message: true,
+      });
+      setModalOpen(false);
+      setNewTitle("");
+      toast.success(`Created "${created.title}"`);
+      navigate({ view: "diagram", diagramId: created.diagram_id });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not create diagram.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <Page
+      title="Diagrams"
+      description="Real-time collaborative Excalidraw whiteboards co-edited live by teammates and Conclave agents."
+      testId="diagrams-directory"
+      busy={loadingTemplates || loadingItems}
+      actions={
+        <Button variant="accent" onClick={() => setModalOpen(true)}>
+          <Plus size={14} />
+          New diagram
+        </Button>
+      }
+    >
+      {error && (
+        <div className="alert-box" role="alert">
+          {error}
+        </div>
+      )}
+
+      <section className="page-sec" aria-label="Starter templates">
+        <div className="page-sec-head">
+          <h2 className="page-sec-title">Templates</h2>
+          {memberSpaces.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, maxWidth: "100%", flexWrap: "wrap" }}>
+              <label htmlFor="dg-default-room" className="lbl shrink-0">
+                Create in
+              </label>
+              <select
+                id="dg-default-room"
+                aria-label="Room for new diagram"
+                className="version-select"
+                style={{ maxWidth: "min(220px, 100%)", minWidth: 0, height: 30, fontSize: 12.5 }}
+                value={spaceFilter !== "all" ? spaceFilter : defaultSpaceId}
+                onChange={(e) => setDefaultSpaceId(e.target.value)}
+              >
+                {memberSpaces.map((sp) => (
+                  <option key={sp.space_id} value={sp.space_id}>
+                    {sp.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {loadingTemplates ? (
+          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <Loader2 size={13} className="animate-spin" />
+            Loading templates…
+          </div>
+        ) : (
+          <div className="dg-grid">
+            {templates.map((tpl) => {
+              const busy = startingTemplate === tpl.template_id;
+              return (
+                <button
+                  key={tpl.template_id}
+                  type="button"
+                  className="dg-tpl-card"
+                  disabled={busy || memberSpaces.length === 0}
+                  onClick={() => void quickStartTemplate(tpl.template_id)}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <strong style={{ fontSize: 13.5 }}>{tpl.title}</strong>
+                    <Badge variant="outline">{tpl.category}</Badge>
+                  </div>
+                  <div className="lbl" style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                    {tpl.description}
+                  </div>
+                  <div className="dg-item-meta" style={{ marginTop: "auto" }}>
+                    {busy ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin" />
+                        <span>Creating…</span>
+                      </>
+                    ) : tpl.node_count > 0 ? (
+                      <span>
+                        {tpl.node_count} shapes · {tpl.edge_count} links
+                      </span>
+                    ) : (
+                      <span>Empty whiteboard</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="page-sec" aria-label="Room diagrams">
+        <div className="page-sec-head">
+          <h2 className="page-sec-title">Saved</h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flex: "0 1 440px", minWidth: 0 }}>
+            <div className="page-search">
+              <Search size={14} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search diagrams"
+                aria-label="Search diagrams"
+              />
+            </div>
+            <select
+              aria-label="Filter by room"
+              className="version-select"
+              style={{ flex: "0 1 200px", minWidth: 0, height: 32, fontSize: 12.5 }}
+              value={spaceFilter}
+              onChange={(e) => setSpaceFilter(e.target.value)}
+            >
+              <option value="all">All rooms</option>
+              {memberSpaces.map((sp) => (
+                <option key={sp.space_id} value={sp.space_id}>
+                  {sp.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {loadingItems ? (
+          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6, padding: "12px 0" }}>
+            <Loader2 size={14} className="animate-spin" />
+            Loading diagrams…
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="page-empty">
+            <h2>{items.length === 0 ? "No diagrams saved yet" : "No diagrams match your filter"}</h2>
+            <p>
+              {items.length === 0
+                ? "Start from one of the templates above or ask an agent in any room to draw a diagram."
+                : "Try clearing the search box or switching rooms."}
+            </p>
+          </div>
+        ) : (
+          <div className="dg-grid">
+            {filtered.map((item) => (
+              <button
+                key={item.diagram_id}
+                type="button"
+                className="dg-item-card"
+                onClick={() => navigate({ view: "diagram", diagramId: item.diagram_id })}
+              >
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                    <Shapes size={14} className="text-muted-foreground shrink-0" />
+                    <strong style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{item.title}</strong>
+                  </div>
+                  <Badge variant="outline" className="shrink-0">
+                    v{item.version}
+                  </Badge>
+                </div>
+                {item.description && (
+                  <div className="lbl" style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+                    {item.description.length > 110 ? `${item.description.slice(0, 110)}…` : item.description}
+                  </div>
+                )}
+                <div className="dg-item-meta" style={{ marginTop: "auto" }}>
+                  <span>{item.space_name}</span>
+                  <span>·</span>
+                  <span>
+                    {item.node_count} shape{item.node_count === 1 ? "" : "s"}
+                  </span>
+                  {item.edge_count > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{item.edge_count} links</span>
+                    </>
+                  )}
+                  <span>·</span>
+                  <span>{dateTime(item.created_at)}</span>
+                  <ExternalLink size={11} style={{ marginLeft: "auto", opacity: 0.6 }} />
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {modalOpen && (
+        <div className="dg-modal-backdrop" onClick={() => !creating && setModalOpen(false)}>
+          <form
+            className="dg-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleCreateCustom(e)}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <strong style={{ fontSize: 15.5 }}>New collaborative diagram</strong>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setModalOpen(false)}>
+                Close
+              </Button>
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+              <span>Title</span>
+              <Input
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g. Q3 Deal Structure or Payment Architecture"
+                autoFocus
+              />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+              <span>Room</span>
+              <select
+                className="version-select"
+                value={newSpaceId || defaultSpaceId}
+                onChange={(e) => setNewSpaceId(e.target.value)}
+              >
+                {memberSpaces.map((sp) => (
+                  <option key={sp.space_id} value={sp.space_id}>
+                    {sp.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+              <span>Template</span>
+              <select
+                className="version-select"
+                value={newTemplateId}
+                onChange={(e) => setNewTemplateId(e.target.value)}
+              >
+                {templates.map((t) => (
+                  <option key={t.template_id} value={t.template_id}>
+                    {t.title} ({t.category})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <Button type="button" variant="ghost" onClick={() => setModalOpen(false)} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="accent" disabled={creating}>
+                {creating ? "Creating…" : "Create diagram"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+    </Page>
+  );
+}

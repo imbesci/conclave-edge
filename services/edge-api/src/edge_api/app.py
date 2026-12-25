@@ -35,6 +35,7 @@ from .routes import (
     admin_bridges,
     artifacts_files,
     compliance,
+    diagrams,
     grids,
     memory_skills,
     messages_live,
@@ -117,6 +118,7 @@ app.include_router(monitors.router)
 app.include_router(notifications.router)
 app.include_router(reviews.router)
 app.include_router(scenarios.router)
+app.include_router(diagrams.router)
 app.include_router(workflows_events.router)
 
 
@@ -161,6 +163,7 @@ def _spa_headers(host: str) -> dict[str, str]:
     live = f" ws://{host} wss://{host}" if _HOST_RE.match(host) else ""
     policy = (
         "frame-src blob:; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
         f"connect-src 'self' blob:{live}"
     )
     return {**_SPA_INDEX_HEADERS, "Content-Security-Policy": policy}

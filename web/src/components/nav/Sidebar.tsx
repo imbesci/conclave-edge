@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Settings,
+  Shapes,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -34,11 +35,12 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "../ui/primitives";
 import "./sidebar.css";
 
-/** The app's four places. Pages that belong together share one entry and switch with tabs at the top of the page. */
+/** The app's top-level places. Pages that belong together share one entry and switch with tabs at the top of the page. */
 const PLACES: { label: string; icon: LucideIcon; route: AppRoute; views: AppRoute["view"][] }[] = [
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"] },
   { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario"] },
+  { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"] },
   { label: "Automations", icon: Workflow, route: { view: "workflows" }, views: ["workflows", "monitors", "skills"] },
 ];
 

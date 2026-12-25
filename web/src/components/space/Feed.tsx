@@ -73,6 +73,8 @@ import { Menu, MenuItem, MenuSlotContext } from "../ui/Menu";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { isScenarioArtifact } from "@/lib/scenarios";
+import { DiagramChatCard } from "../diagrams/DiagramCard";
+import { isDiagramArtifact } from "@/lib/diagrams";
 import { MessageVerificationScope } from "../verification/ClaimHighlightContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { ResetPythonButton } from "./ResetPythonButton";
@@ -966,8 +968,12 @@ export function AgentCard({
     () => artifacts.filter((a) => isScenarioArtifact(a)),
     [artifacts],
   );
+  const diagramArtifacts = useMemo(
+    () => artifacts.filter((a) => isDiagramArtifact(a)),
+    [artifacts],
+  );
   const nonScenarioArtifacts = useMemo(
-    () => artifacts.filter((a) => !isScenarioArtifact(a)),
+    () => artifacts.filter((a) => !isScenarioArtifact(a) && !isDiagramArtifact(a)),
     [artifacts],
   );
 
@@ -1061,6 +1067,15 @@ export function AgentCard({
         <ScenarioChatCard
           key={sc.artifact_id}
           artifact={sc}
+          onInspectDetails={onOpenArtifact}
+        />
+      ))}
+
+      {/* Inline collaborative diagram cards */}
+      {diagramArtifacts.map((dg) => (
+        <DiagramChatCard
+          key={dg.artifact_id}
+          artifact={dg}
           onInspectDetails={onOpenArtifact}
         />
       ))}
@@ -1200,6 +1215,15 @@ function AttachmentList({
         if (isScenarioArtifact(resolved)) {
           return (
             <ScenarioChatCard
+              key={`${att.artifact_id}-${idx}`}
+              artifact={resolved}
+              onInspectDetails={onOpenArtifact}
+            />
+          );
+        }
+        if (isDiagramArtifact(resolved)) {
+          return (
+            <DiagramChatCard
               key={`${att.artifact_id}-${idx}`}
               artifact={resolved}
               onInspectDetails={onOpenArtifact}

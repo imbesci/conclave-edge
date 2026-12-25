@@ -454,6 +454,13 @@ async def revise_artifact_with_agent(
         parts.append(
             f"Use sandbox office_mutate with artifact_id='{artifact_id}' so the updated file becomes the next version in this artifact series."
         )
+    elif mode == "diagram":
+        parts.append(
+            f"First call diagrams__read with diagram_id='{artifact_id}' (load via tool_search('diagrams') if needed) "
+            f"to inspect the current nodes, edges, and any active live human edits, then call diagrams__update on "
+            f"diagram_id='{artifact_id}' with surgical add_nodes/update_nodes/remove_ids/add_edges/update_edges "
+            f"so v{version + 1} is created in the same series and streams live to everyone viewing the canvas."
+        )
     else:
         parts.append(
             f"First call artifacts__read with artifact_id='{artifact_id}' to inspect its exact current content, "
