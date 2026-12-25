@@ -100,7 +100,12 @@ async def all_sources(request: Request, user: str = Depends(current_user)) -> di
     rows = await svc.core("GET", "/v1/admin/file-sources", params={"viewer": user})
     for r in rows:
         r["problem"] = file_sources.folder_problem(r["settings"]["path"]) if r["kind"] == "folder" else ""
-    return {"sources": rows, "redirect_uri": _redirect_uri(request), "folders_allowed": bool(file_sources.share_roots())}
+    return {
+        "sources": rows,
+        "groups": await svc.core("GET", "/v1/admin/file-sources/groups", params={"viewer": user}),
+        "redirect_uri": _redirect_uri(request),
+        "folders_allowed": bool(file_sources.share_roots()),
+    }
 
 
 @router.post("/api/admin/file-sources", status_code=201)
