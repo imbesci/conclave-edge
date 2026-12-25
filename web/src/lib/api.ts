@@ -64,16 +64,38 @@ export type PlatformConfig = {
   reason?: string;
   created_at?: string;
 };
+export type ConnectorCatalogTool = {
+  name: string;
+  description?: string;
+};
 export type ConnectorConfig = {
   server_id: string;
   display_name: string;
   url: string;
+  description?: string;
+  instructions?: string;
+  access_mode?: "read_only" | "read_write";
+  auth_type?: "broker_jwt" | "bearer_secret" | "none";
+  has_secret?: boolean;
+  secret_hint?: string;
+  catalog_tools?: ConnectorCatalogTool[];
+  catalog_version?: number;
+  catalog_synced_at?: string | null;
+  catalog_error?: string;
   enabled: boolean;
   rollout_scope: "global" | "divisions" | "spaces";
   allowed_divisions: string[];
   allowed_spaces: string[];
   replay_safe_tools: string[];
   timeout_seconds: number;
+};
+export type ConnectorRefreshResult = {
+  ok: boolean;
+  server_id: string;
+  catalog_version: number;
+  tools: ConnectorCatalogTool[];
+  catalog_synced_at: string | null;
+  error: string;
 };
 export type ApprovalPolicy = {
   policy_id: string;
@@ -1540,6 +1562,37 @@ export const api = {
   connectors: () => req<ConnectorConfig[]>("GET", "/api/connectors"),
   saveConnector: (body: Record<string, any>) =>
     req<ConnectorConfig>("POST", "/api/connectors", body),
+  deleteConnector: (serverId: string) =>
+    req<{ deleted: boolean; server_id: string }>(
+      "DELETE",
+      `/api/connectors/${encodeURIComponent(serverId)}`,
+    ),
+  setConnectorSecret: (
+    serverId: string,
+    token: string,
+    reason = "Updated connector bearer secret",
+  ) =>
+    req<{
+      server_id: string;
+      has_secret: boolean;
+      secret_hint: string;
+      updated_by?: string | null;
+      updated_at?: string | null;
+    }>("PUT", `/api/connectors/${encodeURIComponent(serverId)}/secret`, {
+      token,
+      reason,
+    }),
+  deleteConnectorSecret: (serverId: string) =>
+    req<{ server_id: string; has_secret: boolean; secret_hint: string }>(
+      "DELETE",
+      `/api/connectors/${encodeURIComponent(serverId)}/secret`,
+    ),
+  refreshConnector: (serverId: string) =>
+    req<ConnectorRefreshResult>(
+      "POST",
+      `/api/connectors/${encodeURIComponent(serverId)}/refresh`,
+      {},
+    ),
   divisions: () => req<Division[]>("GET", "/api/divisions"),
   patchDivision: (id: string, body: Record<string, any>) =>
     req<Division>("PATCH", `/api/divisions/${id}`, body),

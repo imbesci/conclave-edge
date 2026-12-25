@@ -7,8 +7,10 @@ import {
   Pencil,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   ShieldAlert,
+  Trash2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -135,10 +137,18 @@ export function AdminPlatformTab({
   const [connSearch, setConnSearch] = useState("");
   const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
   const [connSaving, setConnSaving] = useState(false);
+  const [connSecretInput, setConnSecretInput] = useState("");
+  const [connSecretBusy, setConnSecretBusy] = useState(false);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [connForm, setConnForm] = useState({
     server_id: "",
     display_name: "",
     url: "",
+    description: "",
+    instructions: "",
+    access_mode: "read_only" as "read_only" | "read_write",
+    auth_type: "broker_jwt" as "broker_jwt" | "bearer_secret" | "none",
     enabled: true,
     rollout_scope: "global" as "global" | "divisions" | "spaces",
     allowed_divisions: [] as string[],
@@ -314,6 +324,10 @@ export function AdminPlatformTab({
       server_id: "",
       display_name: "",
       url: "",
+      description: "",
+      instructions: "",
+      access_mode: "read_only",
+      auth_type: "bearer_secret",
       enabled: true,
       rollout_scope: "global",
       allowed_divisions: [],
@@ -321,6 +335,7 @@ export function AdminPlatformTab({
       replay_safe_tools: "",
       timeout_seconds: 30,
     });
+    setConnSecretInput("");
     setConnModal({});
   };
 
@@ -329,6 +344,10 @@ export function AdminPlatformTab({
       server_id: c.server_id,
       display_name: c.display_name,
       url: c.url,
+      description: c.description ?? "",
+      instructions: c.instructions ?? "",
+      access_mode: c.access_mode ?? "read_only",
+      auth_type: c.auth_type ?? "broker_jwt",
       enabled: c.enabled,
       rollout_scope: c.rollout_scope,
       allowed_divisions: c.allowed_divisions ?? [],
@@ -336,18 +355,24 @@ export function AdminPlatformTab({
       replay_safe_tools: (c.replay_safe_tools ?? []).join(", "),
       timeout_seconds: c.timeout_seconds ?? 30,
     });
+    setConnSecretInput("");
     setConnModal({ editing: c });
   };
 
   const saveConnector = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!connForm.server_id.trim() || !connForm.url.trim() || connSaving) return;
+    const sid = connForm.server_id.trim().toLowerCase();
+    if (!sid || !connForm.url.trim() || connSaving) return;
     setConnSaving(true);
     try {
       await api.saveConnector({
-        server_id: connForm.server_id.trim(),
-        display_name: connForm.display_name.trim() || connForm.server_id.trim(),
+        server_id: sid,
+        display_name: connForm.display_name.trim() || sid,
         url: connForm.url.trim(),
+        description: connForm.description.trim(),
+        instructions: connForm.instructions.trim(),
+        access_mode: connForm.access_mode,
+        auth_type: connForm.auth_type,
         enabled: connForm.enabled,
         rollout_scope: connForm.rollout_scope,
         allowed_divisions: connForm.allowed_divisions,
@@ -358,13 +383,69 @@ export function AdminPlatformTab({
           .filter(Boolean),
         timeout_seconds: Number(connForm.timeout_seconds) || 30,
       });
-      toast.success(`Saved connector ${connForm.server_id.trim()}`);
+      if (connForm.auth_type === "bearer_secret" && connSecretInput.trim()) {
+        await api.setConnectorSecret(sid, connSecretInput.trim());
+        setConnSecretInput("");
+      }
+      toast.success(`Saved connector ${sid}`);
       setConnModal(null);
       onChanged();
     } catch (err) {
       toast.error((err as Error).message || "Could not save connector");
     } finally {
       setConnSaving(false);
+    }
+  };
+
+  const clearConnectorSecret = async (serverId: string) => {
+    if (connSecretBusy) return;
+    setConnSecretBusy(true);
+    try {
+      await api.deleteConnectorSecret(serverId);
+      setConnModal((prev) =>
+        prev?.editing
+          ? { editing: { ...prev.editing, has_secret: false, secret_hint: "" } }
+          : prev,
+      );
+      toast.success(`Cleared bearer secret for ${serverId}`);
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not clear connector secret");
+    } finally {
+      setConnSecretBusy(false);
+    }
+  };
+
+  const refreshConnectorTools = async (serverId: string) => {
+    if (refreshingId) return;
+    setRefreshingId(serverId);
+    try {
+      const res = await api.refreshConnector(serverId);
+      if (res.ok) {
+        toast.success(`Synced ${res.tools.length} tool${res.tools.length === 1 ? "" : "s"} from ${serverId}`);
+      } else {
+        toast.error(`Refresh failed for ${serverId}: ${res.error || "unreachable"}`);
+      }
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || `Could not refresh ${serverId}`);
+    } finally {
+      setRefreshingId(null);
+    }
+  };
+
+  const deleteConnector = async (serverId: string) => {
+    if (deletingId) return;
+    setDeletingId(serverId);
+    try {
+      await api.deleteConnector(serverId);
+      toast.success(`Deleted connector ${serverId}`);
+      setConnModal(null);
+      onChanged();
+    } catch (err) {
+      toast.error((err as Error).message || `Could not delete ${serverId}`);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -871,30 +952,101 @@ export function AdminPlatformTab({
 
         <div className="admin-sublist" style={{ borderTop: 0, paddingTop: 0 }}>
           {filteredConnectors.length === 0 ? (
-            <div className="lbl">No custom connectors configured.</div>
+            <div className="lbl">
+              No custom MCP connectors configured. Add any remote Streamable HTTP MCP server here
+              — agents discover its tools automatically on the next run via <code>tool_search</code>.
+            </div>
           ) : (
-            filteredConnectors.map((c) => (
-              <div key={c.server_id} className="admin-subrow">
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <strong>{c.display_name}</strong>
-                    <code className="lbl">{c.server_id}</code>
-                    <Badge variant={c.enabled ? "success" : "secondary"}>
-                      {c.enabled ? "Enabled" : "Disabled"}
-                    </Badge>
-                    <Badge variant="outline">{c.rollout_scope}</Badge>
+            filteredConnectors.map((c) => {
+              const tools = c.catalog_tools ?? [];
+              const accessMode = c.access_mode ?? "read_only";
+              const authType = c.auth_type ?? "broker_jwt";
+              const isRefreshing = refreshingId === c.server_id;
+              return (
+                <div
+                  key={c.server_id}
+                  className="admin-subrow"
+                  style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <strong>{c.display_name}</strong>
+                        <code className="lbl">{c.server_id}</code>
+                        <Badge variant={c.enabled ? "success" : "secondary"}>
+                          {c.enabled ? "Enabled" : "Disabled"}
+                        </Badge>
+                        <Badge variant="outline">{c.rollout_scope}</Badge>
+                        <Badge variant={accessMode === "read_write" ? "accent" : "outline"}>
+                          {accessMode === "read_write" ? "Read / Write" : "Read-only"}
+                        </Badge>
+                        <Badge variant="outline">
+                          {authType === "bearer_secret"
+                            ? c.has_secret
+                              ? `Bearer secret (${c.secret_hint || "set"})`
+                              : "Bearer secret (missing)"
+                            : authType === "none"
+                              ? "No auth"
+                              : "Broker JWT"}
+                        </Badge>
+                        {c.catalog_error ? (
+                          <Badge variant="destructive">Sync error</Badge>
+                        ) : tools.length > 0 ? (
+                          <Badge variant="secondary">
+                            {tools.length} tool{tools.length === 1 ? "" : "s"}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {c.description && (
+                        <div className="lbl" style={{ marginTop: 3, color: "var(--text)" }}>
+                          {c.description}
+                        </div>
+                      )}
+                      <div className="lbl" style={{ marginTop: 2 }}>
+                        {c.url} · timeout {c.timeout_seconds}s
+                        {c.catalog_synced_at ? ` · synced ${dateTime(c.catalog_synced_at)}` : ""}
+                      </div>
+                      {c.catalog_error && (
+                        <div className="lbl" style={{ marginTop: 3, color: "var(--alert-ink)" }}>
+                          Last refresh error: {c.catalog_error}
+                        </div>
+                      )}
+                    </div>
+                    {isPlatform && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(refreshingId)}
+                          onClick={() => void refreshConnectorTools(c.server_id)}
+                        >
+                          <RefreshCw size={12} className={isRefreshing ? "spin" : undefined} />
+                          {isRefreshing ? "Syncing…" : "Refresh tools"}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}>
+                          <Pencil size={12} /> Edit
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                  <div className="lbl" style={{ marginTop: 2 }}>
-                    {c.url} · timeout {c.timeout_seconds}s
-                  </div>
+                  {tools.length > 0 && (
+                    <details className="lbl" style={{ paddingLeft: 2 }}>
+                      <summary style={{ cursor: "pointer", userSelect: "none" }}>
+                        Discovered tools ({tools.length})
+                      </summary>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6, paddingLeft: 10 }}>
+                        {tools.map((t) => (
+                          <div key={t.name} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+                            <code>{`${c.server_id}.${t.name}`}</code>
+                            {t.description && <span>{t.description}</span>}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
-                {isPlatform && (
-                  <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}>
-                    <Pencil size={12} /> Edit
-                  </Button>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </section>
@@ -976,14 +1128,130 @@ export function AdminPlatformTab({
                 </label>
               </div>
               <label className="form-field">
-                <span className="lbl">Endpoint URL *</span>
+                <span className="lbl">Endpoint URL * (Streamable HTTP MCP)</span>
                 <input
                   required
                   value={connForm.url}
                   onChange={(e) => setConnForm((f) => ({ ...f, url: e.target.value }))}
-                  placeholder="https://mcp.internal.example/sse"
+                  placeholder="https://mcp.internal.example/mcp"
                 />
               </label>
+              <label className="form-field">
+                <span className="lbl">Description (shown to agents in the tool directory)</span>
+                <input
+                  value={connForm.description}
+                  onChange={(e) => setConnForm((f) => ({ ...f, description: e.target.value }))}
+                  placeholder="e.g. NetSuite ERP vendor invoices, POs, and GL balances"
+                />
+              </label>
+              <label className="form-field">
+                <span className="lbl">Agent instructions (optional usage guidance)</span>
+                <textarea
+                  rows={2}
+                  value={connForm.instructions}
+                  onChange={(e) => setConnForm((f) => ({ ...f, instructions: e.target.value }))}
+                  placeholder="e.g. Always check purchase order match before posting a vendor bill."
+                  style={{
+                    width: "100%",
+                    borderRadius: 6,
+                    border: "1px solid var(--input)",
+                    background: "var(--card)",
+                    color: "var(--text)",
+                    padding: "6px 10px",
+                    fontSize: 12.5,
+                    resize: "vertical",
+                  }}
+                />
+              </label>
+              <div className="form-row-2">
+                <label className="form-field">
+                  <span className="lbl">Access mode</span>
+                  <select
+                    value={connForm.access_mode}
+                    onChange={(e) =>
+                      setConnForm((f) => ({
+                        ...f,
+                        access_mode: e.target.value as "read_only" | "read_write",
+                      }))
+                    }
+                  >
+                    <option value="read_only">Read-only</option>
+                    <option value="read_write">Read / Write (approval-gated by default)</option>
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span className="lbl">Authentication</span>
+                  <select
+                    value={connForm.auth_type}
+                    onChange={(e) =>
+                      setConnForm((f) => ({
+                        ...f,
+                        auth_type: e.target.value as "broker_jwt" | "bearer_secret" | "none",
+                      }))
+                    }
+                  >
+                    <option value="bearer_secret">Bearer token (encrypted secret)</option>
+                    <option value="broker_jwt">Conclave Broker JWT (internal servers)</option>
+                    <option value="none">No outbound auth header</option>
+                  </select>
+                </label>
+              </div>
+              {connForm.access_mode === "read_write" && (
+                <div className="lbl" style={{ marginTop: -4 }}>
+                  Non-replay-safe calls on Read / Write connectors require human approval unless
+                  an explicit policy overrides them, and respect the platform action freeze.
+                </div>
+              )}
+              {connForm.auth_type === "bearer_secret" && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 6,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    background: "var(--surface-subtle)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="lbl" style={{ fontWeight: 600 }}>
+                      Bearer secret (AES-256-GCM write-only)
+                    </span>
+                    {connModal.editing?.has_secret && (
+                      <Badge variant="success">
+                        Configured · {connModal.editing.secret_hint || "stored"}
+                      </Badge>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      aria-label="Connector bearer secret"
+                      value={connSecretInput}
+                      onChange={(e) => setConnSecretInput(e.target.value)}
+                      placeholder={
+                        connModal.editing?.has_secret
+                          ? "Enter a new token to rotate secret…"
+                          : "Paste API / MCP bearer token…"
+                      }
+                      style={{ flex: 1 }}
+                    />
+                    {connModal.editing?.has_secret && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={connSecretBusy}
+                        onClick={() => void clearConnectorSecret(connModal.editing!.server_id)}
+                      >
+                        Clear secret
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="form-row-2">
                 <label className="form-field">
                   <span className="lbl">Rollout scope</span>
@@ -1085,13 +1353,28 @@ export function AdminPlatformTab({
                 Connector enabled
               </label>
             </form>
-            <div className="admin-modal-foot">
-              <Button variant="outline" onClick={() => setConnModal(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" form="conn-editor-form" variant="accent" disabled={connSaving}>
-                {connSaving ? "Saving…" : "Save connector"}
-              </Button>
+            <div className="admin-modal-foot" style={{ justifyContent: "space-between" }}>
+              <div>
+                {connModal.editing && !KNOWN_SERVERS.includes(connModal.editing.server_id) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={Boolean(deletingId) || connSaving}
+                    onClick={() => void deleteConnector(connModal.editing!.server_id)}
+                  >
+                    <Trash2 size={12} />{" "}
+                    {deletingId === connModal.editing.server_id ? "Deleting…" : "Delete connector"}
+                  </Button>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button variant="outline" onClick={() => setConnModal(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="conn-editor-form" variant="accent" disabled={connSaving}>
+                  {connSaving ? "Saving…" : "Save connector"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type Division, type PlatformConfig } from "@/lib/api";
+import { api, type ConnectorConfig, type Division, type PlatformConfig } from "@/lib/api";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 
@@ -134,5 +134,134 @@ describe("saving a division", () => {
     expect(budget.value).toBe("500000");
     await save();
     expect(patch).toHaveBeenCalledWith("credit", { token_budget_per_task: 500000 });
+  });
+});
+
+describe("dynamic MCP connectors", () => {
+  const sampleConnector = (more: Partial<ConnectorConfig> = {}): ConnectorConfig => ({
+    server_id: "netsuite",
+    display_name: "NetSuite ERP",
+    url: "https://mcp.netsuite.example/mcp",
+    description: "Vendor invoices and GL balances",
+    instructions: "Verify PO match before posting.",
+    access_mode: "read_write",
+    auth_type: "bearer_secret",
+    has_secret: true,
+    secret_hint: "ns_1…99",
+    catalog_tools: [
+      { name: "list_invoices", description: "List open vendor invoices" },
+      { name: "post_bill", description: "Post an approved bill" },
+    ],
+    catalog_version: 2,
+    catalog_error: "",
+    enabled: true,
+    rollout_scope: "global",
+    allowed_divisions: [],
+    allowed_spaces: [],
+    replay_safe_tools: ["netsuite.list_invoices"],
+    timeout_seconds: 30,
+    ...more,
+  });
+
+  it("creates a dynamic connector with access_mode, auth_type, and write-only bearer secret", async () => {
+    const saveConn = vi.spyOn(api, "saveConnector").mockResolvedValue(sampleConnector());
+    const setSec = vi.spyOn(api, "setConnectorSecret").mockResolvedValue({
+      server_id: "netsuite",
+      has_secret: true,
+      secret_hint: "ns_1…99",
+    });
+    const onChanged = vi.fn();
+    render(
+      <AdminPlatformTab
+        platform={undefined}
+        platformHistory={[]}
+        connectors={[]}
+        divisions={[]}
+        spaces={[]}
+        isPlatform
+        onChanged={onChanged}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add connector/ }));
+    fireEvent.change(screen.getByLabelText("Server ID *"), { target: { value: "NetSuite" } });
+    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "NetSuite ERP" } });
+    fireEvent.change(screen.getByLabelText(/Endpoint URL/), {
+      target: { value: "https://mcp.netsuite.example/mcp" },
+    });
+    fireEvent.change(screen.getByLabelText(/Description/), {
+      target: { value: "Vendor invoices and GL balances" },
+    });
+    fireEvent.change(screen.getByLabelText(/Agent instructions/), {
+      target: { value: "Verify PO match before posting." },
+    });
+    fireEvent.change(screen.getByLabelText("Access mode"), { target: { value: "read_write" } });
+    fireEvent.change(screen.getByLabelText("Connector bearer secret"), {
+      target: { value: "ns_1234567899" },
+    });
+
+    await act(async () => {
+      fireEvent.submit(document.getElementById("conn-editor-form")!);
+    });
+
+    expect(saveConn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        server_id: "netsuite",
+        display_name: "NetSuite ERP",
+        url: "https://mcp.netsuite.example/mcp",
+        description: "Vendor invoices and GL balances",
+        instructions: "Verify PO match before posting.",
+        access_mode: "read_write",
+        auth_type: "bearer_secret",
+      }),
+    );
+    expect(setSec).toHaveBeenCalledWith("netsuite", "ns_1234567899");
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("renders catalog metadata, refreshes tools, and deletes custom connectors", async () => {
+    const refresh = vi.spyOn(api, "refreshConnector").mockResolvedValue({
+      ok: true,
+      server_id: "netsuite",
+      catalog_version: 3,
+      tools: [
+        { name: "list_invoices", description: "List open vendor invoices" },
+        { name: "post_bill", description: "Post an approved bill" },
+      ],
+      catalog_synced_at: "2026-12-25T00:00:00Z",
+      error: "",
+    });
+    const del = vi
+      .spyOn(api, "deleteConnector")
+      .mockResolvedValue({ deleted: true, server_id: "netsuite" });
+    const onChanged = vi.fn();
+
+    render(
+      <AdminPlatformTab
+        platform={undefined}
+        platformHistory={[]}
+        connectors={[sampleConnector()]}
+        divisions={[]}
+        spaces={[]}
+        isPlatform
+        onChanged={onChanged}
+      />,
+    );
+
+    expect(screen.getByText("Read / Write")).toBeTruthy();
+    expect(screen.getByText("2 tools")).toBeTruthy();
+    expect(screen.getByText(/netsuite\.list_invoices/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Refresh tools/ }));
+    });
+    expect(refresh).toHaveBeenCalledWith("netsuite");
+
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Delete connector/ }));
+    });
+    expect(del).toHaveBeenCalledWith("netsuite");
+    expect(onChanged).toHaveBeenCalledTimes(2);
   });
 });

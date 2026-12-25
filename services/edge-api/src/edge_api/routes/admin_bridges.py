@@ -63,6 +63,11 @@ async def clear_provider_secret(provider: str, user: str = Depends(current_user)
     return await svc.core("DELETE", f"/v1/config/provider-secrets/{provider}", params={"actor": user})
 
 
+class ConnectorSecretBody(BaseModel):
+    token: str = Field(min_length=4, max_length=2048)
+    reason: str = Field(default="Updated connector bearer secret", min_length=3, max_length=500)
+
+
 @router.get("/api/connectors")
 async def list_connectors(user: str = Depends(current_user)) -> list[dict]:
     await _require_platform_or_compliance_user(user)
@@ -72,6 +77,32 @@ async def list_connectors(user: str = Depends(current_user)) -> list[dict]:
 @router.post("/api/connectors")
 async def upsert_connector(body: dict, user: str = Depends(current_user)) -> dict:
     return await svc.core("POST", "/v1/connectors", json={**body, "actor": user})
+
+
+@router.delete("/api/connectors/{server_id}")
+async def delete_connector(server_id: str, user: str = Depends(current_user)) -> dict:
+    return await svc.core("DELETE", f"/v1/connectors/{quote(server_id, safe='')}", params={"actor": user})
+
+
+@router.put("/api/connectors/{server_id}/secret")
+async def set_connector_secret(
+    server_id: str, body: ConnectorSecretBody, user: str = Depends(current_user)
+) -> dict:
+    return await svc.core(
+        "PUT",
+        f"/v1/connectors/{quote(server_id, safe='')}/secret",
+        json={"actor": user, "token": body.token, "reason": body.reason},
+    )
+
+
+@router.delete("/api/connectors/{server_id}/secret")
+async def clear_connector_secret(server_id: str, user: str = Depends(current_user)) -> dict:
+    return await svc.core("DELETE", f"/v1/connectors/{quote(server_id, safe='')}/secret", params={"actor": user})
+
+
+@router.post("/api/connectors/{server_id}/refresh")
+async def refresh_connector(server_id: str, user: str = Depends(current_user)) -> dict:
+    return await svc.core("POST", f"/v1/connectors/{quote(server_id, safe='')}/refresh", json={"actor": user})
 
 
 @router.get("/api/divisions")

@@ -1940,3 +1940,129 @@ def test_governance_quick_wins_audit_explorer_walls_rationale_and_follow_up(clie
     run_state = client.get(f"/api/runs/{run_id}", headers=as_("ben")).json()
     assert run_state["usage"]["total_tokens"] == 900
 
+
+def test_dynamic_connectors_edge_proxy_and_authz(client):
+    """Edge proxies dynamic connector CRUD, write-only secrets, and live MCP catalog refresh to core."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class _MockMcpHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_POST(self):
+            if self.headers.get("Authorization") != "Bearer edge-mcp-secret-99":
+                self.send_response(401)
+                self.end_headers()
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            method = body.get("method")
+            mid = body.get("id", 1)
+            if method == "initialize":
+                resp = {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2025-03-26", "capabilities": {}}}
+            elif method == "tools/list":
+                resp = {
+                    "jsonrpc": "2.0",
+                    "id": mid,
+                    "result": {
+                        "tools": [
+                            {"name": "invoice_lookup", "description": "Look up vendor invoices"},
+                            {"name": "post_payment", "description": "Post an approved vendor payment"},
+                        ]
+                    },
+                }
+            else:
+                resp = {"jsonrpc": "2.0", "id": mid, "result": {}}
+            payload = json.dumps(resp).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockMcpHandler)
+    mcp_url = f"http://127.0.0.1:{srv.server_address[1]}/mcp"
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        # Non-platform admin cannot create, secret-write, refresh, or delete connectors.
+        assert (
+            client.post(
+                "/api/connectors",
+                json={"server_id": "erp_demo", "display_name": "ERP Demo", "url": mcp_url},
+                headers=as_("ana"),
+            ).status_code
+            == 403
+        )
+
+        # Platform admin (frank) creates a dynamic read_write bearer_secret connector.
+        created = client.post(
+            "/api/connectors",
+            json={
+                "server_id": "erp_demo",
+                "display_name": "ERP Demo",
+                "url": mcp_url,
+                "description": "Vendor invoices and payments",
+                "instructions": "Verify PO match before posting.",
+                "access_mode": "read_write",
+                "auth_type": "bearer_secret",
+                "replay_safe_tools": ["invoice_lookup"],
+                "enabled": True,
+                "rollout_scope": "global",
+            },
+            headers=as_("frank"),
+        )
+        assert created.status_code == 200, created.text
+        c_data = created.json()
+        assert c_data["server_id"] == "erp_demo"
+        assert c_data["access_mode"] == "read_write"
+        assert c_data["auth_type"] == "bearer_secret"
+        assert c_data["has_secret"] is False
+
+        # Store write-only secret; verify plaintext is never returned on list or put.
+        assert (
+            client.put(
+                "/api/connectors/erp_demo/secret",
+                json={"token": "edge-mcp-secret-99"},
+                headers=as_("ana"),
+            ).status_code
+            == 403
+        )
+        sec = client.put(
+            "/api/connectors/erp_demo/secret",
+            json={"token": "edge-mcp-secret-99"},
+            headers=as_("frank"),
+        )
+        assert sec.status_code == 200, sec.text
+        assert sec.json()["has_secret"] is True
+        assert "edge-mcp-secret-99" not in sec.text
+
+        # Refresh probes the remote MCP server with the encrypted secret and caches discovered tools.
+        assert client.post("/api/connectors/erp_demo/refresh", headers=as_("ana")).status_code == 403
+        ref = client.post("/api/connectors/erp_demo/refresh", headers=as_("frank"))
+        assert ref.status_code == 200, ref.text
+        ref_data = ref.json()
+        assert ref_data["ok"] is True
+        assert [t["name"] for t in ref_data["tools"]] == ["invoice_lookup", "post_payment"]
+
+        listed = client.get("/api/connectors", headers=as_("frank")).json()
+        row = next(r for r in listed if r["server_id"] == "erp_demo")
+        assert row["has_secret"] is True
+        assert len(row["catalog_tools"]) == 2
+        assert "edge-mcp-secret-99" not in str(row)
+
+        # Clear secret and delete connector cleanly.
+        assert client.delete("/api/connectors/erp_demo/secret", headers=as_("ana")).status_code == 403
+        cleared = client.delete("/api/connectors/erp_demo/secret", headers=as_("frank"))
+        assert cleared.status_code == 200 and cleared.json()["has_secret"] is False
+
+        assert client.delete("/api/connectors/erp_demo", headers=as_("ana")).status_code == 403
+        deleted = client.delete("/api/connectors/erp_demo", headers=as_("frank"))
+        assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
