@@ -70,7 +70,7 @@ import type { RoomUnread } from "@/lib/notifications";
 import { useUserPreferences } from "@/lib/preferences";
 import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
-import { cn, typingInField } from "@/lib/utils";
+import { cn, nameOf, typingInField } from "@/lib/utils";
 import "../search/search.css";
 import { Badge, Button } from "../ui/primitives";
 import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
@@ -78,7 +78,8 @@ import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 import { LineageModal } from "../viewers/LineageModal";
-import { LiveStreamCard, MessageFeedList, type MessageFeedHandle } from "./Feed";
+import { ChatTurnRail } from "./ChatTurnRail";
+import { LiveStreamCard, MessageFeedList, OptimisticMessageRow, type MessageFeedHandle } from "./Feed";
 import { SpaceAside } from "./SpaceAside";
 import {
   SpaceComposer,
@@ -1529,6 +1530,144 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
 
     const sentFilesRef = useRef(new WeakMap<File, { spaceId: string; post: boolean; artifactId: string }>());
+    type OptimisticSend = {
+      clientId: string;
+      spaceId: string;
+      text: string;
+      to: AudienceMode;
+      asAgent: boolean;
+      role: AgentRole;
+      files: File[];
+      existingArtifactIds: string[];
+      attachmentLabels: string[];
+      checkAnswer?: boolean;
+      createdAt: string;
+      status: "uploading" | "sending" | "failed";
+      error?: string;
+      resolvedMessageId?: string;
+      resolvedTaskId?: string;
+    };
+    const optSeqRef = useRef(0);
+    const [optimisticSends, setOptimisticSends] = useState<OptimisticSend[]>([]);
+
+    const runOptimisticSend = useCallback(
+      async (entry: OptimisticSend) => {
+        const targetSpaceId = entry.spaceId;
+        setOptimisticSends((prev) =>
+          prev.map((o) =>
+            o.clientId === entry.clientId
+              ? { ...o, status: entry.files.length > 0 ? "uploading" : "sending", error: undefined }
+              : o,
+          ),
+        );
+        try {
+          const uploadedIds: string[] = [];
+          if (entry.files.length > 0) {
+            const post = !entry.asAgent && !entry.text;
+            for (const f of entry.files) {
+              // Sent before, but the message then failed: reuse that copy instead of uploading twice.
+              const before = sentFilesRef.current.get(f);
+              if (before && before.spaceId === targetSpaceId && before.post === post) {
+                uploadedIds.push(before.artifactId);
+                continue;
+              }
+              const up = await api.uploadFile(targetSpaceId, f, { postMessage: post });
+              sentFilesRef.current.set(f, { spaceId: targetSpaceId, post, artifactId: up.artifact_id });
+              uploadedIds.push(up.artifact_id);
+            }
+            setOptimisticSends((prev) =>
+              prev.map((o) => (o.clientId === entry.clientId ? { ...o, status: "sending" } : o)),
+            );
+          }
+
+          const allArtifactIds = [...entry.existingArtifactIds, ...uploadedIds];
+
+          if (entry.text) {
+            const res = await reviewApi.sendMessage(targetSpaceId, {
+              text: entry.text,
+              to: entry.to,
+              role: canAgentModes ? entry.role : "lead",
+              artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
+              model_id: canModelPicker ? modelPref.modelId : undefined,
+              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+              check_answer: canVerification ? entry.checkAnswer : undefined,
+            });
+            if (res.to === "people" && res.message) {
+              const created = res.message;
+              if (lastSpaceIdRef.current === targetSpaceId && newerCursorRef.current === null) {
+                setMessages((prev) => mergeIncrementalMessages(prev, [created]));
+                scrollToBottom(true);
+              }
+              setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
+            } else if (res.to === "agent" && res.run?.task_id) {
+              const taskId = res.run.task_id;
+              setOptimisticSends((prev) =>
+                prev.map((o) => (o.clientId === entry.clientId ? { ...o, resolvedTaskId: taskId } : o)),
+              );
+              if (lastSpaceIdRef.current === targetSpaceId) {
+                if (newerCursorRef.current !== null) {
+                  await jumpToLatest();
+                } else {
+                  void refreshSpaceData(targetSpaceId);
+                  scrollToBottom(true);
+                }
+              }
+            } else {
+              setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
+              if (lastSpaceIdRef.current === targetSpaceId) {
+                void refreshSpaceData(targetSpaceId);
+              }
+            }
+          } else {
+            if (lastSpaceIdRef.current === targetSpaceId) {
+              if (newerCursorRef.current !== null) {
+                await jumpToLatest();
+              } else {
+                await refreshSpaceData(targetSpaceId);
+                scrollToBottom(true);
+              }
+            }
+            setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
+          }
+
+          onRefreshSpaces();
+          for (const f of entry.files) sentFilesRef.current.delete(f);
+        } catch (err) {
+          const msg = (err as Error).message || "Could not send message";
+          setOptimisticSends((prev) =>
+            prev.map((o) => (o.clientId === entry.clientId ? { ...o, status: "failed", error: msg } : o)),
+          );
+        }
+      },
+      [
+        canAgentModes,
+        canModelPicker,
+        canVerification,
+        jumpToLatest,
+        modelPref.modelId,
+        modelPref.thinkingLevel,
+        onRefreshSpaces,
+        refreshSpaceData,
+        scrollToBottom,
+      ],
+    );
+
+    // Drop optimistic agent-question entries the moment the canonical `kind === "task"` message arrives.
+    useEffect(() => {
+      setOptimisticSends((prev) => {
+        if (!prev.some((o) => o.spaceId === spaceId && (o.resolvedTaskId || o.resolvedMessageId))) return prev;
+        const msgIds = new Set(messages.map((m) => m.message_id));
+        const taskIds = new Set(messages.filter((m) => m.kind === "task" && m.task_id).map((m) => m.task_id!));
+        const next = prev.filter((o) => {
+          if (o.spaceId !== spaceId) return true;
+          if (o.resolvedMessageId && msgIds.has(o.resolvedMessageId)) return false;
+          if (o.resolvedTaskId && taskIds.has(o.resolvedTaskId)) return false;
+          return true;
+        });
+        return next.length === prev.length ? prev : next;
+      });
+    }, [messages, spaceId]);
+
     const handleSend = async (payload: {
       text: string;
       to: AudienceMode;
@@ -1538,57 +1677,33 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       existingArtifactIds: string[];
       checkAnswer?: boolean;
     }): Promise<boolean> => {
-      setSending(true);
-      try {
-        const uploadedIds: string[] = [];
-        if (payload.files.length > 0) {
-          setUploading(true);
-          const post = !payload.asAgent && !payload.text;
-          for (const f of payload.files) {
-            // Sent before, but the message then failed: use that copy instead of adding the file twice.
-            const before = sentFilesRef.current.get(f);
-            if (before && before.spaceId === spaceId && before.post === post) {
-              uploadedIds.push(before.artifactId);
-              continue;
-            }
-            const up = await api.uploadFile(spaceId, f, { postMessage: post });
-            sentFilesRef.current.set(f, { spaceId, post, artifactId: up.artifact_id });
-            uploadedIds.push(up.artifact_id);
-          }
-          setUploading(false);
-        }
-
-        const allArtifactIds = [...payload.existingArtifactIds, ...uploadedIds];
-
-        if (payload.text) {
-          await reviewApi.sendMessage(spaceId, {
-            text: payload.text,
-            to: payload.to,
-            role: canAgentModes ? payload.role : "lead",
-            artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
-            model_id: canModelPicker ? modelPref.modelId : undefined,
-            thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
-            check_answer: canVerification ? payload.checkAnswer : undefined,
-          });
-        }
-        if (lastSpaceIdRef.current === spaceId) {
-          if (newerCursorRef.current !== null) {
-            await jumpToLatest();
-          } else {
-            void refreshSpaceData(spaceId);
-            scrollToBottom(true);
-          }
-        }
-        onRefreshSpaces();
-        for (const f of payload.files) sentFilesRef.current.delete(f);
-        return true;
-      } catch (err) {
-        toast.error((err as Error).message || "Could not send message");
-        return false;
-      } finally {
-        setSending(false);
-        setUploading(false);
+      const fileById = new Map(files.map((f) => [f.artifact_id, f.title || f.name]));
+      const attachmentLabels = [
+        ...payload.existingArtifactIds.map((id) => fileById.get(id) || "Attached file"),
+        ...payload.files.map((f) => f.name),
+      ];
+      const entry: OptimisticSend = {
+        clientId: `opt_${++optSeqRef.current}`,
+        spaceId,
+        text: payload.text,
+        to: payload.to,
+        asAgent: payload.asAgent,
+        role: payload.role,
+        files: payload.files,
+        existingArtifactIds: payload.existingArtifactIds,
+        attachmentLabels,
+        checkAnswer: payload.checkAnswer,
+        createdAt: new Date().toISOString(),
+        status: payload.files.length > 0 ? "uploading" : "sending",
+      };
+      setOptimisticSends((prev) => [...prev, entry]);
+      if (newerCursorRef.current !== null) {
+        void jumpToLatest();
+      } else {
+        scrollToBottom(true);
       }
+      void runOptimisticSend(entry);
+      return true;
     };
 
     const handleRunSkill = async (payload: {
@@ -1632,47 +1747,111 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       text: string,
       mode: "steer" | "follow_up" = "steer",
     ): Promise<boolean | "ended"> => {
-      if (!activeTaskId) return "ended";
-      try {
-        const res = await api.steerRun(
-          activeTaskId,
+      const targetTaskId = activeTaskId;
+      const targetSpaceId = spaceId;
+      if (!targetTaskId) return "ended";
+      const tempSteerId = `opt_steer_${++optSeqRef.current}`;
+      setStreams((prev) =>
+        reduceStreamEvent(prev, {
+          type: "stream",
+          kind: "steer",
+          task_id: targetTaskId,
+          space_id: targetSpaceId,
+          steer_id: tempSteerId,
+          author: me,
           text,
-          mode === "follow_up" ? "follow_up" : undefined,
-        );
-        const steerObj = res.steer;
-        if (steerObj && lastSpaceIdRef.current === spaceId) {
-          setStreams((prev) =>
-            reduceStreamEvent(prev, {
-              type: "stream",
-              kind: "steer",
-              task_id: activeTaskId,
-              space_id: spaceId,
-              steer_id: steerObj.steerId,
-              author: steerObj.author || me,
-              text: steerObj.text || text,
-              mode: steerObj.mode || mode,
-              applied: Boolean(steerObj.applied),
-            }),
+          mode,
+          applied: false,
+        }),
+      );
+      scrollToBottom(true);
+
+      void (async () => {
+        try {
+          const res = await api.steerRun(
+            targetTaskId,
+            text,
+            mode === "follow_up" ? "follow_up" : undefined,
           );
-        }
-        toast.success(
-          mode === "follow_up" ? "Follow-up queued for live agent" : "Steer sent to live agent",
-        );
-        return true;
-      } catch (err) {
-        if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-          // The run is over. Forget it here too, and let the text go out as a question of its own.
-          const endedId = activeTaskId;
-          if (lastSpaceIdRef.current === spaceId) {
-            setStreams((prev) => reduceStreamEvent(prev, { type: "stream", kind: "clear", task_id: endedId, space_id: spaceId }));
-            setTasks((prev) => prev.filter((t) => t.task_id !== endedId));
-            refreshTasks(spaceId);
+          const steerObj = res.steer;
+          if (lastSpaceIdRef.current === targetSpaceId) {
+            setStreams((prev) => {
+              const cur = prev[targetTaskId];
+              if (!cur) return prev;
+              const realId = steerObj?.steerId;
+              const alreadyHasReal = Boolean(realId && cur.steers.some((s) => s.steer_id === realId));
+              const nextSteers = cur.steers
+                .filter((s) => !(alreadyHasReal && s.steer_id === tempSteerId))
+                .map((s) =>
+                  s.steer_id === tempSteerId
+                    ? {
+                        ...s,
+                        steer_id: realId || s.steer_id,
+                        author: steerObj?.author || s.author,
+                        text: steerObj?.text || s.text,
+                        mode: steerObj?.mode || s.mode,
+                        applied: Boolean(steerObj?.applied),
+                      }
+                    : s,
+                );
+              return { ...prev, [targetTaskId]: { ...cur, steers: nextSteers } };
+            });
           }
-          return "ended";
+        } catch (err) {
+          // Remove the optimistic steer bubble first.
+          if (lastSpaceIdRef.current === targetSpaceId) {
+            setStreams((prev) => {
+              const cur = prev[targetTaskId];
+              if (!cur) return prev;
+              return {
+                ...prev,
+                [targetTaskId]: { ...cur, steers: cur.steers.filter((s) => s.steer_id !== tempSteerId) },
+              };
+            });
+          }
+          if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+            if (lastSpaceIdRef.current === targetSpaceId) {
+              setStreams((prev) =>
+                reduceStreamEvent(prev, {
+                  type: "stream",
+                  kind: "clear",
+                  task_id: targetTaskId,
+                  space_id: targetSpaceId,
+                }),
+              );
+              setTasks((prev) => prev.filter((t) => t.task_id !== targetTaskId));
+              refreshTasks(targetSpaceId);
+            }
+            // The run already ended — seamlessly send as a fresh optimistic question instead.
+            void handleSend({
+              text,
+              to: "agent",
+              asAgent: true,
+              role: "lead",
+              files: [],
+              existingArtifactIds: [],
+            });
+            return;
+          }
+          const msg = (err as Error).message || "Could not steer run";
+          const failedEntry: OptimisticSend = {
+            clientId: `opt_${++optSeqRef.current}`,
+            spaceId: targetSpaceId,
+            text,
+            to: "agent",
+            asAgent: true,
+            role: "lead",
+            files: [],
+            existingArtifactIds: [],
+            attachmentLabels: [],
+            createdAt: new Date().toISOString(),
+            status: "failed",
+            error: msg,
+          };
+          setOptimisticSends((prev) => [...prev, failedEntry]);
         }
-        toast.error((err as Error).message || "Could not steer run");
-        return false;
-      }
+      })();
+      return true;
     };
 
     const handleRerun = async (m: Message) => {
@@ -2310,6 +2489,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           )}
 
           {/* Feed */}
+          <div className="feed-stage">
           <section ref={feedRef} className="feed" aria-label="Space conversation">
             {loadError && (
               <div className="alert-box" style={{ margin: "16px auto", maxWidth: 640 }}>
@@ -2317,7 +2497,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               </div>
             )}
 
-            {!loadingSpace && !loadingPage && !loadError && messages.length === 0 && mainStreams.length === 0 && space && !closed && (
+            {!loadingSpace && !loadingPage && !loadError && messages.length === 0 && mainStreams.length === 0 && !optimisticSends.some((o) => o.spaceId === spaceId) && space && !closed && (
               <div className="launchpad">
                 <div className="launchpad-hero">
                   <div className="launchpad-badge">
@@ -2498,6 +2678,41 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               )}
 
               {newerCursor === null &&
+                optimisticSends
+                  .filter((o) => {
+                    if (o.spaceId !== spaceId) return false;
+                    if (o.resolvedMessageId && messages.some((m) => m.message_id === o.resolvedMessageId)) return false;
+                    if (o.resolvedTaskId && messages.some((m) => m.kind === "task" && m.task_id === o.resolvedTaskId)) return false;
+                    return true;
+                  })
+                  .map((opt) => (
+                    <OptimisticMessageRow
+                      key={opt.clientId}
+                      me={me}
+                      displayName={nameOf(stablePeople, me)}
+                      text={opt.text}
+                      attachments={opt.attachmentLabels}
+                      createdAt={opt.createdAt}
+                      asAgent={opt.asAgent}
+                      status={opt.status}
+                      showStartingIndicator={!opt.resolvedTaskId || !streams[opt.resolvedTaskId]}
+                      error={opt.error}
+                      onRetry={() => void runOptimisticSend(opt)}
+                      onEdit={
+                        opt.text
+                          ? () => {
+                              setOptimisticSends((prev) => prev.filter((x) => x.clientId !== opt.clientId));
+                              composerRef.current?.setPromptAndFocus(opt.text, opt.role);
+                            }
+                          : undefined
+                      }
+                      onDismiss={() =>
+                        setOptimisticSends((prev) => prev.filter((x) => x.clientId !== opt.clientId))
+                      }
+                    />
+                  ))}
+
+              {newerCursor === null &&
                 mainStreams.map((draft) => (
                   <LiveStreamCard
                     key={draft.task_id}
@@ -2537,6 +2752,17 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               )}
             </div>
           </section>
+          <ChatTurnRail
+            messages={messages}
+            drafts={streams}
+            people={stablePeople}
+            feedRef={feedRef}
+            onSelectTurn={(mid) => {
+              feedListRef.current?.scrollToMessage(mid);
+              flashHighlight(mid);
+            }}
+          />
+          </div>
 
           {/* Composer */}
           {space && closed ? (

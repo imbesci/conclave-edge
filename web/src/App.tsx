@@ -903,7 +903,14 @@ export function App() {
           error={authError}
           onSignedIn={() => void bootstrapSession(false)}
         />
-        <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
+        <Toaster
+          theme={isDark ? "dark" : "light"}
+          position="top-right"
+          richColors
+          closeButton
+          duration={2500}
+          toastOptions={{ classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" } }}
+        />
       </>
     );
   }
@@ -1284,7 +1291,14 @@ export function App() {
         </div>
       )}
 
-      <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
+      <Toaster
+        theme={isDark ? "dark" : "light"}
+        position="top-right"
+        richColors
+        closeButton
+        duration={2500}
+        toastOptions={{ classNames: { toast: "conclave-toast", closeButton: "conclave-toast-close" } }}
+      />
     </div>
     </EvidenceProvider>
     </NavigateContext>

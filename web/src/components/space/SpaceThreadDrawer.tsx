@@ -42,7 +42,7 @@ import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
-import { LiveStreamCard, MessageRow } from "./Feed";
+import { LiveStreamCard, MessageRow, OptimisticMessageRow } from "./Feed";
 
 type SpaceThreadDrawerProps = {
   spaceId: string;
@@ -482,37 +482,100 @@ export function SpaceThreadDrawer({
     }, 0);
   };
 
-  const sendReply = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
-    setSending(true);
-    signalTyping(false);
+  type PendingThreadReply = {
+    clientId: string;
+    text: string;
+    to: AudienceMode;
+    asAgent: boolean;
+    role: ReviewRole | null;
+    checkAnswer: boolean;
+    createdAt: string;
+    status: "sending" | "failed";
+    error?: string;
+    resolvedMessageId?: string;
+    resolvedTaskId?: string;
+  };
+  const threadOptSeqRef = useRef(0);
+  const [pendingReplies, setPendingReplies] = useState<PendingThreadReply[]>([]);
+
+  useEffect(() => {
+    setPendingReplies([]);
+  }, [rootMessage.message_id]);
+
+  useEffect(() => {
+    setPendingReplies((prev) => {
+      if (!prev.some((p) => p.resolvedMessageId || p.resolvedTaskId)) return prev;
+      const msgIds = new Set(replies.map((r) => r.message_id));
+      const taskIds = new Set(replies.filter((r) => r.kind === "task" && r.task_id).map((r) => r.task_id!));
+      const next = prev.filter((p) => {
+        if (p.resolvedMessageId && msgIds.has(p.resolvedMessageId)) return false;
+        if (p.resolvedTaskId && taskIds.has(p.resolvedTaskId)) return false;
+        return true;
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [replies]);
+
+  const dispatchReply = async (entry: PendingThreadReply) => {
+    setPendingReplies((prev) =>
+      prev.map((p) => (p.clientId === entry.clientId ? { ...p, status: "sending", error: undefined } : p)),
+    );
     try {
       const res = await reviewApi.sendMessage(spaceId, {
-        text: trimmed,
-        to: isPersonal ? "agent" : audience,
-        role: willAskAgent ? (effectiveAudience.role ?? role) : null,
+        text: entry.text,
+        to: entry.to,
+        role: entry.asAgent ? entry.role : null,
         thread_root_id: rootMessage.message_id,
         model_id: modelPref.modelId,
         thinking_level: modelPref.thinkingLevel,
-        check_answer: willAskAgent ? checkAnswer : false,
+        check_answer: entry.asAgent ? entry.checkAnswer : false,
       });
-      setText((now) => (now === text ? "" : now));
-      saveDraft(draftKey, { text: "", files: [], artifacts: [] });
-      setCheckAnswer(false);
-      setMention(null);
-      if (res.to === "agent" && res.run?.task_id) {
-        setPendingTaskIds((prev) =>
-          prev.includes(res.run.task_id) ? prev : [...prev, res.run.task_id],
+      if (res.to === "people" && res.message) {
+        const created = res.message;
+        setReplies((prev) => (prev.some((r) => r.message_id === created.message_id) ? prev : [...prev, created]));
+        setPendingReplies((prev) => prev.filter((p) => p.clientId !== entry.clientId));
+        scrollToBottom();
+      } else if (res.to === "agent" && res.run?.task_id) {
+        const tid = res.run.task_id;
+        setPendingReplies((prev) =>
+          prev.map((p) => (p.clientId === entry.clientId ? { ...p, resolvedTaskId: tid } : p)),
         );
+        setPendingTaskIds((prev) => (prev.includes(tid) ? prev : [...prev, tid]));
+        await showNewest();
+      } else {
+        setPendingReplies((prev) => prev.filter((p) => p.clientId !== entry.clientId));
+        await showNewest();
       }
-      await showNewest();
       onReplied();
     } catch (err) {
-      toast.error((err as Error).message || "Could not send reply");
-    } finally {
-      setSending(false);
+      const msg = (err as Error).message || "Could not send reply";
+      setPendingReplies((prev) =>
+        prev.map((p) => (p.clientId === entry.clientId ? { ...p, status: "failed", error: msg } : p)),
+      );
     }
+  };
+
+  const sendReply = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const entry: PendingThreadReply = {
+      clientId: `topt_${++threadOptSeqRef.current}`,
+      text: trimmed,
+      to: isPersonal ? "agent" : audience,
+      asAgent: willAskAgent,
+      role: willAskAgent ? (effectiveAudience.role ?? role) : null,
+      checkAnswer: willAskAgent ? checkAnswer : false,
+      createdAt: new Date().toISOString(),
+      status: "sending",
+    };
+    setText("");
+    saveDraft(draftKey, { text: "", files: [], artifacts: [] });
+    setCheckAnswer(false);
+    setMention(null);
+    signalTyping(false);
+    setPendingReplies((prev) => [...prev, entry]);
+    scrollToBottom();
+    void dispatchReply(entry);
   };
 
   const copyThreadLink = () => {
@@ -681,6 +744,35 @@ export function SpaceThreadDrawer({
             There are newer replies · Show the newest
           </button>
         )}
+
+        {pendingReplies
+          .filter((p) => {
+            if (p.resolvedMessageId && replies.some((r) => r.message_id === p.resolvedMessageId)) return false;
+            if (p.resolvedTaskId && replies.some((r) => r.kind === "task" && r.task_id === p.resolvedTaskId)) return false;
+            return true;
+          })
+          .map((p) => (
+            <div key={p.clientId} className="thread-msg-slot">
+              <OptimisticMessageRow
+                inThread
+                me={me}
+                displayName={nameOf(people, me)}
+                text={p.text}
+                createdAt={p.createdAt}
+                asAgent={p.asAgent}
+                status={p.status}
+                showStartingIndicator={!p.resolvedTaskId || !streamingTaskIds.has(p.resolvedTaskId)}
+                error={p.error}
+                onRetry={() => void dispatchReply(p)}
+                onEdit={() => {
+                  setPendingReplies((prev) => prev.filter((x) => x.clientId !== p.clientId));
+                  setText(p.text);
+                  inputRef.current?.focus();
+                }}
+                onDismiss={() => setPendingReplies((prev) => prev.filter((x) => x.clientId !== p.clientId))}
+              />
+            </div>
+          ))}
 
         {streams.map((draft) => (
           <LiveStreamCard

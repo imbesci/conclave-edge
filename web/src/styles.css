@@ -2234,11 +2234,42 @@
     overflow: hidden;
   }
   .space-main {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
+  }
+  .feed-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    container-type: inline-size;
+    container-name: feed-stage;
+  }
+  .msg-chat.is-optimistic .msg-chat-text {
+    opacity: 0.88;
+  }
+  .msg-chat.is-send-failed .msg-chat-text {
+    border-color: color-mix(in srgb, var(--destructive, #dc2626) 45%, var(--line));
+  }
+  .msg-send-error {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--alert-ink, #dc2626);
+  }
+  .msg-send-error .link-btn {
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
   }
   .space-head {
     height: 52px;
@@ -3668,4 +3699,26 @@ html[data-density="compact"] .msg-row {
 html[data-density="compact"] .policy-card {
   padding: 12px 14px;
   gap: 10px;
+}
+
+/* Sonner toasts: crisp inline close button on the right edge */
+[data-sonner-toast][data-styled="true"].conclave-toast {
+  padding-right: 34px;
+}
+[data-sonner-toast][data-styled="true"].conclave-toast [data-close-button].conclave-toast-close {
+  left: auto;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: currentColor;
+  opacity: 0.55;
+}
+[data-sonner-toast][data-styled="true"].conclave-toast [data-close-button].conclave-toast-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }

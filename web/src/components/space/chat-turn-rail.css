@@ -1,0 +1,118 @@
+/* Minimal floating turn-jump rail along the right edge of the chat viewport. */
+
+.turn-rail {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.turn-rail-track {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-height: 54vh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 6px 2px;
+}
+
+.turn-rail-track::-webkit-scrollbar {
+  display: none;
+}
+
+.turn-rail-tick {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 5px 4px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.turn-rail-tick:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 1px;
+}
+
+.turn-rail-bar {
+  display: block;
+  width: 12px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0.7;
+  transition: width 130ms ease, background-color 130ms ease, opacity 130ms ease;
+}
+
+.turn-rail-tick:hover .turn-rail-bar,
+.turn-rail-tick.is-hovered .turn-rail-bar {
+  width: 20px;
+  background: var(--text);
+  opacity: 0.9;
+}
+
+.turn-rail-tick.is-active .turn-rail-bar {
+  width: 17px;
+  height: 3px;
+  background: var(--text);
+  opacity: 0.95;
+}
+
+.turn-rail-preview {
+  position: absolute;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+  width: 280px;
+  max-width: min(280px, 46vw);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float, 0 12px 32px rgba(0, 0, 0, 0.26));
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.turn-rail-preview-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-rail-preview-body {
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--muted-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@container feed-stage (max-width: 580px) {
+  .turn-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .turn-rail {
+    display: none;
+  }
+}

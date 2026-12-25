@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { clearClientCaches } from "@/lib/api";
@@ -104,4 +104,45 @@ it("checks the connection when the tab is looked at again, and replaces a dead o
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("immediately shows sent messages optimistically in the chat and displays inline errors with retry on failure", async () => {
+  tasks = [];
+  let rejectSend!: () => void;
+  vi.stubGlobal("fetch", async (input: string) => {
+    const path = new URL(input, "http://x").pathname;
+    const answer = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+    if (path === "/api/spaces/s1")
+      return answer({ space_id: "s1", kind: "personal", name: "Deal", current_epoch: 1, member: true, members: ["ana"], people: [] });
+    if (path === "/api/spaces/s1/tasks") return answer(tasks);
+    if (path.endsWith("/messages") || path.endsWith("/messages/page"))
+      return answer({ messages: [], older: null, newer: null, focus_id: null, thread_root_id: null });
+    if (path === "/api/spaces/s1/send") {
+      return await new Promise<Response>((resolve) => {
+        rejectSend = () => resolve(answer({ detail: "Spend cap reached" }, 403));
+      });
+    }
+    if (path === "/api/models" || path.startsWith("/api/runs/")) return answer({});
+    return answer([]);
+  });
+
+  open();
+  const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
+
+  fireEvent.change(box, { target: { value: "Check Q4 leverage headroom" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+
+  // Message appears immediately in chat and input clears BEFORE /send responds
+  await waitFor(() => expect(screen.getByTestId("conclave-optimistic-message").textContent).toContain("Check Q4 leverage headroom"));
+  expect(box.value).toBe("");
+  expect(screen.getByTestId("conclave-optimistic-message").getAttribute("data-send-status")).toBe("sending");
+
+  // When /send fails, error + Retry/Edit/Dismiss appear inline on the chat message
+  act(() => rejectSend());
+  await waitFor(() => expect(screen.getByTestId("conclave-optimistic-message").getAttribute("data-send-status")).toBe("failed"));
+  expect(screen.getByRole("alert").textContent).toContain("Spend cap reached");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
 });

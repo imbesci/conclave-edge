@@ -942,7 +942,7 @@ export function AgentCard({
     () => indexCitations(text, sources, files),
     [text, sources, files],
   );
-  const openSource = (g: GroupedCitation, source: SourceCitation = g.items[0]!) =>
+  const openSource = (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string) =>
     onInspectCitation?.({
       source,
       allSources: g.items,
@@ -950,10 +950,11 @@ export function AgentCard({
       artifactId: g.artifactId,
       messageId: message.message_id,
       taskId: message.task_id,
+      ...(claimContext ? { claimContext } : {}),
     });
   const sourceRef = (id: string): SourceRef | null => {
     const hit = onInspectCitation ? citations.resolve(id) : null;
-    return hit && { n: hit.n, label: hit.group.label, open: () => openSource(hit.group, hit.source) };
+    return hit && { n: hit.n, label: hit.group.label, open: (ctx) => openSource(hit.group, hit.source, ctx) };
   };
 
   const inlineCharts = useMemo(() => {
@@ -1249,6 +1250,100 @@ function AttachmentList({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/* ---------- Optimistic pending / failed message bubble ---------- */
+export function OptimisticMessageRow({
+  me,
+  displayName,
+  text,
+  attachments = [],
+  createdAt,
+  asAgent = false,
+  status,
+  showStartingIndicator = true,
+  error,
+  inThread = false,
+  onRetry,
+  onEdit,
+  onDismiss,
+}: {
+  me: string;
+  displayName: string;
+  text: string;
+  attachments?: string[];
+  createdAt: string;
+  asAgent?: boolean;
+  status: "uploading" | "sending" | "failed";
+  showStartingIndicator?: boolean;
+  error?: string;
+  inThread?: boolean;
+  onRetry: () => void;
+  onEdit?: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "msg-chat is-me",
+        inThread && "in-thread",
+        status !== "failed" && "is-optimistic",
+        status === "failed" && "is-send-failed",
+      )}
+      data-testid="conclave-optimistic-message"
+      data-send-status={status}
+    >
+      <Avatar pid={me} name={displayName} />
+      <div className="msg-chat-body">
+        <div className="msg-chat-meta">
+          <strong>{displayName}</strong>
+          <span className="lbl">
+            {status === "uploading"
+              ? "Uploading…"
+              : status === "sending"
+                ? "Sending…"
+                : time(createdAt)}
+          </span>
+        </div>
+        {text && <div className="msg-chat-text">{text}</div>}
+        {attachments.length > 0 && (
+          <div className="msg-attachments">
+            {attachments.map((label, idx) => (
+              <span key={`${label}-${idx}`} className="chip">
+                <FileText size={12} />
+                <span>{label}</span>
+              </span>
+            ))}
+          </div>
+        )}
+        {status === "failed" && (
+          <div className="msg-send-error" role="alert">
+            <AlertTriangle size={13} className="shrink-0" />
+            <span className="msg-send-error-text">{error || "Could not send message"}</span>
+            <button type="button" className="link-btn" onClick={onRetry}>
+              Retry
+            </button>
+            {onEdit && (
+              <button type="button" className="link-btn" onClick={onEdit}>
+                Edit
+              </button>
+            )}
+            <button type="button" className="link-btn" onClick={onDismiss}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {status !== "failed" && asAgent && showStartingIndicator && (
+          <div className="trace-foot" style={{ marginTop: 4 }}>
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+              <Spinner size={12} className="shrink-0 opacity-70" />
+              <span>{status === "uploading" ? "Uploading files…" : "Starting…"}</span>
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

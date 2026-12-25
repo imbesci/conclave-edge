@@ -55,7 +55,42 @@ const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 const NO_MARKS: QuoteMark[] = [];
 
 /** The source an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
-export type SourceRef = { n: number; label: string; open: () => void };
+export type SourceRef = { n: number; label: string; open: (context?: string) => void };
+
+function extractCiteContextFromButton(btn: HTMLElement): string | undefined {
+  const block = btn.closest("p, li, td, th, h1, h2, h3, h4, blockquote");
+  if (!block) return undefined;
+  let before = "";
+  let after = "";
+  let seen = false;
+  const walkDom = (node: globalThis.Node) => {
+    if (node === btn) {
+      seen = true;
+      return;
+    }
+    if (node.nodeType === 3) {
+      if (seen) after += node.textContent ?? "";
+      else before += node.textContent ?? "";
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = node as HTMLElement;
+    if (el.classList.contains("md-ref") || el.tagName === "UL" || el.tagName === "OL") return;
+    for (const child of el.childNodes) walkDom(child);
+  };
+  walkDom(block);
+  let ctx = before.replace(/\s+/g, " ").trim();
+  if (ctx.length > 260) {
+    const tail = ctx.slice(-260);
+    const brk = tail.search(/[.!?]\s+[A-Z0-9$]/);
+    ctx = brk >= 0 && brk < 180 ? tail.slice(brk + 2).trim() : tail.trim();
+  }
+  if (ctx.length < 24) {
+    const rest = after.replace(/\s+/g, " ").trim().slice(0, 140);
+    if (rest) ctx = `${ctx} ${rest}`.trim();
+  }
+  return ctx || undefined;
+}
 
 export function Markdown({
   content,
@@ -83,7 +118,7 @@ export function Markdown({
             data-cite={r.n}
             title={r.label}
             aria-label={`Source ${r.n}: ${r.label}`}
-            onClick={r.open}
+            onClick={(e) => r.open(extractCiteContextFromButton(e.currentTarget))}
           >
             {r.n}
           </button>

@@ -15,9 +15,123 @@ export type CitationTarget = {
   taskId?: string | null;
   /** The exact words cited; marked instead of the search terms. */
   quote?: string | null;
+  /** The citing sentence/bullet from the answer, used to locate & highlight the supporting sentence in the passage. */
+  claimContext?: string | null;
 };
 
 type HighlightSeg = { text: string; hit: boolean };
+
+const STOPWORDS = new Set([
+  "that", "this", "with", "from", "have", "been", "were", "will", "into", "over", "under",
+  "about", "after", "before", "their", "there", "these", "those", "which", "where", "while",
+  "would", "could", "should", "against", "between", "through", "during", "gives", "applies",
+  "other", "also", "more", "most", "than", "then", "they", "them", "when", "what", "your",
+  "ours", "management", "company", "quarter", "total", "year",
+]);
+
+function normalizeNum(raw: string): string {
+  const cleaned = raw.replace(/,/g, "");
+  if (!cleaned.includes(".")) return cleaned;
+  return cleaned.replace(/\.?0+$/, "");
+}
+
+function extractMatchSignals(claim: string): { nums: Set<string>; words: Set<string> } {
+  const nums = new Set<string>();
+  for (const m of claim.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const n = normalizeNum(m[0]);
+    if (n.length >= 2 || m[0].includes(".")) nums.add(n);
+  }
+  const words = new Set<string>();
+  for (const m of claim.toLowerCase().matchAll(/[a-z][a-z0-9-]{3,}/g)) {
+    const w = m[0];
+    if (!STOPWORDS.has(w)) {
+      words.add(w);
+      if (w.includes("-")) {
+        for (const part of w.split("-")) {
+          if (part.length >= 4 && !STOPWORDS.has(part)) words.add(part);
+        }
+      }
+    }
+  }
+  return { nums, words };
+}
+
+/** Find the 1–2 best-supporting sentence spans in `passage` for a cited claim sentence. */
+export function highlightSupportingSentences(passage: string, claimContext?: string | null): HighlightSeg[] | null {
+  const raw = passage || "";
+  const claim = (claimContext || "").trim();
+  if (!raw || claim.length < 6) return null;
+
+  const { nums, words } = extractMatchSignals(claim);
+  if (nums.size === 0 && words.size === 0) return null;
+
+  // Split passage into sentence/line spans preserving exact offsets (never breaking inside decimals like 9.5 or 18.0%).
+  const spans: { start: number; end: number; score: number }[] = [];
+  const lines = raw.split("\n");
+  let offset = 0;
+  for (const line of lines) {
+    if (line.trim() && !/^[=\-_]{4,}$/.test(line.trim())) {
+      const sentStarts: Array<[number, number]> = [];
+      let segStart = 0;
+      const boundaryRe = /[.!?]+(?=\s+|$)/g;
+      let bm: RegExpExecArray | null;
+      while ((bm = boundaryRe.exec(line)) !== null) {
+        const segEnd = bm.index + bm[0].length;
+        sentStarts.push([segStart, segEnd]);
+        segStart = segEnd;
+      }
+      if (segStart < line.length) {
+        sentStarts.push([segStart, line.length]);
+      }
+
+      for (const [s0, s1] of sentStarts) {
+        const piece = line.slice(s0, s1);
+        const trimmed = piece.trim();
+        if (trimmed.length < 8) continue;
+        const leadWs = piece.length - piece.trimStart().length;
+        const start = offset + s0 + leadWs;
+        const end = start + trimmed.length;
+        const lower = trimmed.toLowerCase();
+        const spanNums = new Set<string>();
+        for (const nm of trimmed.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+          spanNums.add(normalizeNum(nm[0]));
+        }
+        let numHits = 0;
+        for (const n of nums) {
+          if (spanNums.has(n)) numHits++;
+        }
+        let wordHits = 0;
+        for (const w of words) {
+          if (lower.includes(w)) wordHits++;
+        }
+        const score = numHits * 4 + wordHits * 1.5;
+        if (score >= 3.5) {
+          spans.push({ start, end, score });
+        }
+      }
+    }
+    offset += line.length + 1;
+  }
+
+  if (!spans.length) return null;
+  const maxScore = Math.max(...spans.map((s) => s.score));
+  const picked = spans
+    .filter((s) => s.score >= Math.max(3.5, maxScore * 0.72))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .sort((a, b) => a.start - b.start);
+
+  const out: HighlightSeg[] = [];
+  let cursor = 0;
+  for (const s of picked) {
+    if (s.start < cursor) continue;
+    if (s.start > cursor) out.push({ text: raw.slice(cursor, s.start), hit: false });
+    out.push({ text: raw.slice(s.start, s.end), hit: true });
+    cursor = s.end;
+  }
+  if (cursor < raw.length) out.push({ text: raw.slice(cursor), hit: false });
+  return out;
+}
 
 function highlightSegments(text: string, query?: string): HighlightSeg[] {
   const raw = text || "";
@@ -84,6 +198,7 @@ export function CitationDrawer({
   const [citation, setCitation] = useState<CitationEvidence | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const reqSeqRef = useRef(0);
+  const passageBoxRef = useRef<HTMLDivElement>(null);
 
   const allSources = useMemo(
     () => (target.allSources && target.allSources.length > 0 ? target.allSources : [target.source]),
@@ -92,8 +207,9 @@ export function CitationDrawer({
   const activeSource = allSources[Math.max(0, Math.min(selectedIdx, allSources.length - 1))] ?? target.source;
 
   useEffect(() => {
-    setSelectedIdx(0);
-  }, [target]);
+    const idx = allSources.findIndex((s) => s.object_ref === target.source.object_ref);
+    setSelectedIdx(idx >= 0 ? idx : 0);
+  }, [target, allSources]);
 
   useEffect(() => {
     const seq = ++reqSeqRef.current;
@@ -122,25 +238,42 @@ export function CitationDrawer({
     };
   }, [activeSource.server, activeSource.object_ref, target.messageId, target.taskId]);
 
-  const passageParts = useMemo(
-    () => {
-      const passage = String(citation?.evidence["text"] ?? "");
-      const hit = findQuote(passage, target.quote);
-      if (hit)
-        return [
-          { text: passage.slice(0, hit[0]), hit: false },
-          { text: passage.slice(hit[0], hit[1]), hit: true },
-          { text: passage.slice(hit[1]), hit: false },
-        ];
-      return citation
-        ? highlightSegments(
-            String(citation.evidence["text"] ?? ""),
-            typeof citation.evidence["query"] === "string" ? citation.evidence["query"] : undefined,
-          )
-        : [];
-    },
-    [citation, target.quote],
+  const passageParts = useMemo(() => {
+    const passage = String(citation?.evidence["text"] ?? "");
+    const hit = findQuote(passage, target.quote);
+    if (hit)
+      return [
+        { text: passage.slice(0, hit[0]), hit: false },
+        { text: passage.slice(hit[0], hit[1]), hit: true },
+        { text: passage.slice(hit[1]), hit: false },
+      ];
+    const sentenceHit = highlightSupportingSentences(passage, target.claimContext);
+    if (sentenceHit) return sentenceHit;
+    return citation
+      ? highlightSegments(
+          passage,
+          typeof citation.evidence["query"] === "string" ? citation.evidence["query"] : undefined,
+        )
+      : [];
+  }, [citation, target.quote, target.claimContext]);
+
+  const firstMatchedSnippet = useMemo(
+    () => passageParts.find((p) => p.hit)?.text.trim() ?? "",
+    [passageParts],
   );
+
+  // Scroll the passage box directly to the highlighted sentence so the user sees the match immediately.
+  useEffect(() => {
+    if (!firstMatchedSnippet) return;
+    const id = window.requestAnimationFrame(() => {
+      const box = passageBoxRef.current;
+      const mark = box?.querySelector<HTMLElement>("mark");
+      if (!box || !mark) return;
+      const targetTop = Math.max(0, mark.offsetTop - Math.round(box.clientHeight * 0.3));
+      box.scrollTop = targetTop;
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [citation, firstMatchedSnippet]);
 
   const sqlFields = useMemo(() => {
     const fields = citation?.evidence["fields"];
@@ -194,6 +327,7 @@ export function CitationDrawer({
               const passage = typeof citation?.evidence["text"] === "string" ? citation.evidence["text"] : "";
               const highlight =
                 target.quote?.trim() ||
+                firstMatchedSnippet.slice(0, 140) ||
                 (typeof citation?.evidence["query"] === "string" ? citation.evidence["query"].trim() : "") ||
                 passage.trim().slice(0, 140) ||
                 null;
@@ -280,7 +414,9 @@ export function CitationDrawer({
                   </div>
                 )}
                 <div
+                  ref={passageBoxRef}
                   style={{
+                    position: "relative",
                     padding: 12,
                     borderRadius: 8,
                     background: "var(--bg)",
@@ -298,7 +434,7 @@ export function CitationDrawer({
                         style={{
                           background: "var(--highlight-bg)",
                           color: "var(--text)",
-                          padding: "0 2px",
+                          padding: "1px 3px",
                           borderRadius: 3,
                         }}
                       >
@@ -309,6 +445,11 @@ export function CitationDrawer({
                     ),
                   )}
                 </div>
+                {target.claimContext && !firstMatchedSnippet && allSources.length > 1 && (
+                  <div className="lbl" style={{ fontSize: 12 }}>
+                    No direct match in this section — try another Section tab above.
+                  </div>
+                )}
               </>
             ) : citation.kind === "sql_row" ? (
               <>
