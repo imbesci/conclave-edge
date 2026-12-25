@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -50,6 +51,9 @@ import {
   type ModelsCatalog,
   type Person,
   type Space,
+  type ThemePreference,
+  type UserPreferences,
+  type UserPreferencesPatch,
 } from "@/lib/api";
 import { FEATURE_NAV } from "@/lib/features";
 import {
@@ -63,6 +67,7 @@ import { clearDrafts } from "@/lib/drafts";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { SpaceContext } from "@/lib/space-context";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { confirmDiscardUnsaved, hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
@@ -85,6 +90,9 @@ const InboxView = lazy(() =>
 );
 const NewRoomView = lazy(() =>
   import("./components/views/NewRoomView").then((m) => ({ default: m.NewRoomView })),
+);
+const PreferencesView = lazy(() =>
+  import("./components/views/PreferencesView").then((m) => ({ default: m.PreferencesView })),
 );
 const SkillsView = lazy(() =>
   import("./components/views/SkillsView").then((m) => ({ default: m.SkillsView })),
@@ -163,7 +171,12 @@ function RoomBadges({
 }
 
 export function App() {
-  const { isDark, toggle: toggleTheme } = useTheme();
+  const {
+    isDark,
+    toggle: toggleTheme,
+    applyFromServer: applyThemeFromServer,
+    setPersistHandler: setThemePersistHandler,
+  } = useTheme();
   const spaceViewRef = useRef<SpaceViewHandle>(null);
   const navRef = useRef<HTMLElement>(null);
   const lastSpaceIdRef = useRef<string | null>(null);
@@ -197,6 +210,8 @@ export function App() {
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
   const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
   const [navFilter, setNavFilter] = useState("");
@@ -404,7 +419,74 @@ export function App() {
   const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
   const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
   const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "approvals" }), [navigate]);
+  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
   const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+
+  const updateUserPreferences = useCallback(
+    async (patch: UserPreferencesPatch): Promise<UserPreferences | null> => {
+      const session = sessionRef.current;
+      // Optimistically reflect edits immediately.
+      setUserPrefs((prev) => ({
+        ...prev,
+        ...patch,
+        extras: patch.extras ? { ...prev.extras, ...patch.extras } : prev.extras,
+      }));
+      try {
+        const saved = await api.updatePreferences(patch);
+        if (sessionRef.current === session) {
+          setUserPrefs(saved);
+          setUserPrefsLoaded(true);
+        }
+        return saved;
+      } catch (err) {
+        if (sessionRef.current === session) {
+          void api
+            .preferences()
+            .then((fresh) => {
+              if (sessionRef.current === session) {
+                setUserPrefs(fresh);
+                applyThemeFromServer(fresh.theme);
+              }
+            })
+            .catch(() => undefined);
+        }
+        throw err;
+      }
+    },
+    [applyThemeFromServer],
+  );
+
+  // Sync density attribute on <html> cleanly whenever userPrefs.density changes.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (userPrefs.density === "compact") {
+      document.documentElement.dataset.density = "compact";
+    } else {
+      delete document.documentElement.dataset.density;
+    }
+  }, [userPrefs.density]);
+
+  // Persist theme toggles to the server whenever a user is signed in.
+  useEffect(() => {
+    if (!me) {
+      setThemePersistHandler(null);
+      return;
+    }
+    const persistTheme = (next: ThemePreference) => {
+      void updateUserPreferences({ theme: next }).catch(() => undefined);
+    };
+    setThemePersistHandler(persistTheme);
+    return () => setThemePersistHandler(null);
+  }, [me, setThemePersistHandler, updateUserPreferences]);
+
+  const userPrefsValue = useMemo(
+    () => ({
+      preferences: userPrefs,
+      loaded: userPrefsLoaded,
+      updatePreferences: updateUserPreferences,
+    }),
+    [userPrefs, userPrefsLoaded, updateUserPreferences],
+  );
 
   const unread = useUnread({
     me,
@@ -422,6 +504,8 @@ export function App() {
     setSpaces([]);
     setPendingApprovals(0);
     setModelsCatalog(undefined);
+    setUserPrefs(DEFAULT_USER_PREFERENCES);
+    setUserPrefsLoaded(false);
     setSearchDraft({ q: "", opened: 0 });
     setPendingPrompt(null);
     setNavFilter("");
@@ -481,13 +565,22 @@ export function App() {
         setAuthChecked(true);
         setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
 
-        const [spList, models] = await Promise.all([
+        const [spList, models, prefs] = await Promise.all([
           api.spaces(showArchived),
           api.models(true).catch(() => undefined),
+          api.preferences().catch(() => null),
         ]);
         if (!current()) return;
         setSpaces(spList);
         setModelsCatalog(models);
+        if (prefs) {
+          setUserPrefs(prefs);
+          setUserPrefsLoaded(true);
+          applyThemeFromServer(prefs.theme);
+        } else {
+          setUserPrefs({ ...DEFAULT_USER_PREFERENCES, principal_id: person.principal_id });
+          setUserPrefsLoaded(true);
+        }
         void api
           .approvals()
           .then((a) => {
@@ -813,6 +906,7 @@ export function App() {
   }
 
   return (
+    <UserPreferencesContext value={userPrefsValue}>
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
       {/* Mobile top bar */}
@@ -1305,6 +1399,16 @@ export function App() {
           </button>
           <button
             type="button"
+            className={cn("icon-tiny", route.view === "preferences" && "is-active")}
+            title="Preferences"
+            aria-label="Preferences"
+            aria-current={route.view === "preferences" ? "page" : undefined}
+            onClick={handleOpenPreferences}
+          >
+            <Settings size={13} />
+          </button>
+          <button
+            type="button"
             className="link-btn"
             style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 3 }}
             title="Switch user / Sign out"
@@ -1477,6 +1581,15 @@ export function App() {
               <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "compliance" && <ComplianceView me={me} />}
+            {route.view === "preferences" && (
+              <PreferencesView
+                me={me}
+                modelsCatalog={modelsCatalog}
+                onOpenNotifications={() =>
+                  navigate({ view: "notifications", tab: "settings", settings: true })
+                }
+              />
+            )}
             {route.view === "admin" && hasAdminRole && (
               <AdminView
                 me={me}
@@ -1568,5 +1681,6 @@ export function App() {
       <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
     </div>
     </EvidenceProvider>
+    </UserPreferencesContext>
   );
 }

@@ -59,6 +59,7 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import type { RoomUnread } from "@/lib/notifications";
+import { useUserPreferences } from "@/lib/preferences";
 import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
 import { cn, typingInField } from "@/lib/utils";
@@ -535,15 +536,23 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       taskId?: string;
     } | null>(null);
 
-    // Per-thread model & thinking preference
+    // Per-thread model & thinking preference (falls back to server-backed user defaults)
+    const { preferences: userPrefs } = useUserPreferences();
     const provider = modelsCatalog?.provider ?? "openrouter";
-    const [modelPref, setModelPref] = useState<ThreadModelPref>(() =>
-      loadThreadModelPref(me, spaceId, provider),
-    );
+    const resolveEffectiveModelPref = useCallback((): ThreadModelPref => {
+      const saved = loadThreadModelPref(me, spaceId, provider);
+      return {
+        provider,
+        modelId: saved.modelId ?? (userPrefs.default_model.trim() || null),
+        thinkingLevel:
+          saved.thinkingLevel ?? (userPrefs.default_thinking || null),
+      };
+    }, [me, spaceId, provider, userPrefs.default_model, userPrefs.default_thinking]);
+    const [modelPref, setModelPref] = useState<ThreadModelPref>(resolveEffectiveModelPref);
 
     useEffect(() => {
-      setModelPref(loadThreadModelPref(me, spaceId, provider));
-    }, [me, spaceId, provider]);
+      setModelPref(resolveEffectiveModelPref());
+    }, [resolveEffectiveModelPref]);
 
     const handleModelPrefChange = (next: ThreadModelPref) => {
       setModelPref(next);

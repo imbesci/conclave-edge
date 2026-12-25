@@ -26,6 +26,29 @@ async def me(user: str = Depends(current_user)) -> dict:
     }
 
 
+class UserPreferencesPatch(BaseModel):
+    theme: str | None = None
+    density: str | None = None
+    enter_to_send: bool | None = None
+    default_model: str | None = Field(default=None, max_length=200)
+    default_thinking: str | None = None
+    extras: dict[str, Any] | None = None
+
+
+@router.get("/api/preferences")
+async def get_preferences(user: str = Depends(current_user)) -> dict:
+    return await svc.core("GET", f"/v1/principals/{quote(user, safe='')}/preferences")
+
+
+@router.patch("/api/preferences")
+async def patch_preferences(body: UserPreferencesPatch, user: str = Depends(current_user)) -> dict:
+    return await svc.core(
+        "PATCH",
+        f"/v1/principals/{quote(user, safe='')}/preferences",
+        json=body.model_dump(exclude_unset=True),
+    )
+
+
 @router.get("/api/people")
 async def people(q: str = "", user: str = Depends(current_user)) -> list[dict]:
     return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20, "viewer": user})

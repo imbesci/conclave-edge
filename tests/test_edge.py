@@ -2066,3 +2066,45 @@ def test_dynamic_connectors_edge_proxy_and_authz(client):
         srv.server_close()
 
 
+def test_user_preferences_proxy_and_isolation(client):
+    """Server-backed per-user preferences require auth, persist across reads, and isolate users."""
+    assert client.get("/api/preferences").status_code == 401
+    assert client.patch("/api/preferences", json={"theme": "dark"}).status_code == 401
+
+    d0 = client.get("/api/preferences", headers=as_("ana"))
+    assert d0.status_code == 200, d0.text
+    assert d0.json()["theme"] == "light"
+    assert d0.json()["density"] == "comfortable"
+    assert d0.json()["enter_to_send"] is True
+
+    updated = client.patch(
+        "/api/preferences",
+        json={
+            "theme": "dark",
+            "density": "compact",
+            "enter_to_send": False,
+            "default_model": "google/gemini-4-neon",
+            "extras": {"nav_hint": True},
+        },
+        headers=as_("ana"),
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["theme"] == "dark"
+    assert updated.json()["density"] == "compact"
+    assert updated.json()["enter_to_send"] is False
+    assert updated.json()["extras"] == {"nav_hint": True}
+
+    # Persists on subsequent reads for ana, while ben keeps defaults.
+    again = client.get("/api/preferences", headers=as_("ana")).json()
+    assert again["theme"] == "dark" and again["default_model"] == "google/gemini-4-neon"
+    ben_prefs = client.get("/api/preferences", headers=as_("ben")).json()
+    assert ben_prefs["theme"] == "light" and ben_prefs["extras"] == {}
+
+    # Restore ana back to defaults so shared fixture stays clean.
+    client.patch(
+        "/api/preferences",
+        json={"theme": "light", "density": "comfortable", "enter_to_send": True, "default_model": "", "extras": {"nav_hint": None}},
+        headers=as_("ana"),
+    ).raise_for_status()
+
+

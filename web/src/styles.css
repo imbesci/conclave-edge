@@ -5442,3 +5442,19 @@
     background: var(--destructive);
   }
 }
+
+/* Compact interface density (server-persisted user preference) */
+html[data-density="compact"] .ri {
+  min-height: 26px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  font-size: 12.5px;
+}
+html[data-density="compact"] .msg-row {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+html[data-density="compact"] .policy-card {
+  padding: 12px 14px;
+  gap: 10px;
+}

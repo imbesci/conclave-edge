@@ -23,7 +23,13 @@
     <script>
       (function () {
         try {
-          if (localStorage.getItem("conclave-theme") === "dark") {
+          var pref = localStorage.getItem("conclave-theme");
+          var dark =
+            pref === "dark" ||
+            (pref === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) {
             document.documentElement.classList.add("dark");
             document.documentElement.style.colorScheme = "dark";
           }

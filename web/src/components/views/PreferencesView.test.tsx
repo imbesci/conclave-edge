@@ -1,0 +1,109 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ModelsCatalog, Person, UserPreferences, UserPreferencesPatch } from "@/lib/api";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
+import { ThemeProvider, useTheme } from "@/lib/theme";
+import { PreferencesView } from "./PreferencesView";
+import { useEffect } from "react";
+
+beforeEach(() => {
+  localStorage.clear();
+  document.documentElement.classList.remove("dark");
+  delete document.documentElement.dataset.density;
+});
+
+function ThemePersistBridge({
+  onPersist,
+}: {
+  onPersist: (next: "light" | "dark" | "system") => void;
+}) {
+  const { setPersistHandler } = useTheme();
+  useEffect(() => {
+    setPersistHandler(onPersist);
+    return () => setPersistHandler(null);
+  }, [onPersist, setPersistHandler]);
+  return null;
+}
+
+describe("PreferencesView and ThemeProvider persistence", () => {
+  const me: Person = { principal_id: "ana", display_name: "Ana Reyes", roles: [] };
+  const catalog: ModelsCatalog = {
+    provider: "openrouter",
+    default_model: "google/gemini-4-neon",
+    specialist_model: "google/gemini-4-neon",
+    allow_custom: true,
+    models: [
+      {
+        id: "google/gemini-4-neon",
+        name: "Gemini 4 Neon",
+        group: "Google",
+        reasoning: true,
+        thinking_levels: ["off", "low", "medium", "high"],
+      },
+      {
+        id: "anthropic/claude-sonnet-4.5",
+        name: "Claude Sonnet 4.5",
+        group: "Anthropic",
+        reasoning: true,
+        thinking_levels: ["off", "low", "medium", "high"],
+      },
+    ],
+  };
+
+  it("persists theme, density, enter_to_send, and default model via server handlers", async () => {
+    const patches: UserPreferencesPatch[] = [];
+    const current: UserPreferences = {
+      ...DEFAULT_USER_PREFERENCES,
+      principal_id: "ana",
+    };
+    const updatePreferences = vi.fn(async (patch: UserPreferencesPatch) => {
+      patches.push(patch);
+      return { ...current, ...patch };
+    });
+    const onOpenNotifications = vi.fn();
+
+    render(
+      <ThemeProvider>
+        <ThemePersistBridge onPersist={(theme) => void updatePreferences({ theme })} />
+        <UserPreferencesContext value={{ preferences: current, loaded: true, updatePreferences }}>
+          <PreferencesView
+            me={me}
+            modelsCatalog={catalog}
+            onOpenNotifications={onOpenNotifications}
+          />
+        </UserPreferencesContext>
+      </ThemeProvider>,
+    );
+
+    // Clicking Dark updates DOM, localStorage, and persists { theme: "dark" }.
+    fireEvent.click(screen.getByRole("radio", { name: /Dark/ }));
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(localStorage.getItem("conclave-theme")).toBe("dark");
+    expect(patches).toContainEqual({ theme: "dark" });
+
+    // Switching density to Compact persists { density: "compact" }.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("radio", { name: /Compact/ }));
+    });
+    expect(patches).toContainEqual({ density: "compact" });
+
+    // Toggling Enter-to-send persists { enter_to_send: false }.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: /Press Enter to send/ }));
+    });
+    expect(patches).toContainEqual({ enter_to_send: false });
+
+    // Picking a default model persists { default_model }.
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Default model"), {
+        target: { value: "anthropic/claude-sonnet-4.5" },
+      });
+    });
+    expect(patches).toContainEqual({ default_model: "anthropic/claude-sonnet-4.5" });
+
+    // Clicking Notification settings triggers navigation callback.
+    fireEvent.click(screen.getByRole("button", { name: /Notification settings/ }));
+    expect(onOpenNotifications).toHaveBeenCalledTimes(1);
+  });
+});

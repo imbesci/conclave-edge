@@ -39,6 +39,7 @@ import {
   saveRoomAudience,
   type AudienceMode,
 } from "@/lib/review";
+import { useUserPreferences } from "@/lib/preferences";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
@@ -162,6 +163,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const fileInputRef = useRef<HTMLInputElement>(null);
     const typingTimerRef = useRef<number | undefined>(undefined);
     const typingOnRef = useRef(false);
+    const { preferences: userPrefs } = useUserPreferences();
+    const enterToSend = userPrefs.enter_to_send;
 
     const isPersonal = space?.kind === "personal";
     const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
@@ -697,7 +700,10 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         }
       }
       if (e.nativeEvent.isComposing) return;
-      if (e.key === "Enter" && !e.shiftKey) {
+      const shouldSend = enterToSend
+        ? e.key === "Enter" && !e.shiftKey
+        : e.key === "Enter" && (e.metaKey || e.ctrlKey);
+      if (shouldSend) {
         e.preventDefault();
         void submitMessage();
       }

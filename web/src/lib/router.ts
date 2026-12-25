@@ -38,6 +38,7 @@ export type AppRoute =
   | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
   | { view: "compliance" }
+  | { view: "preferences" }
   | { view: "admin"; tab: AdminTab }
   | { view: "root" };
 
@@ -122,6 +123,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   }
   if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
   if (head === "compliance") return { view: "compliance" };
+  if (head === "preferences") return { view: "preferences" };
   if (head === "admin") {
     const t = segs[1] as AdminTab | undefined;
     return { view: "admin", tab: t && ADMIN_TABS.has(t) ? t : "approvals" };
@@ -187,6 +189,8 @@ export function routePath(route: AppRoute): string {
       return `/scenarios/${encodeURIComponent(route.scenarioId)}`;
     case "compliance":
       return "/compliance";
+    case "preferences":
+      return "/preferences";
     case "admin":
       return route.tab === "approvals" ? "/admin" : `/admin/${route.tab}`;
     case "root":

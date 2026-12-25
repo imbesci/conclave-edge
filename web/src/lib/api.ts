@@ -29,6 +29,24 @@ export type Person = {
   roles?: RoleGrant[];
   auth_mode?: "dev" | "alb" | "entra";
 };
+export type ThemePreference = "light" | "dark" | "system";
+export type DensityPreference = "comfortable" | "compact";
+export type UserPreferences = {
+  principal_id: string;
+  theme: ThemePreference;
+  density: DensityPreference;
+  enter_to_send: boolean;
+  default_model: string;
+  default_thinking: ThinkingLevel | "";
+  extras: Record<string, unknown>;
+  updated_at?: string | null;
+};
+export type UserPreferencesPatch = Partial<
+  Pick<
+    UserPreferences,
+    "theme" | "density" | "enter_to_send" | "default_model" | "default_thinking" | "extras"
+  >
+>;
 export type ProviderSecretStatus = {
   configured: boolean;
   source: "stored" | "env" | "none";
@@ -1250,6 +1268,9 @@ export async function req<T>(
 export const api = {
   authConfig: () => req<{ mode: "dev" | "alb" | "entra" }>("GET", "/api/auth/config"),
   me: () => req<Person>("GET", "/api/me"),
+  preferences: () => req<UserPreferences>("GET", "/api/preferences"),
+  updatePreferences: (patch: UserPreferencesPatch) =>
+    req<UserPreferences>("PATCH", "/api/preferences", patch),
   people: (q = "") =>
     req<Person[]>("GET", `/api/people?q=${encodeURIComponent(q)}`),
   inbox: () => req<InboxData>("GET", "/api/inbox"),

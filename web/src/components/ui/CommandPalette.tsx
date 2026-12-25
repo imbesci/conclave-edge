@@ -16,6 +16,7 @@ import {
   Plus,
   Radar,
   Search,
+  Settings,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -445,6 +446,14 @@ export function CommandPalette({
             },
           ]
         : []),
+      {
+        id: "preferences",
+        label: "Open Preferences",
+        keywords: "preferences settings theme density model keyboard defaults",
+        href: routePath({ view: "preferences" }),
+        icon: <Settings size={14} />,
+        action: () => closeAnd(() => onNavigate({ view: "preferences" })),
+      },
       {
         id: "theme",
         label: `Switch to ${isDark ? "light" : "dark"} mode`,
