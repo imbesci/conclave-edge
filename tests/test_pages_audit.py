@@ -142,14 +142,16 @@ class MockAppServer:
             }
 
     def _register_spa(self) -> None:
+        from edge_api.app import _spa_headers
+
         @self.app.get("/{full_path:path}")
-        def spa(full_path: str) -> Response:
+        def spa(full_path: str, request: Request) -> Response:
             if full_path.startswith("api/"):
                 raise HTTPException(404, f"unmocked api path: /{full_path}")
             candidate = (WEB_DIST / full_path).resolve()
             if full_path and candidate.is_file() and WEB_DIST.resolve() in candidate.parents:
                 return FileResponse(candidate)
-            return FileResponse(WEB_DIST / "index.html")
+            return FileResponse(WEB_DIST / "index.html", headers=_spa_headers(request.headers.get("host", "")))
 
     def stop(self) -> None:
         self._server.should_exit = True

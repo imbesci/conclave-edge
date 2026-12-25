@@ -428,9 +428,9 @@ def test_the_page_may_only_talk_to_its_own_server():
 
     own = policy("conclave.example:8443")
     assert own["img-src"] == "'self' data: blob:" and own["frame-src"] == "blob:" and own["object-src"] == "'none'"
-    assert own["connect-src"] == "'self' ws://conclave.example:8443 wss://conclave.example:8443"
+    assert own["connect-src"] == "'self' blob: ws://conclave.example:8443 wss://conclave.example:8443"
     for odd in ("", "x; script-src *", "evil.example *", "*"):
-        assert policy(odd)["connect-src"] == "'self'"
+        assert policy(odd)["connect-src"] == "'self' blob:"
 
 
 def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):

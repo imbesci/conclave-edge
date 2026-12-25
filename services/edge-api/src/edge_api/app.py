@@ -159,7 +159,7 @@ def _spa_headers(host: str) -> dict[str, str]:
     live = f" ws://{host} wss://{host}" if _HOST_RE.match(host) else ""
     policy = (
         "frame-src blob:; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
-        f"connect-src 'self'{live}"
+        f"connect-src 'self' blob:{live}"
     )
     return {**_SPA_INDEX_HEADERS, "Content-Security-Policy": policy}
 
