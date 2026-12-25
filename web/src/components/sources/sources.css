@@ -57,6 +57,10 @@
 .source-bar .page-search {
   flex: 0 1 200px;
 }
+.source-bar .page-search:only-child {
+  flex: 1;
+  max-width: none;
+}
 .source-body {
   flex: 1;
   min-height: 0;
