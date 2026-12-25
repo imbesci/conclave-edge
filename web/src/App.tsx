@@ -31,7 +31,7 @@ import {
   type UserPreferences,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { can, seesPlatform } from "@/lib/access";
+import { can, seesAdmin, seesPlatform } from "@/lib/access";
 import {
   disableBrowserPush,
   dropPushOfOthers,
@@ -216,7 +216,7 @@ export function App() {
   const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
   if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
 
-  const hasAdminRole = Boolean(me?.permissions?.length);
+  const hasAdminRole = seesAdmin(me);
   const canPlat = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
 
@@ -392,7 +392,7 @@ export function App() {
   const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
   const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
   const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
-  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "approvals" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
   const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
   const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
 
@@ -1118,7 +1118,7 @@ export function App() {
                 spaces={spaces}
                 initialTab={route.tab}
                 onTabChange={(t: AdminTab) =>
-                  navigate({ view: "admin", tab: t }, true)
+                  navigate({ view: "admin", tab: t }, true, { confirmed: true }) // every part stays mounted, edits and all
                 }
                 onSpacesChanged={() => void refreshSpaces(showArchived)}
               />
@@ -1127,7 +1127,7 @@ export function App() {
               <div className="page-view">
                 <div className="page-inner">
                   <div className="alert-box">
-                    You do not have an admin role in Conclave.
+                    None of your roles include anything here.
                   </div>
                 </div>
               </div>

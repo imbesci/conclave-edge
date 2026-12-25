@@ -461,6 +461,7 @@ export function SpaceAside({
                         </div>
                       </div>
                     </button>
+                    {!closed && (
                     <button
                       type="button"
                       className="icon-tiny"
@@ -470,6 +471,7 @@ export function SpaceAside({
                     >
                       <Code2 size={12} />
                     </button>
+                    )}
                   </div>
                 );
               })}
@@ -618,6 +620,7 @@ export function SpaceAside({
                     }}
                   >
                     <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>{m.title}</strong>
+                    {!closed && (
                     <button
                       type="button"
                       className="icon-tiny"
@@ -628,6 +631,7 @@ export function SpaceAside({
                     >
                       <Trash2 size={11} />
                     </button>
+                    )}
                   </div>
                   <div
                     style={{
@@ -743,7 +747,7 @@ export function SpaceAside({
                       {b.external_channel_name || b.external_channel_id}
                     </strong>
                   </div>
-                  {(b.my_pending_links ?? []).map((extId) => (
+                  {!closed && (b.my_pending_links ?? []).map((extId) => (
                     <div
                       key={extId}
                       style={{

@@ -46,7 +46,7 @@ import {
   type ReviewRole,
   type TrackedChange,
 } from "@/lib/review";
-import { useSpace } from "@/lib/space-context";
+import { SpaceContext, useSpace } from "@/lib/space-context";
 import { ifDiscardable } from "@/lib/unsaved-guard";
 import { cn, dateTime, formatBytes, typingInField } from "@/lib/utils";
 import { CommentsPanel } from "../review/CommentsPanel";
@@ -189,9 +189,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     },
     ref,
   ) {
-    const { me: ctxMe } = useSpace();
+    const { me: ctxMe, closed: ctxClosed } = useSpace();
     const me = meProp || ctxMe;
     const [fetchedPeople, setFetchedPeople] = useState<Person[]>([]);
+    const [fetchedClosed, setFetchedClosed] = useState(false);
+    const closed = Boolean(ctxClosed) || fetchedClosed;
+    const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
     const drawerRef = useRef<HTMLElement>(null);
 
     // When opened outside SpaceView (e.g. from Data Rooms, Monitors, Calculators), fetch the file's room members so @mentions only suggest people in this room.
@@ -202,10 +205,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       }
       let alive = true;
       setFetchedPeople([]);
+      setFetchedClosed(false);
       void api
         .space(spaceId)
         .then((sp) => {
-          if (alive) setFetchedPeople(sp.people ?? []);
+          if (!alive) return;
+          setFetchedPeople(sp.people ?? []);
+          setFetchedClosed(Boolean(sp.closed_at));
         })
         .catch(() => {
           if (alive) setFetchedPeople([]);
@@ -600,7 +606,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     );
     const mode = effectiveRenderMode(artifact);
     const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
-    const canDirectEdit = DIRECT_EDIT_MODES.has(mode) && !contentLoading;
+    const canDirectEdit = DIRECT_EDIT_MODES.has(mode) && !contentLoading && !closed;
 
     const chartSpec: ChartSpec | undefined = useMemo(() => {
       if (mode !== "chart" || !textContent) return undefined;
@@ -660,6 +666,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       },
       [handleSwitchTab],
     );
+
+    const onRequestComment = closed ? undefined : handleRequestComment;
 
     // Viewer mark clicked -> highlight and open that comment (keeps active editor alive)
     const handleClickCommentMark = useCallback(
@@ -747,6 +755,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     };
 
     return (
+      <SpaceContext value={roomContext}>
       <aside
         ref={drawerRef}
         className={cn(
@@ -917,16 +926,20 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <Button
-                size="sm"
-                variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
-                onClick={() => setReviseOpen((o) => !o)}
-              >
-                {mode === "diagram" && selectedDiagramElements.length > 0
-                  ? `Revise with agent (${selectedDiagramElements.length} selected)`
-                  : "Revise with agent"}
-              </Button>
-              <ArtifactActionSlots artifact={artifact} />
+              {!closed && (
+                <>
+                  <Button
+                    size="sm"
+                    variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
+                    onClick={() => setReviseOpen((o) => !o)}
+                  >
+                    {mode === "diagram" && selectedDiagramElements.length > 0
+                      ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                      : "Revise with agent"}
+                  </Button>
+                  <ArtifactActionSlots artifact={artifact} />
+                </>
+              )}
               <Menu label="More for this file" align="end" triggerClassName="head-icon-btn">
                 {mode === "diagram" || mode === "mermaid" ? (
                   <>
@@ -969,7 +982,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         )}
 
         {/* Agentic quick-revise panel */}
-        {reviseOpen && artifact && (
+        {reviseOpen && !closed && artifact && (
           <div className="artifact-revise-panel">
             <div className="artifact-quick-chips">
               {QUICK_REVISIONS.map((q) => (
@@ -1083,7 +1096,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   onSelectArtifact(created.artifact_id);
                 }}
                 onOpenVersion={handleSwitchVersion}
-                onRequestComment={handleRequestComment}
+                onRequestComment={onRequestComment}
                 onClickCommentMark={handleClickCommentMark}
               />
             </div>
@@ -1103,7 +1116,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                       spec={chartSpec}
                       comments={comments}
                       activeCommentId={selectedCommentId}
-                      onRequestComment={handleRequestComment}
+                      onRequestComment={onRequestComment}
                       onClickCommentMark={handleClickCommentMark}
                     />
                   ) : (
@@ -1120,6 +1133,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     artifact.artifact_id ===
                       [...versions].sort((a, b) => b.version - a.version)[0]?.artifact_id
                   }
+                  readOnly={closed}
                   onSaved={(created) => onVersionSaved?.(created)}
                   onSelectVersion={handleSwitchVersion}
                   onSelectionChange={(els) => {
@@ -1139,7 +1153,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     title={artifact.title || artifact.name}
                     comments={comments}
                     focusAnchor={focusAnchor}
-                    onRequestComment={handleRequestComment}
+                    onRequestComment={onRequestComment}
                     onClickCommentMark={handleClickCommentMark}
                   />
                 </div>
@@ -1151,7 +1165,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   selectedCommentId={selectedCommentId}
                   focusAnchor={focusAnchor}
                   highlight={highlight}
-                  onRequestComment={handleRequestComment}
+                  onRequestComment={onRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
               ) : mode === "pdf" && blobUrl ? (
@@ -1164,7 +1178,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   onQuoteMissing={() => showWordsInstead(artifact)}
                   comments={comments}
                   focusAnchor={focusAnchor}
-                  onRequestComment={handleRequestComment}
+                  onRequestComment={onRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
               ) : mode === "image" && blobUrl ? (
@@ -1252,7 +1266,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               initialOrd={initialOrd}
               highlight={highlight}
               fallbackChunks={chunks}
-              onRequestComment={handleRequestComment}
+              onRequestComment={onRequestComment}
             />
           )}
 
@@ -1297,6 +1311,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
         </div>
       </aside>
+      </SpaceContext>
     );
   },
 );

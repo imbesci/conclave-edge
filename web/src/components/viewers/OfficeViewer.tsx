@@ -2,6 +2,7 @@ import { MapPin, MessageSquarePlus, Pencil, RefreshCw, Save } from "lucide-react
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
+import { useSpace } from "@/lib/space-context";
 import { findQuote } from "@/lib/quote";
 import {
   formatAnchorLabel,
@@ -91,6 +92,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
     ref,
   ) {
     const { isDark } = useTheme();
+    const { closed } = useSpace();
     const mountRef = useRef<HTMLDivElement>(null);
     const handleRef = useRef<MountedHandle | undefined>(undefined);
     const unsubRef = useRef<(() => void) | undefined>(undefined);
@@ -605,7 +607,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 {anchorPillText ? `Comment on ${anchorPillText}` : "Select to comment"}
               </button>
             )}
-            {(kind === "docx" || kind === "xlsx") && (
+            {!closed && (kind === "docx" || kind === "xlsx") && (
               <button
                 className="btn small"
                 type="button"

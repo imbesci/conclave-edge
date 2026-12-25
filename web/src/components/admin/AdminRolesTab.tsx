@@ -1,5 +1,5 @@
 import { Copy, Lock, Plus, Search, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/lib/access";
 import { api, type Division, type Person } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
+import { registerUnsavedSource } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
 import "./roles.css";
@@ -40,14 +41,18 @@ export function AdminRolesTab({ me, divisions }: Props) {
   const [draft, setDraft] = useState<RoleDraft>(EMPTY);
   const [saving, setSaving] = useState(false);
 
+  const loaded = useRef(false);
+
   const load = useCallback(async () => {
     try {
       const next = await rolesApi.all();
+      loaded.current = true;
       setData(next);
       setProblem("");
       return next;
     } catch (err) {
       setProblem((err as Error).message);
+      if (loaded.current) toast.error(`The list may be out of date: ${(err as Error).message}`);
       return null;
     }
   }, []);
@@ -67,6 +72,11 @@ export function AdminRolesTab({ me, divisions }: Props) {
     return [...out];
   }, [data]);
 
+  const changed = isNew ? !sameDraft(draft, EMPTY) : Boolean(role && !sameDraft(draft, draftOf(role)));
+  const unsaved = useRef<string | null>(null);
+  unsaved.current = changed ? `Your changes to the role “${draft.name.trim() || "New role"}” aren’t saved.` : null;
+  useEffect(() => registerUnsavedSource(() => unsaved.current), []);
+
   if (!data)
     return problem ? (
       <div className="page-empty" role="alert">
@@ -79,7 +89,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
     );
 
   const editable = isNew || Boolean(role?.can_edit);
-  const changed = isNew ? !sameDraft(draft, EMPTY) : Boolean(role && !sameDraft(draft, draftOf(role)));
 
   const open = async (next: string, start?: RoleDraft) => {
     if (
@@ -249,7 +258,11 @@ export function AdminRolesTab({ me, divisions }: Props) {
               {!editable && (
                 <span className="lbl role-locked">
                   <Lock size={12} />
-                  {role!.built_in ? "Built in. Copy it to change it." : "It allows things you can’t do yourself."}
+                  {role!.built_in
+                    ? data.can_create ? "Built in. Copy it to change it." : "Built in"
+                    : data.can_create
+                      ? "It allows things you can’t do yourself."
+                      : "Only people who manage roles can change it."}
                 </span>
               )}
             </div>
@@ -436,7 +449,10 @@ function RolePeople({
         {!role.members.length && !role.can_give && <div className="list-row lbl">Nobody has this role.</div>}
         {role.can_give && (
           <div className="list-row role-add">
-            <div className="page-search">
+            <div
+              className="page-search"
+              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setQuery("")}
+            >
               <Search size={14} />
               <input
                 role="combobox"
@@ -467,6 +483,7 @@ function RolePeople({
                         aria-selected={i === at}
                         className={cn(i === at && "on")}
                         disabled={has || busy}
+                        onMouseDown={(e) => e.preventDefault()} // the field keeps the focus, so the list stays for the click
                         onMouseEnter={() => setAt(i)}
                         onClick={() => give(p)}
                       >

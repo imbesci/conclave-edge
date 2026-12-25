@@ -72,6 +72,9 @@ export const sourcesApi = {
 
 const CHANNEL = "conclave-file-sign-in";
 
+/** The name of the small window people sign in to Microsoft in. */
+export const SIGN_IN_WINDOW = "conclave-sign-in";
+
 /** Tells the window the sign-in was started from that it is done. */
 export function announceSignIn(sourceId: string): void {
   const c = new BroadcastChannel(CHANNEL);

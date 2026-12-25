@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
+import { useSpace } from "@/lib/space-context";
 import { ApiError, type Artifact } from "@/lib/api";
 import { reviewApi, type TrackedChange } from "@/lib/review";
 import { cn, dateTime } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function TrackedChangesPanel({
   onSettled,
   onOpenVersion,
 }: TrackedChangesPanelProps) {
+  const { closed } = useSpace();
   const [decisions, setDecisions] = useState<Record<string, "accept" | "reject">>({});
   const [removeComments, setRemoveComments] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -123,6 +125,7 @@ export function TrackedChangesPanel({
           <strong style={{ fontSize: 13 }}>
             {changes.length} tracked change{changes.length === 1 ? "" : "s"} in v{version}
           </strong>
+          {!closed && (
           <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}>
             <input
               type="checkbox"
@@ -131,9 +134,10 @@ export function TrackedChangesPanel({
             />
             Also remove Word margin comments
           </label>
+          )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        {!closed && <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <Button
             size="sm"
             variant="accent"
@@ -166,7 +170,7 @@ export function TrackedChangesPanel({
               Save {selectedCount} decision{selectedCount === 1 ? "" : "s"} as v{version + 1}
             </Button>
           )}
-        </div>
+        </div>}
       </div>
 
       {conflict && (
@@ -224,7 +228,7 @@ export function TrackedChangesPanel({
                 {ch.date && <span className="lbl">{dateTime(ch.date)}</span>}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              {!closed && <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <Button
                   size="sm"
                   variant={choice === "accept" ? "accent" : "outline"}
@@ -243,7 +247,7 @@ export function TrackedChangesPanel({
                   <X size={12} />
                   Reject
                 </Button>
-              </div>
+              </div>}
             </div>
 
             {ch.kind !== "format" ? (

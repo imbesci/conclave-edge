@@ -1405,7 +1405,9 @@ export async function req<T>(
       message =
         typeof d.detail === "string"
           ? d.detail
-          : (d.detail?.reason ?? JSON.stringify(d.detail));
+          : Array.isArray(d.detail) // the fields that were wrong
+            ? d.detail.map((x: { loc?: unknown[]; msg?: string }) => `${x.loc?.at(-1) ?? "Input"}: ${x.msg ?? "not valid"}`).join(". ")
+            : (d.detail?.reason ?? JSON.stringify(d.detail));
     } catch {
       /* keep statusText */
     }
@@ -2061,6 +2063,8 @@ export const api = {
         message =
           typeof d.detail === "string"
             ? d.detail
+            : Array.isArray(d.detail) // the fields that were wrong
+            ? d.detail.map((x: { loc?: unknown[]; msg?: string }) => `${x.loc?.at(-1) ?? "Input"}: ${x.msg ?? "not valid"}`).join(". ")
             : (d.detail?.reason ?? JSON.stringify(d.detail));
       } catch {
         /* keep statusText */

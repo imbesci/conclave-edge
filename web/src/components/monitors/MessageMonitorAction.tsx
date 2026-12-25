@@ -19,7 +19,7 @@ import { MonitorFormModal } from "./MonitorFormModal";
 import "./monitors.css";
 
 export function MessageMonitorAction({ message }: { message: Message }) {
-  const { spaceId, me } = useSpace();
+  const { spaceId, me, closed } = useSpace();
   const [open, setOpen] = useState(false);
   const [linked, setLinked] = useState<MonitorSummary[]>([]);
   const [startingId, setStartingId] = useState<string | null>(null);
@@ -63,7 +63,7 @@ export function MessageMonitorAction({ message }: { message: Message }) {
 
   return (
     <span className="mon-slot-wrap">
-      <InMenu>
+      {!closed && <InMenu>
         <MenuItem
           icon={<Radar size={14} />}
           title="Watch figures or conditions from this answer"
@@ -71,7 +71,7 @@ export function MessageMonitorAction({ message }: { message: Message }) {
         >
           Monitor this
         </MenuItem>
-      </InMenu>
+      </InMenu>}
 
       {linked.map((m) => (
         <span key={m.monitor_id} className="mon-slot-card">
@@ -84,7 +84,7 @@ export function MessageMonitorAction({ message }: { message: Message }) {
             {m.name}
           </button>
           <span>({stateLabel(m.state)})</span>
-          {m.state === "confirm" && m.created_by === me && (
+          {!closed && m.state === "confirm" && m.created_by === me && (
             <button
               type="button"
               className="mon-slot-start"

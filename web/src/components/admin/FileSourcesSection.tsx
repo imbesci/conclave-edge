@@ -158,7 +158,8 @@ export function FileSourcesSection() {
                 <input
                   required
                   autoFocus
-                  maxLength={80}
+                  minLength={2}
+                maxLength={60}
                   value={form.name}
                   placeholder="What people will see, e.g. Deal archive"
                   onChange={(e) => set({ name: e.target.value })}

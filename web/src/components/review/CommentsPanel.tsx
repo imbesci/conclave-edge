@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
+import { useSpace } from "@/lib/space-context";
 import type {
   Artifact,
   ArtifactComment,
@@ -237,6 +238,7 @@ export function CommentsPanel({
   onOpenVersion,
   onCompareVersions,
 }: CommentsPanelProps) {
+  const { closed } = useSpace();
   const [filter, setFilter] = useState<"all" | "open" | "resolved">("all");
   const [draftBody, setDraftBody] = useState("");
   const [manualAnchorRef, setManualAnchorRef] = useState("");
@@ -520,6 +522,7 @@ export function CommentsPanel({
   return (
     <div className="review-comments-wrap" data-testid="review-comments-panel">
       {/* New comment composer */}
+      {!closed && (
       <form
         className="review-comment-form"
         onSubmit={(e) => {
@@ -579,6 +582,7 @@ export function CommentsPanel({
           </Button>
         </div>
       </form>
+      )}
 
       {/* Latest Apply-Comments status / change list */}
       {latestReview && (
@@ -624,7 +628,7 @@ export function CommentsPanel({
                   {cancellingId === latestReview.review_id ? "Stopping…" : "Stop"}
                 </Button>
               )}
-              {latestReview.status === "stale" && (
+              {latestReview.status === "stale" && !closed && (
                 <Button size="sm" variant="accent" onClick={() => void reapplyReview(latestReview.review_id)}>
                   Apply to latest version
                 </Button>
@@ -717,7 +721,7 @@ export function CommentsPanel({
           </button>
         </div>
 
-        {openComments.length > 0 && (canApplyDirectly || canApplyToSource) && (
+        {!closed && openComments.length > 0 && (canApplyDirectly || canApplyToSource) && (
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <button type="button" className="link-btn" onClick={toggleAllOpen}>
               {checkedIds.size === openComments.length ? "Clear ticks" : "Tick all open"}
@@ -737,14 +741,14 @@ export function CommentsPanel({
       </div>
 
       {/* PDF note when no source document exists */}
-      {mode === "pdf" && openComments.length > 0 && sourceDocs.length === 0 && (
+      {!closed && mode === "pdf" && openComments.length > 0 && sourceDocs.length === 0 && (
         <div className="safe-note" style={{ fontSize: 12 }}>
           PDFs are comment-only. Upload the source Word, Excel, PowerPoint, or Markdown file with the same name to apply these comments automatically.
         </div>
       )}
 
       {/* Apply comments configuration drawer */}
-      {applyOpen && openComments.length > 0 && (
+      {applyOpen && !closed && openComments.length > 0 && (
         <div className="review-apply-box" data-testid="apply-comments-box">
           <div style={{ fontSize: 12.5, fontWeight: 600 }}>
             Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount} open comment
@@ -804,7 +808,9 @@ export function CommentsPanel({
             ? "No open comments."
             : filter === "resolved"
               ? "No resolved comments."
-              : "No comments yet. Click or select anywhere in the document to add one."}
+              : closed
+                ? "No comments."
+                : "No comments yet. Click or select anywhere in the document to add one."}
         </div>
       ) : (
         visibleComments.map((c) => {
@@ -837,7 +843,7 @@ export function CommentsPanel({
             >
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
-                  {c.status === "open" && !isDeleted && (canApplyDirectly || canApplyToSource) && (
+                  {!closed && c.status === "open" && !isDeleted && (canApplyDirectly || canApplyToSource) && (
                     <input
                       type="checkbox"
                       aria-label={`Select comment by ${c.author_name || c.author}`}
@@ -871,7 +877,7 @@ export function CommentsPanel({
                   </span>
                 </div>
 
-                {!isDeleted && (
+                {!isDeleted && !closed && (
                   <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
                     <Button
                       size="sm"
@@ -980,7 +986,7 @@ export function CommentsPanel({
                             {r.edited_at ? " · edited" : ""}
                           </span>
                         </div>
-                        {r.author === me && (
+                        {r.author === me && !closed && (
                           <div style={{ display: "flex", gap: 2 }}>
                             <button
                               type="button"
@@ -1038,7 +1044,7 @@ export function CommentsPanel({
               )}
 
               {/* Reply button / inline form */}
-              {!isDeleted && (
+              {!isDeleted && !closed && (
                 <div>
                   {replyTargetId === c.comment_id ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>

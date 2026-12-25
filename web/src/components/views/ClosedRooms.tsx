@@ -18,7 +18,7 @@ export function ClosedRooms() {
   const [data, setData] = useState<{ keep_days: number | null; rooms: ClosedRoom[] } | null>(null);
   const [problem, setProblem] = useState("");
   const [q, setQ] = useState("");
-  const [holding, setHolding] = useState<ClosedRoom | null>(null);
+  const [holding, setHolding] = useState(""); // the room whose reason is being typed
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -36,13 +36,22 @@ export function ClosedRooms() {
     setBusy(true);
     try {
       await what();
-      setHolding(null);
       await load();
+      return true;
     } catch (err) {
       toast.error((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const keep = async (days: number | null) => {
+    const yes = await confirmDialog({
+      title: days ? `Keep closed rooms for ${years(days)}?` : "Keep closed rooms without a limit?",
+      body: "It counts for every closed room, also those closed before today.",
+      confirm: "Change",
+    });
+    if (yes) await act(() => closingApi.keep(days));
   };
   const release = async (r: ClosedRoom) => {
     const yes = await confirmDialog({
@@ -81,8 +90,7 @@ export function ClosedRooms() {
             value={data.keep_days ?? ""}
             disabled={busy}
             onChange={(e) => {
-              const days = e.target.value ? Number(e.target.value) : null;
-              void act(() => closingApi.keep(days));
+              void keep(e.target.value ? Number(e.target.value) : null);
             }}
           >
             <option value="">No limit</option>
@@ -128,25 +136,25 @@ export function ClosedRooms() {
                     Release hold
                   </Button>
                 ) : (
-                  holding !== r && (
+                  holding !== r.space_id && (
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         setReason("");
-                        setHolding(r);
+                        setHolding(r.space_id);
                       }}
                     >
                       Put on hold
                     </Button>
                   )
                 )}
-                {holding === r && (
+                {holding === r.space_id && !r.held_at && (
                   <form
                     className="closed-hold"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      void act(() => closingApi.hold(r.space_id, true, reason.trim()));
+                      void act(() => closingApi.hold(r.space_id, true, reason.trim())).then((ok) => ok && setHolding(""));
                     }}
                   >
                     <input
@@ -157,12 +165,12 @@ export function ClosedRooms() {
                       placeholder="Why, e.g. Smith v. Harbor, notice of 3 March"
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      onKeyDown={(e) => e.key === "Escape" && setHolding(null)}
+                      onKeyDown={(e) => e.key === "Escape" && setHolding("")}
                     />
                     <Button size="sm" type="submit" variant="accent" disabled={busy || !reason.trim()}>
                       Put on hold
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setHolding(null)}>
+                    <Button size="sm" variant="ghost" onClick={() => setHolding("")}>
                       Cancel
                     </Button>
                   </form>

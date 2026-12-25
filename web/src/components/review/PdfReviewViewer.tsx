@@ -17,7 +17,7 @@ type PdfReviewViewerProps = {
   focusAnchor?: ReviewAnchor | null;
   /** The quoted words aren't on the pages as text, or the pages can't be shown. */
   onQuoteMissing?: () => void;
-  onRequestComment: (anchor: PageAnchor) => void;
+  onRequestComment?: (anchor: PageAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
 };
 
@@ -83,7 +83,7 @@ export function PdfReviewViewer({
     setDrag(null);
     setRegionMode(false);
     if (w >= 0.02 && h >= 0.02) {
-      onRequestComment({
+      onRequestComment?.({
         kind: "page",
         page,
         x: Number(x.toFixed(4)),
@@ -92,7 +92,7 @@ export function PdfReviewViewer({
         h: Number(h.toFixed(4)),
       });
     } else {
-      onRequestComment({ kind: "page", page });
+      onRequestComment?.({ kind: "page", page });
     }
   };
 
@@ -140,7 +140,7 @@ export function PdfReviewViewer({
           if (!found && highlight) onQuoteMissing?.();
         }}
         tools={
-          <>
+          onRequestComment && <>
             <Button
               size="sm"
               variant={regionMode ? "accent" : "outline"}

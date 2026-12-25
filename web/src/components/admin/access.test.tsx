@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { can, canSomewhere, divisionsFrom, rolesApi, spendApi, type AccessRoles, type Spend } from "@/lib/access";
+import { adminParts, can, canSomewhere, divisionsFrom, rolesApi, seesAdmin, spendApi, type AccessRoles, type Spend } from "@/lib/access";
 import type { Person } from "@/lib/api";
 import { AdminRolesTab } from "./AdminRolesTab";
 import { AdminSpendTab } from "./AdminSpendTab";
@@ -92,4 +92,19 @@ it("shows how much of a cap is used, and removes it when it is emptied", async (
   fireEvent.change(box, { target: { value: "" } });
   await act(async () => void fireEvent.submit(box.closest("form")!));
   expect(setCap).toHaveBeenCalledWith("*", null);
+});
+
+it("offers Admin only to people it has something for", () => {
+  const holding = (permission: string, ...scopes: string[]) => ({ permissions: [{ permission, scopes }] }) as unknown as Person;
+  const open = (me: Person) =>
+    Object.entries(adminParts(me))
+      .filter(([, on]) => on)
+      .map(([part]) => part);
+  expect(seesAdmin(null)).toBe(false);
+  expect(seesAdmin(holding("skills.manage", "*"))).toBe(false);
+  expect(open(holding("spend.manage", "*"))).toEqual(["spend"]);
+  expect(open(holding("spend.view", "credit"))).toEqual(["spend"]);
+  expect(open(holding("spaces.manage", "credit"))).toEqual(["divisions"]);
+  expect(open(holding("roles.manage", "*"))).toEqual(["roles"]);
+  expect(open(holding("models.manage", "*"))).toEqual(expect.arrayContaining(["platform", "quality"]));
 });

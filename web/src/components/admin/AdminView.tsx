@@ -17,7 +17,7 @@ import {
   type ScheduleStatus,
   type Space,
 } from "@/lib/api";
-import { can, canSomewhere, divisionsFrom, seesPlatform } from "@/lib/access";
+import { adminParts, can, divisionsFrom, seesPlatform } from "@/lib/access";
 import type { AdminTab } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
@@ -77,19 +77,9 @@ export function AdminView({
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
   const groups = useMemo(() => {
-    const open: Record<AdminTab, boolean> = {
-      roles: can(me, "roles.manage", "divisions.manage"),
-      divisions: canSomewhere(me, "divisions.manage", "divisions.settings", "spaces.manage"),
-      approvals: canSomewhere(me, "policies.division", "policies.platform", "policies.compliance"),
-      playbooks: canSomewhere(me, "automations.manage", "audit.view"),
-      connectors: canViewPlatform,
-      bridges: canSomewhere(me, "channels.manage") || canViewPlatform,
-      platform: canViewPlatform,
-      quality: can(me, "models.manage"),
-      spend: canSomewhere(me, "spend.view"),
-    };
+    const open: Record<AdminTab, boolean> = adminParts(me);
     return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
-  }, [me, canViewPlatform]);
+  }, [me]);
 
   const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
   // A link to a tab this person can't use shows the first tab, not an empty page.
@@ -325,7 +315,11 @@ export function AdminView({
           </div>
         )}
 
-        {tab === "roles" && <AdminRolesTab me={me.principal_id} divisions={divisions} />}
+        {opens("roles") && (
+          <div hidden={tab !== "roles"}>
+            <AdminRolesTab me={me.principal_id} divisions={divisions} />
+          </div>
+        )}
         {tab === "spend" && <AdminSpendTab />}
         {opens("connectors") && (
           <div hidden={tab !== "connectors"}>

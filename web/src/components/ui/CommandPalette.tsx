@@ -552,7 +552,7 @@ export function CommandPalette({
                 <span className="cmdk-row-top">
                   <span className="cmdk-row-title">{s.name}</span>
                   <span className="cmdk-row-right">
-                    {s.archived_at && <span className="cmdk-tag">Archived</span>}
+                    {s.archived_at && <span className="cmdk-tag">{s.closed ? "Closed" : "Archived"}</span>}
                     <span>
                       {s.kind === "personal"
                         ? "Personal"

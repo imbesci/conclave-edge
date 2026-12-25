@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { spendApi, type Spend, type SpendLine } from "@/lib/access";
@@ -33,28 +33,19 @@ export function AdminSpendTab() {
   const [problem, setProblem] = useState("");
   const [by, setBy] = useState<By>("divisions");
 
+  const asked = useRef("");
   const load = useCallback(async () => {
+    asked.current = month;
     try {
-      setData(await spendApi.month(month));
+      const got = await spendApi.month(month);
+      if (asked.current !== month) return; // another month was opened meanwhile
+      setData(got);
       setProblem("");
     } catch (err) {
-      setProblem((err as Error).message);
+      if (asked.current === month) setProblem((err as Error).message);
     }
   }, [month]);
-  useEffect(() => {
-    let current = true;
-    spendApi.month(month).then(
-      (d) => {
-        if (!current) return;
-        setData(d);
-        setProblem("");
-      },
-      (err: Error) => current && setProblem(err.message),
-    );
-    return () => {
-      current = false;
-    };
-  }, [month]);
+  useEffect(() => void load(), [load]);
 
   if (problem)
     return (

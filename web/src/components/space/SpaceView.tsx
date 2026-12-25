@@ -35,6 +35,7 @@ import { Menu, MenuItem } from "../ui/Menu";
 import { toast } from "sonner";
 
 import { closingApi } from "@/lib/access";
+import { SpaceContext } from "@/lib/space-context";
 import { confirmDialog } from "@/lib/confirm";
 import { modeLabel } from "@/lib/agent-modes";
 import {
@@ -1186,9 +1187,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (u.event === "comment" || u.event === "review") {
           setLiveReviewTick((n) => n + 1);
         }
-        const epochChanged =
-          (u.space_event?.kind === "epoch" &&
-            u.space_event.epoch !== spaceEpochRef.current) ||
+        const roomChanged =
+          u.space_event?.kind === "epoch" || // also said, with the same number, when the room is closed or reopened
           Boolean(
             u.messages?.some(
               (m) =>
@@ -1197,7 +1197,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 m.epoch > spaceEpochRef.current,
             ),
           );
-        if (epochChanged) {
+        if (roomChanged) {
           void api
             .space(spaceId)
             .then((sp) => {
@@ -1846,6 +1846,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     };
 
     const closed = Boolean(space?.closed_at);
+    const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
     const [closing, setClosing] = useState(false);
     const [exporting, setExporting] = useState(false);
     const setClosed = async (what: typeof closingApi.close) => {
@@ -1874,13 +1875,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const reopenRoom = () => setClosed(closingApi.reopen);
     const exportRecord = async () => {
       setExporting(true);
-      try {
-        await closingApi.record(space!);
-      } catch (err) {
-        toast.error((err as Error).message);
-      } finally {
-        setExporting(false);
-      }
+      const making = closingApi.record(space!);
+      toast.promise(making, {
+        loading: "Making the record…",
+        success: "The record is in your downloads",
+        error: (err: Error) => err.message,
+      });
+      await making.catch(() => undefined);
+      setExporting(false);
     };
 
     const handleLeaveSpace = async () => {
@@ -2104,6 +2106,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     );
 
     return (
+      <SpaceContext value={roomContext}>
       <div
         className={cn("space-shell", dragOver && "is-dragover")}
         onDragOver={(e) => {
@@ -2220,7 +2223,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                     </MenuItem>
                   )}
                   <MenuItem icon={<Download size={14} />} disabled={exporting} onClick={() => void exportRecord()}>
-                    {exporting ? "Making the record…" : "Export record"}
+                    Export record
                   </MenuItem>
                   {space.can_close && !closed && (
                     <MenuItem icon={<Lock size={14} />} onClick={() => void closeRoom()}>
@@ -2875,6 +2878,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         )}
       </div>
+      </SpaceContext>
     );
   },
 );

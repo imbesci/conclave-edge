@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
-import { onSignIn, sourcesApi, type BroughtIn, type FileSource, type SourceItem } from "@/lib/file-sources";
+import { SIGN_IN_WINDOW, onSignIn, sourcesApi, type BroughtIn, type FileSource, type SourceItem } from "@/lib/file-sources";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import "./sources.css";
@@ -38,6 +38,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   const [signingIn, setSigningIn] = useState(false);
   const open = useRef(true);
   const loading = useRef<AbortController | null>(null);
+  const dialog = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
     async (next = "") => {
@@ -70,6 +71,11 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   }, [load, q]);
 
   useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    if (!dialog.current?.contains(before)) dialog.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
@@ -85,6 +91,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   );
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.key === "Tab") return keepFocusIn(dialog.current, e);
       if (e.key !== "Escape" || bringing) return;
       e.stopPropagation();
       onClose();
@@ -97,7 +104,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
 
   const signIn = async () => {
     // Opened right on the click, or the browser blocks it.
-    const win = window.open("", "conclave-sign-in", "popup,width=520,height=680");
+    const win = window.open("", SIGN_IN_WINDOW, "popup,width=520,height=680");
     setSigningIn(true);
     try {
       const { url } = await sourcesApi.connect(source.source_id);
@@ -179,7 +186,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
 
   return createPortal(
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && !bringing && onClose()}>
-      <div className="source-picker" role="dialog" aria-modal="true" aria-label="Add files" data-testid="conclave-source-picker">
+      <div ref={dialog} tabIndex={-1} className="source-picker" role="dialog" aria-modal="true" aria-label="Add files" data-testid="conclave-source-picker">
         <header className="source-head">
           {sources.length > 1 ? (
             <div className="seg" role="group" aria-label="Where from">
@@ -289,7 +296,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
               )}
             </div>
             <footer className="source-foot">
-              <div className="mr-auto min-w-0">
+              <div className="source-note">
                 {bringing ? (
                   <span className="lbl" role="status">
                     Copying {Math.min(bringing.done + 1, bringing.all)} of {bringing.all}…
@@ -298,19 +305,26 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
                   <span className="state is-bad lbl" role="alert">
                     {failed.size === 1 ? "1 file wasn’t added" : `${failed.size} files weren’t added`}
                   </span>
-                ) : files.length > 1 ? (
-                  <button type="button" className="link-btn" onClick={() => pick(files, !allPicked)}>
-                    {allPicked ? "Pick none" : `Pick all ${files.length}`}
-                  </button>
                 ) : (
-                  source.account && (
-                    <span className="lbl truncate">
-                      {source.account}{" "}
-                      <button type="button" className="link-btn" onClick={() => void signOut()}>
-                        Sign out
+                  <>
+                    {files.length > 1 && (
+                      <button type="button" className="link-btn" onClick={() => pick(files, !allPicked)}>
+                        {allPicked ? "Pick none" : `Pick all ${files.length}`}
                       </button>
-                    </span>
-                  )
+                    )}
+                    {n > 0 ? (
+                      <span className="lbl">Everyone in the room can open what you add.</span>
+                    ) : (
+                      source.account && (
+                        <span className="lbl truncate">
+                          {source.account}{" "}
+                          <button type="button" className="link-btn" onClick={() => void signOut()}>
+                            Sign out
+                          </button>
+                        </span>
+                      )
+                    )}
+                  </>
                 )}
               </div>
               <Button variant="accent" disabled={!n || Boolean(bringing)} onClick={() => void bring()}>
@@ -324,6 +338,16 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
     </div>,
     document.body,
   );
+}
+
+/** Tab goes round inside the dialog. */
+function keepFocusIn(box: HTMLElement | null, e: KeyboardEvent) {
+  const all = [...(box?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])];
+  const from = document.activeElement;
+  const edge = e.shiftKey ? all[0] : all.at(-1);
+  if (!all.length || (from !== edge && from !== box && box?.contains(from))) return;
+  e.preventDefault();
+  (e.shiftKey ? all.at(-1) : all[0])?.focus();
 }
 
 function Name({ item, failed }: { item: SourceItem; failed?: string }) {

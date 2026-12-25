@@ -582,7 +582,7 @@ export function SearchView({
                 {memberSpaces.map((s) => (
                   <option key={s.space_id} value={s.space_id}>
                     {s.name}
-                    {s.archived_at ? " (Archived)" : ""}
+                    {s.archived_at ? (s.closed ? " (Closed)" : " (Archived)") : ""}
                   </option>
                 ))}
               </select>

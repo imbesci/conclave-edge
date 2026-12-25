@@ -57,6 +57,23 @@ export function divisionsFrom(
   return can(me, ...permissions) ? all.map((d) => d.division_id) : divisionsWith(me, ...permissions);
 }
 
+/** Which parts of Admin open for this person. Nobody is offered an Admin page with nothing on it. */
+export function adminParts(me: Person | null | undefined) {
+  const platform = seesPlatform(me);
+  return {
+    roles: can(me, "roles.manage", "divisions.manage"),
+    divisions: canSomewhere(me, "divisions.manage", "divisions.settings", "spaces.manage"),
+    approvals: canSomewhere(me, "policies.division", "policies.platform", "policies.compliance"),
+    playbooks: canSomewhere(me, "automations.manage", "audit.view"),
+    connectors: platform,
+    bridges: canSomewhere(me, "channels.manage") || platform,
+    platform,
+    quality: can(me, "models.manage"),
+    spend: canSomewhere(me, "spend.view", "spend.manage"),
+  };
+}
+export const seesAdmin = (me: Person | null | undefined) => Object.values(adminParts(me)).some(Boolean);
+
 /** Whoever looks after part of the platform, or oversees it, sees how it is set up. The edge keeps the same list. */
 export const seesPlatform = (me: Person | null | undefined) =>
   can(
@@ -74,7 +91,7 @@ export const seesPlatform = (me: Person | null | undefined) =>
     "oversight.read",
   );
 
-export type RoleMember = { principal_id: string; display_name: string; scope_id: string; granted_by: string };
+export type RoleMember = { principal_id: string; display_name: string; scope_id: string };
 export type AccessRole = {
   role_id: string;
   name: string;

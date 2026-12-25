@@ -511,7 +511,7 @@ export function AdminPlatformTab({
             <label className="form-field">
               <span className="lbl">Default IFC label mode</span>
               <select
-                disabled={!may.safety && !may.relax}
+                disabled={!(may.safety || (may.models && may.relax))}
                 value={form.default_label_mode}
                 onChange={(e) => set("default_label_mode", e.target.value)}
               >

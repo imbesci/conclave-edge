@@ -68,7 +68,7 @@ type TextReviewViewerProps = {
   selectedCommentId: string | null;
   focusAnchor: ReviewAnchor | null;
   highlight?: string | null;
-  onRequestComment: (anchor: TextAnchor | CellAnchor) => void;
+  onRequestComment?: (anchor: TextAnchor | CellAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
 };
 
@@ -235,7 +235,7 @@ export function TextReviewViewer({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      {selectionAnchor && (
+      {onRequestComment && selectionAnchor && (
         <div className="review-select-bar" data-testid="text-selection-comment-bar">
           <span className="review-anchor-pill">
             <MapPin size={11} />

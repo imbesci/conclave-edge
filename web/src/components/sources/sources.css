@@ -145,3 +145,14 @@
     max-width: none;
   }
 }
+.source-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin-right: auto;
+  min-width: 0;
+}
+.source-picker:focus {
+  outline: none;
+}

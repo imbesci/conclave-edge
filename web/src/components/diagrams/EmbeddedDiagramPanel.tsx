@@ -35,12 +35,13 @@ export const EmbeddedDiagramPanel = forwardRef<
     artifact: Artifact;
     content: string;
     isLatest?: boolean;
+    readOnly?: boolean;
     onSaved?: (created: Artifact) => void;
     onSelectVersion?: (artifactId: string) => void;
     onSelectionChange?: (selected: SelectedDiagramElement[]) => void;
   }
 >(function EmbeddedDiagramPanel(
-  { artifact, content, isLatest = true, onSaved, onSelectVersion, onSelectionChange },
+  { artifact, content, isLatest = true, readOnly = false, onSaved, onSelectVersion, onSelectionChange },
   ref,
 ) {
   const canvasRef = useRef<DiagramCanvasHandle>(null);
@@ -106,7 +107,7 @@ export const EmbeddedDiagramPanel = forwardRef<
   }, [content, artifact.title, artifact.name]);
 
   const livePaused = status === "paused" || status === "expired" || status === "revoked";
-  const canEdit = Boolean(parsedState.doc && isLatest && !livePaused);
+  const canEdit = Boolean(parsedState.doc && isLatest && !readOnly && !livePaused);
 
   const handleSave = async (overwriteNewer = false) => {
     if (saving || !canvasRef.current || !parsedState.doc || !canEdit) return;
