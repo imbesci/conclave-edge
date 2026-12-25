@@ -1071,10 +1071,10 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
                 time.sleep(0.15)
             cdp.eval("Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
             for _ in range(40):
-                if cdp.eval("Array.from(document.querySelectorAll('.admin-tab-btn')).some(b => b.textContent.includes('Model quality'))"):
+                if cdp.eval("Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.includes('Model quality'))"):
                     break
                 time.sleep(0.15)
-            cdp.eval("Array.from(document.querySelectorAll('.admin-tab-btn')).find(b => b.textContent.includes('Model quality'))?.click()")
+            cdp.eval("Array.from(document.querySelectorAll('.page-tab')).find(b => b.textContent.includes('Model quality'))?.click()")
             for _ in range(40):
                 if cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-model-quality-tab\"] table tbody tr'))"):
                     break

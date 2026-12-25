@@ -1,0 +1,69 @@
+/* The room's side panel: quiet groups of rows, no boxes */
+.aside:has(> .aside-scroll) { padding: 0; }
+.aside .aside-scroll { padding: 8px 10px 24px; gap: 0; }
+.aside-group { padding: 4px 0; }
+.aside-group + .aside-group { border-top: 1px solid var(--line-soft, var(--line)); }
+.aside-group-head { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px 0 0; }
+.aside-group-toggle {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.aside-group-toggle:disabled { color: var(--muted-text); font-weight: 500; cursor: default; }
+.aside-group-count, .aside-group-note { font-size: 12px; font-weight: 400; color: var(--muted-text); font-variant-numeric: tabular-nums; }
+.aside-group-note { white-space: nowrap; padding-right: 4px; }
+.aside-group-chevron { color: var(--muted-text); opacity: 0; transition: transform 120ms ease, opacity 120ms ease; }
+.aside-group.is-open .aside-group-chevron { transform: rotate(90deg); }
+.aside-group:not(.is-open) .aside-group-chevron,
+.aside-group-head:hover .aside-group-chevron,
+.aside-group-toggle:focus-visible .aside-group-chevron { opacity: 1; }
+.aside-group-actions { display: inline-flex; gap: 2px; }
+.aside-group-actions .icon-tiny { width: 26px; height: 26px; cursor: pointer; position: relative; }
+.aside-group-body { padding: 2px 0 8px; }
+.aside-group .aside-list { gap: 1px; }
+.aside-group .aside-file-row,
+.aside-group .aside-task-row,
+.aside-group .aside-card { border: 0; background: transparent; border-radius: 7px; }
+.aside-group .aside-card { padding: 6px 8px; }
+.aside-group .aside-file-row { padding-right: 4px; }
+.aside-group .aside-task-row { width: 100%; min-height: 30px; padding: 5px 8px; font-size: 12.5px; }
+.aside-group .aside-file-main { padding: 5px 8px; }
+.aside-group .aside-file-main:hover { color: var(--text); text-decoration: none; }
+.aside-group .aside-person-row { min-height: 32px; padding: 3px 8px; }
+.aside-group .aside-file-row:hover,
+.aside-group .aside-task-row:hover,
+.aside-group button.aside-card:hover { background: var(--hover); }
+.aside-group .aside-card.is-search-focus { background: var(--accent-bg); }
+.aside-group form.aside-card { border: 1px solid var(--line); margin: 2px 4px 8px; }
+/* Row actions show when the row is in use; touch screens always show them */
+@media (hover: hover) {
+  .aside-group .aside-list .icon-tiny { opacity: 0; }
+  .aside-group .aside-file-row:hover .icon-tiny,
+  .aside-group .aside-card:hover .icon-tiny,
+  .aside-group .aside-list .icon-tiny:focus-visible { opacity: 1; }
+}
+.aside-file-meta { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.aside-file-main > svg { color: var(--muted-text); }
+
+.share-quote {
+  margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle);
+  font-size: 13px; line-height: 1.5; color: var(--soft); overflow-wrap: anywhere;
+}
+.share-list { max-height: min(46vh, 380px); overflow-y: auto; }
+.share-opt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; font-size: 13.5px; cursor: pointer; }
+.share-opt + .share-opt { border-top: 1px solid var(--line); }
+.share-opt:hover { background: var(--hover); }
+
+/* However wide the side panels were dragged, the chat keeps a readable width. */
+@media (min-width: 961px) {
+  .space-main {
+    min-width: 360px;
+  }
+  .space-main ~ .aside {
+    flex-shrink: 1;
+  }
+  .space-main ~ .aside.thread-drawer,
+  .space-main ~ .aside.share-drawer {
+    min-width: 290px;
+  }
+}

@@ -311,7 +311,7 @@ export function formatShortTime(iso?: string | null): string {
   if (absMin < 60) return diffMs >= 0 ? `In ${absMin}m` : `${absMin}m ago`;
   const absHr = Math.round(absMin / 60);
   if (absHr < 24) return diffMs >= 0 ? `In ${absHr}h` : `${absHr}h ago`;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function formatDateTime(iso?: string | null): string {
@@ -321,7 +321,7 @@ export function formatDateTime(iso?: string | null): string {
   return d.toLocaleString(undefined, {
     month: "short",
     day: "numeric",
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   });
 }

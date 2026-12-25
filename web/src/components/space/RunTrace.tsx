@@ -57,8 +57,7 @@ function StepCard({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: 
   const status = toToolCallStatus(step);
   return (
     <ToolCallCard
-      name={step.tool}
-      summary={step.label || humanToolName(step.tool)}
+      name={step.label || humanToolName(step.tool)}
       icon={toolIconFor(step.tool)}
       status={status}
       args={step.args || undefined}

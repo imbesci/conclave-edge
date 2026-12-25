@@ -1,4 +1,4 @@
-import { ShieldAlert, UserPlus, X } from "lucide-react";
+import { ShieldAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -139,7 +139,6 @@ export function SpaceInviteModal({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <UserPlus size={16} />
             <h2 style={{ margin: 0, fontSize: 16 }}>
               Invite to {space.name}
             </h2>
@@ -150,24 +149,23 @@ export function SpaceInviteModal({
         </div>
 
         <p className="lbl" style={{ marginTop: 0, marginBottom: 12 }}>
-          Adding a new member advances the space to epoch e{space.current_epoch + 1}. They will
-          only see messages and files from the new epoch onward.
+          People you invite see what is written from now on, not what came before.
         </p>
 
         <input
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search colleagues by name or ID…"
+          placeholder="Search by name"
           style={{
             width: "100%",
-            height: 36,
+            height: 32,
             borderRadius: 8,
             border: "1px solid var(--input)",
             background: "var(--card)",
             color: "var(--text)",
-            padding: "0 12px",
-            fontSize: 13.5,
+            padding: "0 10px",
+            fontSize: 13,
             marginBottom: 10,
           }}
         />
@@ -248,15 +246,7 @@ export function SpaceInviteModal({
           </div>
         )}
 
-        <div
-          style={{
-            maxHeight: 260,
-            overflowY: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-          }}
-        >
+        <div className="row-list people-pick">
           {searching && results.length === 0 && (
             <div className="lbl" style={{ padding: 8 }}>
               Searching…
@@ -270,27 +260,15 @@ export function SpaceInviteModal({
           {results.map((p) => (
             <div
               key={p.principal_id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                padding: "7px 10px",
-                borderRadius: 8,
-                border: "1px solid var(--line)",
-                background: "var(--card)",
-              }}
+              className="people-pick-row"
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                 <Avatar pid={p.principal_id} name={p.display_name} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 500 }}>{p.display_name}</div>
-                  <div className="lbl">{p.principal_id}</div>
-                </div>
+                <span className="truncate" style={{ fontSize: 13.5 }}>{p.display_name}</span>
               </div>
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={checkingId !== null}
                 onClick={() => void attemptInvite(p)}
               >

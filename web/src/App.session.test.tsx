@@ -48,14 +48,18 @@ it("forgets a name picked for development when people sign in another way", asyn
 });
 
 it("shows nothing of the previous person after sign-out, not even from a request still under way", async () => {
+  const many = [room("Project Falcon"), ...Array.from({ length: 14 }, (_, i) => room(`Room ${i}`))];
+  vi.spyOn(api, "spaces").mockResolvedValue(many);
   render(<App />);
   await screen.findByText("Project Falcon");
+  fireEvent.click(screen.getByRole("button", { name: /^Show \d+ more$/ }));
   fireEvent.change(screen.getByPlaceholderText(/filter/i), { target: { value: "Falcon" } });
 
   let late: (s: Space[]) => void = () => undefined;
   vi.spyOn(api, "spaces").mockReturnValue(new Promise((done) => (late = done)));
   await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /archived/i })[0]!)); // asks for the rooms again
-  await act(async () => void fireEvent.click(screen.getByRole("button", { name: /sign out/i })));
+  fireEvent.click(screen.getByTestId("account-menu-btn"));
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: /sign out/i })));
   await screen.findByTestId("conclave-sign-in");
   await act(async () => late([room("Project Falcon")]));
 
@@ -63,7 +67,7 @@ it("shows nothing of the previous person after sign-out, not even from a request
   await act(async () => void fireEvent.click(screen.getByRole("button", { name: "ben" })));
   await waitFor(() => expect(screen.queryByTestId("conclave-sign-in")).toBeNull());
   expect(screen.queryByText("Project Falcon")).toBeNull();
-  expect((screen.getByPlaceholderText(/filter/i) as HTMLInputElement).value).toBe("");
+  expect(screen.queryByDisplayValue("Falcon")).toBeNull();
 });
 
 it("forgets a room's monitors with the other caches", async () => {

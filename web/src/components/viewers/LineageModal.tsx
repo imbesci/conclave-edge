@@ -18,6 +18,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
@@ -145,8 +146,6 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                     gap: 4,
                     fontSize: 9.5,
                     fontWeight: 700,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.06em",
                     color: accent,
                     marginBottom: 3,
                   }}
@@ -247,7 +246,7 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
       className="overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Provenance and lineage"
+      aria-label="How this was made"
       onClick={onClose}
     >
       <div
@@ -258,22 +257,22 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Shield size={17} color="var(--brand-accent)" />
-            Provenance &amp; lineage
+            How this was made
           </h2>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <SegmentedControl<"graph" | "list">
               size="sm"
               variant="tray"
-              aria-label="Lineage display mode"
+              aria-label="Show as"
               value={mode}
               onChange={(next) => setMode(next)}
               options={[
-                { value: "graph", label: "DAG Graph", icon: <GitFork size={12} /> },
+                { value: "graph", label: "Graph", icon: <GitFork size={12} /> },
                 { value: "list", label: "List", icon: <List size={12} /> },
               ]}
             />
-            <Button variant="ghost" size="sm" aria-label="Close" onClick={onClose}>
-              ×
+            <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+              <X size={15} />
             </Button>
           </div>
         </div>
@@ -284,8 +283,7 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
           <>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
               <span className="lbl">
-                Space <span className="mono" style={{ fontSize: 11.5 }}>{graph.space_id}</span> · epoch{" "}
-                {graph.epoch} · {graph.nodes.length} nodes · {graph.edges.length} links
+                {graph.nodes.length} records, {graph.edges.length} links. Select one to see its details.
               </span>
               {graph.compliance_view && <Badge variant="accent">Compliance full view</Badge>}
             </div>
@@ -343,7 +341,6 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                         fontWeight: 600,
                         color: "var(--muted-text)",
                         marginBottom: 8,
-                        textTransform: "uppercase",
                       }}
                     >
                       {group.label}

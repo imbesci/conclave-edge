@@ -1,0 +1,629 @@
+import {
+  Archive,
+  ArchiveRestore,
+  BellOff,
+  Calculator,
+  ChevronRight,
+  ChevronsUpDown,
+  Hash,
+  Inbox,
+  Loader2,
+  LogOut,
+  Moon,
+  PanelLeft,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Table2,
+  Workflow,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import type { Person, Space } from "@/lib/api";
+import { pickRows } from "@/lib/nav";
+import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
+import type { AppRoute } from "@/lib/router";
+import { cn } from "@/lib/utils";
+import { Avatar } from "../ui/primitives";
+import "./sidebar.css";
+
+/** The app's four places. Pages that belong together share one entry and switch with tabs at the top of the page. */
+const PLACES: { label: string; icon: LucideIcon; route: AppRoute; views: AppRoute["view"][] }[] = [
+  { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
+  { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"] },
+  { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario"] },
+  { label: "Automations", icon: Workflow, route: { view: "workflows" }, views: ["workflows", "monitors", "skills"] },
+];
+
+const CHATS_SHOWN = 5;
+const SPACES_SHOWN = 8;
+/** Longer lists than this get a filter once they are open in full. */
+const FILTER_FROM = 12;
+
+type SidebarProps = {
+  me: Person;
+  route: AppRoute;
+  spaces: Space[];
+  activeSpaceId: string | null;
+  unreadBySpace: Record<string, RoomUnread | undefined>;
+  unreadCap: number;
+  /** Everything waiting in the inbox: approvals to decide and unread notifications. */
+  approvals: number;
+  notifications: number;
+  hasAdmin: boolean;
+  isDark: boolean;
+  devSignIn: boolean;
+  collapsed: boolean;
+  mobileOpen: boolean;
+  resizing: boolean;
+  width: number;
+  navRef: React.RefObject<HTMLElement | null>;
+  showArchived: boolean;
+  onShowArchived: (show: boolean) => void;
+  onCollapse: (collapsed: boolean) => void;
+  onCloseMobile: () => void;
+  onResizeStart: (e: React.PointerEvent) => void;
+  onNavigate: (route: AppRoute) => void;
+  onSearch: () => void;
+  onNewChat: () => void;
+  onRename: (space: Space, name: string) => void;
+  onArchive: (space: Space, archived: boolean) => void;
+  onToggleTheme: () => void;
+  onPreferences: () => void;
+  onSignOut: () => void;
+  onHoverSpace: (spaceId: string) => void;
+  onHoverPlace: (view: AppRoute["view"]) => void;
+  onHoverEnd: () => void;
+};
+
+export function Sidebar(p: SidebarProps) {
+  const { me, route, spaces, activeSpaceId } = p;
+  // On a phone it is a full menu, whatever the desktop rail does.
+  const rail = p.collapsed && !p.mobileOpen;
+  const mine = useMemo(() => spaces.filter((s) => s.member), [spaces]);
+  const chats = useMemo(() => {
+    const list = mine.filter((s) => s.kind === "personal" && !s.archived_at);
+    const busy = (s: Space) => s.activity_state === "working" || s.activity_state === "needs_input";
+    return [...list.filter(busy), ...list.filter((s) => !busy(s))];
+  }, [mine]);
+  const archived = useMemo(() => mine.filter((s) => s.kind === "personal" && s.archived_at), [mine]);
+  const shared = useMemo(
+    () => [
+      ...mine.filter((s) => s.kind === "division" && !s.archived_at),
+      ...mine.filter((s) => s.kind === "private" && !s.archived_at),
+    ],
+    [mine],
+  );
+  const waiting = p.approvals + p.notifications;
+
+  const unreadOf = (s: Space) => p.unreadBySpace[s.space_id];
+  const isUnread = (s: Space) => {
+    const r = unreadOf(s);
+    return Boolean(r && (r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread))));
+  };
+  const row = (s: Space) => (
+    <SpaceRow
+      key={s.space_id}
+      space={s}
+      active={s.space_id === activeSpaceId}
+      unread={isUnread(s)}
+      room={unreadOf(s)}
+      cap={p.unreadCap}
+      onOpen={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
+      onHover={() => p.onHoverSpace(s.space_id)}
+      onHoverEnd={p.onHoverEnd}
+      onRename={s.kind === "personal" ? (name) => p.onRename(s, name) : undefined}
+      onArchive={s.kind === "personal" ? () => p.onArchive(s, !s.archived_at) : undefined}
+    />
+  );
+  const mustShow = (s: Space) =>
+    s.space_id === activeSpaceId || isUnread(s) || s.activity_state === "working" || s.activity_state === "needs_input";
+
+  return (
+    <nav
+      ref={p.navRef}
+      role={p.mobileOpen ? "dialog" : undefined}
+      aria-modal={p.mobileOpen ? true : undefined}
+      className={cn("nav", rail && "is-rail", p.resizing && "sidebar-resizing", p.mobileOpen && "mobile-open")}
+      style={{ "--nav-w": rail ? "56px" : `${p.width}px` } as React.CSSProperties}
+      aria-label="Workspace navigation"
+    >
+      {!rail && (
+        <div
+          className="nav-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize navigation sidebar"
+          onPointerDown={p.onResizeStart}
+        />
+      )}
+
+      <div className="nav-top">
+        <div className="nav-brand-row">
+          <button
+            type="button"
+            className="nav-brand"
+            title={rail ? "Expand sidebar (⌘\\)" : "Conclave"}
+            aria-label={rail ? "Expand sidebar" : "Conclave home"}
+            onClick={() => (rail ? p.onCollapse(false) : p.onNavigate({ view: "inbox" }))}
+          >
+            <span className="brand-mark sm">
+              <Sparkles size={13} />
+            </span>
+            {!rail && <strong>Conclave</strong>}
+          </button>
+          {p.mobileOpen ? (
+            <button type="button" className="icon-tiny" aria-label="Close navigation" onClick={p.onCloseMobile}>
+              <X size={16} />
+            </button>
+          ) : (
+            !rail && (
+              <button
+                type="button"
+                className="icon-tiny nav-collapse"
+                title="Collapse sidebar (⌘\)"
+                aria-label="Collapse sidebar"
+                onClick={() => p.onCollapse(true)}
+              >
+                <PanelLeft size={15} />
+              </button>
+            )
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="ri"
+          data-testid="sidebar-search-btn"
+          title="Search or run a command (⌘K)"
+          aria-label="Search everything"
+          onClick={p.onSearch}
+        >
+          <Search size={15} />
+          {!rail && (
+            <>
+              <span className="ri-lbl">Search</span>
+              <kbd className="nav-kbd">⌘K</kbd>
+            </>
+          )}
+        </button>
+        {PLACES.map((place) => {
+          const on = place.views.includes(route.view);
+          const count = place.label === "Inbox" ? waiting : 0;
+          return (
+            <button
+              key={place.label}
+              type="button"
+              className={cn("ri", on && "on")}
+              aria-current={on ? "page" : undefined}
+              aria-label={rail ? place.label : undefined}
+              title={rail ? place.label : undefined}
+              onMouseEnter={() => p.onHoverPlace(place.route.view)}
+              onMouseLeave={p.onHoverEnd}
+              onClick={() => p.onNavigate(place.route)}
+            >
+              <place.icon size={15} />
+              {!rail && <span className="ri-lbl">{place.label}</span>}
+              {count > 0 &&
+                (rail ? (
+                  <span className="nav-rail-dot" aria-label={`${count} waiting`} />
+                ) : (
+                  <span
+                    className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
+                    title={[
+                      p.approvals && `${p.approvals} to approve`,
+                      p.notifications && `${p.notifications} unread`,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  >
+                    {formatBadgeCount(waiting, p.unreadCap)}
+                  </span>
+                ))}
+            </button>
+          );
+        })}
+      </div>
+
+      {rail ? (
+        <div className="nav-lists" />
+      ) : (
+        <div className="nav-lists">
+          <Section
+            id="chats"
+            title="Chats"
+            spaces={chats}
+            shown={CHATS_SHOWN}
+            mustShow={mustShow}
+            row={row}
+            add={{ label: "New personal session", onClick: p.onNewChat }}
+            empty="No chats yet"
+            footer={
+              <>
+                {p.showArchived &&
+                  archived.map((s) => (
+                    <div key={s.space_id} className="session-item is-archived">
+                      <button
+                        type="button"
+                        className={cn("ri", s.space_id === activeSpaceId && "on")}
+                        aria-current={s.space_id === activeSpaceId ? "page" : undefined}
+                        onClick={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
+                      >
+                        <span className="ri-slot">
+                          <Archive size={13} />
+                        </span>
+                        <span className="ri-lbl">{s.name}</span>
+                      </button>
+                      <div className="session-hover-acts">
+                        <button
+                          type="button"
+                          className="icon-tiny"
+                          title="Restore session"
+                          aria-label={`Restore ${s.name}`}
+                          onClick={() => p.onArchive(s, false)}
+                        >
+                          <ArchiveRestore size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                <button type="button" className="nav-more" onClick={() => p.onShowArchived(!p.showArchived)}>
+                  {p.showArchived ? (archived.length ? "Hide archived" : "Nothing archived. Hide") : "Archived"}
+                </button>
+              </>
+            }
+          />
+          <Section
+            id="spaces"
+            title="Spaces"
+            spaces={shared}
+            shown={SPACES_SHOWN}
+            mustShow={mustShow}
+            row={row}
+            add={{ label: "Start a shared space", onClick: () => p.onNavigate({ view: "new-room" }) }}
+            empty="No shared spaces yet"
+          />
+        </div>
+      )}
+
+      <AccountMenu {...p} rail={rail} me={me} />
+    </nav>
+  );
+}
+
+/** A titled list that shows the first few, and the rest when asked. */
+function Section({
+  id,
+  title,
+  spaces,
+  shown,
+  mustShow,
+  row,
+  add,
+  empty,
+  footer,
+}: {
+  id: string;
+  title: string;
+  spaces: Space[];
+  shown: number;
+  mustShow: (s: Space) => boolean;
+  row: (s: Space) => ReactNode;
+  add: { label: string; onClick: () => void };
+  empty: string;
+  footer?: ReactNode;
+}) {
+  const key = `conclave.nav.${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) !== "closed";
+    } catch {
+      return true;
+    }
+  });
+  const [all, setAll] = useState(false);
+  const [filter, setFilter] = useState("");
+  const wanted = filter.trim().toLowerCase();
+  const rows = wanted
+    ? spaces.filter((s) => s.name.toLowerCase().includes(wanted))
+    : all
+      ? spaces
+      : pickRows(spaces, shown, mustShow);
+  const hidden = spaces.length - rows.length;
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(key, open ? "closed" : "open");
+    } catch {
+      /* it just opens again next time */
+    }
+  };
+  return (
+    <section className="nav-sec" aria-label={title}>
+      <div className="nav-sec-head">
+        <button type="button" className="nav-sec-title" aria-expanded={open} onClick={toggle}>
+          {title}
+          <ChevronRight size={12} className={cn("nav-sec-chev", open && "is-open")} />
+        </button>
+        <button type="button" className="icon-tiny" title={add.label} aria-label={add.label} onClick={add.onClick}>
+          <Plus size={14} />
+        </button>
+      </div>
+      {open && (
+        <div className="nav-group">
+          {all && spaces.length > FILTER_FROM && (
+            <input
+              className="nav-filter"
+              value={filter}
+              autoFocus
+              placeholder={`Filter ${title.toLowerCase()}…`}
+              aria-label={`Filter ${title.toLowerCase()}`}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (filter) setFilter("");
+                else setAll(false);
+              }}
+            />
+          )}
+          {rows.map(row)}
+          {rows.length === 0 && <div className="nav-empty">{wanted ? "No match" : empty}</div>}
+          {!wanted && (hidden > 0 || (all && spaces.length > shown)) && (
+            <button
+              type="button"
+              className="nav-more"
+              aria-expanded={all}
+              onClick={() => {
+                setAll(!all);
+                setFilter("");
+              }}
+            >
+              {all ? "Show fewer" : `Show ${hidden} more`}
+            </button>
+          )}
+          {footer}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SpaceRow({
+  space,
+  active,
+  unread,
+  room,
+  cap,
+  onOpen,
+  onHover,
+  onHoverEnd,
+  onRename,
+  onArchive,
+}: {
+  space: Space;
+  active: boolean;
+  unread: boolean;
+  room?: RoomUnread;
+  cap: number;
+  onOpen: () => void;
+  onHover: () => void;
+  onHoverEnd: () => void;
+  onRename?: (name: string) => void;
+  onArchive?: () => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const working = space.activity_state === "working";
+  const needsYou = space.activity_state === "needs_input";
+  const save = () => {
+    if (draft !== null) onRename?.(draft);
+    setDraft(null);
+  };
+  if (draft !== null) {
+    return (
+      <form
+        className="session-item"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <input
+          autoFocus
+          className="nav-filter"
+          aria-label={`Rename ${space.name}`}
+          value={draft}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            setDraft(null);
+          }}
+        />
+      </form>
+    );
+  }
+  return (
+    <div className={cn("session-item", active && "is-active")} onMouseEnter={onHover} onMouseLeave={onHoverEnd}>
+      <button
+        type="button"
+        className={cn("ri", active && "on", !active && unread && "is-unread", room?.muted && "is-muted")}
+        aria-current={active ? "page" : undefined}
+        title={space.name}
+        onClick={onOpen}
+      >
+        <span className="ri-slot">
+          {working ? (
+            <Loader2 size={13} className="animate-spin" aria-label="Working" style={{ color: "var(--brand-accent)" }} />
+          ) : needsYou ? (
+            <span className="nav-needs-you" title="Waiting for you" aria-label="Waiting for you" />
+          ) : space.kind === "division" ? (
+            <Hash size={13} />
+          ) : null}
+        </span>
+        <span className="ri-lbl">{space.name}</span>
+        {(!active || space.kind !== "personal") && (
+          <RoomBadges room={room} cap={cap} personal={space.kind === "personal"} />
+        )}
+      </button>
+      {onRename && onArchive && (
+        <div className="session-hover-acts">
+          <button
+            type="button"
+            className="icon-tiny"
+            title="Rename"
+            aria-label={`Rename ${space.name}`}
+            onClick={() => setDraft(space.name)}
+          >
+            <Pencil size={12} />
+          </button>
+          <button
+            type="button"
+            className="icon-tiny"
+            title="Archive session"
+            aria-label="Archive session"
+            onClick={onArchive}
+          >
+            <Archive size={12} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RoomBadges({ room, cap, personal }: { room?: RoomUnread; cap: number; personal: boolean }) {
+  if (!room) return null;
+  const showUnread = !room.muted && room.unread > 0;
+  const showDot = !room.muted && ((personal && showUnread) || (!showUnread && room.marked_unread));
+  const showMentions = room.mentions > 0;
+  if (!room.muted && !showUnread && !showDot && !showMentions) return null;
+  return (
+    <span className="ri-badges">
+      {room.muted && <BellOff size={11} className="text-muted-foreground shrink-0" aria-label="Muted" />}
+      {showMentions && (
+        <span className="ri-badge mention" aria-label={`${room.mentions} unread mentions`}>
+          @{formatBadgeCount(room.mentions, cap)}
+        </span>
+      )}
+      {showDot && <span className="unread-dot" aria-label="Unread update" />}
+      {showUnread && !personal && (
+        <span className="ri-badge" aria-label={`${room.unread} unread messages`}>
+          {formatBadgeCount(room.unread, cap)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Who is signed in, and everything that is set once and rarely looked at. */
+function AccountMenu({
+  me,
+  route,
+  rail,
+  hasAdmin,
+  isDark,
+  devSignIn,
+  onNavigate,
+  onPreferences,
+  onToggleTheme,
+  onSignOut,
+  onHoverPlace,
+  onHoverEnd,
+}: SidebarProps & { rail: boolean }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    boxRef.current?.querySelector<HTMLButtonElement>(".nav-menu button")?.focus();
+    const away = (e: PointerEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [open]);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const items = [...(boxRef.current?.querySelectorAll<HTMLButtonElement>(".nav-menu button") ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(at + step + items.length) % items.length]?.focus();
+  };
+  const pick = (act: () => void) => () => {
+    setOpen(false);
+    act();
+  };
+  const place = (view: AppRoute["view"], label: string, icon: ReactNode, act: () => void) => (
+    <button
+      type="button"
+      role="menuitem"
+      className={cn("ri", route.view === view && "on")}
+      aria-current={route.view === view ? "page" : undefined}
+      onMouseEnter={() => onHoverPlace(view)}
+      onMouseLeave={onHoverEnd}
+      onClick={pick(act)}
+    >
+      {icon}
+      <span className="ri-lbl">{label}</span>
+    </button>
+  );
+  const here = ["preferences", "admin", "compliance"].includes(route.view);
+  return (
+    <div className="me" ref={boxRef} onKeyDown={onKeyDown}>
+      <div className="nav-menu" role="menu" aria-label="Account" hidden={!open}>
+        {place("preferences", "Preferences", <Settings size={15} />, onPreferences)}
+        {place("compliance", "Compliance", <Shield size={15} />, () => onNavigate({ view: "compliance" }))}
+        {hasAdmin &&
+          place("admin", "Admin config", <SlidersHorizontal size={15} />, () =>
+            onNavigate({ view: "admin", tab: "approvals" }),
+          )}
+        <div className="nav-menu-sep" role="separator" />
+        <button type="button" role="menuitem" className="ri" aria-label="Toggle theme" onClick={pick(onToggleTheme)}>
+          {isDark ? <Sun size={15} /> : <Moon size={15} />}
+          <span className="ri-lbl">{isDark ? "Light mode" : "Dark mode"}</span>
+        </button>
+        <button type="button" role="menuitem" className="ri" aria-label="Sign out" onClick={pick(onSignOut)}>
+          <LogOut size={15} />
+          <span className="ri-lbl">{devSignIn ? "Switch user" : "Sign out"}</span>
+        </button>
+      </div>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={cn("nav-account", here && "on")}
+        data-testid="account-menu-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${me.display_name}, account menu`}
+        title={rail ? me.display_name : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <Avatar pid={me.principal_id} name={me.display_name} />
+        {!rail && (
+          <>
+            <span className="ri-lbl">{me.display_name}</span>
+            <ChevronsUpDown size={13} />
+          </>
+        )}
+      </button>
+    </div>
+  );
+}

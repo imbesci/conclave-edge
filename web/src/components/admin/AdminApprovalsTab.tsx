@@ -2,9 +2,6 @@ import {
   AlertTriangle,
   Copy,
   FlaskConical,
-  Pause,
-  Pencil,
-  Play,
   Plus,
   Search,
   ShieldCheck,
@@ -22,6 +19,7 @@ import {
   type Space,
 } from "@/lib/api";
 import { cn, humanToolName } from "@/lib/utils";
+import { Menu, MenuItem } from "../ui/Menu";
 import { Badge, Button } from "../ui/primitives";
 
 type StageDraft = {
@@ -94,6 +92,13 @@ function formatArgRulesBadges(rules?: Record<string, any>): string[] {
     else out.push(`${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
   }
   return out;
+}
+
+/** 4320 minutes reads as "3 days". */
+function duration(minutes: number): string {
+  const [n, unit] =
+    minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 export function AdminApprovalsTab({
@@ -440,45 +445,6 @@ export function AdminApprovalsTab({
           </Button>
         </div>
       )}
-      <details className="admin-pipeline-box">
-        <summary>
-          <ShieldCheck size={14} className="text-blue-500" />
-          <span>How Conclave evaluates policies (4-layer enforcement pipeline)</span>
-          <span className="lbl" style={{ marginLeft: "auto" }}>
-            Click to expand
-          </span>
-        </summary>
-        <div className="admin-pipeline-steps">
-          <div className="admin-pipeline-step">
-            <strong>1. Platform Kill-Switches</strong>
-            <span className="lbl">
-              Frozen actions, disabled servers, and blocked tool patterns hard-deny immediately.
-            </span>
-          </div>
-          <div className="admin-pipeline-step">
-            <strong>2. Division &amp; Space IFC</strong>
-            <span className="lbl">
-              Division tool ceilings, admission barriers, and member label intersections narrow what
-              agents can see.
-            </span>
-          </div>
-          <div className="admin-pipeline-step">
-            <strong>3. Approval Rules (this tab)</strong>
-            <span className="lbl">
-              All matching <b>Active</b> rules merge their approval stages in strict order. Paused
-              rules are ignored.
-            </span>
-          </div>
-          <div className="admin-pipeline-step">
-            <strong>4. Export DLP &amp; WORM Audit</strong>
-            <span className="lbl">
-              Outbound exports are checked against the DLP deny regex and recorded in SHA-256 WORM
-              audit batches.
-            </span>
-          </div>
-        </div>
-      </details>
-
       {/* Toolbar */}
       <div className="admin-toolbar">
         <div className="admin-seg" role="tablist" aria-label="Filter approval rules by status">
@@ -515,7 +481,7 @@ export function AdminApprovalsTab({
             className="admin-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by name or tool…"
+            placeholder="Search rules"
             aria-label="Search approval policies"
           />
           {search && (
@@ -559,7 +525,7 @@ export function AdminApprovalsTab({
 
         <div className="admin-toolbar-actions">
           <Button size="sm" variant="outline" onClick={() => openSimulatorFor()}>
-            <FlaskConical size={13} /> Test policy
+            Test policy
           </Button>
           {(isPlatform || isCompliance || adminDivisions.length > 0) && (
             <Button size="sm" variant="accent" onClick={openCreate}>
@@ -606,20 +572,18 @@ export function AdminApprovalsTab({
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="policy-title-row">
                       <span className="policy-title">{p.name}</span>
-                      <Badge variant={p.enabled ? "success" : "secondary"}>
+                      <span className={cn("state lbl", p.enabled && "is-ok")}>
                         {p.enabled ? "Active" : "Paused"}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className={
-                          p.owner_tier === "compliance" ? "tier-badge-compliance" : undefined
-                        }
-                      >
-                        {p.owner_tier}
-                      </Badge>
-                      <Badge variant="outline">v{p.version}</Badge>
-                      {p.division_id && <Badge variant="outline">{p.division_id}</Badge>}
-                      {p.space_kind && <Badge variant="secondary">{p.space_kind} spaces</Badge>}
+                      </span>
+                      <span className="lbl">
+                        {[
+                          `${p.owner_tier[0]!.toUpperCase()}${p.owner_tier.slice(1)} rule`,
+                          p.division_id,
+                          p.space_kind && `${p.space_kind} spaces only`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     </div>
                     {p.description && (
                       <div className="lbl" style={{ marginTop: 4 }}>
@@ -635,17 +599,16 @@ export function AdminApprovalsTab({
                       title="Test this rule in the policy simulator"
                       onClick={() => openSimulatorFor(p)}
                     >
-                      <FlaskConical size={12} /> Test
+                      Test
                     </Button>
                     {manageable && (
                       <>
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
                           disabled={isBusy}
                           onClick={() => void toggleEnabled(p)}
                         >
-                          {p.enabled ? <Pause size={12} /> : <Play size={12} />}
                           {p.enabled ? "Pause" : "Enable"}
                         </Button>
                         <Button
@@ -653,15 +616,7 @@ export function AdminApprovalsTab({
                           variant="ghost"
                           onClick={() => openEdit(p, false)}
                         >
-                          <Pencil size={12} /> Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          title="Duplicate rule"
-                          onClick={() => openEdit(p, true)}
-                        >
-                          <Copy size={12} />
+                          Edit
                         </Button>
                         {isConfirmingDel ? (
                           <>
@@ -682,14 +637,18 @@ export function AdminApprovalsTab({
                             </Button>
                           </>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Delete ${p.name}`}
-                            onClick={() => setConfirmDeleteId(p.policy_id)}
-                          >
-                            <Trash2 size={12} />
-                          </Button>
+                          <Menu label={`More for ${p.name}`} align="end">
+                            <MenuItem icon={<Copy size={14} />} onClick={() => openEdit(p, true)}>
+                              Duplicate
+                            </MenuItem>
+                            <MenuItem
+                              icon={<Trash2 size={14} />}
+                              aria-label={`Delete ${p.name}`}
+                              onClick={() => setConfirmDeleteId(p.policy_id)}
+                            >
+                              Delete
+                            </MenuItem>
+                          </Menu>
                         )}
                       </>
                     )}
@@ -699,40 +658,33 @@ export function AdminApprovalsTab({
                 <div className="policy-meta-grid">
                   <div className="policy-kv">
                     <span className="policy-k">Tool</span>
-                    <span className="tool-tag">
-                      {p.tool_pattern}
-                      <span className="lbl">({humanToolName(p.tool_pattern)})</span>
-                    </span>
+                    <span title={p.tool_pattern}>{humanToolName(p.tool_pattern)}</span>
                   </div>
 
                   <div className="policy-kv">
-                    <span className="policy-k">Trigger</span>
+                    <span className="policy-k">When</span>
                     <span>
-                      {p.require_when_untrusted_only ? "Untrusted context only" : "Always"}
+                      {p.require_when_untrusted_only ? "Only after reading untrusted content" : "Always"}
                     </span>
                   </div>
 
                   {p.ttl_minutes ? (
                     <div className="policy-kv">
-                      <span className="policy-k">Expiry TTL</span>
-                      <Badge variant="outline">{p.ttl_minutes} min</Badge>
+                      <span className="policy-k">Expires after</span>
+                      <span>{duration(p.ttl_minutes)}</span>
                     </div>
                   ) : null}
 
                   {(p.label_groups?.length ?? 0) > 0 && (
                     <div className="policy-kv">
                       <span className="policy-k">Labels</span>
-                      {p.label_groups.map((g) => (
-                        <Badge key={g} variant="outline">
-                          {g}
-                        </Badge>
-                      ))}
+                      <span>{p.label_groups.join(", ")}</span>
                     </div>
                   )}
 
                   {argRuleEntries.length > 0 && (
                     <div className="policy-kv">
-                      <span className="policy-k">Args</span>
+                      <span className="policy-k">Limits</span>
                       {formatArgRulesBadges(p.arg_rules).map((b, i) => (
                         <Badge key={i} variant="secondary">
                           {b}
@@ -742,16 +694,12 @@ export function AdminApprovalsTab({
                   )}
 
                   <div className="policy-kv">
-                    <span className="policy-k">Stages</span>
-                    <div className="stage-chain">
-                      {p.stages.map((st, idx) => (
-                        <span key={idx} className="stage-node">
-                          <span className="stage-num">{idx + 1}</span>
-                          {st.role}
-                          {st.division_id ? ` (${st.division_id})` : ""}
-                        </span>
-                      ))}
-                    </div>
+                    <span className="policy-k">Approved by</span>
+                    <span>
+                      {p.stages
+                        .map((st) => (st.division_id ? `${st.role} (${st.division_id})` : st.role))
+                        .join(", then ")}
+                    </span>
                   </div>
                 </div>
               </article>
@@ -771,6 +719,16 @@ export function AdminApprovalsTab({
           )}
         </div>
       )}
+
+      <details className="page-more">
+        <summary>How rules are applied</summary>
+        <ol>
+          <li>Anything the platform team froze or blocked is refused straight away.</li>
+          <li>The division and the people in the space limit what an agent can see and use.</li>
+          <li>Every active rule that matches adds its approvals, in order. Paused rules are skipped.</li>
+          <li>Files leaving Conclave are checked for blocked content and written to the audit log.</li>
+        </ol>
+      </details>
 
       {/* Create / Edit Rule Modal */}
       {modalOpen && (

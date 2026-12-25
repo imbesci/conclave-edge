@@ -721,7 +721,7 @@ def test_a17_scenario_save_conflict_prompt():
             })()"""
         )
         chrome.wait_for("window.location.pathname === '/scenarios/scn_5'")
-        assert "v5" in chrome.eval("document.querySelector('[data-testid=\"scenario-view\"]').innerText")
+        chrome.wait_for("(document.querySelector('[data-testid=\"scenario-view\"]')?.innerText || '').includes('Version 5')")
     finally:
         chrome.close()
         srv.stop()
@@ -1441,9 +1441,11 @@ def test_a64_monitor_form_saves_what_it_shows():
     chrome = ChromeSession(f"{srv.url}/")
     try:
         chrome.sign_in_and_open(f"{srv.url}/monitors")
+        chrome.wait_for("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'New monitor')")
+        chrome.click_text("New monitor")
         chrome.wait_for("document.querySelector(\"input[placeholder^='Tell me if']\")")
         chrome.set_value("input[placeholder^='Tell me if']", "Tell me if Northwind leverage goes over 4x")
-        chrome.click_text("Suggest monitor")
+        chrome.click_text("Suggest setup")
         chrome.wait_for("document.querySelector('#mon-name')?.value === 'Northwind watch'")
 
         # Day 15 of a month becomes a real weekday, the same one that is saved.
@@ -1528,7 +1530,7 @@ def test_a66_back_from_a_result_returns_to_the_search():
             time.sleep(0.05)
         chrome.wait_for("document.body.innerText.includes('Northwind covenant memo')")
 
-        chrome.eval("[...document.querySelectorAll('.search-page a')].find(a => a.innerText.includes('covenant memo')).click()")
+        chrome.eval("[...document.querySelectorAll('main a')].find(a => a.innerText.includes('covenant memo')).click()")
         chrome.wait_for("location.pathname.startsWith('/spaces/spc_deal')")
         assert "covenant" not in chrome.eval("location.href")
         asked.clear()

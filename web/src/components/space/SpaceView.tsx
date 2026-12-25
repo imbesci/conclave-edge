@@ -29,6 +29,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { LogOut } from "lucide-react";
+import { Menu, MenuItem } from "../ui/Menu";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -2126,75 +2128,69 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 </h1>
               )}
 
-              {space?.kind === "personal" && !renaming && (
-                <button
-                  type="button"
-                  className="icon-tiny space-rename"
-                  title="Rename session"
-                  aria-label="Rename session"
-                  onClick={() => {
-                    setRenameDraft(space.name);
-                    setRenaming(true);
-                  }}
-                >
-                  <Pencil size={12} />
-                </button>
+              {space?.label_mode === "strict" && (
+                <span title="Information here may only flow to people cleared for all of it">
+                  <Badge variant="outline">Restricted</Badge>
+                </span>
               )}
-
-              {space && (
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  {space.kind !== "personal" && (
-                    <span title="Membership version. It goes up when people join or leave, and controls who can see earlier messages.">
-                      <Badge variant="outline">e{space.current_epoch}</Badge>
-                    </span>
-                  )}
-                  {space.label_mode === "strict" && (
-                    <Badge variant="warning">Strict IFC</Badge>
-                  )}
-                  {space.kind === "personal" && !hasCustomRightDrawer && (
-                    <Badge variant="secondary" className="hide-sm">Private session</Badge>
-                  )}
-                </div>
+              {roomUnread?.muted && (
+                <BellOff size={13} className="space-muted" aria-label="Muted" />
               )}
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {space && onToggleRoomMute && (
-                <Button
-                  size="icon"
-                  variant={roomUnread?.muted ? "secondary" : "ghost"}
-                  title={roomUnread?.muted ? "Unmute room" : "Mute room (mentions still count)"}
-                  aria-label={roomUnread?.muted ? "Unmute room" : "Mute room"}
-                  onClick={() => onToggleRoomMute(space.space_id, !roomUnread?.muted)}
-                >
-                  {roomUnread?.muted ? <BellOff size={14} /> : <Bell size={14} />}
-                </Button>
-              )}
-              {space && onMarkRoomUnread && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="Mark room as unread"
-                  aria-label="Mark room as unread"
-                  onClick={() => {
-                    manualUnreadRef.current = true;
-                    onMarkRoomUnread(space.space_id);
-                  }}
-                >
-                  <Mail size={14} />
-                </Button>
-              )}
               {space?.kind === "private" && (
                 <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
                   <UserPlus size={13} />
                   Invite
                 </Button>
               )}
+              {space && (
+                <Menu label="Room options" align="end" triggerClassName="head-icon-btn">
+                  {onToggleRoomMute && (
+                    <MenuItem
+                      icon={roomUnread?.muted ? <Bell size={14} /> : <BellOff size={14} />}
+                      title="Mentions still reach you while a room is muted"
+                      onClick={() => onToggleRoomMute(space.space_id, !roomUnread?.muted)}
+                    >
+                      {roomUnread?.muted ? "Unmute room" : "Mute room"}
+                    </MenuItem>
+                  )}
+                  {onMarkRoomUnread && (
+                    <MenuItem
+                      icon={<Mail size={14} />}
+                      onClick={() => {
+                        manualUnreadRef.current = true;
+                        onMarkRoomUnread(space.space_id);
+                      }}
+                    >
+                      Mark as unread
+                    </MenuItem>
+                  )}
+                  {space.kind === "personal" && (
+                    <MenuItem
+                      icon={<Pencil size={14} />}
+                      onClick={() => {
+                        setRenameDraft(space.name);
+                        setRenaming(true);
+                      }}
+                    >
+                      Rename
+                    </MenuItem>
+                  )}
+                  {space.kind !== "personal" && (
+                    <MenuItem icon={<LogOut size={14} />} onClick={() => void handleLeaveSpace()}>
+                      Leave
+                    </MenuItem>
+                  )}
+                </Menu>
+              )}
               <Button
-                size="sm"
+                size="icon"
                 className="aside-toggle-btn"
                 variant={asideOpen && !hasCustomRightDrawer ? "secondary" : "ghost"}
-                aria-label="Toggle space context panel"
+                title={asideOpen && !hasCustomRightDrawer ? "Hide details" : "Show details"}
+                aria-label="Toggle room details"
                 onClick={() => {
                   if (window.innerWidth <= 960) {
                     setMobileAsideOpen((o) => !o);
@@ -2213,8 +2209,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   }
                 }}
               >
-                <PanelRight size={14} />
-                <span className="hide-sm">Context</span>
+                <PanelRight size={15} />
               </Button>
             </div>
           </header>
@@ -2621,7 +2616,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             onOpenTask={onOpenTask}
             onUploadFiles={(fl) => void handleUploadFromAside(fl)}
             onOpenInvite={() => setInviteOpen(true)}
-            onLeave={() => void handleLeaveSpace()}
             onMemoriesChanged={() => {
               const sid = spaceId;
               const ep = getCacheEpoch();

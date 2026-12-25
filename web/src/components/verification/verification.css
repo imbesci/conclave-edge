@@ -30,6 +30,11 @@ mark.verif-claim-mark:focus-visible {
   gap: 8px;
 }
 
+/* Nothing to say yet: no gap either */
+.verif-wrap:has(> .verif-strip:only-child:empty) {
+  display: none;
+}
+
 .verif-strip {
   display: flex;
   align-items: center;
@@ -269,78 +274,15 @@ mark.verif-claim-mark:focus-visible {
 }
 
 /* ---- Composer per-run toggle ---- */
-.verif-run-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--muted-text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
-}
-
-.verif-run-toggle:hover,
-.verif-run-toggle:focus-visible {
-  border-color: var(--brand-accent);
-  color: var(--text);
-}
-
-.verif-run-toggle.is-on {
-  border-color: var(--accent-line);
-  background: var(--accent-bg);
-  color: var(--accent-ink);
-}
-
-.verif-run-toggle.is-auto {
-  border-color: var(--ok-line);
-  background: var(--ok-bg);
-  color: var(--ok-ink);
-  cursor: default;
-}
-
 /* ---- Room setting segmented control in SpaceAside ---- */
 .verif-setting-seg {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 6px;
+  display: flex;
+  width: 100%;
+  margin-top: 8px;
 }
-
-.verif-setting-opt {
-  padding: 5px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--soft);
-  font-size: 11.5px;
-  font-weight: 500;
-  text-align: center;
-  cursor: pointer;
-  line-height: 1.25;
-}
-
-.verif-setting-opt:hover:not(:disabled) {
-  border-color: var(--brand-accent);
-  color: var(--text);
-}
-
-.verif-setting-opt.is-active {
-  border-color: var(--brand-accent);
-  background: var(--accent-bg);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-.verif-setting-opt:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.verif-setting-seg > button {
+  flex: 1;
+  padding: 0 4px;
 }
 
 /* ---- Send-gate check box on approvals & releases ---- */
@@ -423,18 +365,6 @@ mark.verif-claim-mark:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-
-.verif-wb-finding.sev-high {
-  border-left: 3px solid var(--alert-ink);
-}
-
-.verif-wb-finding.sev-medium {
-  border-left: 3px solid var(--warn-ink);
-}
-
-.verif-wb-finding.sev-low {
-  border-left: 3px solid var(--muted-text);
 }
 
 .verif-cell-tag {

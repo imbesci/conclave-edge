@@ -30,6 +30,7 @@ import { Badge, Button } from "../ui/primitives";
 import { MorningBriefPanel } from "./MorningBriefPanel";
 import { NotificationSettingsPanel } from "./NotificationSettingsPanel";
 import "./notifications.css";
+import { Page } from "../ui/Page";
 
 const CATEGORY_FILTERS: { id: string; label: string }[] = [
   { id: "", label: "All types" },
@@ -209,58 +210,37 @@ export function NotificationsView({
   };
 
   return (
-    <div className="page-view" data-testid="conclave-notifications">
-      <div className="page-inner">
-        <header className="page-head head">
-          <div className="ntf-head-row" style={{ width: "100%" }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Bell size={18} />
-                <h1 style={{ margin: 0 }}>Notifications</h1>
-                {unreadCount > 0 && (
-                  <Badge variant="accent">{formatBadgeCount(unreadCount, cap)} unread</Badge>
-                )}
-              </div>
-              <p className="lbl" style={{ margin: "4px 0 0" }}>
-                Approvals, alerts, mentions, finished work, and your morning brief.
-              </p>
-            </div>
-          </div>
-        </header>
-
-        <div className="tab-strip" role="tablist" aria-label="Notifications sections" style={{ marginBottom: 16 }}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "list"}
-            className={cn(activeTab === "list" && "on")}
-            onClick={() => setTab("list")}
-          >
-            <Bell size={13} style={{ marginRight: 5 }} />
-            Activity
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "brief"}
-            className={cn(activeTab === "brief" && "on")}
-            onClick={() => setTab("brief")}
-          >
-            <Sun size={13} style={{ marginRight: 5 }} />
-            Morning brief
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "settings"}
-            className={cn(activeTab === "settings" && "on")}
-            onClick={() => setTab("settings")}
-          >
-            <SlidersHorizontal size={13} style={{ marginRight: 5 }} />
-            Settings
-          </button>
-        </div>
-
+    <Page
+      {...(activeTab === "settings"
+        ? { title: "Notification settings" }
+        : { hub: activeTab === "brief" ? ("brief" as const) : ("notifications" as const) })}
+      width="text"
+      testId="conclave-notifications"
+      actions={
+        activeTab === "settings" ? (
+          <Button variant="outline" onClick={() => setTab("list")}>
+            Done
+          </Button>
+        ) : (
+          <>
+            {activeTab === "list" && unreadCount > 0 && (
+              <Button variant="outline" disabled={busyAll} onClick={() => void handleMarkAllRead()}>
+                <CheckCheck size={14} /> Mark all read
+              </Button>
+            )}
+            <Button
+              size="icon"
+              variant="ghost"
+              title="Notification settings"
+              aria-label="Notification settings"
+              onClick={() => setTab("settings")}
+            >
+              <SlidersHorizontal size={15} />
+            </Button>
+          </>
+        )
+      }
+    >
         {activeTab === "brief" && (
           <MorningBriefPanel
             navigate={navigate}
@@ -272,60 +252,45 @@ export function NotificationsView({
 
         {activeTab === "list" && (
           <div>
-            <div className="ntf-toolbar">
-              <div className="ntf-filter-row" role="group" aria-label="Read status filter">
-                <button
-                  type="button"
-                  className={cn("ntf-pill", !unreadOnly && "on")}
-                  aria-pressed={!unreadOnly}
-                  onClick={() => setUnreadOnly(false)}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  className={cn("ntf-pill", unreadOnly && "on")}
-                  aria-pressed={unreadOnly}
-                  onClick={() => setUnreadOnly(true)}
-                >
-                  Unread
-                </button>
+            <div className="page-filters">
+              <div className="seg" role="group" aria-label="Read status filter">
+                {[false, true].map((only) => (
+                  <button
+                    key={String(only)}
+                    type="button"
+                    className={cn(unreadOnly === only && "on")}
+                    aria-pressed={unreadOnly === only}
+                    onClick={() => setUnreadOnly(only)}
+                  >
+                    {only ? "Unread" : "All"}
+                    {only && unreadCount > 0 && <span className="seg-count">{formatBadgeCount(unreadCount, cap)}</span>}
+                  </button>
+                ))}
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busyAll || unreadCount === 0}
-                  onClick={() => void handleMarkAllRead()}
+              <div className="at-end">
+                <select
+                  className="version-select"
+                  aria-label="Category filter"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as typeof category)}
                 >
-                  <CheckCheck size={13} />
-                  Mark all read
-                </Button>
+                  {CATEGORY_FILTERS.map((cat) => (
+                    <option key={cat.id || "all"} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
                 <Button
-                  size="sm"
+                  size="icon"
                   variant="ghost"
                   disabled={loading}
+                  title="Refresh"
                   aria-label="Refresh notifications"
                   onClick={() => void loadList()}
                 >
-                  <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
+                  <RefreshCw size={14} className={loading ? "animate-spin" : undefined} />
                 </Button>
               </div>
-            </div>
-
-            <div className="ntf-filter-row" role="group" aria-label="Category filter" style={{ marginBottom: 14 }}>
-              {CATEGORY_FILTERS.map((cat) => (
-                <button
-                  key={cat.id || "all"}
-                  type="button"
-                  className={cn("ntf-pill", category === cat.id && "on")}
-                  aria-pressed={category === cat.id}
-                  onClick={() => setCategory(cat.id)}
-                >
-                  {cat.label}
-                </button>
-              ))}
             </div>
 
             {error && (
@@ -439,7 +404,6 @@ export function NotificationsView({
             )}
           </div>
         )}
-      </div>
-    </div>
+    </Page>
   );
 }

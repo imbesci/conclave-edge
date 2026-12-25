@@ -231,28 +231,23 @@ export function findCitation(groups: GroupedCitation[], id: string): number {
 }
 
 export function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** "Dec 25, 9:00 AM", with the year only when it is not this one, and the zone only when one is asked for. */
 export function dateTime(iso: string, timeZone?: string): string {
   const d = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  };
   try {
-    return d.toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZoneName: "short",
-      ...(timeZone ? { timeZone } : {}),
-    });
+    return d.toLocaleString([], timeZone ? { ...opts, timeZone, timeZoneName: "short" } : opts);
   } catch {
-    return d.toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZoneName: "short",
-    });
+    return d.toLocaleString([], opts);
   }
 }
 
@@ -266,3 +261,23 @@ export function toolCategory(tool?: string | null): "data" | "docs" | "sandbox" 
   if (t.startsWith("delegate.")) return "delegate";
   return "artifact";
 }
+
+/** An answer as one line of plain words, for previews: no Markdown marks, no source ids. */
+export function preview(text: string, max = 240): string {
+  const plain = text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[[a-z]+-[\w:.-]+\]/gi, "")
+    .replace(/\n\s*([-*+]|\d+\.)\s+/g, "; ")
+    .replace(/^\s*(#{1,6}|[-*+]|>|\d+\.)\s+/gm, "")
+    .replace(/([:.!?])\s*;/g, "$1")
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, " ")
+    .replace(/[*_`]{1,3}(?=\S)|(?<=\S)[*_`]{1,3}/g, (m) => (m.includes("_") ? m : ""))
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > max ? `${plain.slice(0, max).trimEnd()}…` : plain;
+}
+
+/** Who saved something, without the agent's internal role: "Agent (lead)" → "Agent". */
+export const plainAuthor = (name: string) => name.replace(/^Agent \(.*\)$/, "Agent");

@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Send,
   Sparkles,
-  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -157,7 +156,7 @@ export function SpaceThreadDrawer({
   const rootAuthorName =
     rootMessage.kind === "agent"
       ? rootMessage.author && rootMessage.author !== "agent"
-        ? `Agent · ${rootMessage.author}`
+        ? "Agent"
         : "Conclave Agent"
       : String(rootMessage.body?.author_name || nameOf(people, rootMessage.author));
 
@@ -735,32 +734,29 @@ export function SpaceThreadDrawer({
 
           {!isPersonal && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
-              <div className="audience-switch" role="radiogroup" aria-label="Thread recipient">
+              <div className="seg" role="radiogroup" aria-label="Thread recipient">
                 <button
                   type="button"
                   role="radio"
                   aria-checked={!willAskAgent}
-                  className={cn("audience-btn is-people", !willAskAgent && "is-on")}
+                  className={cn(!willAskAgent && "on")}
                   onClick={() => chooseAudience("people")}
                 >
-                  <Users size={11} />
                   <span>Message people</span>
                 </button>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={willAskAgent}
-                  className={cn("audience-btn", willAskAgent && "is-on")}
+                  className={cn(willAskAgent && "on")}
                   onClick={() => chooseAudience("agent")}
                 >
-                  <Bot size={11} />
                   <span>Ask the agent</span>
                 </button>
               </div>
               {willAskAgent && (
                 <ModeSelect
                   className="version-select"
-                  style={{ height: 28, fontSize: 12 }}
                   value={effectiveAudience.role ?? role}
                   onChange={setRole}
                 />
@@ -823,7 +819,7 @@ export function SpaceThreadDrawer({
                 ? threadNotice
                   ? "Ask the agent (include any context it needs from earlier in this thread)…"
                   : "Ask the agent using context up to this message…"
-                : "Reply to teammates in this thread (type @agent to ask the agent)…"
+                : "Reply to teammates, or @agent to ask the agent…"
             }
             aria-label={willAskAgent ? "Ask the agent in thread" : "Reply to teammates in thread"}
             className="thread-composer-input"
@@ -835,7 +831,7 @@ export function SpaceThreadDrawer({
                 ? "The agent will answer"
                 : willAskAgent
                   ? "The agent will answer"
-                  : "Teammates only · agent won't answer"}
+                  : "The agent won't answer"}
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               {willAskAgent && (

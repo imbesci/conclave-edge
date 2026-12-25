@@ -42,6 +42,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import "./search.css";
+import { Page } from "../ui/Page";
 
 type SearchViewProps = {
   me: Person;
@@ -445,16 +446,11 @@ export function SearchView({
   const plainQuery = stripFilterTokens(trimmed);
 
   return (
-    <div className="search-page" data-testid="conclave-search-view">
-      <div className="search-page-inner">
-        <header className="search-page-head">
-          <div>
-            <h1>Search</h1>
-            <div className="lbl" style={{ marginTop: 2 }}>
-              Messages, agent answers, files, data rooms, monitors, calculators, notes, skills, and spaces you can open.
-            </div>
-          </div>
-          {plainQuery && onAskAgent && (
+    <Page
+      title="Search"
+      testId="conclave-search-view"
+      actions={
+        plainQuery && onAskAgent && (
             <Button
               size="sm"
               variant="outline"
@@ -467,8 +463,9 @@ export function SearchView({
                 {plainQuery.length > 32 ? "…" : ""}”
               </span>
             </Button>
-          )}
-        </header>
+          )
+      }
+    >
 
         {/* Search input with filter autocomplete */}
         <div className="search-box-wrap">
@@ -492,7 +489,7 @@ export function SearchView({
               onFocus={() => setSuggestOpen(true)}
               onBlur={() => window.setTimeout(() => setSuggestOpen(false), 140)}
               onKeyDown={handleInputKeyDown}
-              placeholder="Search everything… Try quotes, -exclude, in:, from:, type:, or before:"
+              placeholder="Search messages, files, answers and people"
               aria-label="Search query"
               className="search-box-input"
               maxLength={300}
@@ -513,9 +510,9 @@ export function SearchView({
                 <X size={14} />
               </button>
             )}
-            <Button type="submit" size="sm" variant="accent">
+            <button type="submit" className="sr-only">
               Search
-            </Button>
+            </button>
           </form>
 
           {suggestions.length > 0 && activeFilter && (
@@ -573,7 +570,6 @@ export function SearchView({
 
           <div className="search-filter-row">
             <label className="srch-filter-field">
-              <span>Space</span>
               <select
                 aria-label="Filter by space"
                 className="srch-select"
@@ -591,7 +587,6 @@ export function SearchView({
             </label>
 
             <label className="srch-filter-field">
-              <span>From</span>
               <select
                 aria-label="Filter by author"
                 className="srch-select"
@@ -640,7 +635,6 @@ export function SearchView({
             </label>
 
             <label className="srch-filter-field">
-              <span>Sort</span>
               <select
                 aria-label="Sort results"
                 className="srch-select"
@@ -732,15 +726,12 @@ export function SearchView({
 
         {/* Initial empty state */}
         {!hasAnyCriteria && !loading && (
-          <div className="search-empty-card">
-            <Search size={22} className="text-muted-foreground" />
-            <strong>Search across your spaces</strong>
-            <div className="lbl" style={{ maxWidth: 460 }}>
-              Find messages, agent answers, uploaded files and page passages, pinned notes,
-              skills, and teammates. Use quotes for exact phrases, <code>-word</code> to
-              exclude, or filters like <code>in:</code>, <code>from:</code>, <code>type:</code>,
-              and <code>before:</code>.
-            </div>
+          <div className="page-empty">
+            <Search size={22} />
+            <h2>Search everything you can open</h2>
+            <p>
+              Messages, answers, files, notes, skills and people. Put exact phrases in quotes, or start with one of these.
+            </p>
             <div className="search-examples">
               {EXAMPLE_QUERIES.map((ex) => (
                 <button
@@ -762,7 +753,7 @@ export function SearchView({
 
         {/* Loading skeleton when first searching */}
         {loading && groups.length === 0 && (
-          <div className="search-empty-card">
+          <div className="page-empty">
             <Loader2 size={18} className="animate-spin text-muted-foreground" />
             <span className="lbl">Searching…</span>
           </div>
@@ -770,11 +761,9 @@ export function SearchView({
 
         {/* Zero results state */}
         {hasAnyCriteria && hasSearched && !loading && !error && groups.length === 0 && (
-          <div className="search-empty-card" data-testid="search-no-results">
-            <strong>No matching results</strong>
-            <div className="lbl">
-              Nothing matched in the spaces you can access. Try broader terms or fewer filters.
-            </div>
+          <div className="page-empty" data-testid="search-no-results">
+            <h2>No matching results</h2>
+            <p>Nothing matched in the spaces you can access. Try broader terms or fewer filters.</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
               {hasActiveFilters && (
                 <Button size="sm" variant="outline" onClick={clearAllFilters}>
@@ -926,7 +915,6 @@ export function SearchView({
             </section>
           ))}
         </div>
-      </div>
-    </div>
+    </Page>
   );
 }

@@ -1,22 +1,17 @@
+import { Menu, MenuItem } from "../ui/Menu";
 import {
+  Search,
   AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
   Loader2,
-  Pause,
-  Pencil,
   Play,
   Plus,
   Radar,
   RefreshCw,
   Share2,
-  Sparkles,
   Trash2,
-  Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -36,7 +31,6 @@ import {
   type MonitorAction,
   type MonitorDetail,
   type MonitorReading,
-  type MonitorState,
   type MonitorSummary,
 } from "@/lib/monitors";
 import { cn } from "@/lib/utils";
@@ -46,19 +40,7 @@ import { MonitorChart } from "./MonitorChart";
 import { MonitorFormModal } from "./MonitorFormModal";
 
 import "./monitors.css";
-
-function stateBadgeVariant(state: MonitorState): "success" | "secondary" | "warning" | "accent" {
-  switch (state) {
-    case "watching":
-      return "success";
-    case "paused":
-      return "secondary";
-    case "attention":
-      return "warning";
-    case "confirm":
-      return "accent";
-  }
-}
+import { Page } from "../ui/Page";
 
 function checkStatusVariant(status: string): "success" | "warning" | "destructive" | "accent" | "secondary" {
   switch (status) {
@@ -218,8 +200,8 @@ function MonitorDetailPage({
     return (
       <div className="page-view">
         <div className="page-inner">
-          <div className="mon-empty">
-            <Radar size={28} color="var(--muted-text)" style={{ margin: "0 auto" }} />
+          <div className="page-empty">
+            <Radar size={22} />
             <h2>This monitor isn&apos;t available</h2>
             <p>
               It may have been deleted, or you no longer have access to the space or material it was created from.
@@ -273,71 +255,47 @@ function MonitorDetailPage({
   };
 
   return (
-    <div className="page-view">
-      <div className="page-inner">
-        <div className="mon-breadcrumb">
-          <Button size="sm" variant="ghost" onClick={() => navigate({ view: "monitors" })}>
-            <ArrowLeft size={14} /> All monitors
-          </Button>
-          <span className="lbl">/</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="max-w-full min-w-0"
-            title={detail.space_name}
+    <Page
+      title={detail.name}
+      back={{ label: "Monitors", onClick: () => navigate({ view: "monitors" }) }}
+      meta={
+        <>
+          <span
+            className={cn(
+              "state",
+              detail.breaches > 0 ? "is-bad" : detail.state === "attention" ? "is-warn" : detail.state === "watching" && "is-ok",
+            )}
+          >
+            {detail.checking
+              ? "Checking now"
+              : detail.breaches > 0
+                ? `${detail.breaches} ${detail.breaches === 1 ? "breach" : "breaches"}`
+                : stateLabel(detail.state)}
+          </span>
+          <button
+            type="button"
+            className="page-meta-link truncate"
             onClick={() => navigate({ view: "space", spaceId: detail.space_id })}
           >
-            <span className="truncate">{detail.space_name}</span>
-            <ExternalLink size={12} className="shrink-0" />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            style={{ marginLeft: "auto" }}
-            aria-label="Refresh monitor"
-            onClick={() => void load(true)}
-          >
-            <RefreshCw size={13} className={cn(detail.checking && "animate-spin")} />
-            Refresh
-          </Button>
-        </div>
-
-        {/* Header & actions */}
-        <div className="mon-detail-head">
-          <div style={{ minWidth: 0, flex: "1 1 220px", maxWidth: "100%" }}>
-            <h1 className="mon-detail-title">{detail.name}</h1>
-            <div className="mon-card-badges" style={{ marginTop: 6 }}>
-              <Badge variant={stateBadgeVariant(detail.state)}>{stateLabel(detail.state)}</Badge>
-              {isWatchlist && <Badge variant="outline">Watchlist ({detail.subjects.length})</Badge>}
-              {detail.breaches > 0 && (
-                <Badge variant="destructive">
-                  {detail.breaches} {detail.breaches === 1 ? "breach" : "breaches"}
-                </Badge>
-              )}
-              {detail.checking && (
-                <Badge variant="accent">
-                  <Loader2 size={11} className="animate-spin" /> Checking now
-                </Badge>
-              )}
-              <span className="lbl">{formatChecksEstimate(detail.checks_per_month, detail.on_changes)}</span>
-            </div>
-          </div>
-
-          <div className="mon-action-bar">
+            {detail.space_name}
+          </button>
+          <span>{formatChecksEstimate(detail.checks_per_month, detail.on_changes)}</span>
+        </>
+      }
+      actions={
+        <>
             {detail.state === "confirm" && isCreator && (
               <Button
-                size="sm"
                 variant="accent"
                 disabled={busyAction !== null}
                 onClick={() => void runAction("confirm", "Monitor started")}
               >
-                <Play size={13} /> Start monitor
+                Start monitor
               </Button>
             )}
 
             {detail.can_edit && detail.figures.length > 0 && detail.state !== "confirm" && detail.state !== "paused" && (
               <Button
-                size="sm"
                 variant="outline"
                 disabled={!canCheckNow || busyAction !== null}
                 title={
@@ -349,68 +307,63 @@ function MonitorDetailPage({
                 }
                 onClick={() => void runAction("check", "Check started")}
               >
-                {busyAction === "check" ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                {busyAction === "check" && <Loader2 size={13} className="animate-spin" />}
                 Check now
               </Button>
             )}
 
             {detail.can_edit && (detail.state === "watching" || detail.state === "attention") && (
               <Button
-                size="sm"
                 variant="outline"
                 disabled={busyAction !== null}
                 onClick={() => void runAction("pause", "Monitor paused")}
               >
-                <Pause size={13} /> Pause
+                Pause
               </Button>
             )}
 
             {(detail.can_edit || canTakeOver) && detail.state === "paused" && (
               <Button
-                size="sm"
                 variant="accent"
                 disabled={busyAction !== null}
                 onClick={() => void runAction("resume", "Monitor resumed")}
               >
-                <Play size={13} /> {canTakeOver ? "Take over & resume" : "Resume"}
-              </Button>
-            )}
-
-            {detail.tell === "people" && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busyAction !== null}
-                onClick={() =>
-                  void runAction(
-                    isFollowing ? "unfollow" : "follow",
-                    isFollowing ? "You will no longer be notified" : "You will now be notified",
-                  )
-                }
-              >
-                {isFollowing ? <BellOff size={13} /> : <Bell size={13} />}
-                {isFollowing ? "Mute alerts" : "Notify me"}
+                {canTakeOver ? "Take over & resume" : "Resume"}
               </Button>
             )}
 
             {detail.can_edit && (
-              <>
-                <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
-                  <Pencil size={13} /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Delete monitor"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 size={13} /> Delete
-                </Button>
-              </>
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                Edit
+              </Button>
             )}
-          </div>
-        </div>
-
+            <Menu label="More for this monitor" align="end" triggerClassName="head-icon-btn">
+              {detail.tell === "people" && (
+                <MenuItem
+                  icon={isFollowing ? <BellOff size={14} /> : <Bell size={14} />}
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void runAction(
+                      isFollowing ? "unfollow" : "follow",
+                      isFollowing ? "You will no longer be notified" : "You will now be notified",
+                    )
+                  }
+                >
+                  {isFollowing ? "Mute alerts" : "Notify me"}
+                </MenuItem>
+              )}
+              <MenuItem icon={<RefreshCw size={14} />} onClick={() => void load(true)}>
+                Refresh
+              </MenuItem>
+              {detail.can_edit && (
+                <MenuItem icon={<Trash2 size={14} />} aria-label="Delete monitor" onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </MenuItem>
+              )}
+            </Menu>
+        </>
+      }
+    >
         {/* Status banners */}
         {detail.state === "confirm" && (
           <div className="mon-banner info" role="status">
@@ -643,10 +596,10 @@ function MonitorDetailPage({
         {/* Rules, triggers & recipients */}
         <section className="mon-section">
           <div className="mon-section-head">
-            <h2 className="mon-section-title">Rules, schedule & recipients</h2>
+            <h2 className="mon-section-title">Rule and schedule</h2>
             {detail.can_edit && (
               <Button size="sm" variant="ghost" onClick={() => setEditOpen(true)}>
-                <Users size={13} /> Change who is told
+                Change
               </Button>
             )}
           </div>
@@ -806,8 +759,7 @@ function MonitorDetailPage({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Page>
   );
 }
 
@@ -929,37 +881,29 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
   };
 
   return (
-    <div className="page-view">
-      <div className="page-inner">
-        <header className="page-head head">
-          <div>
-            <h1>Monitors</h1>
-            <div className="mon-head-sub">
-              Track figures, covenants, ratings, and new documents across your spaces.
-            </div>
-          </div>
-          <Button variant="accent" onClick={openBlankModal} disabled={memberSpaces.length === 0}>
-            <Plus size={14} /> New monitor
-          </Button>
-        </header>
+    <Page
+      hub="monitors"
+      actions={
+        <Button variant="accent" onClick={openBlankModal} disabled={memberSpaces.length === 0}>
+          <Plus size={14} /> New monitor
+        </Button>
+      }
+    >
 
         {/* Plain-language quick setup bar */}
         {memberSpaces.length > 0 && (
           <form className="mon-quick-box" onSubmit={handleQuickDraft}>
-            <label className="mon-quick-label" htmlFor="mon-quick-prompt">
-              Start from plain English
-            </label>
             <div className="mon-quick-row">
               <Input
                 id="mon-quick-prompt"
+                aria-label="What to watch, in your own words"
                 className="mon-quick-input"
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
-                placeholder="Tell me if Northwind's headroom drops below 10%"
+                placeholder="Say what to watch, like “tell me if Northwind's headroom drops below 10%”"
               />
               <select
                 aria-label="Space for new monitor"
-                className="mon-select"
                 value={quickSpace}
                 onChange={(e) => setQuickSpace(e.target.value)}
               >
@@ -970,14 +914,14 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
                 ))}
               </select>
               <Button type="submit" variant="secondary" disabled={!quickText.trim()}>
-                <Sparkles size={13} /> Suggest monitor
+                Draft it
               </Button>
             </div>
           </form>
         )}
 
         {/* Filters */}
-        <div className="mon-filters">
+        <div className="page-filters">
           <div className="mon-tabs" role="tablist" aria-label="Filter monitors by state">
             {(
               [
@@ -996,15 +940,24 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
                 onClick={() => setTab(key)}
               >
                 <span>{label}</span>
-                <span className="mon-tab-count">{count}</span>
+                {count > 0 && <span className="mon-tab-count">{count}</span>}
               </button>
             ))}
           </div>
 
-          <div className="mon-filter-right">
+          <div className="at-end">
+            <div className="page-search">
+              <Search size={14} />
+              <input
+                aria-label="Search monitors"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search monitors"
+              />
+            </div>
             <select
               aria-label="Filter by space"
-              className="mon-select"
+              className="version-select"
               value={spaceFilter}
               onChange={(e) => setSpaceFilter(e.target.value)}
             >
@@ -1015,13 +968,6 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
                 </option>
               ))}
             </select>
-            <Input
-              aria-label="Search monitors"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by name or subject…"
-              style={{ width: "min(200px, 100%)", minWidth: 0 }}
-            />
           </div>
         </div>
 
@@ -1038,8 +984,8 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
             </Button>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="mon-empty">
-            <Radar size={28} color="var(--muted-text)" style={{ margin: "0 auto" }} />
+          <div className="page-empty">
+            <Radar size={22} />
             <h2>{monitors.length === 0 ? "No monitors yet" : "No monitors match these filters"}</h2>
             <p>
               {monitors.length === 0
@@ -1060,118 +1006,79 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
               const isWatchlist = m.subjects.length > 1;
               const valueCells = m.latest.filter((r) => r.status === "value");
               return (
-                <article
-                  key={m.monitor_id}
-                  className={cn(
-                    "mon-card",
-                    m.breaches > 0 && "has-breach",
-                    m.breaches === 0 && m.state === "attention" && "is-attention",
-                    m.state === "confirm" && "is-confirm",
-                  )}
-                >
-                  <div className="mon-card-top">
-                    <div style={{ minWidth: 0, flex: "1 1 200px", maxWidth: "100%" }}>
-                      <button
-                        type="button"
-                        className="mon-card-title-btn"
-                        onClick={() => navigate({ view: "monitors", monitorId: m.monitor_id })}
-                      >
-                        {m.name}
-                      </button>
-                      <div className="mon-card-badges">
-                        <Badge variant={stateBadgeVariant(m.state)}>{stateLabel(m.state)}</Badge>
-                        <Badge variant="outline" className="max-w-full" title={m.space_name}>
-                          <span className="truncate" style={{ maxWidth: "min(220px, 65vw)" }}>
-                            {m.space_name}
-                          </span>
-                        </Badge>
-                        {isWatchlist && <Badge variant="secondary">Watchlist · {m.subjects.length}</Badge>}
-                        {m.breaches > 0 && (
-                          <Badge variant="destructive">
-                            {m.breaches} {m.breaches === 1 ? "breach" : "breaches"}
-                          </Badge>
+                <article key={m.monitor_id} className="mon-row is-link">
+                  <div className="mon-row-main">
+                    <button
+                      type="button"
+                      className="link-cover mon-row-title"
+                      onClick={() => navigate({ view: "monitors", monitorId: m.monitor_id })}
+                    >
+                      {m.name}
+                    </button>
+                    <div className="mon-row-meta">
+                      <span
+                        className={cn(
+                          "state",
+                          m.breaches > 0
+                            ? "is-bad"
+                            : m.state === "attention"
+                              ? "is-warn"
+                              : m.state === "confirm"
+                                ? "is-new"
+                                : m.state === "watching" && "is-ok",
                         )}
-                        {m.checking && (
-                          <Badge variant="accent">
-                            <Loader2 size={10} className="animate-spin" /> Checking
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mon-inline-row">
-                      {m.state === "confirm" && m.created_by === me.principal_id && (
-                        <Button
-                          size="sm"
-                          variant="accent"
-                          disabled={busyId === m.monitor_id}
-                          onClick={() => void quickConfirm(m)}
-                        >
-                          {busyId === m.monitor_id ? (
-                            <Loader2 size={12} className="animate-spin" />
-                          ) : (
-                            <Play size={12} />
-                          )}
-                          Start
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate({ view: "monitors", monitorId: m.monitor_id })}
                       >
-                        Open
-                      </Button>
+                        {m.breaches > 0
+                          ? `${m.breaches} ${m.breaches === 1 ? "breach" : "breaches"}`
+                          : m.checking
+                            ? "Checking"
+                            : stateLabel(m.state)}
+                      </span>
+                      <span className="truncate" title={m.space_name}>
+                        {m.space_name}
+                      </span>
+                      <span title={formatChecksEstimate(m.checks_per_month, m.on_changes)}>
+                        {m.last_check ? `Checked ${formatShortTime(m.last_check.created_at)}` : "Not checked yet"}
+                      </span>
+                      {m.next_check_at && <span>Next {formatShortTime(m.next_check_at)}</span>}
                     </div>
+                    {m.state_reason && <p className="mon-row-note">{m.state_reason}</p>}
+                    {!m.state_reason && m.last_alert && (
+                      <p className="mon-row-note" title={m.last_alert.summary}>
+                        {formatShortTime(m.last_alert.created_at)}: {m.last_alert.summary}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Latest values strip */}
                   {valueCells.length > 0 && (
-                    <div className="mon-values-strip">
-                      {valueCells.slice(0, 6).map((c) => {
+                    <dl className="mon-figs">
+                      {valueCells.slice(0, 3).map((c) => {
                         const sub = subjectNames.get(c.subject) ?? "";
                         const fig = figureNames.get(c.figure) ?? "";
                         const label = isWatchlist ? `${sub} · ${fig}` : fig || sub;
                         return (
-                          <span
-                            key={`${c.subject}-${c.figure}`}
-                            className={cn("mon-value-pill", c.breached.length > 0 && "is-breach")}
-                          >
-                            <span className="mon-value-pill-name">{label}</span>
-                            <span className="mon-value-num">{c.shown}</span>
-                          </span>
+                          <div key={`${c.subject}-${c.figure}`} className={cn(c.breached.length > 0 && "is-breach")}>
+                            <dt title={label}>{label}</dt>
+                            <dd>{c.shown}</dd>
+                          </div>
                         );
                       })}
-                      {valueCells.length > 6 && (
-                        <span className="lbl" style={{ alignSelf: "center" }}>
-                          +{valueCells.length - 6} more
-                        </span>
-                      )}
-                    </div>
+                      {valueCells.length > 3 && <span className="lbl">+{valueCells.length - 3}</span>}
+                    </dl>
                   )}
 
-                  {m.state_reason && <div className="mon-card-reason">{m.state_reason}</div>}
-
-                  {m.last_alert && (
-                    <div className="mon-card-alert-line">
-                      Latest alert ({formatShortTime(m.last_alert.created_at)}): {m.last_alert.summary}
-                    </div>
+                  {m.state === "confirm" && m.created_by === me.principal_id && (
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      className="above"
+                      disabled={busyId === m.monitor_id}
+                      onClick={() => void quickConfirm(m)}
+                    >
+                      {busyId === m.monitor_id && <Loader2 size={12} className="animate-spin" />}
+                      Start
+                    </Button>
                   )}
-
-                  <div className="mon-card-meta">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      {m.last_check?.status === "ok" ? (
-                        <CheckCircle2 size={12} color="var(--ok)" />
-                      ) : m.last_check ? (
-                        <AlertTriangle size={12} color="var(--warn-ink)" />
-                      ) : (
-                        <Clock size={12} />
-                      )}
-                      Last check: {m.last_check ? formatShortTime(m.last_check.created_at) : "Not yet"}
-                    </span>
-                    <span>Next check: {m.next_check_at ? formatShortTime(m.next_check_at) : "—"}</span>
-                    <span>{formatChecksEstimate(m.checks_per_month, m.on_changes)}</span>
-                  </div>
                 </article>
               );
             })}
@@ -1194,7 +1101,6 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
             navigate({ view: "monitors", monitorId: created.monitor_id });
           }}
         />
-      </div>
-    </div>
+    </Page>
   );
 }

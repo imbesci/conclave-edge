@@ -13,6 +13,7 @@ import {
   type MonitorSummary,
 } from "@/lib/monitors";
 import { useSpace } from "@/lib/space-context";
+import { InMenu, MenuItem } from "../ui/Menu";
 import { MonitorFormModal } from "./MonitorFormModal";
 
 import "./monitors.css";
@@ -62,15 +63,15 @@ export function MessageMonitorAction({ message }: { message: Message }) {
 
   return (
     <span className="mon-slot-wrap">
-      <button
-        type="button"
-        className="ai-act-btn"
-        title="Watch figures or conditions from this answer"
-        onClick={() => setOpen(true)}
-      >
-        <Radar size={12} />
-        Monitor this
-      </button>
+      <InMenu>
+        <MenuItem
+          icon={<Radar size={14} />}
+          title="Watch figures or conditions from this answer"
+          onClick={() => setOpen(true)}
+        >
+          Monitor this
+        </MenuItem>
+      </InMenu>
 
       {linked.map((m) => (
         <span key={m.monitor_id} className="mon-slot-card">

@@ -9,7 +9,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.99]",
+          "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
         secondary:
           "bg-secondary text-secondary-foreground border border-border/80 hover:bg-secondary/80",
         outline:
@@ -17,14 +17,14 @@ export const buttonVariants = cva(
         ghost:
           "text-muted-foreground hover:bg-accent hover:text-foreground",
         accent:
-          "bg-blue-600 text-white shadow-xs hover:bg-blue-600/90 dark:bg-blue-500 dark:hover:bg-blue-500/90 active:scale-[0.99]",
+          "bg-[var(--brand-accent)] text-white shadow-xs hover:brightness-110",
         destructive:
           "bg-destructive text-white shadow-xs hover:bg-destructive/90",
       },
       size: {
-        default: "h-9 px-3.5",
-        sm: "h-8 px-2.5 text-xs rounded-md",
-        lg: "h-10 px-5",
+        default: "h-8 px-3 text-[13px]",
+        sm: "h-7 px-2.5 text-xs rounded-md",
+        lg: "h-9 px-4",
         icon: "h-8 w-8 p-0 rounded-md",
       },
     },
@@ -55,11 +55,11 @@ export function Button({
 }
 
 export const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-tight transition-colors",
+  "inline-flex items-center gap-1 rounded-full border px-2 py-px text-[11px] font-medium tracking-tight transition-colors",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-primary text-primary-foreground",
+        default: "border-border bg-secondary text-secondary-foreground",
         secondary: "border-border bg-secondary text-secondary-foreground",
         outline: "border-border bg-card text-muted-foreground",
         accent:
@@ -105,7 +105,7 @@ export function Input({
   return (
     <input
       className={cn(
-        "flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm text-foreground shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-8 w-full rounded-lg border border-input bg-card px-2.5 py-1 text-[13px] text-foreground shadow-2xs transition-colors placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

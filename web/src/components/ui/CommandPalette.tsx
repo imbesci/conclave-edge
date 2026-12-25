@@ -409,7 +409,7 @@ export function CommandPalette({
       },
       {
         id: "skills",
-        label: "Skills & prompt library",
+        label: "Skills",
         keywords: "skills templates slash commands prompts",
         meta: "Slash commands",
         href: routePath({ view: "skills" }),
@@ -426,7 +426,7 @@ export function CommandPalette({
       })),
       {
         id: "compliance",
-        label: "Compliance & governance",
+        label: "Compliance",
         keywords: "compliance barriers wall crossings releases audit",
         meta: "Governance",
         href: routePath({ view: "compliance" }),
@@ -437,7 +437,7 @@ export function CommandPalette({
         ? [
             {
               id: "admin",
-              label: "Admin & policy console",
+              label: "Admin",
               keywords: "admin policy config playbooks divisions",
               meta: "Rules & playbooks",
               href: routePath({ view: "admin", tab: "approvals" }),
@@ -663,7 +663,6 @@ export function CommandPalette({
                         {hit.space.archived ? " (Archived)" : ""}
                       </span>
                     )}
-                    {hit.space && authorLabel && <span aria-hidden="true">·</span>}
                     {authorLabel && <span>{authorLabel}</span>}
                   </span>
                 )}

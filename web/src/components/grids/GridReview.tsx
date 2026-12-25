@@ -24,7 +24,6 @@ import {
   bestEvidence,
   checkedCount,
   isChecked,
-  needsCheck,
   nextFile,
   nextInFile,
   pageOfWhere,

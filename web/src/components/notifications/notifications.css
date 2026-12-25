@@ -1,78 +1,46 @@
 /* Notifications, morning brief, channel settings, read-state dividers, and sidebar badges. */
 
-.ntf-head-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.ntf-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-
-.ntf-filter-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.ntf-pill {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted-text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.ntf-pill:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ntf-pill.on {
-  background: var(--accent-bg);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
-}
-
 .ntf-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
+/* One line-ruled list. An unread item has a dot and stronger text, nothing louder. */
 .ntf-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  padding: 12px 8px 12px 18px;
+  border-bottom: 1px solid var(--line);
+  transition: background-color 120ms ease;
 }
 
-.ntf-row.is-unread {
-  border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--accent-bg) 42%, var(--card));
+.ntf-row:hover {
+  background: var(--hover);
 }
 
-.ntf-row.is-alert {
-  border-color: var(--alert-line);
+.ntf-row > .ntf-row-main .ntf-dot {
+  position: absolute;
+  left: 4px;
+  top: 25px;
+}
+
+.ntf-row:not(.is-unread) .ntf-title {
+  color: var(--soft);
+}
+
+@media (hover: hover) {
+  .ntf-row-actions {
+    opacity: 0;
+  }
+  .ntf-row:hover .ntf-row-actions,
+  .ntf-row:focus-within .ntf-row-actions {
+    opacity: 1;
+  }
 }
 
 .ntf-row-main {
@@ -121,11 +89,6 @@
   color: var(--warn-ink);
 }
 
-.ntf-ico.sev-info {
-  background: var(--accent-bg);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
-}
 
 .ntf-body-col {
   flex: 1;
@@ -184,7 +147,7 @@
 .ntf-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0 14px;
   flex-wrap: wrap;
   font-size: 11.5px;
   color: var(--muted-text);
@@ -197,13 +160,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--ok-bg);
-  color: var(--ok);
-  border: 1px solid var(--ok-line);
-  font-size: 11px;
-  font-weight: 500;
+  align-self: center;
+  font-size: 12px;
+  color: var(--muted-text);
 }
 
 .ntf-row-actions {
@@ -480,7 +439,6 @@
   color: var(--accent-ink);
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .new-messages-divider::before,
@@ -520,13 +478,7 @@
 
 @media (max-width: 540px) {
   .ntf-row {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .ntf-row-actions {
-    width: 100%;
-    justify-content: flex-end;
+    gap: 4px;
   }
 
   .ntf-matrix th:not(:first-child),

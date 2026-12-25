@@ -1,4 +1,4 @@
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useRoomVerificationSetting } from "@/lib/verification";
@@ -29,7 +29,7 @@ export function CheckAnswerToggle({
             : "Every answer in this room is checked automatically."
         }
       >
-        <CheckCircle2 size={12} />
+        <ShieldCheck size={14} />
         <span>Auto-checked</span>
       </span>
     );
@@ -44,7 +44,7 @@ export function CheckAnswerToggle({
       title="Check every figure in this answer against the passages it read"
       onClick={() => onChange(!checked)}
     >
-      <ShieldCheck size={12} />
+      <ShieldCheck size={14} />
       <span>Check this answer</span>
     </button>
   );

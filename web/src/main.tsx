@@ -2,8 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { watchForNewBuild } from "./lib/stale-build";
 import { ThemeProvider } from "./lib/theme";
 import "./styles.css";
+import "./components/ui/controls.css";
+import "./components/ui/page.css";
+
+watchForNewBuild();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {

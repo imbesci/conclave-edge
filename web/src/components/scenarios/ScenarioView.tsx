@@ -43,13 +43,19 @@ import {
   type ScenarioSummary,
   type ScenarioVersionConflict,
 } from "@/lib/scenarios";
-import { cn, dateTime } from "@/lib/utils";
-import { Badge, Button, Input } from "../ui/primitives";
+import { cn, dateTime, plainAuthor } from "@/lib/utils";
+import { Menu, MenuItem } from "../ui/Menu";
+import { Button, Input } from "../ui/primitives";
 import { closeEvidencePanel, EvidenceLink } from "../viewers/EvidenceViewer";
 import { ScenarioCharts } from "./ScenarioCharts";
 import { TemplatePickerModal } from "./TemplatePickerModal";
 
 import "./scenarios.css";
+
+/** How much of a slider's track is behind its handle, in percent. */
+function fillOf(value: number, min: number, max: number): number {
+  return max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+}
 
 function valuesEqual(a: InputValue | undefined, b: InputValue | undefined): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -341,6 +347,7 @@ function ScalarInputControl({
             max={Number(input.max ?? 100)}
             step={input.step ?? "any"}
             value={Number(value)}
+            style={{ "--at": `${fillOf(Number(value), Number(input.min ?? 0), Number(input.max ?? 100))}%` } as React.CSSProperties}
             onChange={(e) => {
               const v = snap(input, Number(e.target.value));
               setProblem(null);
@@ -884,7 +891,7 @@ export function ScenarioView({
       cols.push({
         key: c.name,
         label: c.name,
-        sub: c.by?.name ? `Saved by ${c.by.name}` : c.note,
+        sub: c.by?.name ? `Saved by ${plainAuthor(c.by.name)}` : c.note,
         values: merged,
         results: engine.results(engine.run(merged)),
       });
@@ -1000,15 +1007,6 @@ export function ScenarioView({
               </select>
             )}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Button size="sm" variant="ghost" onClick={() => navigate({ view: "scenarios" })}>
-              All calculators
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setTemplateModalOpen(true)}>
-              <Plus size={13} />
-              New from template
-            </Button>
-          </div>
         </div>
 
         {/* Header */}
@@ -1016,7 +1014,6 @@ export function ScenarioView({
           <div className="sc-title-wrap">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <h1 className="sc-title">{detail.title}</h1>
-              <Badge variant="outline">v{detail.version}</Badge>
               {detail.versions.length > 1 && (
                 <select
                   aria-label="Select calculator version"
@@ -1028,18 +1025,12 @@ export function ScenarioView({
                   {detail.versions.map((v) => (
                     <option key={v.scenario_id} value={v.scenario_id}>
                       v{v.version}
-                      {v.saved_by_name ? ` · ${v.saved_by_name}` : ""}
+                      {v.saved_by_name ? ` · ${plainAuthor(v.saved_by_name)}` : ""}
                       {v.save_note ? ` — ${v.save_note.slice(0, 36)}` : ""}
                     </option>
                   ))}
                 </select>
               )}
-            </div>
-            {detail.description && <p className="sc-desc">{detail.description}</p>}
-            <div className="sc-meta-row">
-              {detail.saved_by_name && <span>Saved by {detail.saved_by_name}</span>}
-              <span>Updated {dateTime(detail.created_at)}</span>
-              {detail.save_note && <span>Note: {detail.save_note}</span>}
             </div>
           </div>
 
@@ -1086,6 +1077,26 @@ export function ScenarioView({
               )}
               {exporting ? "Building Excel…" : canSaveExport ? "Save to Excel" : "Download Excel"}
             </Button>
+            <Menu label="More for this calculator" align="end" triggerClassName="head-icon-btn">
+              <MenuItem icon={<Plus size={14} />} onClick={() => setTemplateModalOpen(true)}>
+                New from template
+              </MenuItem>
+              <MenuItem icon={<Calculator size={14} />} onClick={() => navigate({ view: "scenarios" })}>
+                All calculators
+              </MenuItem>
+            </Menu>
+          </div>
+
+          <div className="sc-about">
+            {detail.description && <p className="sc-desc">{detail.description}</p>}
+            <div className="sc-meta-row">
+              <span>
+                Version {detail.version}
+                {detail.saved_by_name && `, saved by ${plainAuthor(detail.saved_by_name)}`}
+              </span>
+              <span>{dateTime(detail.created_at)}</span>
+              {detail.save_note && <span>{detail.save_note}</span>}
+            </div>
           </div>
         </header>
 

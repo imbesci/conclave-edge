@@ -4,7 +4,6 @@ import {
   ExternalLink,
   Newspaper,
   RefreshCw,
-  SlidersHorizontal,
   Sparkles,
   ThumbsDown,
   Undo2,
@@ -15,6 +14,8 @@ import { toast } from "sonner";
 import { api, type DigestItem, type Person } from "@/lib/api";
 import { useUserPreferences } from "@/lib/preferences";
 import { Badge, Button } from "../ui/primitives";
+import { Page } from "../ui/Page";
+import "../admin/admin.css";
 
 type DigestViewProps = {
   me: Person;
@@ -120,102 +121,78 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
     score >= 80 ? "success" : score >= 55 ? "warning" : "default";
 
   return (
-    <div className="page-view" data-testid="digest-view">
-      <div className="page-inner" style={{ maxWidth: 880, display: "flex", flexDirection: "column", gap: 16 }}>
-        <header style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div>
-            <h1 style={{ fontSize: 20, fontWeight: 650, letterSpacing: "-0.02em", margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              <Newspaper size={19} /> Daily Digest
-            </h1>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Curated intelligence from your autonomous agents, scored for relevance with 1-click next steps.
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <Button variant="outline" size="sm" onClick={onOpenWorkflows}>
-              Configure Digest Agents
-            </Button>
-            <Button variant="outline" size="sm" disabled={loading} onClick={() => void load(sensitivity, tab)}>
-              <RefreshCw size={12} className={loading ? "animate-spin" : undefined} /> Refresh
-            </Button>
-          </div>
-        </header>
-
-        {/* Sensitivity dial & filter tabs */}
-        <section className="policy-card" style={{ gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {(["active", "saved", "dismissed", "all"] as DigestTab[]).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={`toggle-chip ${tab === t ? "is-selected" : ""}`}
-                  onClick={() => setTab(t)}
-                >
-                  {t === "active" ? "Feed" : t === "saved" ? "Saved" : t === "dismissed" ? "Dismissed" : "All"}
-                </button>
-              ))}
-            </div>
-            {tab === "active" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 260, flex: "1 1 280px", maxWidth: 420 }}>
-                <SlidersHorizontal size={14} style={{ flexShrink: 0, opacity: 0.75 }} />
-                <label style={{ display: "flex", flexDirection: "column", gap: 3, flex: 1 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                    <span className="lbl">Relevance sensitivity</span>
-                    <strong>{sensitivity}/100</strong>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label="Relevance sensitivity"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={sensitivity}
-                    onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-                  />
-                </label>
-              </div>
-            )}
+    <Page
+      hub="digest"
+      width="text"
+      testId="digest-view"
+      actions={
+        <>
+          <Button variant="ghost" size="icon" title="Refresh" aria-label="Refresh" disabled={loading} onClick={() => void load(sensitivity, tab)}>
+            <RefreshCw size={14} className={loading ? "animate-spin" : undefined} />
+          </Button>
+          <Button variant="outline" onClick={onOpenWorkflows}>
+            Choose sources
+          </Button>
+        </>
+      }
+    >
+        <div className="page-filters">
+          <div className="seg" role="group" aria-label="Which items">
+            {(["active", "saved", "dismissed", "all"] as DigestTab[]).map((t) => (
+              <button key={t} type="button" className={tab === t ? "on" : undefined} aria-pressed={tab === t} onClick={() => setTab(t)}>
+                {t === "active" ? "New" : t === "saved" ? "Saved" : t === "dismissed" ? "Dismissed" : "All"}
+              </button>
+            ))}
           </div>
           {tab === "active" && (
-            <div className="lbl" style={{ fontSize: 12 }}>
-              Showing <strong>{items.length}</strong> item{items.length === 1 ? "" : "s"}
-              {suppressed > 0
-                ? ` · ${suppressed} lower-relevance item${suppressed === 1 ? "" : "s"} suppressed below ${sensitivity}`
-                : " · lower the slider to see more or raise it for strict signal only."}
-            </div>
+            <label className="at-end digest-dial" title="Items scored below this are left out">
+              <span>At least {sensitivity}% relevant</span>
+              <input
+                type="range"
+                aria-label="Relevance sensitivity"
+                min={0}
+                max={100}
+                step={5}
+                value={sensitivity}
+                style={{ "--at": `${sensitivity}%` } as React.CSSProperties}
+                onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+              />
+            </label>
           )}
-        </section>
+        </div>
+        {tab === "active" && items.length > 0 && suppressed > 0 && (
+          <button type="button" className="link-btn" style={{ alignSelf: "flex-start" }} onClick={() => handleSensitivityChange(0)}>
+            {suppressed} less relevant left out. Show all
+          </button>
+        )}
 
         {/* Articles list */}
         {loading && items.length === 0 ? (
-          <div className="policy-card">
-            <span className="lbl">Loading digest…</span>
-          </div>
+          <div className="lbl">Loading digest…</div>
         ) : items.length === 0 ? (
-          <div className="policy-card" style={{ textAlign: "center", padding: "32px 20px" }}>
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
+          <div className="page-empty">
+            <Newspaper size={22} />
+            <h2>
               {tab === "active"
                 ? suppressed > 0
-                  ? `All ${suppressed} recent items are below sensitivity ${sensitivity}`
-                  : "No digest items yet"
-                : `No ${tab} digest items`}
-            </div>
-            <p className="lbl" style={{ margin: "0 auto 14px", maxWidth: 440 }}>
+                  ? "Nothing this relevant right now"
+                  : "Nothing in your digest yet"
+                : `No ${tab === "all" ? "" : `${tab} `}items`}
+            </h2>
+            <p>
               {suppressed > 0
-                ? "Lower the relevance slider above to expand the feed."
-                : "Set up a Daily Digest or Competitor Watch workflow agent to score and publish industry updates here."}
+                ? `${suppressed} less relevant ${suppressed === 1 ? "item is" : "items are"} left out.`
+                : "A workflow can watch the news, competitors or your deals, and put what matters here."}
             </p>
-            <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-              {suppressed > 0 && (
-                <Button variant="outline" size="sm" onClick={() => handleSensitivityChange(0)}>
-                  Show all ({suppressed})
-                </Button>
-              )}
-              <Button variant="accent" size="sm" onClick={onOpenWorkflows}>
-                Set up a Digest Workflow
+            {suppressed > 0 ? (
+              <Button variant="outline" onClick={() => handleSensitivityChange(0)}>
+                Show all
               </Button>
-            </div>
+            ) : (
+              <Button variant="accent" onClick={onOpenWorkflows}>
+                Set up a workflow
+              </Button>
+            )}
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -340,7 +317,6 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
             })}
           </div>
         )}
-      </div>
-    </div>
+    </Page>
   );
 }

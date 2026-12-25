@@ -5,7 +5,6 @@ import {
   Code2,
   FileSearch,
   Paperclip,
-  Send,
   ShieldCheck,
   Sparkles,
   Square,
@@ -23,7 +22,7 @@ import {
   useState,
 } from "react";
 
-import { Kbd } from "@/components/affectui/kbd";
+import "./composer.css";
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { Spinner } from "@/components/affectui/spinner";
 import { Shimmer } from "@/components/ai-elements/shimmer";
@@ -686,7 +685,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           ? "Ask the agent anything, type / for a skill, or # to attach a file…"
           : willAskAgent
             ? "Ask the agent, type / for a skill, or # to attach a file…"
-            : "Message teammates in this room (type @ to notify someone, or @agent to ask the agent)…";
+            : "Message teammates, @ to notify someone or @agent to ask the agent…";
 
     const audienceStatus = useMemo(() => {
       if (effectiveAudience.triggeredByMention) {
@@ -818,10 +817,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   { value: "agent", label: "Ask the agent", icon: <Bot size={12} /> },
                 ]}
               />
-              <span className="audience-hint inline-flex items-center gap-1.5" data-testid="composer-audience-hint">
-                <span>{audienceStatus}</span>
-                <span aria-hidden="true">·</span>
-                <Kbd keys={["shift", "mod", "M"]} size="sm" />
+              <span className="audience-hint" data-testid="composer-audience-hint" title="Switch with ⇧⌘M or Ctrl+Shift+M">
+                {audienceStatus}
               </span>
             </div>
           )}
@@ -1058,7 +1055,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                     )}
                     <button
                       type="submit"
-                      className="send-btn"
+                      className={cn("send-btn", !(activeTaskId && willAskAgent) && "is-icon")}
                       disabled={!hasInput || !space || sending || uploading || steering}
                       title={
                         !willAskAgent
@@ -1083,8 +1080,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                         <Spinner size={13} className="text-current" />
                       ) : !willAskAgent ? (
                         <>
-                          <Send size={12} />
-                          <span>Send</span>
+                          <span className="sr-only">Send</span>
+                          <ArrowUp size={16} />
                         </>
                       ) : activeTaskId ? (
                         <>
@@ -1093,8 +1090,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                         </>
                       ) : (
                         <>
-                          <span>Ask agent</span>
-                          <ArrowUp size={14} />
+                          <span className="sr-only">Ask agent</span>
+                          <ArrowUp size={16} />
                         </>
                       )}
                     </button>

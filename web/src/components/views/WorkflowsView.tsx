@@ -1,3 +1,4 @@
+import { dateTime } from "@/lib/utils";
 import {
   Activity,
   Clock,
@@ -30,6 +31,8 @@ import {
 } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import { Badge, Button } from "../ui/primitives";
+import { Page } from "../ui/Page";
+import "../admin/admin.css";
 
 type WorkflowsViewProps = {
   me: Person;
@@ -360,72 +363,53 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
   };
 
   return (
-    <div className="page-view" data-testid="workflows-view">
-      <div className="page-inner" style={{ maxWidth: 960, display: "flex", flexDirection: "column", gap: 16 }}>
-        <header style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div>
-            <h1 style={{ fontSize: 20, fontWeight: 650, letterSpacing: "-0.02em", margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-              <Workflow size={19} /> Autonomous Workflows &amp; Event Bus
-            </h1>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Persistent user-level, room-level, and division-level read/write agents triggered by schedules or any external/internal event.
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <Button variant="outline" size="sm" disabled={loading} onClick={() => void loadAll()}>
-              <RefreshCw size={12} className={loading ? "animate-spin" : undefined} /> Refresh
+    <Page
+      hub="workflows"
+      testId="workflows-view"
+      actions={
+        <>
+          <Button variant="ghost" size="icon" title="Refresh" aria-label="Refresh" disabled={loading} onClick={() => void loadAll()}>
+            <RefreshCw size={14} className={loading ? "animate-spin" : undefined} />
+          </Button>
+          {tab === "events" && canManageAdmin ? (
+            <Button variant="accent" onClick={openNewSourceModal}>
+              <Plus size={14} /> New event source
             </Button>
-            {tab === "events" && canManageAdmin ? (
-              <Button variant="accent" size="sm" onClick={openNewSourceModal}>
-                <Plus size={13} /> New Event Source
-              </Button>
-            ) : (
-              <Button variant="accent" size="sm" onClick={() => setWfModalOpen(true)}>
-                <Plus size={13} /> New Workflow Agent
-              </Button>
-            )}
-          </div>
-        </header>
-
-        {/* Navigation tabs */}
-        <div
-          role="tablist"
-          aria-label="Workflow sections"
-          style={{ display: "flex", gap: 6, flexWrap: "wrap", borderBottom: "1px solid var(--line)", paddingBottom: 8 }}
-        >
-          {(
-            [
-              { value: "agents" as const, label: "Workflow Agents", icon: <Workflow size={13} />, count: activeAgents.length },
-              { value: "templates" as const, label: "Templates", icon: <Sparkles size={13} />, count: templates.length },
-              { value: "events" as const, label: "Event Sources & Bus", icon: <Webhook size={13} />, count: sources.length },
-            ]
-          ).map((item) => (
-            <Button
-              key={item.value}
-              role="tab"
-              aria-selected={tab === item.value}
-              size="sm"
-              variant={tab === item.value ? "accent" : "outline"}
-              onClick={() => setTab(item.value)}
-            >
-              {item.icon} {item.label} <span className="lbl" style={{ opacity: 0.8 }}>({item.count})</span>
+          ) : (
+            <Button variant="accent" onClick={() => setWfModalOpen(true)}>
+              <Plus size={14} /> New workflow
             </Button>
-          ))}
+          )}
+        </>
+      }
+    >
+        <div className="page-filters">
+          <div className="seg" role="tablist" aria-label="Workflow sections">
+            {(
+              [
+                ["agents", "Running", activeAgents.length],
+                ["templates", "Templates", templates.length],
+                ["events", "Event sources", sources.length],
+              ] as const
+            ).map(([id, label, count]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "on" : undefined} onClick={() => setTab(id)}>
+                {label}
+                {count > 0 && <span className="seg-count">{count}</span>}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Tab 1: Active Workflow Agents */}
         {tab === "agents" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {activeAgents.length === 0 ? (
-              <div className="policy-card" style={{ textAlign: "center", padding: "32px 20px" }}>
-                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
-                  No autonomous workflow agents yet
-                </div>
-                <p className="lbl" style={{ margin: "0 auto 14px", maxWidth: 460 }}>
-                  Create a personal Keep Warm agent, a Competitor Watch digest agent, or a division-level event-driven workflow that reacts to webhooks and uploaded files.
-                </p>
-                <Button variant="accent" size="sm" onClick={() => setWfModalOpen(true)}>
-                  <Plus size={13} /> Create your first workflow agent
+              <div className="page-empty">
+                <Workflow size={22} />
+                <h2>No workflows yet</h2>
+                <p>A workflow runs an agent for you on a schedule, or when something happens, like a new file or an incoming event.</p>
+                <Button variant="accent" onClick={() => setWfModalOpen(true)}>
+                  <Plus size={14} /> New workflow
                 </Button>
               </div>
             ) : (
@@ -545,14 +529,14 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
           </div>
         )}
 
-        {/* Tab 2: Reusable Templates */}
+        {/* Tab 2: A template others can start froms */}
         {tab === "templates" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {templates.length === 0 ? (
-              <div className="policy-card">
-                <span className="lbl">
-                  No workflow templates published yet. Admins can create reusable templates via &ldquo;New Workflow Agent&rdquo; with scope set to Template.
-                </span>
+              <div className="page-empty">
+                <Sparkles size={22} />
+                <h2>No templates yet</h2>
+                <p>Admins can publish a workflow as a template, for anyone to turn on for themselves.</p>
               </div>
             ) : (
               templates.map((tpl) => (
@@ -700,7 +684,6 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
             </section>
           </div>
         )}
-      </div>
 
       {/* Runs & Persistent Memory Modal */}
       {inspectWf && (
@@ -770,7 +753,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                             </Badge>{" "}
                             <span className="lbl">{r.trigger_kind}</span>
                           </span>
-                          <span className="lbl">{new Date(r.started_at).toLocaleString()}</span>
+                          <span className="lbl">{dateTime(r.started_at)}</span>
                         </div>
                         {r.summary && <div style={{ marginTop: 4 }}>{r.summary}</div>}
                         {r.error && <div className="lbl" style={{ marginTop: 4, color: "var(--danger)" }}>{r.error}</div>}
@@ -794,7 +777,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
         <div className="overlay" role="dialog" aria-modal="true" onClick={() => setWfModalOpen(false)}>
           <div className="admin-modal" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
             <div className="admin-modal-head">
-              <h2>New Autonomous Workflow Agent</h2>
+              <h2>New workflow</h2>
               <Button size="icon" variant="ghost" onClick={() => setWfModalOpen(false)}>
                 <X size={15} />
               </Button>
@@ -802,16 +785,16 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
             <form id="wf-create-form" className="admin-modal-body" onSubmit={(e) => void handleCreateWorkflow(e)}>
               <div className="form-row-2">
                 <label className="form-field">
-                  <span className="lbl">Agent name *</span>
+                  <span className="lbl">Name</span>
                   <input
                     required
                     value={wfForm.name}
                     onChange={(e) => setWfForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="e.g. Keep Warm Agent, Competitor Watch"
+                    placeholder="Competitor watch"
                   />
                 </label>
                 <label className="form-field">
-                  <span className="lbl">Scope</span>
+                  <span className="lbl">Runs in</span>
                   <select
                     value={wfForm.scope}
                     onChange={(e) => {
@@ -824,25 +807,25 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                       }));
                     }}
                   >
-                    <option value="user">Personal (runs as you in your Personal space)</option>
-                    <option value="space">Room (runs as you in a room you belong to)</option>
+                    <option value="user">My private space</option>
+                    <option value="space">A space I belong to</option>
                     {canManageAdmin && (
-                      <option value="division">Division (shared service agent with human-approved writes)</option>
+                      <option value="division">A division, for everyone in it</option>
                     )}
-                    {canManageAdmin && <option value="template">Reusable Template</option>}
+                    {canManageAdmin && <option value="template">A template others can start from</option>}
                   </select>
                 </label>
               </div>
 
               {wfForm.scope === "space" && (
                 <label className="form-field">
-                  <span className="lbl">Target Room *</span>
+                  <span className="lbl">Space</span>
                   <select
                     required
                     value={wfForm.space_id}
                     onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
                   >
-                    <option value="">Select a room…</option>
+                    <option value="">Choose a space</option>
                     {memberSpaces.map((s) => (
                       <option key={s.space_id} value={s.space_id}>
                         {s.name} ({s.kind})
@@ -854,13 +837,13 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
 
               {wfForm.scope === "division" && (
                 <label className="form-field">
-                  <span className="lbl">Target Division Room *</span>
+                  <span className="lbl">Division space</span>
                   <select
                     required
                     value={wfForm.space_id}
                     onChange={(e) => setWfForm((f) => ({ ...f, space_id: e.target.value }))}
                   >
-                    <option value="">Select a division room…</option>
+                    <option value="">Choose a division space</option>
                     {divisionSpaces.map((s) => (
                       <option key={s.space_id} value={s.space_id}>
                         {s.name} ({s.division_id})
@@ -875,17 +858,17 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                 <input
                   value={wfForm.description}
                   onChange={(e) => setWfForm((f) => ({ ...f, description: e.target.value }))}
-                  placeholder="Short summary of what this agent automates"
+                  placeholder="One line others will understand"
                 />
               </label>
 
               <label className="form-field">
-                <span className="lbl">Workflow Instructions</span>
+                <span className="lbl">What it should do</span>
                 <textarea
                   rows={4}
                   value={wfForm.instructions}
                   onChange={(e) => setWfForm((f) => ({ ...f, instructions: e.target.value }))}
-                  placeholder="Describe what to monitor, check, draft, or update across runs..."
+                  placeholder="Watch these three competitors and tell me about pricing changes"
                   style={{
                     width: "100%",
                     borderRadius: 6,
@@ -900,51 +883,51 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
 
               <div className="form-row-2">
                 <label className="form-field">
-                  <span className="lbl">Write policy</span>
+                  <span className="lbl">Changes outside Conclave</span>
                   <select
                     value={wfForm.write_policy}
                     onChange={(e) =>
                       setWfForm((f) => ({ ...f, write_policy: e.target.value as WorkflowAgent["write_policy"] }))
                     }
                   >
-                    <option value="propose_writes">Read / Write (Human approval cards for external writes)</option>
-                    <option value="read_only">Read-only (no writes allowed)</option>
-                    <option value="auto_internal">Auto internal writes (clean internal broker_jwt only)</option>
+                    <option value="propose_writes">Ask me before each one</option>
+                    <option value="read_only">Never make any</option>
+                    <option value="auto_internal">Only internal ones, without asking</option>
                   </select>
                 </label>
                 <label className="form-field">
-                  <span className="lbl">Output destination</span>
+                  <span className="lbl">Results go to</span>
                   <select
                     value={wfForm.output_mode}
                     onChange={(e) =>
                       setWfForm((f) => ({ ...f, output_mode: e.target.value as WorkflowAgent["output_mode"] }))
                     }
                   >
-                    <option value="room">Post in target room</option>
-                    <option value="digest">Daily Digest feed (quiet)</option>
-                    <option value="inbox">Inbox notification (quiet)</option>
+                    <option value="room">The space it runs in</option>
+                    <option value="digest">My digest</option>
+                    <option value="inbox">My inbox</option>
                   </select>
                 </label>
               </div>
 
               {wfForm.scope === "division" && (
                 <label className="form-field">
-                  <span className="lbl">Who approves proposed writes?</span>
+                  <span className="lbl">Who approves changes</span>
                   <select
                     value={wfForm.approver_mode}
                     onChange={(e) =>
                       setWfForm((f) => ({ ...f, approver_mode: e.target.value as WorkflowAgent["approver_mode"] }))
                     }
                   >
-                    <option value="division_admin">Division Admin (with action permission)</option>
-                    <option value="space_member">Any active member of this room (with action permission)</option>
+                    <option value="division_admin">A division admin</option>
+                    <option value="space_member">Anyone in the space</option>
                   </select>
                 </label>
               )}
 
               <div className="form-row-2">
                 <label className="form-field">
-                  <span className="lbl">Schedule (5-field cron, optional)</span>
+                  <span className="lbl">Schedule (cron, optional)</span>
                   <input
                     value={wfForm.cron_expr}
                     onChange={(e) => setWfForm((f) => ({ ...f, cron_expr: e.target.value }))}
@@ -952,7 +935,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                   />
                 </label>
                 <label className="form-field">
-                  <span className="lbl">Event trigger pattern (optional)</span>
+                  <span className="lbl">Or when this happens (optional)</span>
                   <input
                     value={wfForm.event_pattern}
                     onChange={(e) => setWfForm((f) => ({ ...f, event_pattern: e.target.value }))}
@@ -964,7 +947,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
               {wfForm.event_pattern.trim() && (
                 <div className="form-row-2">
                   <label className="form-field">
-                    <span className="lbl">Filter by source_id (optional)</span>
+                    <span className="lbl">Only from this source (optional)</span>
                     <input
                       value={wfForm.source_filter}
                       onChange={(e) => setWfForm((f) => ({ ...f, source_filter: e.target.value }))}
@@ -972,7 +955,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                     />
                   </label>
                   <label className="form-field">
-                    <span className="lbl">Debounce batch window (seconds)</span>
+                    <span className="lbl">Wait before running (seconds)</span>
                     <input
                       type="number"
                       min={0}
@@ -989,7 +972,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                 Cancel
               </Button>
               <Button type="submit" form="wf-create-form" variant="accent" disabled={wfSaving}>
-                {wfSaving ? "Creating…" : "Create Workflow Agent"}
+                {wfSaving ? "Creating…" : "Create workflow"}
               </Button>
             </div>
           </div>
@@ -1001,7 +984,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
         <div className="overlay" role="dialog" aria-modal="true" onClick={() => setSrcModalOpen(false)}>
           <div className="admin-modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
             <div className="admin-modal-head">
-              <h2>Register Webhook Event Source</h2>
+              <h2>New event source</h2>
               <Button size="icon" variant="ghost" onClick={() => setSrcModalOpen(false)}>
                 <X size={15} />
               </Button>
@@ -1177,6 +1160,6 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
           </div>
         </div>
       )}
-    </div>
+    </Page>
   );
 }

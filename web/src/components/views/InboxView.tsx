@@ -1,13 +1,4 @@
-import {
-  AtSign,
-  Bell,
-  CheckCircle2,
-  ExternalLink,
-  GitCompare,
-  GitFork,
-  Inbox,
-  ShieldCheck,
-} from "lucide-react";
+import { ExternalLink, Inbox } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -19,12 +10,13 @@ import {
   type InboxData,
 } from "@/lib/api";
 import { notificationsApi } from "@/lib/notifications";
-import { cn, dateTime } from "@/lib/utils";
+import { cn, dateTime, preview } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
-import { Badge, Button } from "../ui/primitives";
+import { Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
+import { Page } from "../ui/Page";
 
 type InboxFilter = "all" | "approvals" | "alerts" | "finished" | "mentions";
 
@@ -169,63 +161,33 @@ export function InboxView({
   const showMentions = filter === "all" || filter === "mentions";
 
   return (
-    <div className="page-view">
-      <div className="page-inner">
-        <header className="page-head">
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Inbox size={18} />
-              <h1>Agent Triage &amp; Inbox</h1>
+    <Page hub="inbox">
+        {totalCount > 0 && (
+          <div className="page-filters">
+            <div className="seg" role="group" aria-label="What to show">
+              {(
+                [
+                  ["all", "All", totalCount],
+                  ["approvals", "Approvals", approvals.length],
+                  ["alerts", "Alerts", alerts.length],
+                  ["finished", "Finished", finished.length],
+                  ["mentions", "Mentions", mentions.length],
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={cn(filter === id && "on")}
+                  aria-pressed={filter === id}
+                  onClick={() => setFilter(id)}
+                >
+                  {label}
+                  {count > 0 && <span className="seg-count">{count}</span>}
+                </button>
+              ))}
             </div>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Pending action approvals, scheduled brief alerts, completed agent deliverables, and
-              mentions.
-            </p>
           </div>
-        </header>
-
-        {/* Triage filter strip */}
-        <div className="tab-strip" style={{ marginBottom: 16 }}>
-          <button
-            type="button"
-            className={cn(filter === "all" && "on")}
-            onClick={() => setFilter("all")}
-          >
-            All ({totalCount})
-          </button>
-          <button
-            type="button"
-            className={cn(filter === "approvals" && "on")}
-            onClick={() => setFilter("approvals")}
-          >
-            <ShieldCheck size={13} style={{ marginRight: 4 }} />
-            Approvals ({approvals.length})
-          </button>
-          <button
-            type="button"
-            className={cn(filter === "alerts" && "on")}
-            onClick={() => setFilter("alerts")}
-          >
-            <Bell size={13} style={{ marginRight: 4 }} />
-            Brief alerts ({alerts.length})
-          </button>
-          <button
-            type="button"
-            className={cn(filter === "finished" && "on")}
-            onClick={() => setFilter("finished")}
-          >
-            <CheckCircle2 size={13} style={{ marginRight: 4 }} />
-            Finished ({finished.length})
-          </button>
-          <button
-            type="button"
-            className={cn(filter === "mentions" && "on")}
-            onClick={() => setFilter("mentions")}
-          >
-            <AtSign size={13} style={{ marginRight: 4 }} />
-            Mentions ({mentions.length})
-          </button>
-        </div>
+        )}
 
         {settledNotice && (
           <div
@@ -269,21 +231,17 @@ export function InboxView({
         )}
 
         {!loading && data && totalCount === 0 && (
-          <div className="empty-card">
-            <Inbox size={24} className="text-muted-foreground" />
-            <strong>All caught up</strong>
-            <span className="lbl">
-              Pending approvals, scheduled brief alerts, and finished runs will appear here.
-            </span>
+          <div className="page-empty">
+            <Inbox size={22} />
+            <h2>All caught up</h2>
+            <p>Approvals, alerts, mentions and finished work show up here.</p>
           </div>
         )}
 
         {/* Approvals */}
         {showApprovals && approvals.length > 0 && (
           <section className="inbox-section">
-            <h2 className="inbox-sec-title">
-              Pending Approvals <Badge variant="warning">{approvals.length}</Badge>
-            </h2>
+            {filter === "all" && <h2 className="page-sec-title">To approve</h2>}
             {newCount > 0 && (
               <div
                 className="safe-note"
@@ -335,65 +293,36 @@ export function InboxView({
         {/* Playbook brief alerts */}
         {showAlerts && alerts.length > 0 && (
           <section className="inbox-section">
-            <h2 className="inbox-sec-title">
-              Material Brief Alerts <Badge variant="accent">{alerts.length}</Badge>
-            </h2>
-            <div className="inbox-stack">
+            {filter === "all" && <h2 className="page-sec-title">Alerts</h2>}
+            <div className="row-list">
               {alerts.map((al) => (
-                <div key={al.run_id} className="inbox-card">
-                  <div className="inbox-card-head">
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <strong>{al.playbook_name}</strong>
-                      <Badge variant="outline">{al.space_name}</Badge>
-                      <Badge variant="warning">Material change</Badge>
-                    </div>
-                    <span className="lbl">{dateTime(al.completed_at)}</span>
-                  </div>
-                  {(al.diff?.reasons?.length ?? 0) > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                      {al.diff.reasons!.map((r, i) => (
-                        <Badge key={i} variant="secondary">
-                          {r}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                  <p className="inbox-snippet">{al.text.slice(0, 320)}</p>
-                  <div className="inbox-card-actions">
-                    {al.previous_run_id && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          setDiffReq({
-                            kind: "playbook_runs",
-                            playbookId: al.playbook_id,
-                            leftRunId: al.previous_run_id!,
-                            rightRunId: al.run_id,
-                          })
-                        }
-                      >
-                        <GitCompare size={12} /> Compare diff
-                      </Button>
-                    )}
-                    {al.message_id && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setLineageId(al.message_id!)}
-                      >
-                        <GitFork size={12} /> Lineage
-                      </Button>
-                    )}
+                <Row
+                  key={al.run_id}
+                  title={al.playbook_name}
+                  meta={[al.space_name, dateTime(al.completed_at)]}
+                  note={al.diff?.reasons?.join(", ")}
+                  text={al.text}
+                  onOpen={() => onOpenSpace(al.space_id)}
+                >
+                  {al.previous_run_id && (
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => onOpenSpace(al.space_id)}
+                      title="Compare with the run before"
+                      onClick={() =>
+                        setDiffReq({
+                          kind: "playbook_runs",
+                          playbookId: al.playbook_id,
+                          leftRunId: al.previous_run_id!,
+                          rightRunId: al.run_id,
+                        })
+                      }
                     >
-                      Open space <ExternalLink size={12} />
+                      What changed
                     </Button>
-                  </div>
-                </div>
+                  )}
+                  {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
+                </Row>
               ))}
             </div>
           </section>
@@ -402,46 +331,23 @@ export function InboxView({
         {/* Finished runs */}
         {showFinished && finished.length > 0 && (
           <section className="inbox-section">
-            <h2 className="inbox-sec-title">
-              Finished Agent Runs <Badge variant="success">{finished.length}</Badge>
-            </h2>
-            <div className="inbox-stack">
+            {filter === "all" && <h2 className="page-sec-title">Finished</h2>}
+            <div className="row-list">
               {finished.map((f) => (
-                <div key={f.message_id} className="inbox-card">
-                  <div className="inbox-card-head">
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <strong>{f.space_name}</strong>
-                      <Badge variant="outline">{f.author}</Badge>
-                    </div>
-                    <span className="lbl">{dateTime(f.created_at)}</span>
-                  </div>
-                  <p className="inbox-snippet">{f.text.slice(0, 280)}</p>
-                  <div className="inbox-card-actions">
-                    {f.task_id && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => onOpenTask(f.task_id!)}
-                      >
-                        Inspect task
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setLineageId(f.message_id)}
-                    >
-                      <GitFork size={12} /> Lineage
+                <Row
+                  key={f.message_id}
+                  title={f.space_name}
+                  meta={[dateTime(f.created_at)]}
+                  text={f.text}
+                  onOpen={() => onOpenSpace(f.space_id)}
+                >
+                  {f.task_id && (
+                    <Button size="sm" variant="ghost" onClick={() => onOpenTask(f.task_id!)}>
+                      Steps
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onOpenSpace(f.space_id)}
-                    >
-                      Open space <ExternalLink size={12} />
-                    </Button>
-                  </div>
-                </div>
+                  )}
+                  <MadeButton onClick={() => setLineageId(f.message_id)} />
+                </Row>
               ))}
             </div>
           </section>
@@ -450,35 +356,20 @@ export function InboxView({
         {/* Mentions */}
         {showMentions && mentions.length > 0 && (
           <section className="inbox-section">
-            <h2 className="inbox-sec-title">
-              Mentions <Badge variant="secondary">{mentions.length}</Badge>
-            </h2>
-            <div className="inbox-stack">
+            {filter === "all" && <h2 className="page-sec-title">Mentions</h2>}
+            <div className="row-list">
               {mentions.map((m) => (
-                <div key={m.message_id} className="inbox-card">
-                  <div className="inbox-card-head">
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <strong>{m.author_name || m.author}</strong>
-                      <span className="lbl">in {m.space_name}</span>
-                    </div>
-                    <span className="lbl">{dateTime(m.created_at)}</span>
-                  </div>
-                  <p className="inbox-snippet">{m.text.slice(0, 280)}</p>
-                  <div className="inbox-card-actions">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onOpenSpace(m.space_id)}
-                    >
-                      Jump to space <ExternalLink size={12} />
-                    </Button>
-                  </div>
-                </div>
+                <Row
+                  key={m.message_id}
+                  title={m.author_name || m.author}
+                  meta={[m.space_name, dateTime(m.created_at)]}
+                  text={m.text}
+                  onOpen={() => onOpenSpace(m.space_id)}
+                />
               ))}
             </div>
           </section>
         )}
-      </div>
 
       {citation && (
         <CitationDrawer target={citation} onClose={() => setCitation(null)} />
@@ -496,6 +387,45 @@ export function InboxView({
       {lineageId && (
         <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />
       )}
-    </div>
+    </Page>
+  );
+}
+
+/** One thing to read. The whole row opens where it happened; what else can be done shows on hover. */
+function Row({
+  title,
+  meta,
+  note,
+  text,
+  onOpen,
+  children,
+}: {
+  title: string;
+  meta: string[];
+  note?: string;
+  text: string;
+  onOpen: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <article className="list-row is-link">
+      <div className="list-row-head">
+        <button type="button" className="link-cover list-row-title" onClick={onOpen}>
+          {title}
+        </button>
+        <span className="list-row-meta">{meta.filter(Boolean).join(" · ")}</span>
+      </div>
+      {note && <p className="list-row-note">{note}</p>}
+      <p className="list-row-text">{preview(text)}</p>
+      {children && <div className="list-row-actions above">{children}</div>}
+    </article>
+  );
+}
+
+function MadeButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button size="sm" variant="ghost" title="See the sources and steps behind it" onClick={onClick}>
+      How it was made
+    </Button>
   );
 }

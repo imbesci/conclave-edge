@@ -372,10 +372,15 @@ def test_monitors_ui_renders_watchlist_chart_evidence_and_mobile(client, stack):
             time.sleep(0.15)
         _cdp_eval(ws_url, "[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'ana')?.click()")
         for _ in range(50):
-            if _cdp_eval(ws_url, "Boolean([...document.querySelectorAll('nav button')].find(b => b.textContent?.trim() === 'Monitors'))"):
+            if _cdp_eval(ws_url, "Boolean([...document.querySelectorAll('nav button')].find(b => b.textContent?.trim() === 'Automations'))"):
                 break
             time.sleep(0.15)
-        _cdp_eval(ws_url, "[...document.querySelectorAll('nav button')].find(b => b.textContent?.trim() === 'Monitors')?.click()")
+        _cdp_eval(ws_url, "[...document.querySelectorAll('nav button')].find(b => b.textContent?.trim() === 'Automations')?.click()")
+        for _ in range(50):
+            if _cdp_eval(ws_url, "Boolean([...document.querySelectorAll('.page-tab')].find(b => b.textContent?.trim().startsWith('Monitors')))"):
+                break
+            time.sleep(0.15)
+        _cdp_eval(ws_url, "[...document.querySelectorAll('.page-tab')].find(b => b.textContent?.trim().startsWith('Monitors'))?.click()")
 
         # Watchlist appears on list page -> open detail page -> verify chart + source link open.
         for _ in range(50):

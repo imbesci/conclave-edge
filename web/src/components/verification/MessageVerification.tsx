@@ -24,6 +24,7 @@ import {
   type ClaimVerdict,
   type VerifiedClaim,
 } from "@/lib/verification";
+import { InMenu, MenuItem } from "../ui/Menu";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 import { useMessageVerificationScope } from "./ClaimHighlightContext";
@@ -282,15 +283,16 @@ export function MessageVerification({ message }: { message: Message }) {
         )}
 
         {canManualCheck && (
-          <button
-            type="button"
-            className="verif-quiet-btn"
-            disabled={startingCheck}
-            onClick={() => void handleCheckNow()}
-          >
-            <ShieldCheck size={12} />
-            {startingCheck ? "Starting…" : "Check this answer"}
-          </button>
+          <InMenu>
+            <MenuItem
+              icon={<ShieldCheck size={14} />}
+              title="Check every figure against its source"
+              disabled={startingCheck}
+              onClick={() => void handleCheckNow()}
+            >
+              {startingCheck ? "Starting…" : "Check this answer"}
+            </MenuItem>
+          </InMenu>
         )}
 
         {/* Desk-approved indicator */}
@@ -310,14 +312,11 @@ export function MessageVerification({ message }: { message: Message }) {
         )}
 
         {canSignOff && (
-          <button
-            type="button"
-            className="verif-quiet-btn"
-            onClick={() => setApproveOpen((o) => !o)}
-          >
-            <Stamp size={11} />
-            Desk-approve
-          </button>
+          <InMenu>
+            <MenuItem icon={<Stamp size={14} />} onClick={() => setApproveOpen((o) => !o)}>
+              Desk-approve
+            </MenuItem>
+          </InMenu>
         )}
 
         {reports.length > 0 && (

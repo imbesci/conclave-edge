@@ -254,8 +254,6 @@ export function DiffDrawer({
                     style={{
                       fontSize: 12,
                       fontWeight: 600,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.05em",
                       color: "var(--muted-text)",
                       marginBottom: 8,
                     }}
@@ -308,8 +306,6 @@ export function DiffDrawer({
                     style={{
                       fontSize: 12,
                       fontWeight: 600,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.05em",
                       color: "var(--muted-text)",
                     }}
                   >
@@ -347,8 +343,6 @@ export function DiffDrawer({
                       style={{
                         fontSize: 12,
                         fontWeight: 600,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
                         color: "var(--muted-text)",
                       }}
                     >

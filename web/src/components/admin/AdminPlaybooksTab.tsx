@@ -3,14 +3,9 @@ import {
   ChevronDown,
   ChevronRight,
   GitCompare,
-  Pause,
-  Pencil,
-  Play,
   Plus,
   Search,
-  Sparkles,
   X,
-  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -409,12 +404,12 @@ export function AdminPlaybooksTab({
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="policy-title-row">
                       <span className="policy-title">{pb.name}</span>
-                      <Badge variant={paused ? "secondary" : pb.schedule_cron ? "success" : "accent"}>
+                      <span className={cn("state lbl", !paused && pb.schedule_cron && "is-ok")}>
                         {paused ? "Paused" : pb.schedule_cron ? "Scheduled" : "Manual"}
-                      </Badge>
-                      <Badge variant="outline">v{pb.version}</Badge>
-                      <Badge variant="outline">{PLAYBOOK_ACCESS[pb.role] ?? pb.role}</Badge>
-                      {pb.division_id && <Badge variant="outline">{pb.division_id}</Badge>}
+                      </span>
+                      <span className="lbl">
+                        {[PLAYBOOK_ACCESS[pb.role] ?? pb.role, pb.division_id].filter(Boolean).join(" · ")}
+                      </span>
                     </div>
                     {pb.description && (
                       <div className="lbl" style={{ marginTop: 4 }}>
@@ -438,7 +433,7 @@ export function AdminPlaybooksTab({
                       disabled={isBusy}
                       onClick={() => void runNow(pb)}
                     >
-                      <Sparkles size={12} /> Run now
+                      Run now
                     </Button>
                     {pb.schedule_cron && (
                       <>
@@ -449,7 +444,7 @@ export function AdminPlaybooksTab({
                           title="Trigger Temporal schedule immediately"
                           onClick={() => void triggerSchedule(pb)}
                         >
-                          <Zap size={12} /> Trigger
+                          Trigger
                         </Button>
                         <Button
                           size="sm"
@@ -457,13 +452,12 @@ export function AdminPlaybooksTab({
                           disabled={isBusy}
                           onClick={() => void toggleSchedule(pb)}
                         >
-                          {pb.schedule_enabled ? <Pause size={12} /> : <Play size={12} />}
                           {pb.schedule_enabled ? "Pause" : "Enable"}
                         </Button>
                       </>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => openEdit(pb)}>
-                      <Pencil size={12} /> Edit
+                      Edit
                     </Button>
                   </div>
                 </div>
@@ -471,7 +465,7 @@ export function AdminPlaybooksTab({
                 <div className="policy-meta-grid">
                   {pb.schedule_cron && (
                     <div className="policy-kv">
-                      <span className="policy-k">Cron</span>
+                      <span className="policy-k">Schedule</span>
                       <span className="tool-tag">
                         {pb.schedule_cron} ({pb.schedule_timezone || "UTC"})
                       </span>

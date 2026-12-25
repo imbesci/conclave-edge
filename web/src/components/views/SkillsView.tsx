@@ -1,5 +1,4 @@
 import {
-  Pencil,
   Play,
   Plus,
   Search,
@@ -23,8 +22,9 @@ import {
   type SkillParam,
   type Space,
 } from "@/lib/api";
-import { Badge, Button } from "../ui/primitives";
+import { Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
+import { Page } from "../ui/Page";
 
 type SkillsViewProps = {
   me: Person;
@@ -239,65 +239,57 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
   };
 
   return (
-    <div className="page-view" data-testid="conclave-skills-view">
-      <div className="page-inner">
-        <header className="page-head head">
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Wand2 size={18} />
-              <h1>Skills &amp; Prompt Templates</h1>
-            </div>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Reusable slash commands (<code>/slug</code>) that standardize multi-step agent
-              workflows across your team.
-            </p>
-          </div>
-          <Button variant="accent" onClick={openCreate}>
-            <Plus size={14} /> New skill
-          </Button>
-        </header>
-
-        {/* Search & filter bar */}
-        <div className="filter-bar">
-          <div className="search-field">
-            <Search size={14} className="text-muted-foreground" />
+    <Page
+      hub="skills"
+      testId="conclave-skills-view"
+      actions={
+        <Button variant="accent" onClick={openCreate}>
+          <Plus size={14} /> New skill
+        </Button>
+      }
+    >
+        <div className="page-filters">
+          <div className="page-search">
+            <Search size={14} />
             <input
               aria-label="Search skills"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search skills by name, /slug, or tag…"
+              placeholder="Search skills"
             />
           </div>
-          <select
-            aria-label="Filter by scope"
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value as any)}
-            className="version-select"
-          >
-            <option value="all">All scopes</option>
-            <option value="global">Global</option>
-            <option value="division">Division</option>
-            <option value="personal">Personal</option>
-          </select>
-          <select
-            aria-label="Filter by kind"
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value as any)}
-            className="version-select"
-          >
-            <option value="all">Skills &amp; templates</option>
-            <option value="skill">Skills</option>
-            <option value="template">Templates</option>
-          </select>
+          <div className="at-end">
+            <select
+              aria-label="Filter by scope"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value as any)}
+              className="version-select"
+            >
+              <option value="all">Everyone&apos;s</option>
+              <option value="global">Company</option>
+              <option value="division">Division</option>
+              <option value="personal">Mine</option>
+            </select>
+            <select
+              aria-label="Filter by kind"
+              value={kindFilter}
+              onChange={(e) => setKindFilter(e.target.value as any)}
+              className="version-select"
+            >
+              <option value="all">All kinds</option>
+              <option value="skill">Skills</option>
+              <option value="template">Templates</option>
+            </select>
+          </div>
         </div>
 
         {loading && !skills.length && <div className="lbl">Loading skills…</div>}
 
         {!loading && filtered.length === 0 && (
-          <div className="empty-card">
-            <Wand2 size={24} className="text-muted-foreground" />
-            <strong>No matching skills</strong>
-            <span className="lbl">Create a reusable skill or adjust your filters.</span>
+          <div className="page-empty">
+            <Wand2 size={22} />
+            <h2>{skills.length ? "No matching skills" : "No skills yet"}</h2>
+            <p>A skill is a request you save once and run again with a slash in any chat.</p>
           </div>
         )}
 
@@ -309,52 +301,39 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
               data-highlighted={highlightedSkillId === sk.skill_id ? "true" : undefined}
               className={highlightedSkillId === sk.skill_id ? "skill-card is-search-focus" : "skill-card"}
             >
-              <div className="skill-card-head">
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <code style={{ fontWeight: 600, color: "var(--accent-ink)" }}>
-                      /{sk.slug}
-                    </code>
-                    <Badge variant="outline">{sk.scope}</Badge>
-                    {sk.preferred_role !== "lead" && <Badge variant="secondary">{modeLabel(sk.preferred_role)}</Badge>}
-                    {!sk.enabled && <Badge variant="warning">Disabled</Badge>}
-                  </div>
-                  <div style={{ fontWeight: 600, fontSize: 14, marginTop: 4 }}>
-                    {sk.name}
-                  </div>
-                </div>
-              </div>
-
-              {sk.description && (
-                <p className="lbl" style={{ margin: "6px 0 0", lineHeight: 1.45 }}>
-                  {sk.description}
-                </p>
-              )}
-
-              {sk.parameters.length > 0 && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 8 }}>
-                  {sk.parameters.map((p) => (
-                    <Badge key={p.name} variant="outline">
-                      {p.name}
-                      {p.required ? "*" : ""} ({p.type})
-                    </Badge>
+              <div className="skill-card-title">{sk.name}</div>
+              <div className="skill-card-meta">
+                <code>/{sk.slug}</code>
+                {[
+                  sk.scope !== "global" && sk.scope,
+                  sk.preferred_role !== "lead" && modeLabel(sk.preferred_role),
+                  !sk.enabled && "Off",
+                ]
+                  .filter(Boolean)
+                  .map((t) => (
+                    <span key={String(t)}>{t}</span>
                   ))}
-                </div>
+              </div>
+              {sk.description && <p className="skill-card-desc">{sk.description}</p>}
+              {sk.parameters.length > 0 && (
+                <p className="skill-card-asks">
+                  Asks for {sk.parameters.map((p) => (p.required ? p.name : `${p.name} (optional)`)).join(", ")}
+                </p>
               )}
 
               <div className="skill-card-foot">
                 <Button
                   size="sm"
-                  variant="accent"
+                  variant="outline"
                   disabled={!sk.enabled || memberSpaces.length === 0}
                   onClick={() => openRun(sk)}
                 >
-                  <Play size={12} /> Run
+                  Run
                 </Button>
                 {sk.can_manage && (
                   <div style={{ display: "flex", gap: 4 }}>
                     <Button size="sm" variant="ghost" onClick={() => openEdit(sk)}>
-                      <Pencil size={12} /> Edit
+                      Edit
                     </Button>
                     <Button
                       size="sm"
@@ -369,7 +348,6 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
             </div>
           ))}
         </div>
-      </div>
 
       {/* Create / Edit modal */}
       {editModal && (
@@ -715,6 +693,6 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
           </div>
         </div>
       )}
-    </div>
+    </Page>
   );
 }

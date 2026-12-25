@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Brain, Check, ChevronDown, Sparkles } from "lucide-react";
+import { Brain, Check, ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -126,7 +126,6 @@ export function ModelPickerPopover({
             title={`${effectiveLabel} — choose model for this thread`}
             aria-label="Choose model for this thread"
           >
-            <Sparkles size={12} className="text-blue-500 shrink-0" />
             <span className="truncate model-trigger-lbl">
               {effectiveLabel.replace(/^Default · /, "")}
             </span>
@@ -250,7 +249,7 @@ export function ModelPickerPopover({
               title="Configure thinking level for this thread"
               aria-label="Configure thinking level for this thread"
             >
-              <Brain size={12} className="text-blue-500 shrink-0" />
+              <Brain size={13} className="shrink-0" />
               <span>
                 {pref.thinkingLevel ? THINKING_LABELS[pref.thinkingLevel] : "Auto"}
               </span>

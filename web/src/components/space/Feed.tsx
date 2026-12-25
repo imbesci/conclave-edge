@@ -69,6 +69,7 @@ import {
   time,
 } from "@/lib/utils";
 import { useSpace } from "@/lib/space-context";
+import { Menu, MenuItem, MenuSlotContext } from "../ui/Menu";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { isScenarioArtifact } from "@/lib/scenarios";
@@ -817,6 +818,34 @@ function ThreadSummaryBar({
   );
 }
 
+/** An icon button under a message. The label is its tooltip and what a screen reader says. */
+function ActBtn({
+  icon,
+  label,
+  title,
+  active,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  title?: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn("ai-act-btn is-icon", active && "is-active")}
+      title={title ?? label}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      {icon}
+      <span className="sr-only">{label}</span>
+    </button>
+  );
+}
+
 /* ---------- Agent Answer Card ---------- */
 export function AgentCard({
   message,
@@ -855,6 +884,7 @@ export function AgentCard({
   onLineage?: (message: Message) => void;
   onRerun?: (message: Message) => void;
 }) {
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
 
   const text = String(message.body?.text ?? "");
@@ -987,6 +1017,7 @@ export function AgentCard({
 
   return (
     <MessageVerificationScope message={message}>
+    <MenuSlotContext.Provider value={menuSlot}>
     <article
       id={inThread ? undefined : `msg-${message.message_id}`}
       className={cn("ai-turn", inThread && "in-thread", focused && "msg-focus-ring")}
@@ -1081,67 +1112,71 @@ export function AgentCard({
         />
       )}
 
-      {/* Action bar */}
+      {/* The everyday actions as icons; the rest, including what features add, under "More" */}
       <div className="ai-actions">
-        <button type="button" className="ai-act-btn" onClick={() => void copyAnswer()}>
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <ActBtn
+          icon={copied ? <Check size={14} /> : <Copy size={14} />}
+          label={copied ? "Copied" : "Copy"}
+          onClick={() => void copyAnswer()}
+        />
         {!inThread && onOpenThread && (
-          <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
-            <MessageSquare size={12} />
-            Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-          </button>
-        )}
-        {onPin && (
-          <button
-            type="button"
-            className={cn("ai-act-btn", pinnedMemory && "is-active")}
-            title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
-            onClick={() => {
-              if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
-              else onPin(message);
-            }}
-          >
-            <Pin size={12} />
-            {pinnedMemory ? "Pinned" : "Pin"}
-          </button>
-        )}
-        {!inThread && onDiverge && (
-          <button
-            type="button"
-            className="ai-act-btn"
-            title="Fork this session up to this message into a new personal session"
-            onClick={() => onDiverge(message)}
-          >
-            <GitBranch size={12} />
-            Diverge from here
-          </button>
+          <ActBtn
+            icon={<MessageSquare size={14} />}
+            label={`Reply${message.reply_count ? ` (${message.reply_count})` : ""}`}
+            onClick={() => onOpenThread(message)}
+          />
         )}
         {onShare && (
-          <button type="button" className="ai-act-btn" onClick={() => onShare(message)}>
-            <Share2 size={12} />
-            Share
-          </button>
-        )}
-        {onLineage && (
-          <button type="button" className="ai-act-btn" onClick={() => onLineage(message)}>
-            <GitFork size={12} />
-            Lineage
-          </button>
+          <ActBtn icon={<Share2 size={14} />} label="Share" onClick={() => onShare(message)} />
         )}
         {!inThread && onRerun && (message.task_id || message.body?.origin_prompt) && (
-          <button type="button" className="ai-act-btn" onClick={() => onRerun(message)}>
-            <RotateCcw size={12} />
-            {message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
-          </button>
+          <ActBtn
+            icon={<RotateCcw size={14} />}
+            label={message.body?.origin_space_id ? "Re-run in room" : "Regenerate"}
+            onClick={() => onRerun(message)}
+          />
         )}
+        {pinnedMemory && onUnpin && (
+          <ActBtn
+            icon={<Pin size={14} />}
+            label="Pinned"
+            title="Pinned for the agents. Click to unpin."
+            active
+            onClick={() => onUnpin(pinnedMemory.memory_id)}
+          />
+        )}
+        <Menu label="More actions" slotRef={setMenuSlot}>
+          {onPin && !pinnedMemory && (
+            <MenuItem
+              icon={<Pin size={14} />}
+              title="Agents in this room will keep this message in mind"
+              onClick={() => onPin(message)}
+            >
+              Pin for the agents
+            </MenuItem>
+          )}
+          {!inThread && onDiverge && (
+            <MenuItem
+              icon={<GitBranch size={14} />}
+              title="Start a private chat from this point"
+              onClick={() => onDiverge(message)}
+            >
+              Branch into a new chat
+            </MenuItem>
+          )}
+          {onLineage && (
+            <MenuItem icon={<GitFork size={14} />} onClick={() => onLineage(message)}>
+              See how it was made
+            </MenuItem>
+          )}
+        </Menu>
         <MessageActionSlots message={message} />
         <span className="turn-model-meta">
           {[time(message.created_at), turnModelMeta].filter(Boolean).join(" · ")}
         </span>
       </div>
     </article>
+    </MenuSlotContext.Provider>
     </MessageVerificationScope>
   );
 }
@@ -1295,10 +1330,11 @@ export function MessageRow({
               <div className="msg-chat-actions">
                 {meta && <span className="turn-model-meta">{meta}</span>}
                 {!inThread && onOpenThread && (
-                  <button type="button" className="ai-act-btn" onClick={() => onOpenThread(message)}>
-                    <MessageSquare size={11} />
-                    Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-                  </button>
+                  <ActBtn
+                    icon={<MessageSquare size={13} />}
+                    label={`Reply${message.reply_count ? ` (${message.reply_count})` : ""}`}
+                    onClick={() => onOpenThread(message)}
+                  />
                 )}
               </div>
             )}
@@ -1412,39 +1448,30 @@ export function MessageRow({
         {showChatActions && (
           <div className="msg-chat-actions">
             {!inThread && onOpenThread && (
-              <button
-                type="button"
-                className="ai-act-btn"
+              <ActBtn
+                icon={<MessageSquare size={13} />}
+                label={`Reply${message.reply_count ? ` (${message.reply_count})` : ""}`}
                 onClick={() => onOpenThread(message)}
-              >
-                <MessageSquare size={11} />
-                Reply{message.reply_count ? ` (${message.reply_count})` : ""}
-              </button>
+              />
             )}
             {onPin && (
-              <button
-                type="button"
-                className={cn("ai-act-btn", pinnedMemory && "is-active")}
-                title={pinnedMemory ? "Remove this message from pinned context" : "Pin this message to room context"}
+              <ActBtn
+                icon={<Pin size={13} />}
+                label={pinnedMemory ? "Pinned" : "Pin"}
+                title={pinnedMemory ? "Pinned for the agents. Click to unpin." : "Pin for the agents"}
+                active={Boolean(pinnedMemory)}
                 onClick={() => {
                   if (pinnedMemory && onUnpin) onUnpin(pinnedMemory.memory_id);
                   else onPin(message);
                 }}
-              >
-                <Pin size={11} />
-                {pinnedMemory ? "Pinned" : "Pin"}
-              </button>
+              />
             )}
             {!inThread && onDiverge && (
-              <button
-                type="button"
-                className="ai-act-btn"
-                title="Fork this session up to this message into a new personal session"
+              <ActBtn
+                icon={<GitBranch size={13} />}
+                label="Branch into a new chat"
                 onClick={() => onDiverge(message)}
-              >
-                <GitBranch size={11} />
-                Diverge from here
-              </button>
+              />
             )}
           </div>
         )}

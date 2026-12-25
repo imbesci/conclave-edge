@@ -4,7 +4,6 @@ import {
   Loader2,
   Lock,
   RefreshCw,
-  ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -150,14 +149,10 @@ export function ModelQualityTab() {
         </Button>
       </div>
 
-      <div className="safe-note" style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-        <ShieldCheck size={14} style={{ color: "var(--ok)", flexShrink: 0 }} />
-        <span>
-          Aggregates only — never shows content from rooms you cannot access. Groups with fewer than{" "}
-          <strong>{report?.min_answers ?? 5} answers</strong> or{" "}
-          <strong>{report?.min_people ?? 3} people</strong> are omitted to preserve anonymity.
-        </span>
-      </div>
+      <p className="lbl" style={{ margin: 0 }}>
+        Totals only. Groups with fewer than {report?.min_answers ?? 5} answers or {report?.min_people ?? 3} people are left
+        out, so nobody can be singled out.
+      </p>
 
       {error?.status === 403 ? (
         <div className="empty-card" role="alert">

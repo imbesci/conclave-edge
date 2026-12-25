@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  Building2,
-  CalendarClock,
-  Link2,
-  RefreshCw,
-  ShieldCheck,
-  SlidersHorizontal,
-} from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -26,7 +18,7 @@ import {
   type Space,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { Badge, Button } from "../ui/primitives";
+import { Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
@@ -37,6 +29,7 @@ import { AdminPlatformTab } from "./AdminPlatformTab";
 import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
 import { ModelQualityTab } from "../verification/ModelQualityTab";
 import "./admin.css";
+import { Page, Tabs } from "../ui/Page";
 
 type AdminTab = "approvals" | "playbooks" | "bridges" | "divisions" | "platform" | "quality";
 
@@ -68,7 +61,12 @@ export function AdminView({
   );
   const canViewPlatform = isPlatform || isCompliance;
 
-  const [tab, setTabState] = useState<AdminTab>(initialTab);
+  const [chosenTab, setTabState] = useState<AdminTab>(initialTab);
+  // A link to a tab this person can't use shows the first tab, not an empty page.
+  const tab: AdminTab =
+    (chosenTab === "platform" && !canViewPlatform) || (chosenTab === "quality" && !isPlatform)
+      ? "approvals"
+      : chosenTab;
   const setTab = useCallback(
     (next: AdminTab) => {
       setTabState(next);
@@ -223,45 +221,48 @@ export function AdminView({
   }, [spaces, adminDivSpaces]);
 
   return (
-    <div className="page-view" data-testid="conclave-admin">
-      <div className="admin-shell" style={{ margin: "0 auto" }}>
-        {/* Header */}
-        <header className="page-head" style={{ marginBottom: 0 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <SlidersHorizontal size={18} />
-              <h1 style={{ margin: 0 }}>Admin &amp; Policy Console</h1>
-            </div>
-            <div className="admin-role-row">
-              {isPlatform && <Badge variant="accent">Platform Admin</Badge>}
-              {isCompliance && (
-                <Badge variant="outline" className="tier-badge-compliance">
-                  Compliance Admin
-                </Badge>
-              )}
-              {adminDivisions.map((d) => (
-                <Badge key={d} variant="secondary">
-                  Division Admin: {d}
-                </Badge>
-              ))}
-              {platform?.lead_model && (
-                <span className="lbl">
-                  Default model: <code>{platform.lead_model}</code>
-                </span>
-              )}
-            </div>
-          </div>
-
+    <Page
+      title="Admin"
+      testId="conclave-admin"
+      actions={
+        <>
+          <span className="lbl">
+            {[
+              isPlatform && "Platform admin",
+              isCompliance && "Compliance admin",
+              ...adminDivisions.map((d) => `Admin of ${d}`),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
           <Button
-            size="sm"
-            variant="outline"
+            size="icon"
+            variant="ghost"
+            title="Refresh"
+            aria-label="Refresh"
             disabled={refreshing}
             onClick={() => void loadAll()}
           >
-            <RefreshCw size={13} className={refreshing ? "animate-spin" : undefined} />
-            Refresh
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : undefined} />
           </Button>
-        </header>
+        </>
+      }
+      tabs={
+        <Tabs
+          label="Admin configuration sections"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "approvals", label: "Approval rules", count: activePolicies },
+            { id: "playbooks", label: "Playbooks", count: activePlaybooks },
+            { id: "bridges", label: "Channels", count: activeBridges },
+            { id: "divisions", label: "Divisions", count: divisions.length },
+            ...(canViewPlatform ? [{ id: "platform" as const, label: "Platform" }] : []),
+            ...(isPlatform ? [{ id: "quality" as const, label: "Model quality" }] : []),
+          ]}
+        />
+      }
+    >
 
         {/* Load Error Banner (never present failed policy loads as "no safeguards") */}
         {loadErrors.length > 0 && (
@@ -301,157 +302,6 @@ export function AdminView({
             )}
           </div>
         )}
-
-        {/* Posture KPI Grid */}
-        <div className="admin-kpi-grid">
-          <button
-            type="button"
-            className={cn("admin-kpi", tab === "approvals" && "is-active")}
-            onClick={() => setTab("approvals")}
-          >
-            <span className="admin-kpi-top">
-              Approval Rules <ShieldCheck size={13} />
-            </span>
-            <span className="admin-kpi-val">{activePolicies} active</span>
-            <span className="admin-kpi-sub">
-              {policies.length - activePolicies} paused · {policies.length} total
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={cn("admin-kpi", tab === "playbooks" && "is-active")}
-            onClick={() => setTab("playbooks")}
-          >
-            <span className="admin-kpi-top">
-              Playbooks <CalendarClock size={13} />
-            </span>
-            <span className="admin-kpi-val">{activePlaybooks} active</span>
-            <span className="admin-kpi-sub">
-              {playbooks.length - activePlaybooks} paused · {schedules.length} schedule(s)
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={cn("admin-kpi", tab === "bridges" && "is-active")}
-            onClick={() => setTab("bridges")}
-          >
-            <span className="admin-kpi-top">
-              Channel Bridges <Link2 size={13} />
-            </span>
-            <span className="admin-kpi-val">{activeBridges} active</span>
-            <span className="admin-kpi-sub">
-              {bindings.length} configured (Teams &amp; Slack)
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={cn("admin-kpi", tab === "divisions" && "is-active")}
-            onClick={() => setTab("divisions")}
-          >
-            <span className="admin-kpi-top">
-              Divisions &amp; Spaces <Building2 size={13} />
-            </span>
-            <span className="admin-kpi-val">{divisions.length} divisions</span>
-            <span className="admin-kpi-sub">{adminDivSpaces.length} governed space(s)</span>
-          </button>
-
-          {canViewPlatform && (
-            <button
-              type="button"
-              className={cn(
-                "admin-kpi",
-                tab === "platform" && "is-active",
-                platform?.actions_frozen
-                  ? "is-danger"
-                  : activeSafeguards.length > 0
-                    ? "is-warn"
-                    : undefined,
-              )}
-              onClick={() => setTab("platform")}
-            >
-              <span className="admin-kpi-top">
-                Guardrails &amp; Models <SlidersHorizontal size={13} />
-              </span>
-              <span className="admin-kpi-val">
-                {platform?.actions_frozen
-                  ? "Frozen"
-                  : activeSafeguards.length > 0
-                    ? `${activeSafeguards.length} active`
-                    : "Normal"}
-              </span>
-              <span className="admin-kpi-sub">
-                {connectors.length} MCP connector(s) · v{platform?.version ?? 1}
-              </span>
-            </button>
-          )}
-        </div>
-
-        {/* Tab Bar */}
-        <div className="admin-tab-bar" role="tablist" aria-label="Admin configuration sections">
-          <div className="tab-strip" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "approvals"}
-              className={cn("admin-tab-btn", tab === "approvals" && "is-active")}
-              onClick={() => setTab("approvals")}
-            >
-              Approval Rules <span className="admin-tab-count">{activePolicies}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "playbooks"}
-              className={cn("admin-tab-btn", tab === "playbooks" && "is-active")}
-              onClick={() => setTab("playbooks")}
-            >
-              Playbooks <span className="admin-tab-count">{activePlaybooks}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "bridges"}
-              className={cn("admin-tab-btn", tab === "bridges" && "is-active")}
-              onClick={() => setTab("bridges")}
-            >
-              Channel Bridges <span className="admin-tab-count">{activeBridges}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "divisions"}
-              className={cn("admin-tab-btn", tab === "divisions" && "is-active")}
-              onClick={() => setTab("divisions")}
-            >
-              Divisions &amp; Spaces <span className="admin-tab-count">{divisions.length}</span>
-            </button>
-            {canViewPlatform && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "platform"}
-                className={cn("admin-tab-btn", tab === "platform" && "is-active")}
-                onClick={() => setTab("platform")}
-              >
-                Platform &amp; Guardrails
-              </button>
-            )}
-            {isPlatform && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "quality"}
-                className={cn("admin-tab-btn", tab === "quality" && "is-active")}
-                onClick={() => setTab("quality")}
-              >
-                Model quality
-              </button>
-            )}
-          </div>
-        </div>
 
         {/* Mounted hidden panels so in-flight mutations & one-time HMAC secrets survive tab switches */}
         <div hidden={tab !== "approvals"}>
@@ -518,7 +368,6 @@ export function AdminView({
         )}
 
         {isPlatform && tab === "quality" && <ModelQualityTab />}
-      </div>
 
       {citation && (
         <div className="drawer-overlay-host" onClick={() => setCitation(null)}>
@@ -540,6 +389,6 @@ export function AdminView({
       {lineageId && (
         <LineageModal messageId={lineageId} onClose={() => setLineageId(null)} />
       )}
-    </div>
+    </Page>
   );
 }

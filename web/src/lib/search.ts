@@ -274,7 +274,7 @@ export function searchDate(iso?: string | null): string {
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
   if (sameDay) {
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
   const sameYear = d.getFullYear() === now.getFullYear();
   return d.toLocaleDateString([], {

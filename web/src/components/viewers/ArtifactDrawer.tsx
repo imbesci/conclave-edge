@@ -1,3 +1,4 @@
+import { Menu, MenuItem } from "../ui/Menu";
 import {
   Download,
   FileDiff,
@@ -5,7 +6,6 @@ import {
   GitCompare,
   GitFork,
   Maximize2,
-  MessageSquare,
   Minimize2,
   Pencil,
   Sparkles,
@@ -51,7 +51,7 @@ import { TextReviewViewer } from "../review/TextReviewViewer";
 import { TrackedChangesPanel } from "../review/TrackedChangesPanel";
 import "../review/review.css";
 import { ArtifactActionSlots } from "../slots/artifact-slots";
-import { Badge, Button } from "../ui/primitives";
+import { Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
 import { ExtractedTextTab } from "../grids/ExtractedTextTab";
 import { InlineChart } from "./InlineChart";
@@ -716,8 +716,18 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize document viewer"
+          aria-valuemin={MIN_WIDTH}
+          aria-valuemax={maxDrawerWidth}
+          aria-valuenow={drawerWidth}
+          tabIndex={0}
           onPointerDown={startResize}
-          title="Drag to resize viewer"
+          onKeyDown={(e) => {
+            const step = e.key === "ArrowLeft" ? 20 : e.key === "ArrowRight" ? -20 : 0;
+            if (!step) return;
+            e.preventDefault();
+            persistWidth(drawerWidth + step);
+          }}
+          title="Drag to resize"
         />}
 
         {layout !== "embedded" && <div className="artifact-head">
@@ -737,20 +747,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               >
                 {artifact?.title || artifact?.name || "Loading document…"}
               </strong>
-              {artifact?.version && (
-                <Badge variant="accent" className="shrink-0">
-                  v{artifact.version}
-                </Badge>
-              )}
-              {artifact && (
-                <Badge variant="outline" className="shrink-0">
-                  {mode.toUpperCase()}
-                </Badge>
-              )}
             </div>
             {artifact && (
               <div className="lbl truncate" style={{ marginTop: 2 }} title={artifact.name}>
-                {artifact.name}
+                {mode.toUpperCase()}
+                {(artifact.version ?? 1) > 1 ? ` · v${artifact.version}` : ""}
                 {artifact.size_bytes ? ` · ${formatBytes(artifact.size_bytes)}` : ""}
                 {artifact.created_at ? ` · ${dateTime(artifact.created_at)}` : ""}
               </div>
@@ -758,17 +759,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            <input
-              type="range"
-              className="art-width-slider hide-sm"
-              aria-label="Document preview width"
-              min={MIN_WIDTH}
-              max={Math.max(MIN_WIDTH + 20, maxDrawerWidth)}
-              step={10}
-              value={Math.min(drawerWidth, Math.max(MIN_WIDTH + 20, maxDrawerWidth))}
-              onChange={(e) => persistWidth(Number(e.target.value))}
-              style={{ width: 84, accentColor: "var(--brand-accent)" }}
-            />
             <Button
               size="icon"
               variant="ghost"
@@ -849,8 +839,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   onClick={() => handleSwitchTab("comments")}
                   data-testid="artifact-comments-tab"
                 >
-                  <MessageSquare size={12} />
-                  Comments{openComments.length ? ` (${openComments.length})` : ""}
+                  Comments
+                  {openComments.length > 0 && <span className="seg-count">{openComments.length}</span>}
                 </button>
               </div>
 
@@ -878,35 +868,32 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 variant={reviseOpen ? "accent" : "outline"}
                 onClick={() => setReviseOpen((o) => !o)}
               >
-                <Sparkles size={13} />
                 Revise with agent
               </Button>
-              {prevVersion && onCompareVersions && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    onCompareVersions({
-                      leftId: prevVersion.artifact_id,
-                      rightId: artifact.artifact_id,
-                    })
-                  }
-                >
-                  <GitCompare size={13} />
-                  v{prevVersion.version}→v{artifact.version ?? 1}
-                </Button>
-              )}
-              {onLineage && (
-                <Button size="sm" variant="ghost" onClick={() => onLineage(artifact.artifact_id)}>
-                  <GitFork size={13} />
-                  Lineage
-                </Button>
-              )}
               <ArtifactActionSlots artifact={artifact} />
-              <Button size="sm" variant="ghost" onClick={() => void api.download(artifact)}>
-                <Download size={13} />
-                Download
-              </Button>
+              <Menu label="More for this file" align="end" triggerClassName="head-icon-btn">
+                <MenuItem icon={<Download size={14} />} onClick={() => void api.download(artifact)}>
+                  Download
+                </MenuItem>
+                {prevVersion && onCompareVersions && (
+                  <MenuItem
+                    icon={<GitCompare size={14} />}
+                    onClick={() =>
+                      onCompareVersions({
+                        leftId: prevVersion.artifact_id,
+                        rightId: artifact.artifact_id,
+                      })
+                    }
+                  >
+                    Compare with v{prevVersion.version}
+                  </MenuItem>
+                )}
+                {onLineage && (
+                  <MenuItem icon={<GitFork size={14} />} onClick={() => onLineage(artifact.artifact_id)}>
+                    See how it was made
+                  </MenuItem>
+                )}
+              </Menu>
             </div>
           </div>
         )}

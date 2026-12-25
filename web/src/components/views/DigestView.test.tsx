@@ -62,7 +62,7 @@ describe("DigestView", () => {
     await waitFor(() => {
       expect(screen.getByText("DEF Limited announces new CEO")).toBeTruthy();
     });
-    expect(screen.getByText(/3 lower-relevance items suppressed below 50/)).toBeTruthy();
+    expect(screen.getByText(/3 less relevant left out/)).toBeTruthy();
 
     // Clicking suggested action launches the prompt in Conclave chat
     fireEvent.click(screen.getByRole("button", { name: /Draft outreach to clients/ }));

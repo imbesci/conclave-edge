@@ -1,26 +1,22 @@
 import {
   AlertTriangle,
-  Bookmark,
   Check,
   Copy,
   FolderPlus,
-  Hash,
   Loader2,
-  Lock,
   Pencil,
   Plus,
   RefreshCw,
   Search,
   Table2,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
-import { api, type Person, type Space } from "@/lib/api";
+import { api, type Person } from "@/lib/api";
 import type { FeatureViewProps } from "@/lib/features";
 import {
   gridsApi,
@@ -34,12 +30,7 @@ import { BulkUploader } from "./BulkUploader";
 import { QuestionListBuilder } from "./QuestionEditor";
 import { RoomFilePicker } from "./RoomFilePicker";
 import "./grids.css";
-
-function SpaceIcon({ kind }: { kind: Space["kind"] }) {
-  if (kind === "division") return <Hash size={12} />;
-  if (kind === "private") return <Lock size={12} />;
-  return <User size={12} />;
-}
+import { Page, Tabs } from "../ui/Page";
 
 export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const [tab, setTab] = useState<"grids" | "sets">("grids");
@@ -269,74 +260,49 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const savedSets = useMemo(() => sets.filter((s) => !s.starter), [sets]);
 
   return (
-    <div className="grids-page">
-      <div className="grids-scroll">
-        <div className="grids-inner">
-          <header className="grids-head">
-            <div>
-              <h1>Data rooms</h1>
-              <p>Load deal files into a room and ask the same questions of every document, with cited answers.</p>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {tab === "sets" && (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setEditingSet({
-                      setId: null,
-                      name: "",
-                      description: "",
-                      spaceId: "",
-                      questions: [],
-                    })
-                  }
-                >
-                  <Plus size={14} /> New question set
-                </Button>
-              )}
-              <Button variant="accent" onClick={openWizard}>
-                <FolderPlus size={14} /> New data room
-              </Button>
-            </div>
-          </header>
-
-          <div className="grids-controls">
-            <div className="tab-strip compact" role="tablist" aria-label="Data rooms sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "grids"}
-                className={cn(tab === "grids" && "on")}
-                onClick={() => setTab("grids")}
-              >
-                <Table2 size={13} /> Review grids ({grids.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "sets"}
-                className={cn(tab === "sets" && "on")}
-                onClick={() => setTab("sets")}
-              >
-                <Bookmark size={13} /> Question sets ({sets.length})
-              </button>
-            </div>
-
-            {tab === "grids" && (
-              <div className="grids-search-row at-end">
-                <div className="grids-input-wrap">
-                  <Search size={13} />
-                  <input
-                    className="grids-input with-icon"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Filter review grids…"
-                    aria-label="Filter review grids"
-                  />
-                </div>
+    <Page
+      title="Data rooms"
+      actions={
+        <>
+          {tab === "sets" && (
+            <Button
+              variant="outline"
+              onClick={() => setEditingSet({ setId: null, name: "", description: "", spaceId: "", questions: [] })}
+            >
+              <Plus size={14} /> New question set
+            </Button>
+          )}
+          <Button variant="accent" onClick={openWizard}>
+            <Plus size={14} /> New data room
+          </Button>
+        </>
+      }
+      tabs={
+        <Tabs
+          label="Data rooms sections"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "grids", label: "Reviews", count: grids.length },
+            { id: "sets", label: "Question sets", count: sets.length },
+          ]}
+        />
+      }
+    >
+          {tab === "grids" && grids.length > 0 && (
+            <div className="page-filters">
+              <div className="page-search">
+                <Search size={14} />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search reviews"
+                  aria-label="Filter review grids"
+                />
+              </div>
+              <div className="at-end">
                 <select
-                  className="grids-select"
-                  style={{ maxWidth: "min(240px, 100%)", minWidth: 0 }}
+                  className="version-select"
                   value={spaceFilter}
                   onChange={(e) => setSpaceFilter(e.target.value)}
                   aria-label="Filter by space"
@@ -349,8 +315,8 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                   ))}
                 </select>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {error && (
             <div className="alert-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
@@ -367,12 +333,12 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
             </div>
           ) : tab === "grids" ? (
             filteredGrids.length === 0 ? (
-              <div className="grids-empty">
-                <Table2 size={28} style={{ color: "var(--muted-text)" }} />
-                <h2>{grids.length === 0 ? "No review grids yet" : "No matching review grids"}</h2>
+              <div className="page-empty">
+                <Table2 size={22} />
+                <h2>{grids.length === 0 ? "No data rooms yet" : "No matching reviews"}</h2>
                 <p>
                   {grids.length === 0
-                    ? "Start a data room to bulk-upload credit agreements, NDAs, financial statements or leases and compare answers across every file."
+                    ? "Upload a set of files and ask the same questions of each. Every answer links to its page."
                     : "Try clearing your search or choosing another space."}
                 </p>
                 {grids.length === 0 && (
@@ -406,12 +372,9 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
                             {g.title}
                           </div>
                           <div className="grid-card-meta" style={{ marginTop: 3 }}>
-                            <Badge variant="outline" className="max-w-full" title={g.space_name}>
-                              <SpaceIcon kind={g.space_kind} />
-                              <span className="truncate" style={{ maxWidth: "min(160px, 55vw)" }}>
+                            <span className="truncate" title={g.space_name}>
                                 {g.space_name}
                               </span>
-                            </Badge>
                             <span>{dateTime(g.updated_at)}</span>
                           </div>
                         </div>
@@ -584,8 +547,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               </section>
             </div>
           )}
-        </div>
-      </div>
 
       {/* New Data Room / Review Grid Wizard */}
       {wizardOpen && (
@@ -931,6 +892,6 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
           </div>
         </div>
       )}
-    </div>
+    </Page>
   );
 }

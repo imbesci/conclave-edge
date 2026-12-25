@@ -71,10 +71,18 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  column-gap: 16px;
+  row-gap: 2px;
   margin-top: 8px;
   font-size: 12px;
   color: var(--muted-text);
   overflow-wrap: anywhere;
+}
+
+.sc-about {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-top: -8px;
 }
 
 .sc-actions {
@@ -145,8 +153,6 @@
 .sc-group-label {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted-text);
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -161,10 +167,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 4px 8px;
+  margin: 0 -8px;
   border-radius: 9px;
   border: 1px solid transparent;
-  background: var(--surface-subtle);
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -334,16 +340,6 @@
   min-width: 0;
 }
 
-.sc-kpi.tone-good {
-  border-color: var(--ok-line);
-  background: var(--ok-bg);
-}
-
-.sc-kpi.tone-bad {
-  border-color: var(--alert-line);
-  background: var(--alert-bg);
-}
-
 .sc-kpi-head {
   display: flex;
   align-items: center;
@@ -360,15 +356,11 @@
 
 .sc-kpi-val {
   font-size: 22px;
-  font-weight: 680;
+  font-weight: 620;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
   line-height: 1.2;
-}
-
-.sc-kpi.tone-good .sc-kpi-val {
-  color: var(--ok-ink);
 }
 
 .sc-kpi.tone-bad .sc-kpi-val {
@@ -494,8 +486,6 @@
   background: var(--surface-subtle);
   font-size: 11px;
   font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted-text);
   padding: 6px 10px;
 }
@@ -569,27 +559,31 @@
   flex-wrap: wrap;
 }
 
+/* Headline figures: label over number, no boxes. Colour is on the number only. */
 .sc-chat-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 10px 16px;
 }
 
 .sc-chat-metric {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
+  min-width: 0;
 }
 
-.sc-chat-metric.tone-good {
-  border-color: var(--ok-line);
-  background: var(--ok-bg);
+.sc-chat-metric > .lbl {
+  font-size: 12px;
 }
 
-.sc-chat-metric.tone-bad {
-  border-color: var(--alert-line);
-  background: var(--alert-bg);
+.sc-chat-metric-val {
+  margin-top: 1px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-chat-metric.tone-bad .sc-chat-metric-val {
+  color: var(--alert-ink);
 }
 
 /* Directory & Templates page */
@@ -624,7 +618,13 @@
   transition: border-color 0.15s ease;
 }
 
-.sc-dir-card:hover {
+.sc-dir-title {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  overflow-wrap: anywhere;
+}
+
+.sc-dir-card.is-link:hover {
   border-color: var(--line-strong);
 }
 

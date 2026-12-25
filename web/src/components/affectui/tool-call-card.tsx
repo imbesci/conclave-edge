@@ -617,16 +617,16 @@ const css = /* css */ `
 }
 .ui-tcl__name {
   flex: 0 1 auto;
-  max-width: 55%;
+  max-width: 75%;
   overflow: hidden;
   color: var(--ui-tcl-ink);
-  font-family: var(--ui-tcl-mono);
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ui-tcl__name:last-child { max-width: 100%; }
 .ui-tcl__summary {
   flex: 1 1 0;
   min-width: 0;

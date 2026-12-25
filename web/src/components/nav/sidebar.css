@@ -1,0 +1,286 @@
+/* The sidebar: one row height, one text size, one left edge for every label. */
+.nav {
+  padding: 10px 8px 8px;
+  gap: 0;
+  overflow: hidden;
+}
+.nav-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nav-lists {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  margin: 0 -8px;
+  padding: 0 8px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.nav-lists:hover {
+  scrollbar-color: var(--line-strong) transparent;
+}
+.nav-brand-row {
+  height: 32px;
+  padding: 0 2px 0 6px;
+  margin-bottom: 8px;
+}
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+}
+.nav .ri {
+  min-height: 30px;
+  gap: 9px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.nav .ri > svg {
+  flex: none;
+  color: var(--muted-text);
+}
+.nav .ri.on > svg {
+  color: var(--text);
+}
+.nav .ri[aria-current="page"] {
+  box-shadow: none;
+}
+.nav .ri.is-unread {
+  color: var(--text);
+  font-weight: 600;
+}
+.ri-slot {
+  flex: none;
+  width: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-text);
+}
+.nav-kbd {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--muted-text);
+}
+
+.nav-sec {
+  margin-top: 18px;
+}
+.nav-sec-head {
+  height: 26px;
+  padding: 0 2px 0 8px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.nav-sec-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.nav-sec-title:hover {
+  color: var(--text);
+}
+.nav-sec-chev {
+  opacity: 0;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+.nav-sec-chev.is-open {
+  transform: rotate(90deg);
+}
+.nav-sec-chev:not(.is-open),
+.nav-sec-head:hover .nav-sec-chev,
+.nav-sec-title:focus-visible .nav-sec-chev {
+  opacity: 1;
+}
+.nav-more,
+.nav-empty {
+  align-self: flex-start;
+  min-height: 26px;
+  padding: 0 8px 0 32px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-text);
+  font-size: 12px;
+  line-height: 26px;
+  text-align: left;
+}
+.nav-more {
+  cursor: pointer;
+}
+.nav-more:hover {
+  color: var(--text);
+}
+.nav-filter {
+  width: 100%;
+  height: 28px;
+  margin: 1px 0;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.nav-filter:focus {
+  outline: none;
+  border-color: var(--ring);
+}
+
+/* Actions lie over the end of the row, so nothing moves when they appear. */
+.nav .session-item {
+  position: relative;
+  gap: 0;
+}
+.nav .session-item .ri {
+  padding-right: 8px;
+}
+.nav .session-hover-acts {
+  position: absolute;
+  right: 3px;
+  display: inline-flex;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.nav .session-item:hover .session-hover-acts,
+.nav .session-item:focus-within .session-hover-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+.nav .session-item:has(.session-hover-acts):hover .ri,
+.nav .session-item:has(.session-hover-acts):focus-within .ri {
+  padding-right: 58px;
+}
+@media (hover: none) {
+  .nav .session-item.is-active .session-hover-acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .nav .session-item.is-active:has(.session-hover-acts) .ri {
+    padding-right: 58px;
+  }
+}
+.nav-needs-you {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn-line);
+}
+
+/* Account */
+.nav .me {
+  position: relative;
+  flex: none;
+  margin: 0 -8px;
+  padding: 8px 8px 0;
+}
+.nav .me button {
+  margin-left: 0;
+}
+.nav-account {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.nav-account > svg {
+  color: var(--muted-text);
+}
+.nav-account:hover,
+.nav-account[aria-expanded="true"] {
+  background: var(--sidebar-accent);
+}
+.nav-account.on {
+  background: var(--selected);
+}
+.nav-menu {
+  position: absolute;
+  z-index: 40;
+  left: 8px;
+  bottom: calc(100% - 2px);
+  width: max(calc(100% - 16px), 208px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+}
+.nav-menu-sep {
+  height: 1px;
+  margin: 5px 3px;
+  background: var(--line);
+}
+
+/* Collapsed to icons */
+.nav.is-rail {
+  min-width: 0;
+  /* the account menu opens beside the rail */
+  overflow: visible;
+}
+.nav.is-rail .nav-brand-row {
+  justify-content: center;
+  padding: 0;
+}
+.nav.is-rail .ri:not(.nav-menu .ri) {
+  position: relative;
+  min-height: 34px;
+  justify-content: center;
+  padding: 0;
+}
+.nav.is-rail .nav-account {
+  justify-content: center;
+  padding: 0;
+}
+.nav-rail-dot {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-accent);
+}
+@media (max-width: 960px) {
+  .nav .ri,
+  .nav-account {
+    min-height: 40px;
+  }
+  .nav .ri {
+    font-size: 14px;
+  }
+}
+@media (min-width: 961px) {
+  .nav {
+    max-width: min(420px, 32vw);
+  }
+}

@@ -1,4 +1,5 @@
-import { Share2, ShieldAlert, X } from "lucide-react";
+import { preview } from "@/lib/utils";
+import { ShieldAlert, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -129,7 +130,6 @@ export function SpaceShareDrawer({
     >
       <div className="drawer-head">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Share2 size={14} />
           <strong>Share to another space</strong>
         </div>
         <Button size="icon" variant="ghost" aria-label="Close" onClick={onClose}>
@@ -146,15 +146,7 @@ export function SpaceShareDrawer({
           overflowY: "auto",
         }}
       >
-        <div className="cite-passage" style={{ maxHeight: 130, overflowY: "auto" }}>
-          <div className="lbl" style={{ marginBottom: 4 }}>
-            Selected message
-          </div>
-          <div style={{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>
-            {originalText.slice(0, 480)}
-            {originalText.length > 480 ? "…" : ""}
-          </div>
-        </div>
+        <p className="share-quote">{preview(originalText, 360)}</p>
 
         {sharedToName && (
           <div className="safe-note">Shared to {sharedToName}</div>
@@ -164,23 +156,12 @@ export function SpaceShareDrawer({
           onSubmit={(e) => void handleShare(e)}
           style={{ display: "flex", flexDirection: "column", gap: 8 }}
         >
-          <span className="lbl">Destination space</span>
-          <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 200, overflowY: "auto" }}>
+          <span className="lbl">Share to</span>
+          <div className="row-list share-list">
             {destinations.map((s) => (
               <label
                 key={s.space_id}
-                className="opt"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "7px 10px",
-                  borderRadius: 8,
-                  border: `1px solid ${targetId === s.space_id ? "var(--brand-accent)" : "var(--line)"}`,
-                  background: targetId === s.space_id ? "var(--accent-bg)" : "var(--card)",
-                  cursor: "pointer",
-                  fontSize: 13,
-                }}
+                className="share-opt"
               >
                 <input
                   type="radio"
@@ -196,7 +177,7 @@ export function SpaceShareDrawer({
                   }}
                 />
                 <span className="truncate" style={{ fontWeight: 500, flex: 1, minWidth: 0 }}>{s.name}</span>
-                <span className="lbl shrink-0">{s.kind}</span>
+                <span className="lbl shrink-0">{s.kind === "personal" ? "Private chat" : s.kind === "division" ? "Division" : ""}</span>
               </label>
             ))}
           </div>
@@ -205,13 +186,9 @@ export function SpaceShareDrawer({
             <div className="lbl">You are not a member of any other active spaces yet.</div>
           )}
 
-          <button
-            type="submit"
-            className="btn primary"
-            disabled={!targetId || submitting}
-          >
+          <Button type="submit" variant="accent" disabled={!targetId || submitting}>
             {submitting ? "Sharing…" : "Share"}
-          </button>
+          </Button>
         </form>
 
         {error && (

@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -8,7 +7,7 @@ import {
   useRoomVerificationSetting,
   type VerificationMode,
 } from "@/lib/verification";
-import { Badge } from "../ui/primitives";
+import { AsideSection } from "../space/AsideSection";
 import "./verification.css";
 
 const OPTIONS: { value: VerificationMode; short: string; hint: string }[] = [
@@ -47,28 +46,13 @@ export function RoomVerificationSetting({ spaceId }: { spaceId: string }) {
   };
 
   return (
-    <section className="aside-sec" data-testid="conclave-room-verification-setting">
-      <div className="aside-sec-head">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
-          <ShieldCheck size={13} />
-          Answer checking
-        </span>
-        {setting && (
-          <Badge
-            className="shrink-0"
-            variant={
-              setting.effective === "required"
-                ? "accent"
-                : setting.effective === "on"
-                  ? "success"
-                  : "secondary"
-            }
-          >
-            {SHORT_MODE_LABELS[setting.effective]}
-          </Badge>
-        )}
-      </div>
-
+    <AsideSection
+      id="checking"
+      title="Answer checking"
+      note={setting ? SHORT_MODE_LABELS[setting.effective] : undefined}
+      defaultClosed
+      testId="conclave-room-verification-setting"
+    >
       {loading && !setting ? (
         <div className="lbl">Loading setting…</div>
       ) : error && !setting ? (
@@ -96,7 +80,7 @@ export function RoomVerificationSetting({ spaceId }: { spaceId: string }) {
 
           {setting.can_change && (
             <div
-              className="verif-setting-seg"
+              className="seg verif-setting-seg"
               role="radiogroup"
               aria-label="Room answer checking mode"
             >
@@ -110,7 +94,7 @@ export function RoomVerificationSetting({ spaceId }: { spaceId: string }) {
                     aria-checked={active}
                     title={opt.hint}
                     disabled={saving}
-                    className={cn("verif-setting-opt", active && "is-active")}
+                    className={cn(active && "on")}
                     onClick={() => void onSelect(opt.value)}
                   >
                     {opt.short}
@@ -121,6 +105,6 @@ export function RoomVerificationSetting({ spaceId }: { spaceId: string }) {
           )}
         </div>
       ) : null}
-    </section>
+    </AsideSection>
   );
 }

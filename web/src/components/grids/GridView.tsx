@@ -5,11 +5,9 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
-  BookOpenCheck,
   Check,
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
   FilePlus,
   FileText,
@@ -43,6 +41,7 @@ import {
 import { valueFilter } from "@/lib/grid-filter";
 import { checkedCount, needsCheck, nextInFile } from "@/lib/grid-review";
 import { cn } from "@/lib/utils";
+import { Menu, MenuItem } from "../ui/Menu";
 import { Button } from "../ui/primitives";
 import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { BulkUploader } from "./BulkUploader";
@@ -164,7 +163,6 @@ export function GridView({
 
   // Column & Ask-again menus
   const [colMenu, setColMenu] = useState<{ col: GridColumn; x: number; y: number } | null>(null);
-  const [askMenuOpen, setAskMenuOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   // Modals
@@ -337,16 +335,14 @@ export function GridView({
 
   // Close menus on outside click / Escape
   useEffect(() => {
-    if (!colMenu && !askMenuOpen) return;
+    if (!colMenu) return;
     const onDoc = () => {
       setColMenu(null);
-      setAskMenuOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setColMenu(null);
-        setAskMenuOpen(false);
-      }
+        }
     };
     window.addEventListener("click", onDoc);
     window.addEventListener("keydown", onKey);
@@ -354,7 +350,7 @@ export function GridView({
       window.removeEventListener("click", onDoc);
       window.removeEventListener("keydown", onKey);
     };
-  }, [colMenu, askMenuOpen]);
+  }, [colMenu]);
 
   const columns = grid?.columns ?? [];
 
@@ -882,7 +878,7 @@ export function GridView({
           <Button
             size="sm"
             variant="ghost"
-            className="max-w-full min-w-0"
+            className="grid-space-link max-w-full min-w-0"
             onClick={() => navigate({ view: "space", spaceId: grid.space_id })}
             title={`Open ${grid.space_name}`}
           >
@@ -901,101 +897,67 @@ export function GridView({
           )}
           {grid.can_ask && (
             <Button size="sm" variant="outline" onClick={() => void openAddFiles()}>
-              <FilePlus size={13} /> Add files
+              Add files
             </Button>
           )}
           {grid.can_ask && (
             <Button size="sm" variant="outline" onClick={openAddCol}>
-              <Plus size={13} /> Add question
+              Add question
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Save these columns as a reusable question set"
-            onClick={() => {
-              setSaveSetName(`${grid.title} questions`);
-              setSaveSetDesc("");
-              setSaveSetShare(false);
-              setSaveSetOpen(true);
-            }}
-          >
-            <Bookmark size={13} /> Save questions
-          </Button>
-          {grid.can_ask && (
-            <div style={{ position: "relative" }}>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAskMenuOpen((o) => !o);
-                }}
-              >
-                <RefreshCw size={12} /> Ask again
-              </Button>
-              {askMenuOpen && (
-                <div
-                  className="grid-col-menu"
-                  style={{ position: "absolute", right: 0, top: "calc(100% + 4px)" }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    className="grid-menu-item"
-                    onClick={() => {
-                      setAskMenuOpen(false);
-                      void handleAskAgain({ only: "failed" });
-                    }}
-                  >
-                    Ask failed cells again
-                  </button>
-                  <button
-                    type="button"
-                    className="grid-menu-item"
-                    onClick={() => {
-                      setAskMenuOpen(false);
-                      void handleAskAgain({ only: "flagged" });
-                    }}
-                  >
-                    Ask flagged cells again
-                  </button>
-                  <button
-                    type="button"
-                    className="grid-menu-item"
-                    onClick={() => {
-                      setAskMenuOpen(false);
-                      void handleAskAgain({ only: "not_stated" });
-                    }}
-                  >
-                    Ask “Not stated” cells again
-                  </button>
-                  <button
-                    type="button"
-                    className="grid-menu-item"
-                    onClick={async () => {
-                      setAskMenuOpen(false);
-                      if (await confirmDialog({ title: "Ask every cell in this grid again?", body: "Cells a person corrected are kept.", confirm: "Ask again" })) {
-                        void handleAskAgain({ only: "all" });
-                      }
-                    }}
-                  >
-                    Ask all cells again
-                  </button>
-                </div>
-              )}
-            </div>
           )}
           <Button
             size="sm"
             variant="outline"
             disabled={exporting}
-            title={exportSaveReason || "Export review grid to Excel"}
+            title={exportSaveReason || (canSaveExport ? "Export to Excel and keep a copy in the space" : "Download as Excel")}
             data-testid="grid-export-excel"
             onClick={() => void handleExport()}
           >
-            <Download size={13} /> {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
+            {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
           </Button>
+          <Menu label="More for this data room" align="end" triggerClassName="head-icon-btn">
+            {grid.can_ask && (
+              <>
+                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "failed" })}>
+                  Ask failed cells again
+                </MenuItem>
+                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "flagged" })}>
+                  Ask flagged cells again
+                </MenuItem>
+                <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "not_stated" })}>
+                  Ask “Not stated” cells again
+                </MenuItem>
+                <MenuItem
+                  icon={<RefreshCw size={14} />}
+                  onClick={async () => {
+                    if (await confirmDialog({ title: "Ask every cell in this grid again?", body: "Cells a person corrected are kept.", confirm: "Ask again" })) {
+                      void handleAskAgain({ only: "all" });
+                    }
+                  }}
+                >
+                  Ask all cells again
+                </MenuItem>
+              </>
+            )}
+            <MenuItem
+              icon={<ExternalLink size={14} />}
+              onClick={() => navigate({ view: "space", spaceId: grid.space_id })}
+            >
+              Open {grid.space_name}
+            </MenuItem>
+            <MenuItem
+              icon={<Bookmark size={14} />}
+              title="Reuse these questions in another data room"
+              onClick={() => {
+                setSaveSetName(`${grid.title} questions`);
+                setSaveSetDesc("");
+                setSaveSetShare(false);
+                setSaveSetOpen(true);
+              }}
+            >
+              Save questions as a set
+            </MenuItem>
+          </Menu>
           {rows.length > 0 && columns.length > 0 && (
             <Button
               size="sm"
@@ -1004,7 +966,7 @@ export function GridView({
               title="Go through the answers beside their documents"
               onClick={() => review(selected)}
             >
-              <BookOpenCheck size={14} /> Check answers
+              Check answers
             </Button>
           )}
         </div>
@@ -1027,38 +989,42 @@ export function GridView({
             <Search size={12} />
             <input
               className="grids-input with-icon"
-              style={{ height: 28, fontSize: 12 }}
+              
               value={fileQuery}
               onChange={(e) => setFileQuery(e.target.value)}
               placeholder="Filter files…"
               aria-label="Filter files"
             />
           </div>
-          {(
-            [
-              { id: "all", label: `All (${rows.length})` },
-              { id: "unchecked", label: `To check (${toCheck})` },
-              { id: "flagged", label: `Flagged (${progress.flagged})` },
-              { id: "unanswered", label: "Unanswered" },
-              { id: "failed", label: `Failed${progress.files_failed ? ` (${progress.files_failed})` : ""}` },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              className={cn("grid-filter-pill", quickFilter === f.id && "on")}
-              onClick={() => setQuickFilter(f.id)}
-            >
-              {f.label}
-            </button>
-          ))}
+          <div className="seg grid-seg" role="group" aria-label="Which files to show">
+            {(
+              [
+                { id: "all", label: "All", n: rows.length },
+                { id: "unchecked", label: "To check", n: toCheck },
+                { id: "flagged", label: "Flagged", n: progress.flagged },
+                { id: "unanswered", label: "Unanswered", n: 0 },
+                { id: "failed", label: "Failed", n: progress.files_failed },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={cn(quickFilter === f.id && "on")}
+                aria-pressed={quickFilter === f.id}
+                onClick={() => setQuickFilter(f.id)}
+              >
+                {f.label}
+                {f.n > 0 && <span className="seg-count">{f.n}</span>}
+              </button>
+            ))}
+          </div>
 
           {/* Filter by column value */}
           {columns.length > 0 && (
             <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <select
                 className="grids-select"
-                style={{ height: 28, fontSize: 12, maxWidth: 155 }}
+                style={{ maxWidth: 155 }}
                 aria-label="Filter by question column"
                 value={filterColId}
                 onChange={(e) => setFilterColId(e.target.value)}
@@ -1073,7 +1039,7 @@ export function GridView({
               {filterColId && (
                 <input
                   className="grids-input"
-                  style={{ height: 28, width: 120, fontSize: 12 }}
+                  style={{ width: 120 }}
                   value={filterVal}
                   onChange={(e) => setFilterVal(e.target.value)}
                   placeholder={

@@ -1,28 +1,4 @@
-import {
-  Archive,
-  ArchiveRestore,
-  Bell,
-  BellOff,
-  Command as CommandIcon,
-  Hash,
-  Inbox,
-  Loader2,
-  Lock,
-  LogOut,
-  Menu,
-  Moon,
-  Pencil,
-  Plus,
-  Search,
-  Settings,
-  Shield,
-  SlidersHorizontal,
-  Sparkles,
-  Sun,
-  User,
-  Wand2,
-  X,
-} from "lucide-react";
+import { Bell, Command as CommandIcon, Loader2, Menu } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -43,7 +19,6 @@ import {
   prefetchAdmin,
   prefetchCompliance,
   prefetchInbox,
-  prefetchSkills,
   prefetchSpace,
   setBearerToken,
   setCacheOwner,
@@ -56,28 +31,27 @@ import {
   type UserPreferences,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { FEATURE_NAV } from "@/lib/features";
 import {
   disableBrowserPush,
   dropPushOfOthers,
   formatBadgeCount,
   parseNotificationLink,
-  type RoomUnread,
 } from "@/lib/notifications";
 import { clearDrafts } from "@/lib/drafts";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
+import { NavigateContext } from "@/lib/navigate-context";
 import { SpaceContext } from "@/lib/space-context";
 import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { confirmDiscardUnsaved, hasAnyUnsavedChanges, ifDiscardable } from "@/lib/unsaved-guard";
-import { cn } from "@/lib/utils";
 import { useUnread } from "./components/notifications/useUnread";
 import "./components/notifications/notifications.css";
 import { SpaceView, type SpaceViewHandle } from "./components/space/SpaceView";
 import { closeEvidencePanel, EvidenceProvider } from "./components/viewers/EvidenceViewer";
+import { Sidebar } from "./components/nav/Sidebar";
 import { CommandPalette } from "./components/ui/CommandPalette";
-import { Avatar, Button } from "./components/ui/primitives";
+import { Button } from "./components/ui/primitives";
 import { SignIn } from "./components/views/SignIn";
 
 const AdminView = lazy(() =>
@@ -134,6 +108,7 @@ const SearchView = lazy(() =>
 );
 
 const NAV_WIDTH_KEY = "conclave.navWidth";
+const NAV_COLLAPSED_KEY = "conclave.navCollapsed";
 
 function readNavWidth(): number {
   try {
@@ -143,38 +118,6 @@ function readNavWidth(): number {
     /* ignore */
   }
   return 244;
-}
-
-function RoomBadges({
-  room,
-  cap,
-  personal = false,
-}: {
-  room?: RoomUnread;
-  cap: number;
-  personal?: boolean;
-}) {
-  if (!room) return null;
-  const showUnread = !room.muted && room.unread > 0;
-  const showDot = !room.muted && ((personal && showUnread) || (!showUnread && room.marked_unread));
-  const showMentions = room.mentions > 0;
-  if (!room.muted && !showUnread && !showDot && !showMentions) return null;
-  return (
-    <span className="ri-badges">
-      {room.muted && <BellOff size={11} className="text-muted-foreground shrink-0" aria-label="Muted" />}
-      {showMentions && (
-        <span className="ri-badge mention" aria-label={`${room.mentions} unread mentions`}>
-          @{formatBadgeCount(room.mentions, cap)}
-        </span>
-      )}
-      {showDot && <span className="unread-dot" aria-label="Unread update" />}
-      {showUnread && (
-        <span className="ri-badge" aria-label={`${room.unread} unread messages`}>
-          {formatBadgeCount(room.unread, cap)}
-        </span>
-      )}
-    </span>
-  );
 }
 
 export function App() {
@@ -223,17 +166,36 @@ export function App() {
   const prefWriteSeqRef = useRef(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
-  const [navFilter, setNavFilter] = useState("");
 
   // Resizable sidebar & overlays
   const [navWidth, setNavWidth] = useState<number>(readNavWidth);
   const [navResizing, setNavResizing] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(NAV_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAV_COLLAPSED_KEY, navCollapsed ? "1" : "0");
+    } catch {
+      /* it just isn't kept */
+    }
+  }, [navCollapsed]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\") {
+        e.preventDefault();
+        setNavCollapsed((c) => !c);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
-
-  // Inline rename in sidebar
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameText, setRenameText] = useState("");
 
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
   const activeSpace = useMemo(
@@ -532,10 +494,8 @@ export function App() {
     setUserPrefsLoaded(false);
     setSearchDraft({ q: "", opened: 0 });
     setPendingPrompt(null);
-    setNavFilter("");
     setShowArchived(false);
     setRecentSpaceIds([]);
-    setRenamingId(null);
     setCmdOpen(false);
     lastSpaceIdRef.current = null;
   }, []);
@@ -750,9 +710,8 @@ export function App() {
     }
   };
 
-  const handleRenameSession = async (sp: Space) => {
-    const trimmed = renameText.trim();
-    setRenamingId(null);
+  const handleRenameSession = async (sp: Space, name: string) => {
+    const trimmed = name.trim();
     if (!trimmed || trimmed === sp.name) return;
     try {
       await api.updateSpace(sp.space_id, { name: trimmed });
@@ -833,73 +792,6 @@ export function App() {
   };
   const cancelHoverPrefetch = () => window.clearTimeout(hoverTimerRef.current);
 
-  const filterLower = navFilter.trim().toLowerCase();
-  const matchesFilter = (s: Space) =>
-    !filterLower || s.name.toLowerCase().includes(filterLower);
-
-  const personalIdle = useMemo(
-    () =>
-      spaces.filter(
-        (s) =>
-          s.member &&
-          s.kind === "personal" &&
-          !s.archived_at &&
-          s.activity_state !== "working" &&
-          s.activity_state !== "needs_input" &&
-          matchesFilter(s),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spaces, filterLower],
-  );
-
-  const personalWorking = useMemo(
-    () =>
-      spaces.filter(
-        (s) =>
-          s.member &&
-          s.kind === "personal" &&
-          !s.archived_at &&
-          (s.activity_state === "working" || s.activity_state === "needs_input") &&
-          matchesFilter(s),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spaces, filterLower],
-  );
-
-  const personalArchived = useMemo(
-    () =>
-      spaces.filter(
-        (s) => s.member && s.kind === "personal" && Boolean(s.archived_at) && matchesFilter(s),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spaces, filterLower],
-  );
-
-  const privateSpaces = useMemo(
-    () =>
-      spaces.filter(
-        (s) => s.member && s.kind === "private" && !s.archived_at && matchesFilter(s),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spaces, filterLower],
-  );
-
-  const divisionSpaces = useMemo(
-    () =>
-      spaces.filter(
-        (s) => s.member && s.kind === "division" && !s.archived_at && matchesFilter(s),
-      ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spaces, filterLower],
-  );
-
-  const roomState = (s: Space) => unread.unreadBySpace[s.space_id];
-  const hasUnreadRoom = (s: Space) => {
-    const r = roomState(s);
-    if (!r) return false;
-    return r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread));
-  };
-
   if (!authChecked) {
     return (
       <div className="signin">
@@ -947,6 +839,7 @@ export function App() {
 
   return (
     <UserPreferencesContext value={userPrefsValue}>
+    <NavigateContext value={navigate}>
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
       {/* Mobile top bar */}
@@ -998,468 +891,50 @@ export function App() {
         />
       )}
 
-      {/* Left Sidebar */}
-      <nav
-        ref={navRef}
-        role={mobileNavOpen ? "dialog" : undefined}
-        aria-modal={mobileNavOpen ? true : undefined}
-        className={cn(
-          "nav",
-          navResizing && "sidebar-resizing",
-          mobileNavOpen && "mobile-open",
-        )}
-        style={{ "--nav-w": `${navWidth}px` } as React.CSSProperties}
-        aria-label="Workspace navigation"
-      >
-        <div
-          className="nav-resizer"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize navigation sidebar"
-          onPointerDown={startNavResize}
-        />
-
-        {/* Brand & Command Palette trigger */}
-        <div className="nav-brand-row">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className="brand-mark sm">
-              <Sparkles size={13} />
-            </span>
-            <strong style={{ fontSize: 14.5, letterSpacing: "-0.02em" }}>Conclave</strong>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <button
-              type="button"
-              className="cmd-trigger-btn"
-              title="Command palette (⌘K)"
-              aria-label="Open command palette"
-              onClick={() => setCmdOpen(true)}
-            >
-              <CommandIcon size={11} />K
-            </button>
-            {mobileNavOpen && (
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Close navigation"
-                onClick={() => setMobileNavOpen(false)}
-              >
-                <X size={15} />
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {/* Visible Search everything button (⌘K) */}
-        <button
-          type="button"
-          className="nav-search-trigger"
-          data-testid="sidebar-search-btn"
-          aria-label="Search everything"
-          onClick={() => setCmdOpen(true)}
-        >
-          <Search size={13} className="shrink-0" />
-          <span className="nav-search-trigger-label">Search…</span>
-          <kbd className="nav-search-trigger-kbd">⌘K</kbd>
-        </button>
-
-        {/* Quick sidebar filter */}
-        <div className="nav-search">
-          <Search size={12} className="nav-search-icon" />
-          <input
-            value={navFilter}
-            onChange={(e) => setNavFilter(e.target.value)}
-            placeholder="Filter spaces…"
-            aria-label="Filter spaces"
-          />
-          {navFilter && (
-            <button
-              type="button"
-              className="nav-search-clear"
-              aria-label="Clear filter"
-              onClick={() => setNavFilter("")}
-            >
-              <X size={11} />
-            </button>
-          )}
-        </div>
-
-        {/* Top-level views */}
-        <div className="nav-group">
-          <button
-            type="button"
-            className={cn("ri", route.view === "inbox" && "on")}
-            aria-current={route.view === "inbox" ? "page" : undefined}
-            onMouseEnter={() => scheduleHoverPrefetch(prefetchInbox)}
-            onMouseLeave={cancelHoverPrefetch}
-            onClick={() => navigate({ view: "inbox" })}
-          >
-            <Inbox size={14} />
-            <span className="ri-lbl">Inbox</span>
-            {pendingApprovals > 0 && (
-              <span className="ri-badge warn">{pendingApprovals}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={cn("ri", route.view === "skills" && "on")}
-            aria-current={route.view === "skills" ? "page" : undefined}
-            onMouseEnter={() => scheduleHoverPrefetch(prefetchSkills)}
-            onMouseLeave={cancelHoverPrefetch}
-            onClick={() => navigate({ view: "skills" })}
-          >
-            <Wand2 size={14} />
-            <span className="ri-lbl">Skills</span>
-          </button>
-
-          {FEATURE_NAV.filter((f) => f.ready).map((f) => (
-            <button
-              key={f.label}
-              type="button"
-              className={cn("ri", f.views.includes(route.view) && "on")}
-              aria-current={f.views.includes(route.view) ? "page" : undefined}
-              onClick={() => navigate(f.route)}
-            >
-              <f.icon size={14} />
-              <span className="ri-lbl">{f.label}</span>
-              {f.route.view === "notifications" && unread.notificationCount > 0 && (
-                <span className="ri-badge mention">
-                  {formatBadgeCount(unread.notificationCount, unread.cap)}
-                </span>
-              )}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            className={cn("ri", route.view === "compliance" && "on")}
-            aria-current={route.view === "compliance" ? "page" : undefined}
-            onMouseEnter={() => scheduleHoverPrefetch(prefetchCompliance)}
-            onMouseLeave={cancelHoverPrefetch}
-            onClick={() => navigate({ view: "compliance" })}
-          >
-            <Shield size={14} />
-            <span className="ri-lbl">Compliance</span>
-          </button>
-
-          {hasAdminRole && (
-            <button
-              type="button"
-              className={cn("ri", route.view === "admin" && "on")}
-              aria-current={route.view === "admin" ? "page" : undefined}
-              onMouseEnter={() => scheduleHoverPrefetch(() => prefetchAdmin(canPlat, isPlatform))}
-              onMouseLeave={cancelHoverPrefetch}
-              onClick={() => navigate({ view: "admin", tab: "approvals" })}
-            >
-              <SlidersHorizontal size={14} />
-              <span className="ri-lbl">Admin config</span>
-            </button>
-          )}
-        </div>
-
-        {/* Personal Agent Sessions (Idle above Working) */}
-        <div className="nav-sec-head sec">
-          <span>Personal</span>
-          <button
-            type="button"
-            className="nav-sec-add"
-            title="New personal session"
-            aria-label="New personal session"
-            onClick={() => void handleNewPersonalSession()}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-
-        <div className="nav-group">
-          {personalIdle.length > 0 && (
-            <div className="nav-subsec">Idle ({personalIdle.length})</div>
-          )}
-          {personalIdle.map((s) => {
-            const active = activeSpaceId === s.space_id;
-            const rs = roomState(s);
-            const isRenaming = renamingId === s.space_id;
-            return (
-              <div
-                key={s.space_id}
-                className={cn("session-item", active && "is-active")}
-                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
-                onMouseLeave={cancelHoverPrefetch}
-              >
-                {isRenaming ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void handleRenameSession(s);
-                    }}
-                    style={{ flex: 1, display: "flex", padding: "2px 4px" }}
-                  >
-                    <input
-                      autoFocus
-                      value={renameText}
-                      onChange={(e) => setRenameText(e.target.value)}
-                      onBlur={() => void handleRenameSession(s)}
-                      style={{
-                        width: "100%",
-                        height: 24,
-                        borderRadius: 5,
-                        border: "1px solid var(--ring)",
-                        background: "var(--card)",
-                        color: "var(--text)",
-                        padding: "0 6px",
-                        fontSize: 12.5,
-                      }}
-                    />
-                  </form>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={cn(
-                        "ri",
-                        active && "on",
-                        !active && hasUnreadRoom(s) && "is-unread",
-                        rs?.muted && "is-muted",
-                      )}
-                      aria-current={active ? "page" : undefined}
-                      style={{ flex: 1, minWidth: 0 }}
-                      onClick={() => navigate({ view: "space", spaceId: s.space_id })}
-                    >
-                      <User size={13} className="shrink-0" />
-                      <span className="ri-lbl">{s.name}</span>
-                      {!active && <RoomBadges room={rs} cap={unread.cap} personal />}
-                    </button>
-                    <div className="session-hover-acts">
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Rename"
-                        aria-label={`Rename ${s.name}`}
-                        onClick={() => {
-                          setRenamingId(s.space_id);
-                          setRenameText(s.name);
-                        }}
-                      >
-                        <Pencil size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Archive session"
-                        aria-label="Archive session"
-                        onClick={() => void handleArchiveSession(s, true)}
-                      >
-                        <Archive size={11} />
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })}
-
-          {personalWorking.length > 0 && (
-            <div className="nav-subsec">Working ({personalWorking.length})</div>
-          )}
-          {personalWorking.map((s) => {
-            const active = activeSpaceId === s.space_id;
-            return (
-              <div
-                key={s.space_id}
-                className={cn("session-item", active && "is-active")}
-                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
-                onMouseLeave={cancelHoverPrefetch}
-              >
-                <button
-                  type="button"
-                  className={cn("ri", active && "on")}
-                  aria-current={active ? "page" : undefined}
-                  style={{ flex: 1, minWidth: 0 }}
-                  onClick={() => navigate({ view: "space", spaceId: s.space_id })}
-                >
-                  <Loader2 size={13} className="animate-spin text-blue-500 shrink-0" />
-                  <span className="ri-lbl">{s.name}</span>
-                  {s.activity_state === "needs_input" && (
-                    <span className="ri-badge warn">!</span>
-                  )}
-                </button>
-                <div className="session-hover-acts">
-                  <button
-                    type="button"
-                    className="icon-tiny"
-                    title="Archive session"
-                    aria-label="Archive session"
-                    onClick={() => void handleArchiveSession(s, true)}
-                  >
-                    <Archive size={11} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-
-          <button
-            type="button"
-            className="link-btn"
-            style={{ padding: "4px 8px", fontSize: 11.5, textAlign: "left" }}
-            onClick={() => setShowArchived((v) => !v)}
-          >
-            {showArchived ? "Hide archived sessions" : "Archived sessions"}
-          </button>
-
-          {showArchived &&
-            personalArchived.map((s) => (
-              <div key={s.space_id} className="session-item is-archived">
-                <button
-                  type="button"
-                  className={cn("ri", activeSpaceId === s.space_id && "on")}
-                  aria-current={activeSpaceId === s.space_id ? "page" : undefined}
-                  style={{ flex: 1, minWidth: 0 }}
-                  onClick={() => navigate({ view: "space", spaceId: s.space_id })}
-                >
-                  <Archive size={12} className="shrink-0" />
-                  <span className="ri-lbl">{s.name}</span>
-                </button>
-                <button
-                  type="button"
-                  className="link-btn"
-                  style={{ fontSize: 11, padding: "2px 6px" }}
-                  title="Restore session"
-                  onClick={() => void handleArchiveSession(s, false)}
-                >
-                  <ArchiveRestore size={11} style={{ marginRight: 2 }} />
-                  Restore
-                </button>
-              </div>
-            ))}
-        </div>
-
-        {/* Shared Private Spaces */}
-        <div className="nav-sec-head sec">
-          <span>Spaces</span>
-          <button
-            type="button"
-            className="nav-sec-add"
-            title="Start a shared space"
-            aria-label="Start a shared space"
-            onClick={() => navigate({ view: "new-room" })}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-
-        <div className="nav-group">
-          {privateSpaces.map((s) => {
-            const active = activeSpaceId === s.space_id;
-            const rs = roomState(s);
-            return (
-              <button
-                key={s.space_id}
-                type="button"
-                className={cn(
-                  "ri",
-                  active && "on",
-                  !active && hasUnreadRoom(s) && "is-unread",
-                  rs?.muted && "is-muted",
-                )}
-                aria-current={active ? "page" : undefined}
-                onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
-                onMouseLeave={cancelHoverPrefetch}
-                onClick={() => navigate({ view: "space", spaceId: s.space_id })}
-              >
-                <Lock size={13} className="shrink-0" />
-                <span className="ri-lbl">{s.name}</span>
-                {s.activity_state === "working" && (
-                  <Loader2 size={11} className="animate-spin text-blue-500 shrink-0" />
-                )}
-                <RoomBadges room={rs} cap={unread.cap} />
-              </button>
-            );
-          })}
-          {privateSpaces.length === 0 && (
-            <div className="lbl" style={{ padding: "3px 8px" }}>
-              No shared rooms yet
-            </div>
-          )}
-        </div>
-
-        {/* Division Spaces */}
-        {divisionSpaces.length > 0 && (
-          <>
-            <div className="nav-sec-head">
-              <span>Division spaces</span>
-            </div>
-            <div className="nav-group">
-              {divisionSpaces.map((s) => {
-                const active = activeSpaceId === s.space_id;
-                const rs = roomState(s);
-                return (
-                  <button
-                    key={s.space_id}
-                    type="button"
-                    className={cn(
-                      "ri",
-                      active && "on",
-                      !active && hasUnreadRoom(s) && "is-unread",
-                      rs?.muted && "is-muted",
-                    )}
-                    aria-current={active ? "page" : undefined}
-                    onMouseEnter={() => scheduleHoverPrefetch(() => prefetchSpace(s.space_id))}
-                    onMouseLeave={cancelHoverPrefetch}
-                    onClick={() => navigate({ view: "space", spaceId: s.space_id })}
-                  >
-                    <Hash size={13} className="shrink-0" />
-                    <span className="ri-lbl">{s.name}</span>
-                    <RoomBadges room={rs} cap={unread.cap} />
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {/* User Footer */}
-        <div className="me">
-          <Avatar pid={me.principal_id} name={me.display_name} />
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="truncate" style={{ fontSize: 12.5, fontWeight: 600 }}>
-              {me.display_name}
-            </div>
-            <div className="lbl truncate">{me.principal_id}</div>
-          </div>
-          <button
-            type="button"
-            className="icon-tiny"
-            title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            aria-label="Toggle theme"
-            onClick={toggleTheme}
-          >
-            {isDark ? <Sun size={13} /> : <Moon size={13} />}
-          </button>
-          <button
-            type="button"
-            className={cn("icon-tiny", route.view === "preferences" && "is-active")}
-            title="Preferences"
-            aria-label="Preferences"
-            aria-current={route.view === "preferences" ? "page" : undefined}
-            onClick={handleOpenPreferences}
-          >
-            <Settings size={13} />
-          </button>
-          <button
-            type="button"
-            className="link-btn"
-            style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 3 }}
-            title="Switch user / Sign out"
-            aria-label="Sign out"
-            onClick={() => void handleSignOut()}
-          >
-            <LogOut size={12} />
-            Switch
-          </button>
-        </div>
-      </nav>
+      <Sidebar
+        me={me}
+        route={route}
+        spaces={spaces}
+        activeSpaceId={activeSpaceId}
+        unreadBySpace={unread.unreadBySpace}
+        unreadCap={unread.cap}
+        approvals={pendingApprovals}
+        notifications={unread.notificationCount}
+        hasAdmin={hasAdminRole}
+        isDark={isDark}
+        devSignIn={authMode === "dev"}
+        collapsed={navCollapsed}
+        mobileOpen={mobileNavOpen}
+        resizing={navResizing}
+        width={navWidth}
+        navRef={navRef}
+        showArchived={showArchived}
+        onShowArchived={setShowArchived}
+        onCollapse={setNavCollapsed}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onResizeStart={startNavResize}
+        onNavigate={navigate}
+        onSearch={() => setCmdOpen(true)}
+        onNewChat={() => void handleNewPersonalSession()}
+        onRename={(sp, name) => void handleRenameSession(sp, name)}
+        onArchive={(sp, archived) => void handleArchiveSession(sp, archived)}
+        onToggleTheme={toggleTheme}
+        onPreferences={handleOpenPreferences}
+        onSignOut={() => void handleSignOut()}
+        onHoverSpace={(id) => scheduleHoverPrefetch(() => prefetchSpace(id))}
+        onHoverPlace={(view) => {
+          const fetch =
+            view === "inbox"
+              ? prefetchInbox
+              : view === "compliance"
+                ? prefetchCompliance
+                : view === "admin"
+                  ? () => prefetchAdmin(canPlat, isPlatform)
+                  : null;
+          if (fetch) scheduleHoverPrefetch(fetch);
+        }}
+        onHoverEnd={cancelHoverPrefetch}
+      />
 
       {/* Main Content Stage */}
       <main className="main-stage">
@@ -1730,6 +1205,7 @@ export function App() {
       <Toaster theme={isDark ? "dark" : "light"} position="top-right" richColors />
     </div>
     </EvidenceProvider>
+    </NavigateContext>
     </UserPreferencesContext>
   );
 }

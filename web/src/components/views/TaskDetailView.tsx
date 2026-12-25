@@ -1,10 +1,7 @@
+import { Page } from "../ui/Page";
 import {
-  ArrowLeft,
   Download,
   FileSearch,
-  Gauge,
-  GitFork,
-  KeyRound,
   Square,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +22,7 @@ import {
 import { ApprovalCard } from "../space/Feed";
 import { ResetPythonButton } from "../space/ResetPythonButton";
 import { toolIconFor } from "../space/RunTrace";
-import { Badge, Button } from "../ui/primitives";
+import { Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 
@@ -132,58 +129,35 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
   };
 
   return (
-    <div className="page-view" data-testid="conclave-task-detail">
-      <div className="page-inner">
-        <header className="page-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onBack(details?.space.space_id)}
-            >
-              <ArrowLeft size={14} /> Back
+    <Page
+      testId="conclave-task-detail"
+      title="Agent run"
+      back={{ label: details?.space.name ?? "Back", onClick: () => onBack(details?.space.space_id) }}
+      meta={
+        details && (
+          <>
+            <span className={cn("state", isActive ? "is-new" : status === "failed" ? "is-bad" : "is-ok")}>
+              {isActive ? "Running" : status === "failed" ? "Failed" : status === "cancelled" ? "Stopped" : "Finished"}
+            </span>
+            <span>Asked by {details.task.requested_by}</span>
+            {details.task.created_at && <span>{dateTime(details.task.created_at)}</span>}
+            <code title="Run id">{taskId}</code>
+          </>
+        )
+      }
+      actions={
+        <>
+          <Button variant="outline" onClick={() => setLineageOpen(true)}>
+            How it was made
+          </Button>
+          {isActive && (
+            <Button variant="destructive" onClick={() => void cancelTask()}>
+              <Square size={12} /> Stop run
             </Button>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <h1 style={{ margin: 0 }}>Agent Task</h1>
-                {details && (
-                  <>
-                    <Badge variant="outline">@{details.task.agent_role}</Badge>
-                    <Badge
-                      live={isActive}
-                      variant={
-                        isActive
-                          ? "accent"
-                          : status === "failed"
-                            ? "destructive"
-                            : "success"
-                      }
-                    >
-                      {status}
-                    </Badge>
-                  </>
-                )}
-              </div>
-              <div className="lbl">
-                <code>{taskId}</code>
-                {details?.space ? ` · ${details.space.name} (e${details.task.epoch})` : ""}
-                {details?.task.created_at ? ` · ${dateTime(details.task.created_at)}` : ""}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button size="sm" variant="outline" onClick={() => setLineageOpen(true)}>
-              <GitFork size={13} /> Lineage
-            </Button>
-            {isActive && (
-              <Button size="sm" variant="destructive" onClick={() => void cancelTask()}>
-                <Square size={12} /> Stop run
-              </Button>
-            )}
-          </div>
-        </header>
-
+          )}
+        </>
+      }
+    >
         {loading && !details && (
           <div style={{ padding: "8px 0" }}>
             <ThinkingLoader size="sm" phases={["Loading agent telemetry", "Syncing execution trace"]} />
@@ -192,14 +166,9 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
         {error && <div className="alert-box">{error}</div>}
 
         {details && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
             {details.prompt && (
-              <div className="inbox-card">
-                <div className="lbl" style={{ marginBottom: 4 }}>
-                  Prompt (requested by {details.task.requested_by})
-                </div>
-                <div style={{ fontSize: 14, whiteSpace: "pre-wrap" }}>{details.prompt}</div>
-              </div>
+              <div className="run-prompt">{details.prompt}</div>
             )}
 
             {isActive && (
@@ -240,82 +209,58 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                   ? Math.min(100, Math.round((counted / u.token_budget) * 100))
                   : null;
                 return (
-                  <section className="inbox-card">
-                    <div className="inbox-card-head" style={{ marginBottom: 10 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <Gauge size={14} className="text-blue-500" />
-                        <strong>Usage &amp; Budget</strong>
+                  <section>
+                    {u.budget_exceeded && (
+                      <div className="alert-box" style={{ marginBottom: 12 }}>
+                        This run went over its token budget.
                       </div>
-                      {u.budget_exceeded && (
-                        <Badge variant="destructive" live>
-                          Token budget exceeded
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="telemetry-grid">
-                      <div className="telemetry-tile">
-                        <span className="lbl">Total tokens</span>
-                        <span className="telemetry-val">
-                          <NumberTicker value={u.total_tokens ?? 0} />
-                        </span>
-                      </div>
-                      {u.token_budget ? (
-                        <div
-                          className="telemetry-tile"
-                          title="Input, output and cache writes count towards the division's limit. Cached re-reads don't."
-                        >
-                          <span className="lbl">Counted / Limit</span>
-                          <span className="telemetry-val">
-                            <NumberTicker value={counted} />
-                            <span className="lbl" style={{ fontSize: 11, fontWeight: 400 }}>
-                              {" "}/ {u.token_budget.toLocaleString()}
-                            </span>
-                          </span>
-                        </div>
-                      ) : null}
-                      <div className="telemetry-tile">
-                        <span className="lbl">Input / Output</span>
-                        <span className="telemetry-val" style={{ fontSize: 13.5 }}>
-                          {(u.input_tokens ?? 0).toLocaleString()} / {(u.output_tokens ?? 0).toLocaleString()}
-                        </span>
-                      </div>
-                      {(u.cache_read_tokens ?? 0) > 0 && (
-                        <div className="telemetry-tile">
-                          <span className="lbl">Cache read</span>
-                          <span className="telemetry-val">
-                            <NumberTicker value={u.cache_read_tokens!} />
-                          </span>
+                    )}
+                    <dl className="facts">
+                      {(u.latency_ms ?? 0) > 0 && (
+                        <div>
+                          <dt>Time</dt>
+                          <dd className="lead">
+                            <NumberTicker
+                              value={Number((u.latency_ms! / 1000).toFixed(1))}
+                              format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
+                            />{" "}
+                            s
+                          </dd>
                         </div>
                       )}
                       {(u.cost_usd ?? 0) > 0 && (
-                        <div className="telemetry-tile">
-                          <span className="lbl">Est. cost</span>
-                          <span className="telemetry-val">
+                        <div>
+                          <dt>Estimated cost</dt>
+                          <dd className="lead">
                             <NumberTicker
                               value={u.cost_usd!}
                               format={{
                                 style: "currency",
                                 currency: "USD",
-                                minimumFractionDigits: 4,
-                                maximumFractionDigits: 4,
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: u.cost_usd! < 0.1 ? 4 : 2,
                               }}
                             />
-                          </span>
+                          </dd>
                         </div>
                       )}
-                      {(u.latency_ms ?? 0) > 0 && (
-                        <div className="telemetry-tile">
-                          <span className="lbl">Runtime</span>
-                          <span className="telemetry-val">
-                            <NumberTicker
-                              value={Number((u.latency_ms! / 1000).toFixed(1))}
-                              format={{ minimumFractionDigits: 1, maximumFractionDigits: 1 }}
-                            />
-                            s
-                          </span>
+                      <div
+                        title={`${(u.input_tokens ?? 0).toLocaleString()} in, ${(u.output_tokens ?? 0).toLocaleString()} out${
+                          (u.cache_read_tokens ?? 0) > 0 ? `, ${u.cache_read_tokens!.toLocaleString()} read from cache` : ""
+                        }`}
+                      >
+                        <dt>Tokens</dt>
+                        <dd className="lead">
+                          <NumberTicker value={u.total_tokens ?? 0} />
+                        </dd>
+                      </div>
+                      {u.token_budget ? (
+                        <div title="Input, output and cache writes count towards the division's limit. Cached re-reads don't.">
+                          <dt>Of the {u.token_budget.toLocaleString()} budget</dt>
+                          <dd className="lead">{budgetPct}%</dd>
                         </div>
-                      )}
-                    </div>
+                      ) : null}
+                    </dl>
                     {budgetPct !== null && (
                       <div className="budget-meter" title={`${budgetPct}% of token budget used`}>
                         <div
@@ -333,7 +278,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
 
             {details.approvals.length > 0 && (
               <section>
-                <h2 className="inbox-sec-title">Approvals</h2>
+                <h2 className="page-sec-title run-h">Approvals</h2>
                 <div className="inbox-stack">
                   {details.approvals.map((a) => (
                     <ApprovalCard
@@ -359,9 +304,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                   marginBottom: 8,
                 }}
               >
-                <h2 className="inbox-sec-title" style={{ margin: 0 }}>
-                  Execution timeline ({details.workflow?.steps?.length ?? 0} steps)
-                </h2>
+                <h2 className="page-sec-title">Steps</h2>
                 {((details.workflow?.steps ?? []).some((s) => s.tool.startsWith("sandbox.")) ||
                   (details.sources ?? []).some((src) => src.server === "sandbox")) && (
                   <ResetPythonButton
@@ -381,17 +324,8 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                   return (
                     <ToolCallCard
                       key={s.stepId}
-                      name={s.tool}
-                      summary={
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <span>{s.label || humanToolName(s.tool)}</span>
-                          {s.role && (
-                            <span className="lbl" style={{ fontSize: 11 }}>
-                              @{s.role}
-                            </span>
-                          )}
-                        </span>
-                      }
+                       name={s.label || humanToolName(s.tool)}
+                      summary={s.tool}
                       icon={toolIconFor(s.tool)}
                       status={status}
                       args={s.argsPreview || undefined}
@@ -407,7 +341,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
             {/* Exported artifacts */}
             {details.artifacts.length > 0 && (
               <section>
-                <h2 className="inbox-sec-title">Artifacts ({details.artifacts.length})</h2>
+                <h2 className="page-sec-title run-h">Files it made</h2>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {details.artifacts.map((a) => (
                     <Button
@@ -428,20 +362,17 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
             {/* KMS Broker Token Mints */}
             {(details.token_mints?.length ?? 0) > 0 && (
               <section>
-                <h2 className="inbox-sec-title">
-                  <KeyRound size={13} style={{ display: "inline", marginRight: 5 }} />
-                  Broker Token Mints ({details.token_mints!.length})
-                </h2>
+                <h2 className="page-sec-title run-h">Access it was given</h2>
                 <div className="inbox-stack">
                   {details.token_mints!.map((m) => (
                     <div key={m.jti} className="inbox-card">
                       <div className="inbox-card-head">
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <Badge variant={m.decision === "allowed" ? "success" : "destructive"}>
-                            {m.decision}
-                          </Badge>
-                          <strong>{m.tool}</strong>
-                          <Badge variant="outline">{m.audience}</Badge>
+                          <strong>{humanToolName(m.tool)}</strong>
+                          <span className={cn("state lbl", m.decision === "allowed" ? "is-ok" : "is-bad")}>
+                            {m.decision === "allowed" ? "Allowed" : "Refused"}
+                          </span>
+                          <span className="lbl">{m.audience}</span>
                         </div>
                         <span className="lbl">{dateTime(m.created_at)}</span>
                       </div>
@@ -459,7 +390,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
             {/* Verified sources */}
             {groupedSources.length > 0 && (
               <section>
-                <h2 className="inbox-sec-title">Sources ({groupedSources.length})</h2>
+                <h2 className="page-sec-title run-h">Sources</h2>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                   {groupedSources.map((g) => (
                     <button
@@ -486,7 +417,6 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
             )}
           </div>
         )}
-      </div>
 
       {citation && (
         <CitationDrawer target={citation} onClose={() => setCitation(null)} />
@@ -494,6 +424,6 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
       {lineageOpen && (
         <LineageModal taskId={taskId} onClose={() => setLineageOpen(false)} />
       )}
-    </div>
+    </Page>
   );
 }

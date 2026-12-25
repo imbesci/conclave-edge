@@ -96,7 +96,7 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
     <div ref={rootRef} className="verif-desk-anchor" data-testid="conclave-artifact-desk-approval">
       <Button
         size="sm"
-        variant={approvals.length > 0 ? "secondary" : "outline"}
+        variant={approvals.length > 0 ? "secondary" : "ghost"}
         aria-expanded={open}
         title={
           approvals.length > 0
@@ -112,7 +112,6 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
           </>
         ) : (
           <>
-            <Stamp size={13} />
             Desk-approve
           </>
         )}

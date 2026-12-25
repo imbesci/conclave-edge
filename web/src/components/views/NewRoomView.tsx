@@ -1,9 +1,10 @@
-import { Hash, Lock, Plus, ShieldAlert, UserPlus, X } from "lucide-react";
+import { ShieldAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Person, type Space } from "@/lib/api";
-import { Avatar, Badge, Button } from "../ui/primitives";
+import { Avatar, Button } from "../ui/primitives";
+import { Page } from "../ui/Page";
 
 type NewRoomViewProps = {
   me: string;
@@ -104,24 +105,11 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
   };
 
   return (
-    <div className="page-view">
-      <div className="page-inner" style={{ maxWidth: 820 }}>
-        <header className="page-head">
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Lock size={18} />
-              <h1>Start a Shared Space</h1>
-            </div>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Collaborate with teammates and Conclave agents under live member-intersection
-              entitlements.
-            </p>
-          </div>
-        </header>
+    <Page title="New space" description="The agent only uses what everyone in the space may see." width="text">
 
-        <form onSubmit={(e) => void createRoom(e)} className="inbox-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <form onSubmit={(e) => void createRoom(e)} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <label className="form-field">
-            <span className="lbl">Space name *</span>
+            <span className="lbl">Name</span>
             <input
               required
               autoFocus
@@ -160,49 +148,30 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
           )}
 
           <label className="form-field">
-            <span className="lbl">Invite teammates (optional)</span>
+            <span className="lbl">People</span>
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search colleagues by name or ID…"
+              placeholder="Search by name"
             />
           </label>
 
-          <div
-            style={{
-              maxHeight: 200,
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
+          <div className="row-list people-pick">
             {results.map((p) => (
               <div
                 key={p.principal_id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "6px 10px",
-                  borderRadius: 8,
-                  border: "1px solid var(--line)",
-                }}
+                className="people-pick-row"
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <Avatar pid={p.principal_id} name={p.display_name} />
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 500 }}>{p.display_name}</div>
-                    <div className="lbl">{p.principal_id}</div>
-                  </div>
+                  <span style={{ fontSize: 13.5 }}>{p.display_name}</span>
                 </div>
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   disabled={checkingId !== null}
                   onClick={() => void addMember(p)}
                 >
-                  <UserPlus size={12} />
                   {checkingId === p.principal_id ? "Checking…" : "Add"}
                 </Button>
               </div>
@@ -211,17 +180,14 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <Button type="submit" variant="accent" disabled={!name.trim() || creating}>
-              <Plus size={14} />
-              {creating ? "Creating…" : "Create shared space"}
+              {creating ? "Creating…" : "Create space"}
             </Button>
           </div>
         </form>
 
         {joinableDivisions.length > 0 && (
-          <section style={{ marginTop: 24 }}>
-            <h2 className="inbox-sec-title">
-              <Hash size={15} /> Joinable Division Spaces
-            </h2>
+          <section className="page-sec" style={{ marginTop: 20 }}>
+            <h2 className="page-sec-title">Division spaces you can join</h2>
             <div className="inbox-stack">
               {joinableDivisions.map((sp) => (
                 <div
@@ -236,16 +202,11 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
                 >
                   <div>
                     <strong>{sp.name}</strong>
-                    <div className="lbl">
-                      Division {sp.division_id} · Epoch e{sp.current_epoch}
-                      {sp.label_mode ? ` · ${sp.label_mode}` : ""}
-                    </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Badge variant="outline">Division</Badge>
                     <Button
                       size="sm"
-                      variant="accent"
+                      variant="outline"
                       disabled={joiningId === sp.space_id}
                       onClick={() => void joinDivision(sp)}
                     >
@@ -257,7 +218,6 @@ export function NewRoomView({ me, spaces, onCreated, onJoined }: NewRoomViewProp
             </div>
           </section>
         )}
-      </div>
-    </div>
+    </Page>
   );
 }

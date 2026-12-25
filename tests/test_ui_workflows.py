@@ -1079,7 +1079,7 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
         ("scenario_detail", f"/scenarios/{long_sc_id}", "Northwind"),
         ("grids_list", "/grids", "Northwind"),
         ("grid_detail", f"/grids/{long_grid_id}", "Covenant Headroom"),
-        ("notifications_list", "/notifications", "Notifications"),
+        ("notifications_list", "/notifications", "please review"),
         ("notifications_brief", "/notifications/brief", "Morning brief"),
         ("notifications_settings", "/notifications/settings", "Quiet hours"),
         ("search_page", "/search", "Search"),
@@ -1109,7 +1109,7 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
               if (document.documentElement.scrollWidth > docW + 4) {
                 bad.push({cls: 'html', scrollW: document.documentElement.scrollWidth, clientW: docW});
               }
-              for (const el of document.querySelectorAll('.sc-page, .page-view, .grids-page, .grids-scroll, .grid-workspace, .search-page, main')) {
+              for (const el of document.querySelectorAll('.sc-page, .page-view, .grids-page, .grids-scroll, .grid-workspace, .page, main')) {
                 if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 4) {
                   bad.push({cls: el.className || el.tagName, scrollW: el.scrollWidth, clientW: el.clientWidth});
                 }
@@ -1267,7 +1267,7 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     # 4. Navigating to another page asks about the text that isn't saved, then closes evidence-panel
     cdp.eval(
         """(() => {
-          const nav = [...document.querySelectorAll('nav button, aside button, a')].find(el => el.textContent?.trim() === 'Monitors');
+          const nav = [...document.querySelectorAll('nav button, aside button, a')].find(el => el.textContent?.trim() === 'Automations');
           if (nav) nav.click();
         })()"""
     )

@@ -1,9 +1,6 @@
 import {
-  Archive,
   Check,
-  CheckCircle2,
   GitFork,
-  KeyRound,
   Lock,
   Plus,
   RefreshCw,
@@ -34,6 +31,7 @@ import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { LineageModal } from "../viewers/LineageModal";
+import { Page, Tabs } from "../ui/Page";
 
 type ComplianceTab = "crossings" | "releases" | "audit" | "explorer" | "walls";
 type ExplorerSubTab = "events" | "mints" | "entitlements";
@@ -277,21 +275,27 @@ export function ComplianceView({ me }: { me: Person }) {
       : releases.filter((r) => r.status === statusFilter);
 
   return (
-    <div className="page-view">
-      <div className="page-inner">
-        <header className="page-head">
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Shield size={18} />
-              <h1>Compliance &amp; Information Barriers</h1>
-              {isCompliance && <Badge variant="accent">Compliance Officer</Badge>}
-            </div>
-            <p className="lbl" style={{ margin: "4px 0 0" }}>
-              Review time-boxed wall-crossings, inspect original vs. redacted releases with full
-              provenance lineage, and verify WORM audit exports.
-            </p>
-          </div>
-        </header>
+    <Page
+      title="Compliance"
+      tabs={
+        <Tabs
+          label="Compliance sections"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "crossings", label: "Wall-crossings", count: loaded.crossings ? pendingCrossings : undefined },
+            { id: "releases", label: "Redacted releases", count: loaded.releases ? pendingReleases : undefined },
+            ...(isCompliance
+              ? ([
+                  { id: "audit", label: "Audit exports" },
+                  { id: "explorer", label: "Investigate" },
+                  { id: "walls", label: "Ethical walls" },
+                ] as const)
+              : []),
+          ]}
+        />
+      }
+    >
 
         {failed.length > 0 && (
           <div
@@ -315,79 +319,8 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         )}
 
-        {/* KPI strip */}
-        <div className="kpi-grid-3">
-          <div className="kpi-card">
-            <span className="lbl">Pending wall-crossings</span>
-            <strong className="kpi-num">{loaded.crossings ? pendingCrossings : "?"}</strong>
-            <span className="lbl">{loaded.crossings ? `${crossings.length} total records` : "Not loaded"}</span>
-          </div>
-          <div className="kpi-card">
-            <span className="lbl">Pending redacted releases</span>
-            <strong className="kpi-num">{loaded.releases ? pendingReleases : "?"}</strong>
-            <span className="lbl">{loaded.releases ? `${releases.length} total requests` : "Not loaded"}</span>
-          </div>
-          <div className="kpi-card">
-            <span className="lbl">WORM audit batches</span>
-            <strong className="kpi-num">{loaded.exports ? exportsList.length : "?"}</strong>
-            <span className="lbl">SHA-256 hash-chained</span>
-          </div>
-        </div>
-
-        {/* Tabs & status filter */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 10,
-            flexWrap: "wrap",
-            marginBottom: 14,
-          }}
-        >
-          <div className="tab-strip">
-            <button
-              type="button"
-              className={cn(tab === "crossings" && "on")}
-              onClick={() => setTab("crossings")}
-            >
-              Wall-crossings ({loaded.crossings ? crossings.length : "?"})
-            </button>
-            <button
-              type="button"
-              className={cn(tab === "releases" && "on")}
-              onClick={() => setTab("releases")}
-            >
-              Redacted releases ({loaded.releases ? releases.length : "?"})
-            </button>
-            {isCompliance && (
-              <>
-                <button
-                  type="button"
-                  className={cn(tab === "audit" && "on")}
-                  onClick={() => setTab("audit")}
-                >
-                  WORM audit ({loaded.exports ? exportsList.length : "?"})
-                </button>
-                <button
-                  type="button"
-                  className={cn(tab === "explorer" && "on")}
-                  onClick={() => setTab("explorer")}
-                >
-                  Investigation explorer
-                </button>
-                <button
-                  type="button"
-                  className={cn(tab === "walls" && "on")}
-                  onClick={() => setTab("walls")}
-                >
-                  Ethical walls ({loaded.walls ? walls.length : "?"})
-                </button>
-              </>
-            )}
-          </div>
-
-          {(tab === "crossings" || tab === "releases") && (
+        {(tab === "crossings" || tab === "releases") && (
+          <div className="page-filters">
             <select
               aria-label="Filter status"
               className="version-select"
@@ -400,17 +333,17 @@ export function ComplianceView({ me }: { me: Person }) {
               <option value="denied">Denied</option>
               <option value="revoked">Revoked</option>
             </select>
-          )}
-        </div>
+          </div>
+        )}
 
         {tab === "crossings" && (
           <div className="inbox-stack">
             {!loaded.crossings ? (
               <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
             ) : visibleCrossings.length === 0 ? (
-              <div className="empty-card">
-                <ShieldAlert size={22} className="text-muted-foreground" />
-                <strong>No wall-crossing requests</strong>
+              <div className="page-empty">
+                <ShieldAlert size={22} />
+                <h2>No wall-crossing requests</h2>
               </div>
             ) : (
               visibleCrossings.map((wc) => (
@@ -418,25 +351,16 @@ export function ComplianceView({ me }: { me: Person }) {
                   <div className="inbox-card-head">
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <strong>{wc.principal_name || wc.principal_id}</strong>
-                      <span className="lbl">→ {wc.space_name || wc.space_id}</span>
-                      <Badge
-                        variant={
-                          wc.status === "approved"
-                            ? "success"
-                            : wc.status === "pending"
-                              ? "warning"
-                              : "destructive"
-                        }
-                      >
-                        {wc.status}
-                      </Badge>
-                      <Badge variant="outline">{wc.duration_hours}h</Badge>
+                      <span className="lbl">to {wc.space_name || wc.space_id}</span>
+                      <span className={cn("state lbl", wc.status === "approved" ? "is-ok" : wc.status === "pending" && "is-warn")}>
+                        {wc.status[0]!.toUpperCase() + wc.status.slice(1)}
+                      </span>
                     </div>
                     <span className="lbl">{dateTime(wc.created_at)}</span>
                   </div>
                   <p style={{ margin: "6px 0", fontSize: 13 }}>{wc.purpose}</p>
                   <div className="lbl">
-                    Requested by {wc.requester_name || wc.requested_by}
+                    Requested by {wc.requester_name || wc.requested_by} for {wc.duration_hours} hours
                     {wc.expires_at ? ` · Expires ${dateTime(wc.expires_at)}` : ""}
                   </div>
                   {isCompliance && (
@@ -481,9 +405,9 @@ export function ComplianceView({ me }: { me: Person }) {
             {!loaded.releases ? (
               <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
             ) : visibleReleases.length === 0 ? (
-              <div className="empty-card">
-                <Shield size={22} className="text-muted-foreground" />
-                <strong>No redacted release requests</strong>
+              <div className="page-empty">
+                <Shield size={22} />
+                <h2>No redacted release requests</h2>
               </div>
             ) : (
               visibleReleases.map((r) => (
@@ -494,17 +418,9 @@ export function ComplianceView({ me }: { me: Person }) {
                         {r.source_space_name || r.source_space_id} →{" "}
                         {r.target_space_name || r.target_space_id}
                       </strong>
-                      <Badge
-                        variant={
-                          r.status === "approved"
-                            ? "success"
-                            : r.status === "pending"
-                              ? "warning"
-                              : "destructive"
-                        }
-                      >
-                        {r.status}
-                      </Badge>
+                      <span className={cn("state lbl", r.status === "approved" ? "is-ok" : r.status === "pending" && "is-warn")}>
+                        {r.status[0]!.toUpperCase() + r.status.slice(1)}
+                      </span>
                     </div>
                     <span className="lbl">{dateTime(r.created_at)}</span>
                   </div>
@@ -592,10 +508,10 @@ export function ComplianceView({ me }: { me: Person }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Button variant="accent" disabled={busyAudit} onClick={() => void exportNow()}>
-                <Archive size={14} /> Export WORM batch now
+                Export now
               </Button>
               <Button variant="outline" disabled={busyAudit} onClick={() => void verifyChain()}>
-                <CheckCircle2 size={14} /> Verify hash chain
+                Verify exports
               </Button>
             </div>
 
@@ -637,7 +553,7 @@ export function ComplianceView({ me }: { me: Person }) {
         {tab === "explorer" && isCompliance && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <div className="tab-strip">
+              <div className="tab-strip compact">
                 <button
                   type="button"
                   className={cn(explorerSub === "events" && "on")}
@@ -650,8 +566,10 @@ export function ComplianceView({ me }: { me: Person }) {
                   className={cn(explorerSub === "mints" && "on")}
                   onClick={() => setExplorerSub("mints")}
                 >
-                  <KeyRound size={12} style={{ marginRight: 4 }} />
-                  Token mints ({mintSummary.allowed} ok / {mintSummary.denied} denied)
+                  Access tokens
+                  <span className="seg-count">
+                    {mintSummary.allowed} allowed, {mintSummary.denied} denied
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -936,7 +854,6 @@ export function ComplianceView({ me }: { me: Person }) {
             </div>
           </div>
         )}
-      </div>
 
       {lineageMsgId && (
         <LineageModal
@@ -944,6 +861,6 @@ export function ComplianceView({ me }: { me: Person }) {
           onClose={() => setLineageMsgId(null)}
         />
       )}
-    </div>
+    </Page>
   );
 }

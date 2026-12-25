@@ -1,20 +1,12 @@
 import {
-  Calculator,
   CheckCircle2,
   Code2,
-  Cpu,
   FileText,
   GitCompare,
-  Link2,
   Loader2,
-  LogOut,
-  Pin,
   Plus,
-  ShieldCheck,
   Trash2,
-  Upload,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +29,7 @@ import { cn, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
+import { AsideSection } from "./AsideSection";
 import { ApprovalCard } from "./Feed";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
@@ -49,6 +42,20 @@ function readAsideWidth(): number {
     /* ignore */
   }
   return 296;
+}
+
+/** What the run was asked, which is how people remember it. */
+function runTitle(t: SpaceTaskSummary): string {
+  const asked = (t.prompt ?? "").replace(/\s+/g, " ").trim();
+  if (asked) return asked;
+  const mode = modeLabel(t.agent_role);
+  return mode === "Auto" ? "Agent run" : `${mode} run`;
+}
+
+/** "PDF" from the name when it has an ending, otherwise the kind the server gave it. */
+function fileKind(name: string, kind: string): string {
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(name)?.[1];
+  return ext ? ext.toUpperCase() : kind;
 }
 
 type SpaceAsideProps = {
@@ -68,7 +75,6 @@ type SpaceAsideProps = {
   onOpenTask: (taskId: string) => void;
   onUploadFiles: (files: FileList) => void;
   onOpenInvite: () => void;
-  onLeave: () => void;
   onMemoriesChanged: () => void;
   onDeleteMemory?: (memoryId: string) => Promise<void>;
   onBindingsChanged: () => void;
@@ -92,7 +98,6 @@ export function SpaceAside({
   onOpenTask,
   onUploadFiles,
   onOpenInvite,
-  onLeave,
   onMemoriesChanged,
   onDeleteMemory,
   onBindingsChanged,
@@ -275,7 +280,7 @@ export function SpaceAside({
       )}
       data-testid="conclave-aside"
       style={{ "--aside-w": `${asideWidth}px`, width: asideWidth } as React.CSSProperties}
-      aria-label="Space context panel"
+      aria-label="Room details"
     >
       <div
         className="aside-resizer"
@@ -287,7 +292,7 @@ export function SpaceAside({
 
       {mobileOpen && onCloseMobile && (
         <div className="drawer-head">
-          <strong>Space context</strong>
+          <strong>Details</strong>
           <Button size="icon" variant="ghost" onClick={onCloseMobile} aria-label="Close panel">
             <X size={14} />
           </Button>
@@ -297,14 +302,7 @@ export function SpaceAside({
       <div ref={asideScrollRef} className="aside-scroll">
         {/* Pending approvals */}
         {pendingApprovals.length > 0 && (
-          <section className="aside-sec">
-            <div className="aside-sec-head">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <ShieldCheck size={13} style={{ color: "var(--warn-ink)" }} />
-                Pending approvals
-              </span>
-              <Badge variant="warning">{pendingApprovals.length}</Badge>
-            </div>
+          <AsideSection id="approvals" title="Waiting for approval" count={pendingApprovals.length}>
             <div className="aside-list">
               {pendingApprovals.map((a) => (
                 <ApprovalCard
@@ -315,27 +313,238 @@ export function SpaceAside({
                 />
               ))}
             </div>
-          </section>
+          </AsideSection>
         )}
 
-        {/* Answer checking mode for this room */}
-        <RoomVerificationSetting spaceId={space.space_id} />
+        {/* Files & artifacts */}
+        <AsideSection
+          id="files"
+          title="Files"
+          count={latestFiles.length}
+          testId="conclave-aside-files"
+          forceOpen={compareMode}
+          actions={
+            <>
+              {nonScenarioFiles.length >= 2 && (
+                <button
+                  type="button"
+                  className="icon-tiny"
+                  title="Compare two files"
+                  aria-label="Compare two files"
+                  onClick={() => {
+                    setCompareMode((m) => !m);
+                    if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
+                    if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
+                  }}
+                >
+                  <GitCompare size={13} />
+                </button>
+              )}
+              <label className="icon-tiny" title="Upload files" aria-label="Upload files">
+                <Plus size={14} />
+                <input
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => {
+                    if (e.target.files?.length) onUploadFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </>
+          }
+        >
 
-        {/* Pinned context notes */}
-        <section className="aside-sec">
-          <div className="aside-sec-head">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <Pin size={13} />
-              Pinned context ({memories.length})
-            </span>
+          {compareMode && nonScenarioFiles.length >= 2 && (
+            <div
+              className="aside-card"
+              style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
+            >
+              <select
+                value={compareLeft}
+                onChange={(e) => setCompareLeft(e.target.value)}
+                className="version-select"
+              >
+                {nonScenarioFiles.map((f) => (
+                  <option key={f.artifact_id} value={f.artifact_id}>
+                    {f.title || f.name}
+                    {f.version ? ` (v${f.version})` : ""}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={compareRight}
+                onChange={(e) => setCompareRight(e.target.value)}
+                className="version-select"
+              >
+                {nonScenarioFiles.map((f) => (
+                  <option key={f.artifact_id} value={f.artifact_id}>
+                    {f.title || f.name}
+                    {f.version ? ` (v${f.version})` : ""}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="accent"
+                disabled={!compareLeft || !compareRight || compareLeft === compareRight}
+                onClick={() => {
+                  onCompareFiles(compareLeft, compareRight);
+                  setCompareMode(false);
+                }}
+              >
+                Compare selected
+              </Button>
+            </div>
+          )}
+
+          {nonScenarioFiles.length > 0 && (
+            <div className="aside-list">
+              {latestFiles.map((f) => {
+                const rf = fileTextStates.get(f.artifact_id);
+                const state = rf?.text_state;
+                return (
+                  <div key={f.artifact_id} className="aside-file-row">
+                    <button
+                      type="button"
+                      className="aside-file-main link-btn"
+                      onClick={() => onOpenArtifact(f.artifact_id)}
+                    >
+                      <FileText size={13} className="text-muted-foreground shrink-0" />
+                      <div style={{ minWidth: 0, textAlign: "left" }}>
+                        <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                          {f.title || f.name}
+                        </div>
+                        <div
+                          className="lbl aside-file-meta"
+                        >
+                          <span>
+                            {[
+                              fileKind(f.name, f.kind),
+                              (f.version ?? 1) > 1 && `v${f.version}`,
+                              f.size_bytes && formatBytes(f.size_bytes),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {state === "waiting" && (
+                            <Badge variant="secondary" title="Waiting to read text">
+                              Waiting
+                            </Badge>
+                          )}
+                          {state === "reading" && (
+                            <Badge variant="accent" title="Reading text in the background">
+                              <Loader2 size={10} className="animate-spin" />
+                              Reading{rf?.pages_read ? ` p. ${rf.pages_read}` : "…"}
+                            </Badge>
+                          )}
+                          {state === "no_text" && (
+                            <Badge
+                              variant="warning"
+                              title={rf?.notice || "No readable text found (looks like a scan)"}
+                            >
+                              Scan (no text)
+                            </Badge>
+                          )}
+                          {state === "failed" && (
+                            <Badge
+                              variant="destructive"
+                              title={rf?.error || "File text could not be read"}
+                            >
+                              Couldn&apos;t read
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-tiny"
+                      title="Attach to next prompt for Python sandbox analysis"
+                      aria-label={`Use ${f.name} in sandbox`}
+                      onClick={() => onAttachArtifactToSandbox(f)}
+                    >
+                      <Code2 size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </AsideSection>
+
+        {/* Calculators (Scenario models) */}
+        <AsideSection
+          id="calculators"
+          title="Calculators"
+          count={roomScenarios.length}
+          actions={
             <button
               type="button"
-              className="link-btn"
+              className="icon-tiny"
+              title="New calculator"
+              aria-label="New calculator"
+              onClick={() => setScenarioPickerOpen(true)}
+            >
+              <Plus size={14} />
+            </button>
+          }
+        >
+          {roomScenarios.length > 0 && (
+            <div className="aside-list">
+              {roomScenarios.map((sc) => {
+                const hl = Array.isArray(sc.meta?.headline)
+                  ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
+                  : [];
+                return (
+                  <button
+                    key={sc.artifact_id}
+                    type="button"
+                    className="aside-card"
+                    style={{ textAlign: "left", cursor: "pointer", width: "100%" }}
+                    onClick={() => navigateToScenario(sc.artifact_id)}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <strong className="truncate" style={{ fontSize: 12.5 }}>
+                        {sc.title || sc.name}
+                      </strong>
+                      {sc.version ? <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${sc.version}`}</Badge> : null}
+                    </div>
+                    {hl.length > 0 && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+                        {hl.map((h, i) => (
+                          <span key={i} className="lbl" style={{ fontVariantNumeric: "tabular-nums" }}>
+                            {h.label}: <strong style={{ color: "var(--text)" }}>{h.text}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </AsideSection>
+
+        {/* Pinned context notes */}
+        <AsideSection
+          id="pinned"
+          title="Pinned for the agents"
+          count={memories.length}
+          forceOpen={pinFormOpen || Boolean(highlightedNoteId)}
+          actions={
+            <button
+              type="button"
+              className="icon-tiny"
+              title="Add a note the agents always keep in mind"
+              aria-label="Add a pinned note"
               onClick={() => setPinFormOpen((o) => !o)}
             >
-              <Plus size={12} /> Pin
+              <Plus size={14} />
             </button>
-          </div>
+          }
+        >
 
           {pinFormOpen && (
             <form
@@ -384,11 +593,7 @@ export function SpaceAside({
             </form>
           )}
 
-          {memories.length === 0 ? (
-            <div className="lbl">
-              Pin messages or notes here to keep them in the agent&apos;s working memory.
-            </div>
-          ) : (
+          {memories.length > 0 && (
             <div className="aside-list">
               {memories.map((m) => (
                 <div
@@ -437,228 +642,16 @@ export function SpaceAside({
               ))}
             </div>
           )}
-        </section>
-
-        {/* Calculators (Scenario models) */}
-        <section className="aside-sec">
-          <div className="aside-sec-head">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <Calculator size={13} />
-              Calculators ({roomScenarios.length})
-            </span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => setScenarioPickerOpen(true)}
-            >
-              <Plus size={12} /> New
-            </button>
-          </div>
-          {roomScenarios.length === 0 ? (
-            <div className="lbl">
-              Start from a template or ask an agent for a rate shock, buyout, or covenant calculator.
-            </div>
-          ) : (
-            <div className="aside-list">
-              {roomScenarios.map((sc) => {
-                const hl = Array.isArray(sc.meta?.headline)
-                  ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
-                  : [];
-                return (
-                  <button
-                    key={sc.artifact_id}
-                    type="button"
-                    className="aside-card"
-                    style={{ textAlign: "left", cursor: "pointer", width: "100%" }}
-                    onClick={() => navigateToScenario(sc.artifact_id)}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong className="truncate" style={{ fontSize: 12.5 }}>
-                        {sc.title || sc.name}
-                      </strong>
-                      {sc.version ? <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${sc.version}`}</Badge> : null}
-                    </div>
-                    {hl.length > 0 && (
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                        {hl.map((h, i) => (
-                          <span key={i} className="lbl" style={{ fontVariantNumeric: "tabular-nums" }}>
-                            {h.label}: <strong style={{ color: "var(--text)" }}>{h.text}</strong>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Files & artifacts */}
-        <section className="aside-sec" data-testid="conclave-aside-files">
-          <div className="aside-sec-head">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-              <FileText size={13} />
-              Files &amp; artifacts ({latestFiles.length})
-            </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {nonScenarioFiles.length >= 2 && (
-                <button
-                  type="button"
-                  className="link-btn"
-                  onClick={() => {
-                    setCompareMode((m) => !m);
-                    if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
-                    if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
-                  }}
-                >
-                  <GitCompare size={11} /> Diff
-                </button>
-              )}
-              <label className="link-btn" style={{ cursor: "pointer" }}>
-                <Upload size={11} /> Upload
-                <input
-                  type="file"
-                  multiple
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    if (e.target.files?.length) onUploadFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-
-          {compareMode && nonScenarioFiles.length >= 2 && (
-            <div
-              className="aside-card"
-              style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
-            >
-              <select
-                value={compareLeft}
-                onChange={(e) => setCompareLeft(e.target.value)}
-                className="version-select"
-              >
-                {nonScenarioFiles.map((f) => (
-                  <option key={f.artifact_id} value={f.artifact_id}>
-                    {f.title || f.name}
-                    {f.version ? ` (v${f.version})` : ""}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={compareRight}
-                onChange={(e) => setCompareRight(e.target.value)}
-                className="version-select"
-              >
-                {nonScenarioFiles.map((f) => (
-                  <option key={f.artifact_id} value={f.artifact_id}>
-                    {f.title || f.name}
-                    {f.version ? ` (v${f.version})` : ""}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                variant="accent"
-                disabled={!compareLeft || !compareRight || compareLeft === compareRight}
-                onClick={() => {
-                  onCompareFiles(compareLeft, compareRight);
-                  setCompareMode(false);
-                }}
-              >
-                Compare selected
-              </Button>
-            </div>
-          )}
-
-          {nonScenarioFiles.length === 0 ? (
-            <div className="lbl">
-              Drop files anywhere in this space to index them for Q&amp;A and sandbox analysis.
-            </div>
-          ) : (
-            <div className="aside-list">
-              {latestFiles.map((f) => {
-                const rf = fileTextStates.get(f.artifact_id);
-                const state = rf?.text_state;
-                return (
-                  <div key={f.artifact_id} className="aside-file-row">
-                    <button
-                      type="button"
-                      className="aside-file-main link-btn"
-                      onClick={() => onOpenArtifact(f.artifact_id)}
-                    >
-                      <FileText size={13} className="text-muted-foreground shrink-0" />
-                      <div style={{ minWidth: 0, textAlign: "left" }}>
-                        <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                          {f.title || f.name}
-                        </div>
-                        <div
-                          className="lbl"
-                          style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
-                        >
-                          <span className="art-mini-tag">{f.kind}</span>
-                          {f.version ? `· v${f.version}` : ""}
-                          {f.size_bytes ? `· ${formatBytes(f.size_bytes)}` : ""}
-                          {state === "waiting" && (
-                            <Badge variant="secondary" title="Waiting to read text">
-                              Waiting
-                            </Badge>
-                          )}
-                          {state === "reading" && (
-                            <Badge variant="accent" title="Reading text in the background">
-                              <Loader2 size={10} className="animate-spin" />
-                              Reading{rf?.pages_read ? ` p. ${rf.pages_read}` : "…"}
-                            </Badge>
-                          )}
-                          {state === "no_text" && (
-                            <Badge
-                              variant="warning"
-                              title={rf?.notice || "No readable text found (looks like a scan)"}
-                            >
-                              Scan (no text)
-                            </Badge>
-                          )}
-                          {state === "failed" && (
-                            <Badge
-                              variant="destructive"
-                              title={rf?.error || "File text could not be read"}
-                            >
-                              Couldn&apos;t read
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-tiny"
-                      title="Attach to next prompt for Python sandbox analysis"
-                      aria-label={`Use ${f.name} in sandbox`}
-                      onClick={() => onAttachArtifactToSandbox(f)}
-                    >
-                      <Code2 size={12} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        </AsideSection>
 
         {/* Agent runs / tasks */}
         {recentTasks.length > 0 && (
-          <section className="aside-sec">
-            <div className="aside-sec-head">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Cpu size={13} />
-                Agent runs ({tasks.length})
-              </span>
-              {activeTasks.length > 0 && (
-                <Badge variant="accent">{activeTasks.length} live</Badge>
-              )}
-            </div>
+          <AsideSection
+            id="runs"
+            title="Runs"
+            count={tasks.length}
+            note={activeTasks.length > 0 ? `${activeTasks.length} running` : undefined}
+          >
             <div className="aside-list">
               {recentTasks.map((t) => {
                 const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(
@@ -669,6 +662,7 @@ export function SpaceAside({
                     key={t.task_id}
                     type="button"
                     className="aside-task-row"
+                    title={t.prompt ?? undefined}
                     onClick={() => onOpenTask(t.task_id)}
                   >
                     <span
@@ -678,25 +672,61 @@ export function SpaceAside({
                       )}
                     />
                     <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
-                      {modeLabel(t.agent_role) === "Auto" ? "Agent run" : modeLabel(t.agent_role)} · {t.task_id.slice(0, 8)}
+                      {runTitle(t)}
                     </span>
-                    <span className="lbl">{t.status}</span>
+                    {(live || t.status === "failed") && <span className="lbl">{live ? "running" : "failed"}</span>}
                   </button>
                 );
               })}
             </div>
-          </section>
+          </AsideSection>
         )}
 
+        {/* People & live presence */}
+        {space.kind !== "personal" && (
+          <AsideSection
+            id="people"
+            title="People"
+            count={space.people.length}
+            actions={
+              space.kind === "private" ? (
+                <button
+                  type="button"
+                  className="icon-tiny"
+                  title="Invite people"
+                  aria-label="Invite people"
+                  onClick={onOpenInvite}
+                >
+                  <UserPlus size={13} />
+                </button>
+              ) : undefined
+            }
+          >
+            <div className="aside-list">
+              {space.people.map((p) => (
+                <div key={p.principal_id} className="aside-person-row">
+                  <Avatar pid={p.principal_id} name={p.display_name} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                      {p.display_name}
+                    </div>
+                    
+                  </div>
+                  {onlineIds.has(p.principal_id) && (
+                    <span
+                      className="dot done"
+                      title="Viewing now"
+                      aria-label="Online"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </AsideSection>
+        )}
         {/* Connected channel bridges */}
         {bindings.length > 0 && (
-          <section className="aside-sec">
-            <div className="aside-sec-head">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Link2 size={13} />
-                Channel bridges ({bindings.length})
-              </span>
-            </div>
+          <AsideSection id="bridges" title="Linked channels" count={bindings.length}>
             <div className="aside-list">
               {bindings.map((b) => (
                 <div key={b.binding_id} className="aside-card">
@@ -730,51 +760,11 @@ export function SpaceAside({
                 </div>
               ))}
             </div>
-          </section>
+          </AsideSection>
         )}
 
-        {/* People & live presence */}
-        {space.kind !== "personal" && (
-          <section className="aside-sec">
-            <div className="aside-sec-head">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <Users size={13} />
-                People ({space.people.length})
-              </span>
-              {space.kind === "private" && (
-                <button type="button" className="link-btn" onClick={onOpenInvite}>
-                  <UserPlus size={12} /> Invite
-                </button>
-              )}
-            </div>
-            <div className="aside-list">
-              {space.people.map((p) => (
-                <div key={p.principal_id} className="aside-person-row">
-                  <Avatar pid={p.principal_id} name={p.display_name} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                      {p.display_name}
-                    </div>
-                    <div className="lbl">{p.principal_id}</div>
-                  </div>
-                  {onlineIds.has(p.principal_id) && (
-                    <span
-                      className="dot done"
-                      title="Viewing now"
-                      aria-label="Online"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-            <div style={{ marginTop: 10 }}>
-              <Button size="sm" variant="ghost" onClick={onLeave}>
-                <LogOut size={12} />
-                Leave space
-              </Button>
-            </div>
-          </section>
-        )}
+        {/* Answer checking mode for this room */}
+        <RoomVerificationSetting spaceId={space.space_id} />
       </div>
       {scenarioPickerOpen && (
         <TemplatePickerModal
