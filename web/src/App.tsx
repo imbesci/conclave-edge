@@ -206,6 +206,9 @@ export function App() {
     }
   }, [navCollapsed]);
   useEffect(() => {
+    document.documentElement.style.setProperty("--app-nav-w", navCollapsed ? "56px" : `${navWidth}px`);
+  }, [navCollapsed, navWidth]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\") {
         e.preventDefault();

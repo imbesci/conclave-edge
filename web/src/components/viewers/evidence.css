@@ -15,6 +15,28 @@
   border-left: 0;
 }
 
+/* Expanding a floating evidence document fills the workspace beside the sidebar (never over the sidebar). */
+.evidence-panel:has(> .drawer.artifact-drawer.is-full) {
+  left: var(--app-nav-w, 236px);
+  right: 0;
+  width: auto;
+  max-width: none;
+  box-shadow: none;
+}
+
+.evidence-panel > .drawer.artifact-drawer.is-full {
+  position: relative;
+  inset: auto;
+  width: 100% !important;
+  max-width: none;
+}
+
+@media (max-width: 960px) {
+  .evidence-panel:has(> .drawer.artifact-drawer.is-full) {
+    left: 0;
+  }
+}
+
 .drawer.artifact-drawer.is-embedded {
   flex: 1 1 auto;
   min-width: 0;

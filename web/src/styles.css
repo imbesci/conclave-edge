@@ -1946,12 +1946,13 @@
     padding: 0;
   }
   .drawer.artifact-drawer.is-full {
-    position: fixed;
+    position: absolute;
     inset: 0;
-    z-index: 74;
+    z-index: 40;
     width: 100% !important;
     min-width: 0;
     max-width: none;
+    border-left: 0;
   }
   .drawer.artifact-drawer.is-full > .aside-resizer {
     display: none;

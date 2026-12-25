@@ -354,16 +354,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       window.addEventListener("pointerup", onUp);
     };
 
-    // Full screen: over the whole page, and over the whole display where the browser allows it. The
-    // page as a whole goes full screen, so menus and dialogs still show.
+    // Expanded view: takes over the main working region while keeping browser chrome and the app sidebar visible.
     const [full, setFull] = useState(false);
-    const enterFull = () => {
-      setFull(true);
-      void document.documentElement.requestFullscreen?.()?.catch(() => {});
-    };
     useEffect(() => {
       if (!full) return;
-      const onChange = () => !document.fullscreenElement && setFull(false);
       const onKey = (e: KeyboardEvent) => {
         if (e.key !== "Escape" || document.querySelector(".overlay, [role='menu']:not([hidden]), [role='listbox']")) return;
         if (typingInField(e.target)) return;
@@ -371,12 +365,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         e.stopImmediatePropagation();
         setFull(false);
       };
-      document.addEventListener("fullscreenchange", onChange);
       window.addEventListener("keydown", onKey, true);
       return () => {
-        document.removeEventListener("fullscreenchange", onChange);
         window.removeEventListener("keydown", onKey, true);
-        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       };
     }, [full]);
 
@@ -863,9 +854,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               size="icon"
               variant="ghost"
               className="hide-sm"
-              title={full ? "Leave full screen (Esc)" : "Full screen"}
-              aria-label={full ? "Leave full screen" : "Full screen"}
-              onClick={() => (full ? setFull(false) : enterFull())}
+              title={full ? "Collapse view (Esc)" : "Expand view"}
+              aria-label={full ? "Collapse view" : "Expand view"}
+              onClick={() => setFull((v) => !v)}
             >
               {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </Button>

@@ -178,18 +178,24 @@ describe("ArtifactDrawer live refresh loop (A55)", () => {
   });
 });
 
-describe("ArtifactDrawer full screen", () => {
-  it("covers the page, and Escape leaves full screen before it closes the document", async () => {
+describe("ArtifactDrawer expanded workspace view", () => {
+  it("expands inside the workspace without entering browser fullscreen, and Escape collapses before closing", async () => {
     vi.restoreAllMocks();
     vi.spyOn(api, "artifactDetail").mockResolvedValue(BASE_DETAIL);
     vi.spyOn(reviewApi, "listComments").mockResolvedValue([]);
+    const requestFullscreen = vi.fn();
+    Object.defineProperty(document.documentElement, "requestFullscreen", {
+      configurable: true,
+      value: requestFullscreen,
+    });
     const onClose = vi.fn();
     render(<ArtifactDrawer spaceId="sp_1" artifactId="art_1" me="ana" onClose={onClose} />);
     await screen.findByText("Credit Memo");
     const drawer = screen.getByTestId("conclave-artifact-drawer");
 
-    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand view" }));
     expect(drawer.classList).toContain("is-full");
+    expect(requestFullscreen).not.toHaveBeenCalled();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(drawer.classList).not.toContain("is-full");
     expect(onClose).not.toHaveBeenCalled();
