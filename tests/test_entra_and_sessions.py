@@ -1622,10 +1622,10 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
 
         # Steer via the main bottom chat composer -> verify greyed-out .steer-bubble.unread -> flip to .applied!
         for _ in range(30):
-            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-composer-bar'))"):
+            if _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-mode-switch'))"):
                 break
             time.sleep(0.15)
-        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-composer-bar'))")
+        assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] .steer-mode-switch'))")
         # Empty composer while agent is running shows Stop button; typing switches to Steer + Stop!
         assert _cdp_eval(ws_url, "Boolean(document.querySelector('[data-testid=\"conclave-composer\"] button[aria-label=\"Stop running agent\"]'))")
         _cdp_set_value(ws_url, '[data-testid="conclave-composer"] textarea#msg', "Also remove row borders")
