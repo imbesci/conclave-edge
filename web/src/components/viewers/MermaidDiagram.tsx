@@ -1,12 +1,30 @@
 import { Code2, GitFork } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
+type NodeStyle = {
+  fill?: string;
+  stroke?: string;
+  color?: string;
+};
+
 type FlowNode = {
   id: string;
   label: string;
+  lines: string[];
   shape: "rect" | "round" | "diamond" | "db";
+  groupId?: string;
+  style?: NodeStyle;
   rank: number;
   lane: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+type FlowGroup = {
+  id: string;
+  title: string;
   x: number;
   y: number;
   w: number;
@@ -18,6 +36,7 @@ type FlowEdge = {
   to: string;
   label: string;
   dashed: boolean;
+  undirected: boolean;
   path: string;
   lx: number;
   ly: number;
@@ -27,37 +46,153 @@ type SeqActor = { id: string; label: string; x: number };
 type SeqMsg = { fromX: number; toX: number; y: number; label: string; dashed: boolean };
 
 type ParsedMermaid =
-  | { kind: "flow"; dir: "LR" | "TD"; width: number; height: number; nodes: FlowNode[]; edges: FlowEdge[] }
+  | {
+      kind: "flow";
+      dir: "LR" | "TD";
+      width: number;
+      height: number;
+      groups: FlowGroup[];
+      nodes: FlowNode[];
+      edges: FlowEdge[];
+    }
   | { kind: "sequence"; width: number; height: number; actors: SeqActor[]; messages: SeqMsg[] }
   | { kind: "raw"; source: string; reason?: string };
 
 const MAX_MERMAID_CHARS = 50_000;
 const MAX_LINE_CHARS = 2000;
 
-function parseNodeToken(raw: string): { id: string; label: string; shape: FlowNode["shape"] } | null {
-  const s = raw.trim();
+function stripFrontmatterAndDirectives(raw: string): string {
+  let s = raw.replace(/\r\n/g, "\n").trim();
+  // Strip YAML frontmatter block (`---\nconfig:\n  look: handDrawn\n---`).
+  if (s.startsWith("---\n") || s.startsWith("--- ")) {
+    const endIdx = s.indexOf("\n---", 3);
+    if (endIdx !== -1) {
+      const afterEnd = s.indexOf("\n", endIdx + 4);
+      s = afterEnd === -1 ? "" : s.slice(afterEnd + 1).trim();
+    }
+  }
+  // Strip leading Mermaid %%{init: ...}%% directive blocks (single or multi-line).
+  while (s.startsWith("%%{")) {
+    const closeIdx = s.indexOf("}%%");
+    if (closeIdx === -1) break;
+    s = s.slice(closeIdx + 3).trim();
+  }
+  return s;
+}
+
+function splitLabelLines(label: string, maxCharsPerLine = 44): string[] {
+  const rawLines = label
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const wrapped: string[] = [];
+  for (const line of rawLines) {
+    if (line.length <= maxCharsPerLine) {
+      wrapped.push(line);
+      continue;
+    }
+    let rest = line;
+    while (rest.length > maxCharsPerLine) {
+      let cut = rest.lastIndexOf(" ", maxCharsPerLine);
+      if (cut < Math.floor(maxCharsPerLine * 0.45)) cut = maxCharsPerLine;
+      wrapped.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) wrapped.push(rest);
+  }
+  return wrapped;
+}
+
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+function parseClassDefProps(spec: string): NodeStyle {
+  const out: NodeStyle = {};
+  for (const part of spec.split(",")) {
+    const idx = part.indexOf(":");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim().toLowerCase();
+    const val = part.slice(idx + 1).trim();
+    if (!SAFE_HEX_COLOR_RE.test(val)) continue;
+    if (key === "fill") out.fill = val;
+    else if (key === "stroke") out.stroke = val;
+    else if (key === "color") out.color = val;
+  }
+  return out;
+}
+
+function parseNodeToken(
+  raw: string,
+): { id: string; label: string; shape: FlowNode["shape"]; className?: string } | null {
+  const trimmed = raw.trim().replace(/;+$/, "");
+  let className: string | undefined;
+  const clsMatch = /:::([A-Za-z0-9_-]+)$/.exec(trimmed);
+  const s = (clsMatch ? trimmed.slice(0, clsMatch.index) : trimmed).trim();
+  if (clsMatch) className = clsMatch[1];
   if (!s) return null;
   let idEnd = 0;
   while (idEnd < s.length && /[A-Za-z0-9_-]/.test(s[idEnd]!)) idEnd++;
   if (idEnd === 0) return null;
   const id = s.slice(0, idEnd);
   const rest = s.slice(idEnd).trim();
-  if (!rest) return { id, label: id, shape: "rect" };
+  const extra = className ? { className } : {};
+  if (!rest) return { id, label: id, shape: "rect", ...extra };
 
-  const stripQuotes = (v: string) => v.trim().replace(/^["']|["']$/g, "");
-  if (rest.startsWith("[(") && rest.endsWith(")]")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "db" };
-  if (rest.startsWith("([") && rest.endsWith("])")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round" };
-  if (rest.startsWith("((") && rest.endsWith("))")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round" };
-  if (rest.startsWith("{") && rest.endsWith("}")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "diamond" };
-  if (rest.startsWith("(") && rest.endsWith(")")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "round" };
-  if (rest.startsWith("[") && rest.endsWith("]")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "rect" };
+  const stripQuotes = (v: string) => v.trim().replace(/^["'`]|["'`]$/g, "");
+  if (rest.startsWith("[(") && rest.endsWith(")]")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "db", ...extra };
+  if (rest.startsWith("([") && rest.endsWith("])")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
+  if (rest.startsWith("((") && rest.endsWith("))")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "round", ...extra };
+  if (rest.startsWith("[[") && rest.endsWith("]]")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "rect", ...extra };
+  if (rest.startsWith("{{") && rest.endsWith("}}")) return { id, label: stripQuotes(rest.slice(2, -2)) || id, shape: "diamond", ...extra };
+  if (rest.startsWith("{") && rest.endsWith("}")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "diamond", ...extra };
+  if (rest.startsWith("(") && rest.endsWith(")")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "round", ...extra };
+  if (rest.startsWith("[") && rest.endsWith("]")) return { id, label: stripQuotes(rest.slice(1, -1)) || id, shape: "rect", ...extra };
   return null;
 }
 
-function parseFlowChain(line: string): { nodes: string[]; edges: { label: string; dashed: boolean }[] } | null {
-  const n = line.length;
+/** Split an operand segment on top-level `&` (e.g. `D1 & D2`) outside brackets and quotes. */
+function splitAmpOperands(segment: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let sq = 0;
+  let pa = 0;
+  let cu = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i]!;
+    if (quote) {
+      if (ch === quote && segment[i - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "[") sq++;
+    else if (ch === "]") sq = Math.max(0, sq - 1);
+    else if (ch === "(") pa++;
+    else if (ch === ")") pa = Math.max(0, pa - 1);
+    else if (ch === "{") cu++;
+    else if (ch === "}") cu = Math.max(0, cu - 1);
+    else if (ch === "&" && sq === 0 && pa === 0 && cu === 0) {
+      const piece = segment.slice(start, i).trim();
+      if (piece) parts.push(piece);
+      start = i + 1;
+    }
+  }
+  const tail = segment.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function parseFlowChain(
+  line: string,
+): { nodes: string[]; edges: { label: string; dashed: boolean; undirected: boolean }[] } | null {
+  const cleanLine = line.trim().replace(/;+$/, "");
+  const n = cleanLine.length;
   const nodes: string[] = [];
-  const edges: { label: string; dashed: boolean }[] = [];
+  const edges: { label: string; dashed: boolean; undirected: boolean }[] = [];
   let segStart = 0;
   let i = 0;
   let depthSquare = 0;
@@ -68,9 +203,9 @@ function parseFlowChain(line: string): { nodes: string[]; edges: { label: string
   const isBalanced = () => depthSquare === 0 && depthParen === 0 && depthCurly === 0 && !inQuote;
 
   while (i < n) {
-    const ch = line[i]!;
+    const ch = cleanLine[i]!;
     if (inQuote) {
-      if (ch === inQuote && line[i - 1] !== "\\") inQuote = null;
+      if (ch === inQuote && cleanLine[i - 1] !== "\\") inQuote = null;
       i++;
       continue;
     }
@@ -87,19 +222,21 @@ function parseFlowChain(line: string): { nodes: string[]; edges: { label: string
     if (ch === "}") { depthCurly = Math.max(0, depthCurly - 1); i++; continue; }
 
     if (isBalanced()) {
-      const rest = line.slice(i);
-      const mPipe = /^(-+\.+-+>|-+>|==+>|---+)\s*\|([^|\n]{0,120})\|/.exec(rest);
-      const mPlain = /^(-+\.+-+>|-+>|==+>|---+)/.exec(rest);
+      const rest = cleanLine.slice(i);
+      const mPipe = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)\s*\|([^|\n]{0,120})\|/.exec(rest);
+      const mPlain = /^(-+\.+-+>|-+>|==+>|---+|<--+>|<==+>)/.exec(rest);
       const mInline = /^--\s+([^-\n]{1,120}?)\s+-->/.exec(rest);
-      const mDashInline = /^-\.\s+([^.\n]{1,120}?)\s+\.->/.exec(rest);
+      const mDashInline = /^-\.\s*([^.\n]{1,120}?)\s*\.->/.exec(rest);
 
       let matchedLen = 0;
       let label = "";
       let dashed = false;
+      let undirected = false;
       if (mPipe) {
         matchedLen = mPipe[0].length;
-        label = mPipe[2]!.trim();
+        label = mPipe[2]!.trim().replace(/^["']|["']$/g, "");
         dashed = mPipe[1]!.includes(".");
+        undirected = !mPipe[1]!.includes(">");
       } else if (mDashInline) {
         matchedLen = mDashInline[0].length;
         label = mDashInline[1]!.trim();
@@ -111,13 +248,14 @@ function parseFlowChain(line: string): { nodes: string[]; edges: { label: string
       } else if (mPlain) {
         matchedLen = mPlain[0].length;
         dashed = mPlain[1]!.includes(".");
+        undirected = !mPlain[1]!.includes(">");
       }
 
       if (matchedLen > 0) {
-        const left = line.slice(segStart, i).trim();
+        const left = cleanLine.slice(segStart, i).trim();
         if (!left) return null;
         nodes.push(left);
-        edges.push({ label, dashed });
+        edges.push({ label, dashed, undirected });
         i += matchedLen;
         segStart = i;
         continue;
@@ -127,7 +265,7 @@ function parseFlowChain(line: string): { nodes: string[]; edges: { label: string
   }
 
   if (edges.length === 0) return null;
-  const tail = line.slice(segStart).trim();
+  const tail = cleanLine.slice(segStart).trim();
   if (!tail) return null;
   nodes.push(tail);
   return { nodes, edges };
@@ -139,8 +277,8 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   if (source.length > MAX_MERMAID_CHARS) {
     return { kind: "raw", source, reason: "Diagram exceeds 50 KB render limit." };
   }
-  const lines = source
-    .replace(/\r\n/g, "\n")
+  const stripped = stripFrontmatterAndDirectives(source);
+  const lines = stripped
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith("%%"));
@@ -191,30 +329,97 @@ function parseMermaid(rawCode: string): ParsedMermaid {
   if (!flowHead) return { kind: "raw", source };
   const dir: "LR" | "TD" = /^(LR|RL)$/i.test(flowHead[1]!) ? "LR" : "TD";
 
-  const nodeMap = new Map<string, { id: string; label: string; shape: FlowNode["shape"] }>();
-  const rawEdges: { from: string; to: string; label: string; dashed: boolean }[] = [];
+  const nodeMap = new Map<
+    string,
+    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
+  >();
+  const classDefs = new Map<string, NodeStyle>();
+  const nodeClassAssignments = new Map<string, string>();
+  const directNodeStyles = new Map<string, NodeStyle>();
+  const groupTitles = new Map<string, string>();
+  const groupOrder: string[] = [];
+  const groupStack: string[] = [];
+  const rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[] = [];
 
-  const upsert = (tok: { id: string; label: string; shape: FlowNode["shape"] }) => {
+  const upsert = (tok: { id: string; label: string; shape: FlowNode["shape"]; className?: string }) => {
+    const activeGroup = groupStack.at(-1);
     const existing = nodeMap.get(tok.id);
-    if (!existing) nodeMap.set(tok.id, tok);
-    else if (existing.label === existing.id && tok.label !== tok.id) nodeMap.set(tok.id, tok);
+    if (tok.className) nodeClassAssignments.set(tok.id, tok.className);
+    if (!existing) {
+      nodeMap.set(tok.id, {
+        id: tok.id,
+        label: tok.label,
+        shape: tok.shape,
+        ...(activeGroup ? { groupId: activeGroup } : {}),
+      });
+    } else {
+      const nextLabel = existing.label === existing.id && tok.label !== tok.id ? tok.label : existing.label;
+      const nextShape = existing.label === existing.id && tok.label !== tok.id ? tok.shape : existing.shape;
+      nodeMap.set(tok.id, {
+        ...existing,
+        label: nextLabel,
+        shape: nextShape,
+        ...(activeGroup && !existing.groupId ? { groupId: activeGroup } : {}),
+      });
+    }
   };
 
   for (const ln of lines.slice(1)) {
     if (ln.length > MAX_LINE_CHARS) continue;
-    if (/^(?:subgraph|end|style|classDef|class|linkStyle|click)\b/i.test(ln)) continue;
+    const subMatch = /^subgraph\s+([A-Za-z0-9_-]+)(?:\s*\[\s*["']?([^\]"']+)["']?\s*\])?(?:\s+(.+))?$/i.exec(ln);
+    if (subMatch) {
+      const gid = subMatch[1]!;
+      const title = (subMatch[2] || subMatch[3] || gid).trim().replace(/^["']|["']$/g, "");
+      if (!groupTitles.has(gid)) groupOrder.push(gid);
+      groupTitles.set(gid, title);
+      groupStack.push(gid);
+      continue;
+    }
+    if (/^end\b/i.test(ln)) {
+      groupStack.pop();
+      continue;
+    }
+    const classDefMatch = /^classDef\s+([A-Za-z0-9_-]+)\s+(.+)$/i.exec(ln);
+    if (classDefMatch) {
+      classDefs.set(classDefMatch[1]!, parseClassDefProps(classDefMatch[2]!));
+      continue;
+    }
+    const classAssignMatch = /^class\s+([A-Za-z0-9_,\s-]+?)\s+([A-Za-z0-9_-]+)\s*;?$/i.exec(ln);
+    if (classAssignMatch) {
+      const clsName = classAssignMatch[2]!;
+      for (const id of classAssignMatch[1]!.split(",").map((v) => v.trim()).filter(Boolean)) {
+        nodeClassAssignments.set(id, clsName);
+      }
+      continue;
+    }
+    const styleMatch = /^style\s+([A-Za-z0-9_-]+)\s+(.+)$/i.exec(ln);
+    if (styleMatch) {
+      directNodeStyles.set(styleMatch[1]!, parseClassDefProps(styleMatch[2]!));
+      continue;
+    }
+    if (/^(?:direction|linkStyle|click)\b/i.test(ln)) continue;
+
     const chain = parseFlowChain(ln);
     if (chain) {
-      const parsedNodes = chain.nodes.map(parseNodeToken);
-      if (parsedNodes.some((n) => !n)) return { kind: "raw", source };
-      for (const pn of parsedNodes) upsert(pn!);
+      const operandGroups = chain.nodes.map((seg) => splitAmpOperands(seg).map(parseNodeToken));
+      if (operandGroups.some((grp) => grp.length === 0 || grp.some((n) => !n))) {
+        continue;
+      }
+      for (const grp of operandGroups) {
+        for (const pn of grp) upsert(pn!);
+      }
       for (let k = 0; k < chain.edges.length; k++) {
-        rawEdges.push({
-          from: parsedNodes[k]!.id,
-          to: parsedNodes[k + 1]!.id,
-          label: chain.edges[k]!.label,
-          dashed: chain.edges[k]!.dashed,
-        });
+        for (const src of operandGroups[k]!) {
+          for (const dst of operandGroups[k + 1]!) {
+            rawEdges.push({
+              from: src!.id,
+              to: dst!.id,
+              label: chain.edges[k]!.label,
+              dashed: chain.edges[k]!.dashed,
+              undirected: chain.edges[k]!.undirected,
+            });
+          }
+        }
       }
     } else {
       const single = parseNodeToken(ln);
@@ -224,21 +429,82 @@ function parseMermaid(rawCode: string): ParsedMermaid {
 
   if (!nodeMap.size) return { kind: "raw", source };
 
-  // Topological rank assignment
-  const ranks = new Map<string, number>();
-  for (const id of nodeMap.keys()) ranks.set(id, 0);
-  for (let pass = 0; pass < nodeMap.size; pass++) {
-    let changed = false;
-    for (const e of rawEdges) {
-      const rFrom = ranks.get(e.from) ?? 0;
-      const rTo = ranks.get(e.to) ?? 0;
-      if (rTo <= rFrom && e.from !== e.to) {
-        ranks.set(e.to, Math.min(rFrom + 1, nodeMap.size));
-        changed = true;
+  // Build subgraph membership and expand group-referenced edges for topological ranking.
+  const membersByGroup = new Map<string, string[]>();
+  for (const n of nodeMap.values()) {
+    if (n.groupId) {
+      const arr = membersByGroup.get(n.groupId) ?? [];
+      arr.push(n.id);
+      membersByGroup.set(n.groupId, arr);
+    }
+  }
+  const rankEdges: { from: string; to: string }[] = [];
+  for (const e of rawEdges) {
+    const srcs = membersByGroup.get(e.from) ?? [e.from];
+    const dsts = membersByGroup.get(e.to) ?? [e.to];
+    // Keep undirected edges inside the same subgraph stacked in the same rank column.
+    if (e.undirected && !membersByGroup.has(e.from) && !membersByGroup.has(e.to)) {
+      const aGroup = nodeMap.get(e.from)?.groupId;
+      const bGroup = nodeMap.get(e.to)?.groupId;
+      if (aGroup && aGroup === bGroup) continue;
+    }
+    for (const s of srcs) {
+      for (const d of dsts) {
+        if (s !== d) rankEdges.push({ from: s, to: d });
       }
     }
-    if (!changed) break;
   }
+  // Remove synthetic placeholder nodes that were actually subgraph IDs.
+  for (const gid of groupTitles.keys()) {
+    if (membersByGroup.has(gid) && nodeMap.get(gid)?.label === gid) {
+      nodeMap.delete(gid);
+    }
+  }
+
+  // Topological rank assignment with subgraph sibling alignment so unlinked members stay in their subgraph box.
+  const ranks = new Map<string, number>();
+  const groupRankHint = new Map<string, number>();
+  groupOrder.forEach((gid, idx) => groupRankHint.set(gid, idx));
+  for (const n of nodeMap.values()) {
+    ranks.set(n.id, rankEdges.length === 0 && n.groupId ? (groupRankHint.get(n.groupId) ?? 0) : 0);
+  }
+  const relaxRanks = () => {
+    for (let pass = 0; pass < nodeMap.size; pass++) {
+      let changed = false;
+      for (const e of rankEdges) {
+        const rFrom = ranks.get(e.from) ?? 0;
+        const rTo = ranks.get(e.to) ?? 0;
+        if (rTo <= rFrom && e.from !== e.to) {
+          ranks.set(e.to, Math.min(rFrom + 1, nodeMap.size));
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+  };
+  relaxRanks();
+
+  // Align unconnected siblings inside a subgraph to the subgraph's entry rank.
+  const hasIncoming = new Set(rankEdges.map((e) => e.to));
+  let alignedAny = false;
+  for (const members of membersByGroup.values()) {
+    const positiveRanks = members
+      .filter((id) => hasIncoming.has(id) && (ranks.get(id) ?? 0) > 0)
+      .map((id) => ranks.get(id) ?? 0);
+    if (!positiveRanks.length) continue;
+    const minGroupRank = Math.min(...positiveRanks);
+    for (const id of members) {
+      if (!hasIncoming.has(id) && (ranks.get(id) ?? 0) < minGroupRank) {
+        ranks.set(id, minGroupRank);
+        alignedAny = true;
+      }
+    }
+  }
+  if (alignedAny) relaxRanks();
+
+  const nodeDeclOrder = new Map<string, number>();
+  let declIdx = 0;
+  for (const id of nodeMap.keys()) nodeDeclOrder.set(id, declIdx++);
 
   const byRank = new Map<number, string[]>();
   for (const [id, r] of ranks) {
@@ -246,43 +512,171 @@ function parseMermaid(rawCode: string): ParsedMermaid {
     arr.push(id);
     byRank.set(r, arr);
   }
+  // Keep nodes of the same subgraph contiguous within each rank column/row.
+  for (const ids of byRank.values()) {
+    ids.sort((a, b) => {
+      const ga = nodeMap.get(a)?.groupId;
+      const gb = nodeMap.get(b)?.groupId;
+      const ra = ga ? (groupRankHint.get(ga) ?? 9999) : 9999;
+      const rb = gb ? (groupRankHint.get(gb) ?? 9999) : 9999;
+      if (ra !== rb) return ra - rb;
+      return (nodeDeclOrder.get(a) ?? 0) - (nodeDeclOrder.get(b) ?? 0);
+    });
+  }
 
-  const nodeW = 156;
-  const nodeH = 44;
-  const gapX = dir === "LR" ? 210 : 186;
-  const gapY = dir === "LR" ? 74 : 92;
+  // Compute per-node box dimensions from wrapped multi-line labels.
+  const dims = new Map<string, { w: number; h: number; lines: string[] }>();
+  for (const [id, meta] of nodeMap.entries()) {
+    const lblLines = splitLabelLines(meta.label);
+    const safeLines = lblLines.length > 0 ? lblLines : [id];
+    const maxChars = Math.max(...safeLines.map((l) => l.length), 6);
+    const w = Math.max(176, Math.min(360, Math.round(maxChars * 6.9 + 30)));
+    const h = Math.max(44, safeLines.length * 16 + 22);
+    dims.set(id, { w, h, lines: safeLines });
+  }
 
+  const resolveStyle = (id: string): NodeStyle | undefined => {
+    const cls = nodeClassAssignments.get(id);
+    const fromClass = cls ? classDefs.get(cls) : undefined;
+    const direct = directNodeStyles.get(id);
+    if (!fromClass && !direct) return undefined;
+    return { ...fromClass, ...direct };
+  };
+
+  const sortedRanks = [...byRank.entries()].sort((a, b) => a[0] - b[0]);
   const nodes: FlowNode[] = [];
   const nodeById = new Map<string, FlowNode>();
   let maxX = 0;
   let maxY = 0;
 
-  for (const [rank, ids] of [...byRank.entries()].sort((a, b) => a[0] - b[0])) {
-    ids.forEach((id, lane) => {
-      const meta = nodeMap.get(id)!;
-      const w = Math.max(nodeW, Math.min(230, meta.label.length * 7.4 + 28));
-      const x = dir === "LR" ? 28 + rank * gapX : 28 + lane * gapX;
-      const y = dir === "LR" ? 28 + lane * gapY : 28 + rank * gapY;
-      const node: FlowNode = { ...meta, rank, lane, x, y, w, h: nodeH };
-      nodes.push(node);
-      nodeById.set(id, node);
-      maxX = Math.max(maxX, x + w);
-      maxY = Math.max(maxY, y + nodeH);
-    });
+  if (dir === "LR") {
+    let xCursor = 36;
+    for (const [rank, ids] of sortedRanks) {
+      const colW = Math.max(...ids.map((id) => dims.get(id)!.w), 176);
+      let yCursor = 48;
+      let prevGroup: string | undefined;
+      ids.forEach((id, lane) => {
+        const meta = nodeMap.get(id)!;
+        const d = dims.get(id)!;
+        if (lane > 0 && meta.groupId !== prevGroup) {
+          yCursor += 38;
+        }
+        const style = resolveStyle(id);
+        const node: FlowNode = {
+          ...meta,
+          ...(style ? { style } : {}),
+          lines: d.lines,
+          rank,
+          lane,
+          x: xCursor,
+          y: yCursor,
+          w: d.w,
+          h: d.h,
+        };
+        nodes.push(node);
+        nodeById.set(id, node);
+        prevGroup = meta.groupId;
+        yCursor += d.h + 22;
+        maxX = Math.max(maxX, node.x + node.w);
+        maxY = Math.max(maxY, node.y + node.h);
+      });
+      xCursor += colW + 84;
+    }
+  } else {
+    let yCursor = 48;
+    for (const [rank, ids] of sortedRanks) {
+      const rowH = Math.max(...ids.map((id) => dims.get(id)!.h), 48);
+      let xCursor = 36;
+      let prevGroup: string | undefined;
+      ids.forEach((id, lane) => {
+        const meta = nodeMap.get(id)!;
+        const d = dims.get(id)!;
+        if (lane > 0 && meta.groupId !== prevGroup) {
+          xCursor += 36;
+        }
+        const style = resolveStyle(id);
+        const node: FlowNode = {
+          ...meta,
+          ...(style ? { style } : {}),
+          lines: d.lines,
+          rank,
+          lane,
+          x: xCursor,
+          y: yCursor,
+          w: d.w,
+          h: d.h,
+        };
+        nodes.push(node);
+        nodeById.set(id, node);
+        prevGroup = meta.groupId;
+        xCursor += d.w + 28;
+        maxX = Math.max(maxX, node.x + node.w);
+        maxY = Math.max(maxY, node.y + node.h);
+      });
+      yCursor += rowH + 68;
+    }
+  }
+
+  // Compute subtle bounding containers for subgraphs.
+  const groups: FlowGroup[] = [];
+  const groupById = new Map<string, FlowGroup>();
+  for (const gid of groupOrder) {
+    const gNodes = nodes.filter((n) => n.groupId === gid);
+    if (!gNodes.length) continue;
+    const gx1 = Math.min(...gNodes.map((n) => n.x)) - 14;
+    const gy1 = Math.min(...gNodes.map((n) => n.y)) - 28;
+    const gx2 = Math.max(...gNodes.map((n) => n.x + n.w)) + 14;
+    const gy2 = Math.max(...gNodes.map((n) => n.y + n.h)) + 14;
+    const grp: FlowGroup = {
+      id: gid,
+      title: groupTitles.get(gid) || gid,
+      x: gx1,
+      y: gy1,
+      w: gx2 - gx1,
+      h: gy2 - gy1,
+    };
+    groups.push(grp);
+    groupById.set(gid, grp);
+    maxX = Math.max(maxX, gx2);
+    maxY = Math.max(maxY, gy2);
   }
 
   const edges: FlowEdge[] = rawEdges
     .map((e) => {
-      const a = nodeById.get(e.from);
-      const b = nodeById.get(e.to);
-      if (!a || !b) return null;
+      const a = nodeById.get(e.from) ?? groupById.get(e.from);
+      const b = nodeById.get(e.to) ?? groupById.get(e.to);
+      if (!a || !b || e.from === e.to) return null;
       if (dir === "LR") {
+        // Same-column connection (e.g. P1 --- P2 stacked vertically in one group).
+        if (Math.abs(a.x - b.x) < 16) {
+          const top = a.y <= b.y ? a : b;
+          const bot = a.y <= b.y ? b : a;
+          const x1 = top.x + top.w / 2;
+          const y1 = top.y + top.h;
+          const x2 = bot.x + bot.w / 2;
+          const y2 = bot.y;
+          return {
+            ...e,
+            path: `M ${x1} ${y1} L ${x2} ${y2}`,
+            lx: (x1 + x2) / 2 + 8,
+            ly: (y1 + y2) / 2,
+          };
+        }
         const x1 = a.x + a.w;
         const y1 = a.y + a.h / 2;
         const x2 = b.x;
         const y2 = b.y + b.h / 2;
         const cx = (x1 + x2) / 2;
         return { ...e, path: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`, lx: cx, ly: (y1 + y2) / 2 - 6 };
+      }
+      if (Math.abs(a.y - b.y) < 16) {
+        const left = a.x <= b.x ? a : b;
+        const right = a.x <= b.x ? b : a;
+        const x1 = left.x + left.w;
+        const y1 = left.y + left.h / 2;
+        const x2 = right.x;
+        const y2 = right.y + right.h / 2;
+        return { ...e, path: `M ${x1} ${y1} L ${x2} ${y2}`, lx: (x1 + x2) / 2, ly: (y1 + y2) / 2 - 6 };
       }
       const x1 = a.x + a.w / 2;
       const y1 = a.y + a.h;
@@ -293,7 +687,15 @@ function parseMermaid(rawCode: string): ParsedMermaid {
     })
     .filter((x): x is FlowEdge => Boolean(x));
 
-  return { kind: "flow", dir, width: Math.max(360, maxX + 36), height: Math.max(160, maxY + 36), nodes, edges };
+  return {
+    kind: "flow",
+    dir,
+    width: Math.max(360, maxX + 36),
+    height: Math.max(160, maxY + 36),
+    groups,
+    nodes,
+    edges,
+  };
 }
 
 export function MermaidDiagram({ code, title }: { code: string; title?: string }) {
@@ -354,6 +756,25 @@ export function MermaidDiagram({ code, title }: { code: string; title?: string }
                 <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-text)" />
               </marker>
             </defs>
+            {parsed.groups.map((g) => (
+              <g key={g.id}>
+                <rect
+                  x={g.x}
+                  y={g.y}
+                  width={g.w}
+                  height={g.h}
+                  rx={10}
+                  fill="none"
+                  stroke="var(--line-strong)"
+                  strokeWidth={1.2}
+                  strokeDasharray="6 4"
+                  opacity={0.7}
+                />
+                <text x={g.x + 10} y={g.y + 16} fontSize={11} fontWeight={600} fill="var(--muted-text)">
+                  {g.title}
+                </text>
+              </g>
+            ))}
             {parsed.edges.map((e, idx) => (
               <g key={idx}>
                 <path
@@ -362,7 +783,7 @@ export function MermaidDiagram({ code, title }: { code: string; title?: string }
                   stroke="var(--muted-text)"
                   strokeWidth={1.6}
                   strokeDasharray={e.dashed ? "5 4" : undefined}
-                  markerEnd="url(#mmd-arr)"
+                  markerEnd={e.undirected ? undefined : "url(#mmd-arr)"}
                 />
                 {e.label && (
                   <text x={e.lx} y={e.ly} textAnchor="middle" fontSize={10.5} fill="var(--muted-text)">
@@ -371,39 +792,58 @@ export function MermaidDiagram({ code, title }: { code: string; title?: string }
                 )}
               </g>
             ))}
-            {parsed.nodes.map((n) => (
-              <g key={n.id}>
-                {n.shape === "diamond" ? (
-                  <polygon
-                    points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
-                    fill="var(--card)"
-                    stroke="var(--brand-accent)"
-                    strokeWidth={1.5}
-                  />
-                ) : (
-                  <rect
-                    x={n.x}
-                    y={n.y}
-                    width={n.w}
-                    height={n.h}
-                    rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
-                    fill="var(--card)"
-                    stroke="var(--line-strong)"
-                    strokeWidth={1.4}
-                  />
-                )}
-                <text
-                  x={n.x + n.w / 2}
-                  y={n.y + n.h / 2 + 4}
-                  textAnchor="middle"
-                  fontSize={12}
-                  fontWeight={550}
-                  fill="var(--text)"
-                >
-                  {n.label}
-                </text>
-              </g>
-            ))}
+            {parsed.nodes.map((n) => {
+              const lineH = 16;
+              const startY = n.y + n.h / 2 - ((n.lines.length - 1) * lineH) / 2 + 4;
+              const hasCustomSurface = Boolean(n.style?.fill && n.style?.color);
+              const fill = hasCustomSurface ? n.style!.fill! : "var(--card)";
+              const stroke = n.style?.stroke || (n.shape === "diamond" ? "var(--brand-accent)" : "var(--line-strong)");
+              const primaryText = hasCustomSurface ? n.style!.color! : "var(--text)";
+              const secondaryText = hasCustomSurface ? n.style!.color! : "var(--muted-text)";
+              return (
+                <g key={n.id}>
+                  {n.shape === "diamond" ? (
+                    <polygon
+                      points={`${n.x + n.w / 2},${n.y - 4} ${n.x + n.w + 4},${n.y + n.h / 2} ${n.x + n.w / 2},${n.y + n.h + 4} ${n.x - 4},${n.y + n.h / 2}`}
+                      fill={fill}
+                      stroke={stroke}
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <rect
+                      x={n.x}
+                      y={n.y}
+                      width={n.w}
+                      height={n.h}
+                      rx={n.shape === "round" ? 22 : n.shape === "db" ? 12 : 8}
+                      fill={fill}
+                      stroke={stroke}
+                      strokeWidth={1.4}
+                    />
+                  )}
+                  <text
+                    x={n.x + n.w / 2}
+                    y={startY}
+                    textAnchor="middle"
+                    fontSize={11.5}
+                    fill={primaryText}
+                  >
+                    {n.lines.map((line, idx) => (
+                      <tspan
+                        key={idx}
+                        x={n.x + n.w / 2}
+                        dy={idx === 0 ? 0 : lineH}
+                        fontWeight={idx === 0 ? 600 : 400}
+                        fill={idx === 0 ? primaryText : secondaryText}
+                        opacity={hasCustomSurface && idx > 0 ? 0.88 : 1}
+                      >
+                        {line}
+                      </tspan>
+                    ))}
+                  </text>
+                </g>
+              );
+            })}
           </svg>
         </div>
       ) : (
