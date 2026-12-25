@@ -39,6 +39,7 @@ import {
 } from "@/lib/review";
 import { cn, nameOf, time } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
+import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
@@ -447,9 +448,6 @@ export function SpaceThreadDrawer({
         .filter((p) => p.principal_id !== me && !hiddenIds.has(p.principal_id))
         .map((p) => ({ key: p.principal_id, label: `@${p.principal_id}`, detail: p.display_name })),
       { key: "agent", label: "@agent", detail: "Ask the agent to answer" },
-      { key: "analyst", label: "@analyst", detail: "Sandbox & models" },
-      { key: "researcher", label: "@researcher", detail: "Search & docs" },
-      { key: "reviewer", label: "@reviewer", detail: "Audit & checks" },
     ];
     return items
       .filter((i) => !q || i.label.toLowerCase().includes(q) || i.detail.toLowerCase().includes(q))
@@ -760,18 +758,12 @@ export function SpaceThreadDrawer({
                 </button>
               </div>
               {willAskAgent && (
-                <select
-                  aria-label="Thread agent role"
+                <ModeSelect
                   className="version-select"
-                  style={{ height: 26, fontSize: 11.5 }}
+                  style={{ height: 28, fontSize: 12 }}
                   value={effectiveAudience.role ?? role}
-                  onChange={(e) => setRole(e.target.value as ReviewRole)}
-                >
-                  <option value="lead">@lead</option>
-                  <option value="analyst">@analyst</option>
-                  <option value="researcher">@researcher</option>
-                  <option value="reviewer">@reviewer</option>
-                </select>
+                  onChange={setRole}
+                />
               )}
             </div>
           )}
@@ -840,9 +832,9 @@ export function SpaceThreadDrawer({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span className="lbl" style={{ fontSize: 11 }}>
               {effectiveAudience.triggeredByMention
-                ? `Will ask @${effectiveAudience.role}`
+                ? "The agent will answer"
                 : willAskAgent
-                  ? `Agent (@${effectiveAudience.role ?? role}) will answer`
+                  ? "The agent will answer"
                   : "Teammates only · agent won't answer"}
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

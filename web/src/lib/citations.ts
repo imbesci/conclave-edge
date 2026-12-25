@@ -10,12 +10,25 @@ export type CitationIndex = {
   others: GroupedCitation[];
 };
 
-/** Numbers an answer's sources by where the agent cited them: ids in backticks, such as `doc-review#1`. */
+/** Ids an agent left in plain brackets, such as `(exp-northwind, doc-review#1)`. They count when every one is a source. */
+const BRACKETED = /[([]([^()[\]`\n]{3,240})[)\]]/g;
+
+function idsIn(inside: string, isSource: (id: string) => boolean): string[] | null {
+  const ids = inside.split(/\s*[,;]\s*|\s+and\s+/).map((s) => s.trim()).filter(Boolean);
+  return ids.length > 0 && ids.every((id) => /[-_#\d]/.test(id) && !/\s/.test(id) && isSource(id)) ? ids : null;
+}
+
+/** Numbers an answer's sources by where the agent cited them: ids in backticks, such as `doc-review#1`, or in brackets. */
 export function indexCitations(text: string, sources: SourceCitation[], files: Artifact[] = []): CitationIndex {
   const groups = groupCitations(sources, files);
   const cited: GroupedCitation[] = [];
-  for (const m of text.matchAll(/`([^`\n]+)`/g)) {
-    const group = groups[findCitation(groups, m[1]!.trim())];
+  const known = (id: string) => findCitation(groups, id) >= 0;
+  const named = [
+    ...[...text.matchAll(/`([^`\n]+)`/g)].map((m) => ({ at: m.index, ids: [m[1]!.trim()] })),
+    ...[...text.matchAll(BRACKETED)].map((m) => ({ at: m.index, ids: idsIn(m[1]!, known) ?? [] })),
+  ].sort((a, b) => a.at - b.at);
+  for (const id of named.flatMap((n) => n.ids)) {
+    const group = groups[findCitation(groups, id)];
     if (group && !cited.includes(group)) cited.push(group);
   }
   return {
@@ -32,6 +45,24 @@ export function indexCitations(text: string, sources: SourceCitation[], files: A
 
 type Node = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Node[] };
 
+/** Splits a text at the bracketed ids in it, with a marker in place of each bracket. */
+function markBracketed(node: Node, isSource: (id: string) => boolean): Node[] {
+  if (node.type !== "text" || !node.value) return [node];
+  const out: Node[] = [];
+  let from = 0;
+  for (const m of node.value.matchAll(BRACKETED)) {
+    const ids = idsIn(m[1]!, isSource);
+    if (!ids) continue;
+    const before = node.value.slice(from, m.index).replace(/\s+$/, "");
+    if (before) out.push({ type: "text", value: before });
+    out.push({ type: "element", tagName: "cite-ref", properties: { dataRefs: ids }, children: [] });
+    from = m.index + m[0].length;
+  }
+  if (!out.length) return [node];
+  if (from < node.value.length) out.push({ type: "text", value: node.value.slice(from) });
+  return out;
+}
+
 const SEPARATOR = /^\s*[,;]?\s*$/;
 
 /**
@@ -42,6 +73,7 @@ export function rehypeCitations({ isSource }: { isSource?: (id: string) => boole
   const isCite = (k?: Node) => k?.tagName === "cite-ref";
   const walk = (node: Node) => {
     if (!node.children || node.tagName === "pre") return;
+    if (isSource && node.tagName !== "code") node.children = node.children.flatMap((k) => markBracketed(k, isSource));
     const kids = node.children;
     for (const [i, kid] of kids.entries()) {
       const only = kid.children?.length === 1 ? kid.children[0] : undefined;

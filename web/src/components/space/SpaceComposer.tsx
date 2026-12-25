@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 
+import { AGENT_MODES, modeLabel } from "@/lib/agent-modes";
 import type {
   Artifact,
   ModelsCatalog,
@@ -66,42 +67,12 @@ type SuggestItem = {
   artifact?: Artifact;
 };
 
-const ROLES: {
-  id: AgentRole;
-  label: string;
-  short: string;
-  hint: string;
-  icon: typeof Sparkles;
-}[] = [
-  {
-    id: "lead",
-    label: "@lead",
-    short: "Auto",
-    hint: "Orchestrates tools & specialists automatically",
-    icon: Sparkles,
-  },
-  {
-    id: "analyst",
-    label: "@analyst",
-    short: "Sandbox",
-    hint: "Python sandbox, charts, Excel/DOCX/PPTX deliverables",
-    icon: Code2,
-  },
-  {
-    id: "researcher",
-    label: "@researcher",
-    short: "Research",
-    hint: "Deep search across warehouse, docs & room files",
-    icon: FileSearch,
-  },
-  {
-    id: "reviewer",
-    label: "@reviewer",
-    short: "Audit",
-    hint: "Fact-checks citations, math & policy compliance",
-    icon: ShieldCheck,
-  },
-];
+const MODE_ICONS: Record<AgentRole, typeof Sparkles> = {
+  lead: Sparkles,
+  analyst: Code2,
+  researcher: FileSearch,
+  reviewer: ShieldCheck,
+};
 
 type SpaceComposerProps = {
   me: string;
@@ -290,7 +261,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       const el = textareaRef.current;
       if (!el) return;
       el.style.height = "auto";
-      el.style.height = `${Math.min(200, Math.max(40, el.scrollHeight))}px`;
+      el.style.height = `${Math.min(240, Math.max(56, el.scrollHeight))}px`;
     }, []);
 
     useEffect(() => {
@@ -433,13 +404,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             detail: "Ask the agent to answer",
             insert: "@agent ",
           },
-          ...ROLES.map((r) => ({
-            kind: "mention" as const,
-            key: `role:${r.id}`,
-            label: r.label,
-            detail: r.hint,
-            insert: `${r.label} `,
-          })),
         ];
         const ordered = audience === "people" ? [...peopleItems, ...roleItems] : [...roleItems, ...peopleItems];
         return ordered
@@ -509,8 +473,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         return;
       }
 
-      const roleMatch = /^@(lead|analyst|researcher|reviewer)\s*$/.exec(item.insert);
-      if (roleMatch) setRole(roleMatch[1] as AgentRole);
       const next = `${head}${item.insert}${tail}`;
       setDraft(next);
       setSuggest(null);
@@ -709,7 +671,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       }
     };
 
-    const activeRoleMeta = ROLES.find((r) => r.id === effectiveRole) ?? ROLES[0]!;
+    const activeMode = modeLabel(effectiveRole);
     const hasInput = Boolean(draft.trim() || stagedFiles.length > 0);
     const placeholder =
       activeTaskId && willAskAgent
@@ -719,21 +681,21 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         : isPersonal
           ? "Ask the agent anything, type / for a skill, or # to attach a file…"
           : willAskAgent
-            ? `Ask ${activeRoleMeta.label} (${activeRoleMeta.short}), type / for a skill, or # to attach a file…`
+            ? "Ask the agent, type / for a skill, or # to attach a file…"
             : "Message teammates in this room (type @ to notify someone, or @agent to ask the agent)…";
 
     const audienceStatus = useMemo(() => {
       if (effectiveAudience.triggeredByMention) {
-        return `Mentioning @${effectiveAudience.role} will ask the agent to answer`;
+        return "Mentioning the agent will ask it to answer";
       }
       if (willAskAgent) {
-        return `Asking ${activeRoleMeta.label} — the agent will answer in this room`;
+        return activeMode === "Auto" ? "The agent will answer in this room" : `The agent will answer in this room · ${activeMode}`;
       }
       if (effectiveAudience.mentions.length > 0) {
         return `Messaging teammates (will notify ${effectiveAudience.mentions.map((m) => `@${m}`).join(", ")}) — the agent won't answer`;
       }
       return "Messaging teammates — the agent won't answer";
-    }, [effectiveAudience, willAskAgent, activeRoleMeta.label]);
+    }, [effectiveAudience, willAskAgent, activeMode]);
 
     const shortcutLabel =
       typeof navigator !== "undefined" && /Mac/i.test(navigator.platform) ? "⇧⌘M" : "Ctrl+Shift+M";
@@ -1002,11 +964,11 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 <Paperclip size={15} />
               </button>
 
-              {/* Agent role selector pills */}
+              {/* What the agent should focus on */}
               {willAskAgent && (
-                <div className="role-pills" role="radiogroup" aria-label="Agent specialist mode">
-                  {ROLES.map((r) => {
-                    const Icon = r.icon;
+                <div className="role-pills" role="radiogroup" aria-label="Agent mode">
+                  {AGENT_MODES.map((r) => {
+                    const Icon = MODE_ICONS[r.id];
                     const active = effectiveRole === r.id;
                     return (
                       <button
@@ -1014,12 +976,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                         type="button"
                         role="radio"
                         aria-checked={active}
-                        title={`${r.label} — ${r.hint}`}
+                        title={`${r.label}: ${r.hint}`}
                         className={cn("role-pill", active && "is-on")}
                         onClick={() => setRole(r.id)}
                       >
-                        <Icon size={12} />
-                        <span>{r.short}</span>
+                        <Icon size={13} />
+                        <span>{r.label}</span>
                       </button>
                     );
                   })}
@@ -1127,7 +1089,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                             ? steerMode === "follow_up"
                               ? "Queue follow-up for running agent"
                               : "Steer live agent"
-                            : `Ask ${activeRoleMeta.label}`
+                            : "Ask the agent"
                       }
                       aria-label={
                         !willAskAgent
@@ -1153,9 +1115,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                         </>
                       ) : (
                         <>
-                          <Bot size={13} />
                           <span>Ask agent</span>
-                          <ArrowUp size={13} />
+                          <ArrowUp size={14} />
                         </>
                       )}
                     </button>

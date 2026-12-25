@@ -40,6 +40,16 @@ async def list_models(user: str = Depends(current_user)) -> dict:
         }
 
 
+@router.get("/api/agent-modes")
+async def list_agent_modes(user: str = Depends(current_user)) -> list[dict]:
+    """The modes a person can ask the agent to work in, with the instructions built in for each."""
+    await _require_active_user(user)
+    try:
+        return await svc.agents_call("GET", "/v1/modes")
+    except Upstream:
+        return []
+
+
 @router.post("/api/spaces/{space_id}/runs", status_code=201)
 async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user)) -> dict:
     return await _launch_room_run(

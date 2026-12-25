@@ -35,6 +35,7 @@ import {
 } from "@/lib/review";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
+import { ModeSelect } from "../ui/ModeSelect";
 
 type CommentsPanelProps = {
   spaceId: string;
@@ -781,17 +782,8 @@ export function CommentsPanel({
           {applyError && <div style={{ fontSize: 12, color: "var(--alert-ink)" }}>{applyError}</div>}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              Agent:
-              <select
-                className="version-select"
-                value={applyRole}
-                onChange={(e) => setApplyRole(e.target.value as ReviewRole)}
-              >
-                <option value="lead">@lead</option>
-                <option value="analyst">@analyst</option>
-                <option value="researcher">@researcher</option>
-                <option value="reviewer">@reviewer</option>
-              </select>
+              Mode:
+              <ModeSelect className="version-select" value={applyRole} onChange={setApplyRole} />
             </label>
             <div style={{ display: "flex", gap: 6 }}>
               <Button size="sm" variant="ghost" onClick={() => setApplyOpen(false)}>

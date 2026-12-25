@@ -1,0 +1,223 @@
+.pdf-doc {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.pdf-doc-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+
+.pdf-doc-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pdf-doc-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.pdf-doc-page input {
+  width: 46px;
+  height: 28px;
+  text-align: center;
+}
+
+.pdf-doc-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pdf-doc-zoom .lbl {
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-doc-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted-text);
+}
+
+.pdf-doc-find:focus-within {
+  border-color: var(--ring);
+}
+
+.pdf-doc-find input {
+  width: 150px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.pdf-doc-find .lbl {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-doc-find button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pdf-doc-find button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pdf-doc-find button:disabled {
+  opacity: 0.4;
+}
+
+.pdf-doc-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  overflow-anchor: none;
+  background: var(--surface-subtle);
+}
+
+.pdf-page {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}
+
+.pdf-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.pdf-mark {
+  position: absolute;
+  border-radius: 3px;
+  background: #fef3c7;
+  box-shadow: 0 0 0 2px #fef3c7;
+}
+
+.pdf-mark.active {
+  background: #fde047;
+  box-shadow: 0 0 0 2px #fde047;
+}
+
+.pdf-mark.hit {
+  background: #bfdbfe;
+  box-shadow: none;
+}
+
+.pdf-mark.hit-now {
+  background: #fdba74;
+  box-shadow: 0 0 0 2px #fdba74;
+}
+
+.pdf-ring {
+  position: absolute;
+  border: 1.5px solid #eab308;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.pdf-ring.hit-now {
+  border-color: #f97316;
+}
+
+.pdf-doc-selection {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+}
+
+/* The page's words, invisible and exactly over the picture, so they can be selected. */
+.pdf-page .textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+}
+
+.pdf-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.pdf-page .textLayer > :not(.markedContent),
+.pdf-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdf-page .textLayer ::selection {
+  background: rgb(37 99 235 / 0.28);
+}

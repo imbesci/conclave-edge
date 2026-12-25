@@ -35,28 +35,28 @@
   --radius: 0.625rem;
 
   /* spartan/ui & shadcn semantic tokens (Zinc Light) */
-  --background: #fafafa;
+  --background: #f0f1f4;
   --foreground: #09090b;
-  --card: #ffffff;
+  --card: #fafbfc;
   --card-foreground: #09090b;
-  --popover: #ffffff;
+  --popover: #fcfcfd;
   --popover-foreground: #09090b;
   --primary: #18181b;
   --primary-foreground: #fafafa;
-  --secondary: #f4f4f5;
+  --secondary: #e4e6ea;
   --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #5f5f69;
-  --accent: #f4f4f5;
+  --muted: #e4e6ea;
+  --muted-foreground: #4a4d57;
+  --accent: #e2e5e9;
   --accent-foreground: #18181b;
   --destructive: #dc2626;
-  --border: #e4e4e7;
-  --input: #d4d4d8;
-  --ring: #2563eb;
-  --sidebar: #f6f6f7;
-  --sidebar-foreground: #3f3f46;
-  --sidebar-border: #e4e4e7;
-  --sidebar-accent: #e9eaee;
+  --border: #cdd0d7;
+  --input: #b3b7c0;
+  --ring: #1d55d6;
+  --sidebar: #e7e9ed;
+  --sidebar-foreground: #2c2f37;
+  --sidebar-border: #c9ccd4;
+  --sidebar-accent: #d3d7de;
   --sidebar-accent-foreground: #09090b;
   --sidebar-primary: #18181b;
   --sidebar-primary-foreground: #fafafa;
@@ -65,32 +65,32 @@
   /* Conclave domain tokens bridged cleanly to the Zinc palette */
   --bg: var(--background);
   --panel: var(--sidebar);
-  --surface-subtle: #f4f4f5;
+  --surface-subtle: #eaecef;
   --hover: var(--surface-subtle);
   --line: var(--border);
-  --line-strong: #d4d4d8;
+  --line-strong: #aeb2bc;
   --text: var(--foreground);
   --muted-text: var(--muted-foreground);
-  --soft: #3f3f46;
-  --brand-accent: #2563eb;
+  --soft: #2c2f37;
+  --brand-accent: #1d55d6;
   --accent-ink: #1d4ed8;
-  --accent-bg: #eff6ff;
-  --accent-line: #bfdbfe;
-  --ok: #15803d;
-  --ok-bg: #ecfdf5;
-  --ok-line: #a7f3d0;
-  --ok-ink: #166534;
-  --warn-bg: #fffbeb;
-  --warn-line: #fde68a;
-  --warn-ink: #92400e;
-  --alert-bg: #fef2f2;
-  --alert-line: #fecaca;
-  --alert-ink: #991b1b;
-  --highlight-bg: #fef08a;
-  --selected: #ebecef;
-  --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.04), 0 1px 1px rgba(9, 9, 11, 0.02);
+  --accent-bg: #e0eafc;
+  --accent-line: #9dc0f7;
+  --ok: #116b33;
+  --ok-bg: #dcf5e8;
+  --ok-line: #7fd8b0;
+  --ok-ink: #14532d;
+  --warn-bg: #fdf3d3;
+  --warn-line: #eec04a;
+  --warn-ink: #7c3a0a;
+  --alert-bg: #fce5e5;
+  --alert-line: #f2a3a3;
+  --alert-ink: #861717;
+  --highlight-bg: #fde55e;
+  --selected: #d9dce2;
+  --shadow-card: 0 1px 2px rgba(9, 9, 11, 0.08), 0 1px 1px rgba(9, 9, 11, 0.04);
   --shadow-float: 0 10px 30px -8px rgba(9, 9, 11, 0.12), 0 2px 6px rgba(9, 9, 11, 0.05);
-  --shadow-composer: 0 2px 10px -2px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.03);
+  --shadow-composer: 0 2px 12px -2px rgba(9, 9, 11, 0.12), 0 1px 2px rgba(9, 9, 11, 0.06);
 }
 
 .dark {
@@ -3084,7 +3084,6 @@
     }
     .sandbox-frame-wrap,
     .sandbox-iframe,
-    .pdf-iframe,
     .office-wrap,
     .office-canvas {
       min-height: 280px;
@@ -3192,13 +3191,6 @@
     border-bottom: 1px solid var(--line);
   }
   .sandbox-iframe,
-  .pdf-iframe {
-    width: 100%;
-    flex: 1;
-    min-height: 440px;
-    border: 0;
-    background: #fff;
-  }
   .sandbox-source {
     margin: 0;
     padding: 12px;
@@ -3819,7 +3811,7 @@
     position: relative;
     flex: none;
     width: 100%;
-    max-width: 856px;
+    max-width: 920px;
     margin: 0 auto;
     padding: 8px 18px max(14px, env(safe-area-inset-bottom));
     display: flex;
@@ -3931,13 +3923,13 @@
     container-type: inline-size;
     container-name: composer;
     border: 1px solid var(--line-strong);
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--card);
     box-shadow: var(--shadow-composer);
-    padding: 10px 12px 8px;
+    padding: 14px 14px 12px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
     min-width: 0;
     max-width: 100%;
     transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -3954,10 +3946,11 @@
     background: transparent;
     color: var(--text);
     font-family: inherit;
-    font-size: 14px;
-    line-height: 1.5;
-    min-height: 40px;
-    max-height: 200px;
+    font-size: 15px;
+    line-height: 1.55;
+    min-height: 56px;
+    max-height: 240px;
+    padding: 0 2px;
   }
   .staged-strip {
     display: flex;
@@ -4016,7 +4009,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 16px;
     flex-wrap: nowrap;
     min-width: 0;
   }
@@ -4024,7 +4017,7 @@
   .composer-right-tools {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 10px;
     flex-wrap: nowrap;
     min-width: 0;
   }
@@ -4044,14 +4037,14 @@
   .model-picker-group {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 10px;
     min-width: 0;
     flex: 0 1 auto;
     max-width: 100%;
   }
   .icon-tool-btn {
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border-radius: 8px;
     border: 1px solid var(--line);
     background: var(--card);
@@ -4069,11 +4062,11 @@
   .role-pills {
     display: inline-flex;
     align-items: center;
-    padding: 2px;
-    border-radius: 8px;
+    padding: 3px;
+    border-radius: 9px;
     border: 1px solid var(--line);
     background: var(--surface-subtle);
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
     max-width: 100%;
     overflow-x: auto;
@@ -4088,14 +4081,14 @@
   .role-pill {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 5px;
     height: 24px;
-    padding: 0 7px;
+    padding: 0 10px;
     border: 0;
     border-radius: 6px;
     background: transparent;
     color: var(--muted-text);
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
@@ -4113,14 +4106,14 @@
   .send-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 11px;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 9px;
     background: var(--brand-accent);
     color: #fff;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
@@ -4138,14 +4131,14 @@
   .model-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 28px;
-    padding: 0 7px;
-    border-radius: 8px;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--soft);
-    font-size: 11.5px;
+    font-size: 12.5px;
     font-weight: 500;
     min-width: 0;
     flex: 0 1 auto;
@@ -4161,128 +4154,57 @@
     max-width: 155px;
   }
 
-  /* Stage 1 (Compact 1-row): keep a crisp single row much longer as sidebar widens */
-  @container composer (max-width: 735px) {
-    .composer-foot {
-      gap: 4px;
-    }
-    .composer-left-tools,
-    .composer-right-tools {
-      gap: 4px;
-    }
-    .role-pill {
-      padding: 0 6px;
-    }
+  /* The thinking menu keeps its few letters whole; only the model's name may shorten. */
+  .model-trigger[data-short] {
+    flex: none;
+  }
+
+  /* One row while everything fits with room between, otherwise two rows. */
+  @container composer (max-width: 880px) {
     .role-pill > svg {
       display: none;
     }
     .model-trigger-lbl {
-      max-width: 116px;
-    }
-    .send-btn {
-      padding: 0 9px;
+      max-width: 120px;
     }
   }
-
-  /* Stage 2 (Balanced 2-row spillover): edge-to-edge on both rows, zero empty right gap */
-  @container composer (max-width: 785px) {
-    .composer.is-shared .composer-foot {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
-    }
-    .composer.is-shared .composer-left-tools {
-      width: 100%;
-      flex-shrink: 1;
-      gap: 5px;
-    }
-    .composer.is-shared .role-pills {
-      order: 1;
-    }
-    .composer.is-shared .role-pill {
-      padding: 0 7px;
-    }
-    .composer.is-shared .role-pill > svg {
-      display: inline-flex;
-    }
-    .composer.is-shared .attach-btn {
-      order: 2;
-      margin-left: auto;
-    }
-    .composer.is-shared .wand-btn {
-      order: 3;
-    }
-    .composer.is-shared .composer-right-tools {
-      width: 100%;
-      margin-left: 0;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .composer.is-shared .composer-submit-group {
-      margin-left: auto;
-    }
-    .composer.is-shared .model-trigger-lbl {
-      max-width: 165px;
-    }
-  }
-  @container composer (max-width: 585px) {
+  @container composer (max-width: 800px) {
     .composer-foot {
       flex-direction: column;
       align-items: stretch;
-      gap: 6px;
+      gap: 10px;
     }
-    .composer-left-tools {
-      width: 100%;
-      flex-shrink: 1;
-      gap: 5px;
-    }
-    .role-pills {
-      order: 1;
-    }
-    .role-pill {
-      padding: 0 7px;
-    }
-    .role-pill > svg {
-      display: inline-flex;
-    }
-    .attach-btn {
-      order: 2;
-      margin-left: auto;
-    }
-    .wand-btn {
-      order: 3;
-    }
+    .composer-left-tools,
     .composer-right-tools {
       width: 100%;
       margin-left: 0;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 6px;
+    }
+    .wand-btn {
+      margin-left: auto;
     }
     .composer-submit-group {
       margin-left: auto;
     }
-    .model-trigger-lbl {
-      max-width: 175px;
+    .role-pill > svg {
+      display: inline-flex;
     }
-    .send-btn {
-      padding: 0 11px;
+    .model-trigger-lbl {
+      max-width: 190px;
     }
   }
-
-  /* Stage 3 (Mobile / very narrow split): keep both rows crisp without scrolling */
-  @container composer (max-width: 420px) {
-    .role-pill {
-      padding: 0 6px;
-    }
-    .role-pill > svg,
-    .composer.is-shared .role-pill > svg {
+  @container composer (max-width: 480px) {
+    .role-pill > svg {
       display: none;
     }
-    .model-trigger-lbl,
-    .composer.is-shared .model-trigger-lbl {
-      max-width: 112px;
+    .role-pill {
+      padding: 0 8px;
+    }
+    .composer-right-tools {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .model-trigger-lbl {
+      max-width: 66px;
     }
   }
   .model-trigger:hover {

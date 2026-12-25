@@ -425,6 +425,8 @@ export const gridsApi = {
       /** The answer and the agent's answer the person was looking at, so nothing newer is confirmed in their name. */
       answer_id?: string;
       agent_answer_id?: string;
+      /** The words in the file a correction was taken from. */
+      source?: { quote: string; page: number | null };
     },
   ) =>
     req<{ rows: GridRow[] }>(

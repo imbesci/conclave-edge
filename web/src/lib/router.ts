@@ -31,7 +31,7 @@ export type AppRoute =
   | { view: "inbox"; approvalId?: string }
   | { view: "skills"; skillId?: string }
   | { view: "grids" }
-  | { view: "grid"; gridId: string }
+  | { view: "grid"; gridId: string; review?: boolean }
   | { view: "monitors"; monitorId?: string }
   | { view: "notifications"; tab?: NotificationTab; settings?: boolean }
   | { view: "connect-chat"; provider: "slack" | "teams" }
@@ -110,7 +110,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (head === "tasks" && segs[1]) return { view: "task", taskId: segs[1] };
   if (head === "inbox") return { view: "inbox", approvalId: segs[1] };
   if (head === "skills") return { view: "skills", skillId: segs[1] };
-  if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1] } : { view: "grids" };
+  if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1], ...(segs[2] === "review" ? { review: true } : {}) } : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
   if (head === "notifications") {
     const sub = segs[1];
@@ -172,7 +172,7 @@ export function routePath(route: AppRoute): string {
     case "grids":
       return "/grids";
     case "grid":
-      return `/grids/${encodeURIComponent(route.gridId)}`;
+      return `/grids/${encodeURIComponent(route.gridId)}${route.review ? "/review" : ""}`;
     case "monitors":
       return route.monitorId ? `/monitors/${encodeURIComponent(route.monitorId)}` : "/monitors";
     case "notifications": {

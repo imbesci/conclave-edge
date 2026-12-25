@@ -1781,6 +1781,7 @@ export const api = {
       "GET",
       `/api/spaces/${encodeURIComponent(spaceId)}/artifacts/${encodeURIComponent(artifactId)}`,
     ),
+  agentModes: () => req<{ id: string; label: string; instructions: string }[]>("GET", "/api/agent-modes"),
   async artifactBytes(
     artifactId: string,
   ): Promise<{ bytes: ArrayBuffer; contentType: string }> {

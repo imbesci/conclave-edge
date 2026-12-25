@@ -84,7 +84,7 @@ describe("saving platform settings", () => {
       .spyOn(api, "updatePlatformConfig")
       .mockResolvedValue(config({ version: 8, system_prompts: { lead: "Be crisp.", reviewer: "Check sources." } }));
     render(tab(config({ system_prompts: { reviewer: "Check sources." } })));
-    const box = screen.getByLabelText(/Lead system prompt/) as HTMLTextAreaElement;
+    const box = screen.getByLabelText(/Agent system prompt/) as HTMLTextAreaElement;
     expect(box.value).toBe("");
     fireEvent.change(box, { target: { value: "Be crisp." } });
     await save();
@@ -96,7 +96,7 @@ describe("saving platform settings", () => {
       config({ version: 8, system_prompts: { lead: "Be crisp.", reviewer: "Check sources." } }),
     );
     update.mockResolvedValueOnce(config({ version: 9, system_prompts: { reviewer: "Check sources." } }));
-    fireEvent.click(screen.getByRole("button", { name: "Clear Lead prompt" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear Agent prompt" }));
     await save();
     expect(update.mock.calls[1]).toEqual([
       { system_prompts: { lead: "" }, base_version: 8, reason: "Updated via Admin & Policy Console" },

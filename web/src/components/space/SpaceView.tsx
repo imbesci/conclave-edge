@@ -32,6 +32,7 @@ import {
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
+import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
   ApiError,
@@ -324,21 +325,21 @@ const STARTERS: Record<
       subtitle: "Pull warehouse & research facts cleared for every member",
       role: "researcher",
       prompt:
-        "@researcher Compile a briefing using only sources permitted for everyone in this space, highlighting key exposures and open risks.",
+        "Compile a briefing using only sources permitted for everyone in this space, highlighting key exposures and open risks.",
     },
     {
       title: "Model & chart in sandbox",
       subtitle: "Produce shareable interactive charts or Excel workbooks",
       role: "analyst",
       prompt:
-        "@analyst Analyze our uploaded room files in the Python sandbox and generate an interactive chart artifact.",
+        "Analyze our uploaded room files in the Python sandbox and generate an interactive chart artifact.",
     },
     {
       title: "Audit claims & citations",
       subtitle: "Verify numbers against live sources before sharing",
       role: "reviewer",
       prompt:
-        "@reviewer Audit our pinned notes and latest files for unsupported claims, missing citations, or calculation discrepancies.",
+        "Audit our pinned notes and latest files for unsupported claims, missing citations, or calculation discrepancies.",
     },
   ],
   division: [
@@ -347,21 +348,21 @@ const STARTERS: Record<
       subtitle: "Aggregate live division metrics and flag anomalies",
       role: "researcher",
       prompt:
-        "@researcher Summarize current division exposures and flag any material changes or policy alerts with citations.",
+        "Summarize current division exposures and flag any material changes or policy alerts with citations.",
     },
     {
       title: "Scenario stress test",
       subtitle: "Quantify tail-risk impact in Python sandbox",
       role: "analyst",
       prompt:
-        "@analyst Run a stress-test comparison in the Python sandbox and output a chart plus structured findings.",
+        "Run a stress-test comparison in the Python sandbox and output a chart plus structured findings.",
     },
     {
       title: "Compliance & policy check",
       subtitle: "Review deliverables before external export",
       role: "reviewer",
       prompt:
-        "@reviewer Check our latest division artifacts for citation coverage and export-readiness.",
+        "Check our latest division artifacts for citation coverage and export-readiness.",
     },
   ],
 };
@@ -2250,15 +2251,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                       {space.kind === "personal"
                         ? "Personal agent workspace · Scoped to your entitlements"
                         : space.kind === "division"
-                          ? `Division space · Epoch e${space.current_epoch} · Intersection-checked`
-                          : `Shared space · ${space.people.length} member${space.people.length === 1 ? "" : "s"} · Epoch e${space.current_epoch}`}
+                          ? "Division space"
+                          : `Shared space · ${space.people.length} member${space.people.length === 1 ? "" : "s"}`}
                     </span>
                   </div>
                   <h2>What should the agent tackle in {space.name}?</h2>
                   <p className="lbl">
-                    Pick a mission starter below, choose a specialist mode in the composer
-                    (<code>@lead</code>, <code>@analyst</code>, <code>@researcher</code>,{" "}
-                    <code>@reviewer</code>), or drop files directly onto this window.
+                    Start with one of these, ask your own question below, or drop files onto this window.
                   </p>
                 </div>
 
@@ -2273,7 +2272,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                       }
                     >
                       <div className="launchpad-card-top">
-                        <Badge variant="accent">@{st.role}</Badge>
+                        <Badge variant="accent">{modeLabel(st.role)}</Badge>
                         {st.role === "analyst" ? (
                           <Code2 size={14} className="text-muted-foreground" />
                         ) : st.role === "researcher" ? (

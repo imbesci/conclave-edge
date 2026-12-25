@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bookmark,
+  BookOpenCheck,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -40,11 +41,13 @@ import {
   type QuestionSet,
 } from "@/lib/grids";
 import { valueFilter } from "@/lib/grid-filter";
+import { checkedCount, needsCheck, nextInFile } from "@/lib/grid-review";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { closeEvidencePanel, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { BulkUploader } from "./BulkUploader";
 import { CellInspector } from "./CellInspector";
+import { GridReview, type ReviewPlace } from "./GridReview";
 import { emptyQuestion, SingleQuestionForm } from "./QuestionEditor";
 import { RoomFilePicker } from "./RoomFilePicker";
 import "./grids.css";
@@ -55,7 +58,7 @@ const FIRST_COL_WIDTH = 250;
 const ROW_OVERSCAN = 8;
 const COL_OVERSCAN = 3;
 
-type QuickFilter = "all" | "flagged" | "unanswered" | "failed";
+type QuickFilter = "all" | "unchecked" | "flagged" | "unanswered" | "failed";
 type SortState = { key: "file" | string; dir: "asc" | "desc" } | null;
 
 function confidenceTooltip(cell: GridCellBrief): string {
@@ -92,11 +95,15 @@ function compareCells(
 
 export function GridView({
   gridId,
+  reviewing = false,
+  me,
   navigate,
   signInCount = 0,
   onAuthExpired,
 }: FeatureViewProps & {
   gridId: string;
+  /** The document and its questions side by side, instead of the table. */
+  reviewing?: boolean;
   /** Goes up when the person signs in again on an open page, which is when a closed live connection can open again. */
   signInCount?: number;
   onAuthExpired?: () => void;
@@ -139,6 +146,12 @@ export function GridView({
   // Selection & phone file index
   const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
   const [phoneRowIdx, setPhoneRowIdx] = useState(0);
+
+  const [reviewPlace, setReviewPlace] = useState<ReviewPlace | null>(null);
+  const review = (place?: ReviewPlace | null) => {
+    if (place) setReviewPlace(place);
+    navigate({ view: "grid", gridId, review: true });
+  };
 
   // Rename grid inline
   const [renaming, setRenaming] = useState(false);
@@ -356,6 +369,7 @@ export function GridView({
     let list = rows.filter((r) => {
       if (fq && !r.name.toLowerCase().includes(fq)) return false;
       const cells = Object.values(r.cells);
+      if (quickFilter === "unchecked" && !columns.some((c) => needsCheck(r, c.column_id))) return false;
       if (quickFilter === "flagged" && !cells.some((c) => Boolean(c.flag))) return false;
       if (
         quickFilter === "unanswered" &&
@@ -392,6 +406,18 @@ export function GridView({
     }
     return list;
   }, [rows, columns, fileQuery, quickFilter, filterCol, valueTest, sort]);
+
+  // Files keep their place while they are reviewed, even when checking them takes them out of the table's filter.
+  const reviewIdsRef = useRef<string[] | null>(null);
+  if (!reviewing) reviewIdsRef.current = null;
+  else if (!reviewIdsRef.current && rows.length) {
+    reviewIdsRef.current = (filteredRows.length ? filteredRows : rows).map((r) => r.row_id);
+  }
+  const reviewRows = useMemo(() => {
+    const byId = new Map(rows.map((r) => [r.row_id, r]));
+    const kept = (reviewIdsRef.current ?? []).flatMap((id) => byId.get(id) ?? []);
+    return kept.length ? kept : rows;
+  }, [rows, reviewing]);
 
   // Keep phone row index in bounds
   useEffect(() => {
@@ -439,13 +465,21 @@ export function GridView({
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
       return;
     }
-    const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Escape"];
+    const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Escape", "Enter"];
     if (!keys.includes(e.key)) return;
 
     if (e.key === "Escape") {
       if (selected) {
         e.preventDefault();
         setSelected(null);
+      }
+      return;
+    }
+
+    if (e.key === "Enter") {
+      if (selected && !(e.target instanceof Element && e.target.closest("button"))) {
+        e.preventDefault();
+        review(selected);
       }
       return;
     }
@@ -770,6 +804,12 @@ export function GridView({
   const pct = progress.files > 0 ? Math.round((progress.files_done / progress.files) * 100) : 100;
   const existingArtifactIds = new Set(rows.map((r) => r.artifact_id));
   const phoneRow = filteredRows[phoneRowIdx];
+  const toCheck = rows.reduce((n, r) => n + columns.filter((c) => needsCheck(r, c.column_id)).length, 0);
+  const applyRows = (updated: GridRow[]) => {
+    const byId = new Map(updated.map((r) => [r.row_id, r]));
+    setRows((prev) => prev.map((r) => byId.get(r.row_id) ?? r));
+    void refreshChanges();
+  };
   const exportSaveReason = grid.export_save_reason || "";
   const canSaveExport = grid.can_save_export !== false && !exportSaveReason;
   const selectedRow = selected ? rows.find((r) => r.row_id === selected.rowId) : undefined;
@@ -948,7 +988,7 @@ export function GridView({
           )}
           <Button
             size="sm"
-            variant="accent"
+            variant="outline"
             disabled={exporting}
             title={exportSaveReason || "Export review grid to Excel"}
             data-testid="grid-export-excel"
@@ -956,6 +996,17 @@ export function GridView({
           >
             <Download size={13} /> {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
           </Button>
+          {rows.length > 0 && columns.length > 0 && (
+            <Button
+              size="sm"
+              variant="accent"
+              data-testid="grid-start-review"
+              title="Go through the answers beside their documents"
+              onClick={() => review(selected)}
+            >
+              <BookOpenCheck size={14} /> Check answers
+            </Button>
+          )}
         </div>
       </header>
 
@@ -986,6 +1037,7 @@ export function GridView({
           {(
             [
               { id: "all", label: `All (${rows.length})` },
+              { id: "unchecked", label: `To check (${toCheck})` },
               { id: "flagged", label: `Flagged (${progress.flagged})` },
               { id: "unanswered", label: "Unanswered" },
               { id: "failed", label: `Failed${progress.files_failed ? ` (${progress.files_failed})` : ""}` },
@@ -1191,9 +1243,14 @@ export function GridView({
                         {/* Sticky File Cell */}
                         <div className="grid-file-cell" role="rowheader" style={{ width: FIRST_COL_WIDTH }}>
                           <div className="grid-file-main">
-                            <div className="grid-file-name" title={row.name}>
+                            <button
+                              type="button"
+                              className="grid-file-name"
+                              title={`Check ${row.name}`}
+                              onClick={() => columns[0] && review({ rowId: row.row_id, columnId: nextInFile(row, columns, null) ?? columns[0].column_id })}
+                            >
                               {row.name}
-                            </div>
+                            </button>
                             <div className="grid-file-sub">
                               {row.text_state === "waiting" && <span>Waiting to read…</span>}
                               {row.text_state === "reading" && (
@@ -1209,6 +1266,11 @@ export function GridView({
                                 <span>
                                   {row.kind.toUpperCase()}
                                   {row.page_count ? ` · ${row.page_count.toLocaleString()}p` : ""}
+                                </span>
+                              )}
+                              {checkedCount(row, columns) > 0 && (
+                                <span>
+                                  · {checkedCount(row, columns)}/{columns.length} checked
                                 </span>
                               )}
                               {row.notice && (
@@ -1353,37 +1415,10 @@ export function GridView({
                                     <button
                                       type="button"
                                       className="grid-source-chip"
-                                      title={`Open ${cell.where}`}
+                                      title={`Check it in the document, ${cell.where}`}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        const where = (cell.where ?? "").trim();
-                                        const pageNum = /^p\.\s*(\d+)$/i.exec(where);
-                                        const bang = where.lastIndexOf("!");
-                                        const bareCell =
-                                          !pageNum &&
-                                          bang < 0 &&
-                                          /^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(where);
-                                        openEvidence(
-                                          {
-                                            server: "room_files",
-                                            object_ref: row.artifact_id,
-                                            artifact_id: row.artifact_id,
-                                            page: pageNum ? Number(pageNum[1]) : null,
-                                            sheet:
-                                              bang > 0
-                                                ? where.slice(0, bang).trim()
-                                                : !pageNum && !bareCell && where
-                                                  ? where
-                                                  : null,
-                                            cell:
-                                              bang > 0
-                                                ? where.slice(bang + 1).trim()
-                                                : bareCell
-                                                  ? where
-                                                  : null,
-                                          },
-                                          { spaceId: grid.space_id },
-                                        );
+                                        review({ rowId: row.row_id, columnId: col.column_id });
                                       }}
                                     >
                                       {cell.where}
@@ -1501,37 +1536,10 @@ export function GridView({
                                   role="button"
                                   tabIndex={0}
                                   className="grid-source-chip"
-                                  title={`Open ${cell.where}`}
+                                  title={`Check it in the document, ${cell.where}`}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    const where = (cell.where ?? "").trim();
-                                    const pageNum = /^p\.\s*(\d+)$/i.exec(where);
-                                    const bang = where.lastIndexOf("!");
-                                    const bareCell =
-                                      !pageNum &&
-                                      bang < 0 &&
-                                      /^\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$/i.test(where);
-                                    openEvidence(
-                                      {
-                                        server: "room_files",
-                                        object_ref: phoneRow.artifact_id,
-                                        artifact_id: phoneRow.artifact_id,
-                                        page: pageNum ? Number(pageNum[1]) : null,
-                                        sheet:
-                                          bang > 0
-                                            ? where.slice(0, bang).trim()
-                                            : !pageNum && !bareCell && where
-                                              ? where
-                                              : null,
-                                        cell:
-                                          bang > 0
-                                            ? where.slice(bang + 1).trim()
-                                            : bareCell
-                                              ? where
-                                              : null,
-                                      },
-                                      { spaceId: grid.space_id },
-                                    );
+                                    review({ rowId: phoneRow.row_id, columnId: col.column_id });
                                   }}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter" || e.key === " ") {
@@ -1593,15 +1601,28 @@ export function GridView({
             canEdit={grid.can_edit}
             canAsk={grid.can_ask}
             onClose={() => setSelected(null)}
-            onRowsUpdated={(updated) => {
-              const byId = new Map(updated.map((r) => [r.row_id, r]));
-              setRows((prev) => prev.map((r) => byId.get(r.row_id) ?? r));
-              void refreshChanges();
-            }}
+            onRowsUpdated={applyRows}
             onAskAgain={handleAskAgain}
+            onReview={() => review(selected)}
           />
         )}
       </div>
+
+      {reviewing && rows.length > 0 && columns.length > 0 && (
+        <GridReview
+          grid={grid}
+          me={me.principal_id}
+          rows={reviewRows}
+          place={reviewPlace}
+          onPlace={setReviewPlace}
+          onClose={() => {
+            setSelected(null);
+            navigate({ view: "grid", gridId });
+          }}
+          onRowsUpdated={applyRows}
+          onAskAgain={handleAskAgain}
+        />
+      )}
 
       {/* Column Context Menu */}
       {colMenu && (

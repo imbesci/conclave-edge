@@ -1,6 +1,6 @@
 import {
   AlertTriangle,
-  Check,
+  BookOpenCheck,
   CheckCircle2,
   Edit3,
   FileText,
@@ -11,20 +11,15 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-
-import { confirmDialog } from "@/lib/confirm";
-import { ApiError } from "@/lib/api";
 import {
   ANSWER_TYPE_LABELS,
-  gridsApi,
-  type GridCellDetail,
   type GridRow,
 } from "@/lib/grids";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink, useOpenEvidence } from "../viewers/EvidenceViewer";
+import { CorrectionForm } from "./CorrectionForm";
+import { useCellAnswer, type AskAgain } from "./use-cell-answer";
 
 type CellInspectorProps = {
   gridId: string;
@@ -36,20 +31,17 @@ type CellInspectorProps = {
   canAsk: boolean;
   onClose: () => void;
   onRowsUpdated: (rows: GridRow[]) => void;
-  onAskAgain: (opts: { row_ids?: string[]; column_ids?: string[]; replace_corrections?: boolean }) => Promise<void>;
+  onAskAgain: AskAgain;
+  /** Opens the answer beside its document. */
+  onReview?: () => void;
 };
 
-const HISTORY_KIND_LABELS: Record<string, string> = {
+export const HISTORY_KIND_LABELS: Record<string, string> = {
   agent: "Agent answer",
   correction: "Corrected",
   confirmation: "Confirmed",
   withdrawal: "Reverted to agent answer",
 };
-
-const ANSWER_CHANGED = "This answer has changed. Look at it again first.";
-
-const sameAnswers = (a: GridCellDetail, b: GridCellDetail) =>
-  a.answer?.answer_id === b.answer?.answer_id && a.agent_answer?.answer_id === b.agent_answer?.answer_id;
 
 export function CellInspector({
   gridId,
@@ -62,203 +54,12 @@ export function CellInspector({
   onClose,
   onRowsUpdated,
   onAskAgain,
+  onReview,
 }: CellInspectorProps) {
   const openEvidence = useOpenEvidence();
-  const [detail, setDetail] = useState<GridCellDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Correction form state
-  const [editing, setEditing] = useState(false);
-  const [editStated, setEditStated] = useState(true);
-  const [editValue, setEditValue] = useState("");
-  const [editReason, setEditReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [rerunning, setRerunning] = useState(false);
-
-  const cellKey = `${gridId}:${rowId}:${columnId}`;
-  const activeCellKeyRef = useRef(cellKey);
-  activeCellKeyRef.current = cellKey;
-  const loadSeqRef = useRef(0);
-  /** What the panel shows, to notice when an answer is replaced under the reader's eyes. */
-  const shownRef = useRef<GridCellDetail | null>(null);
-  const [justChanged, setJustChanged] = useState(false);
-  useEffect(() => {
-    if (!justChanged) return;
-    const timer = window.setTimeout(() => setJustChanged(false), 1500);
-    return () => window.clearTimeout(timer);
-  }, [justChanged, detail]);
-  const lastSigRef = useRef<string | undefined>(cellSignature);
-
-  const load = useCallback(
-    async (silent = false) => {
-      const reqKey = `${gridId}:${rowId}:${columnId}`;
-      const seq = ++loadSeqRef.current;
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const d = await gridsApi.getCell(gridId, rowId, columnId);
-        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
-        if (d.row.row_id !== rowId || d.column.column_id !== columnId) return;
-        if (shownRef.current && !sameAnswers(shownRef.current, d)) setJustChanged(true);
-        shownRef.current = d;
-        setDetail(d);
-        setError(null);
-        setLoading(false);
-      } catch (err) {
-        if (loadSeqRef.current !== seq || activeCellKeyRef.current !== reqKey) return;
-        setLoading(false);
-        setError((err as Error).message || "This answer is no longer available.");
-      }
-    },
-    [gridId, rowId, columnId],
-  );
-
-  useEffect(() => {
-    activeCellKeyRef.current = `${gridId}:${rowId}:${columnId}`;
-    loadSeqRef.current += 1;
-    lastSigRef.current = cellSignature;
-    shownRef.current = null;
-    setJustChanged(false);
-    setDetail(null);
-    setError(null);
-    setEditing(false);
-    setSaving(false);
-    setRerunning(false);
-    void load(false);
-    // cellSignature is tracked separately below so live updates don't clear detail or close the edit form
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gridId, rowId, columnId, load]);
-
-  useEffect(() => {
-    if (cellSignature === lastSigRef.current) return;
-    lastSigRef.current = cellSignature;
-    void load(true);
-  }, [cellSignature, load]);
-
-  const currentDetail =
-    detail && detail.row.row_id === rowId && detail.column.column_id === columnId ? detail : null;
-
-  const startCorrect = () => {
-    if (!currentDetail) return;
-    const ans = currentDetail.answer;
-    setEditStated(ans ? ans.stated : true);
-    if (!ans || !ans.stated) {
-      setEditValue("");
-    } else if (currentDetail.column.answer_type === "list" && Array.isArray(ans.value)) {
-      setEditValue((ans.value as string[]).join("\n"));
-    } else if (currentDetail.column.answer_type === "yes_no") {
-      setEditValue(ans.value === true ? "Yes" : ans.value === false ? "No" : "");
-    } else if (ans.value !== null && ans.value !== undefined) {
-      setEditValue(String(ans.value));
-    } else {
-      setEditValue(ans.display || "");
-    }
-    setEditReason("");
-    setEditing(true);
-  };
-
-  const submitChange = async (action: "correct" | "confirm" | "withdraw") => {
-    if (saving || !currentDetail) return;
-    const reqKey = `${gridId}:${rowId}:${columnId}`;
-    const targetRowId = currentDetail.row.row_id;
-    const targetColId = currentDetail.column.column_id;
-    setSaving(true);
-    try {
-      if (action !== "correct") {
-        // Confirming puts the person's name to an answer: only to the one they were shown.
-        const now = await gridsApi.getCell(gridId, targetRowId, targetColId);
-        if (!sameAnswers(currentDetail, now)) {
-          toast.error(ANSWER_CHANGED);
-          if (activeCellKeyRef.current === reqKey) await load(true);
-          return;
-        }
-      }
-      const payload =
-        action === "correct"
-          ? {
-              action,
-              stated: editStated,
-              value:
-                currentDetail.column.answer_type === "list"
-                  ? editValue
-                      .split(/\r?\n/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                  : editValue,
-              reason: editReason.trim(),
-            }
-          : {
-              action,
-              reason: "",
-              answer_id: currentDetail.answer?.answer_id,
-              agent_answer_id: currentDetail.agent_answer?.answer_id,
-            };
-      const res = await gridsApi.changeCell(gridId, targetRowId, targetColId, payload);
-      onRowsUpdated(res.rows);
-      toast.success(
-        action === "correct"
-          ? "Correction saved"
-          : action === "confirm"
-            ? "Answer confirmed"
-            : "Reverted to agent answer",
-      );
-      if (activeCellKeyRef.current === reqKey) {
-        setEditing(false);
-        shownRef.current = null; // their own change is no surprise
-        await load(true);
-      }
-    } catch (err) {
-      toast.error((err as Error).message || "Could not save change");
-      if (err instanceof ApiError && err.status === 409 && activeCellKeyRef.current === reqKey) await load(true);
-    } finally {
-      if (activeCellKeyRef.current === reqKey) {
-        setSaving(false);
-      }
-    }
-  };
-
-  const handleRerunCell = async () => {
-    if (rerunning || !currentDetail) return;
-    const reqKey = `${gridId}:${rowId}:${columnId}`;
-    const targetRowId = currentDetail.row.row_id;
-    const targetColId = currentDetail.column.column_id;
-    const isCorrected = currentDetail.answer?.kind === "correction";
-    let replace = false;
-    if (isCorrected) {
-      if (!(await confirmDialog({ title: "Replace this correction?", body: "A person corrected this cell. The agent's new answer will take its place.", confirm: "Ask again", danger: true }))) {
-        return;
-      }
-      replace = true;
-    }
-    setRerunning(true);
-    try {
-      await onAskAgain({ row_ids: [targetRowId], column_ids: [targetColId], replace_corrections: replace });
-      if (activeCellKeyRef.current === reqKey) {
-        await load(true);
-      }
-    } finally {
-      if (activeCellKeyRef.current === reqKey) {
-        setRerunning(false);
-      }
-    }
-  };
-
-  const handleReadFileAgain = async () => {
-    if (!currentDetail) return;
-    const reqKey = `${gridId}:${rowId}:${columnId}`;
-    try {
-      await gridsApi.readFileAgain(spaceId, currentDetail.row.artifact_id);
-      toast.success("Queued file to read again");
-      if (activeCellKeyRef.current === reqKey) {
-        await load(true);
-      }
-    } catch (err) {
-      toast.error((err as Error).message || "Could not queue file to read again");
-    }
-  };
+  const cell = useCellAnswer({ gridId, spaceId, rowId, columnId, cellSignature, onRowsUpdated, onAskAgain });
+  const { detail: currentDetail, loading, error, justChanged, saving, rerunning, startCorrect, submitChange, handleRerunCell, handleReadFileAgain } = cell;
+  const { editing, setEditing } = cell.form;
 
   const answer = currentDetail?.answer;
   const isCorrected = answer?.kind === "correction";
@@ -318,6 +119,12 @@ export function CellInspector({
           const d = currentDetail;
           return (
           <>
+            {onReview && (
+              <Button variant="accent" className="shrink-0" onClick={onReview}>
+                <BookOpenCheck size={14} /> Check it in the document
+              </Button>
+            )}
+
             {/* Question */}
             <div className="grid-inspector-sec">
               <div className="grid-inspector-sec-label">Question</div>
@@ -484,7 +291,7 @@ export function CellInspector({
             {/* Actions */}
             {canEdit && !editing && (
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <Button size="sm" variant="outline" onClick={startCorrect}>
+                <Button size="sm" variant="outline" onClick={() => startCorrect()}>
                   <Edit3 size={12} /> Correct
                 </Button>
                 {d.agent_answer && !isConfirmed && !isCorrected && (
@@ -510,109 +317,14 @@ export function CellInspector({
               </div>
             )}
 
-            {/* Correction form */}
             {editing && (
-              <form
-                className="q-editor-card"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitChange("correct");
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Correct answer</strong>
-                  <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={!editStated}
-                      onChange={(e) => setEditStated(!e.target.checked)}
-                    />
-                    Not stated in document
-                  </label>
-                </div>
-
-                {editStated && (
-                  <div>
-                    <label className="lbl" style={{ display: "block", marginBottom: 4 }}>
-                      Value{d.column.unit ? ` (${d.column.unit})` : ""}
-                    </label>
-                    {d.column.answer_type === "yes_no" ? (
-                      <div style={{ display: "flex", gap: 6 }}>
-                        {["Yes", "No"].map((opt) => (
-                          <Button
-                            key={opt}
-                            size="sm"
-                            variant={editValue === opt ? "accent" : "outline"}
-                            onClick={() => setEditValue(opt)}
-                          >
-                            {opt}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : d.column.answer_type === "choice" ? (
-                      <select
-                        className="grids-select"
-                        style={{ width: "100%" }}
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                      >
-                        <option value="">Choose an option…</option>
-                        {d.column.options.map((o) => (
-                          <option key={o} value={o}>
-                            {o}
-                          </option>
-                        ))}
-                      </select>
-                    ) : d.column.answer_type === "date" ? (
-                      <input
-                        className="grids-input"
-                        type="date"
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                      />
-                    ) : d.column.answer_type === "number" ? (
-                      <input
-                        className="grids-input"
-                        value={editValue}
-                        placeholder={`Enter number${d.column.unit ? ` in ${d.column.unit}` : ""}`}
-                        onChange={(e) => setEditValue(e.target.value)}
-                      />
-                    ) : (
-                      <textarea
-                        className="grids-textarea"
-                        rows={3}
-                        value={editValue}
-                        placeholder={
-                          d.column.answer_type === "list" ? "One item per line" : "Enter the corrected answer"
-                        }
-                        onChange={(e) => setEditValue(e.target.value)}
-                      />
-                    )}
-                  </div>
-                )}
-
-                <div>
-                  <label className="lbl" style={{ display: "block", marginBottom: 4 }}>
-                    Why you changed it (optional)
-                  </label>
-                  <input
-                    className="grids-input"
-                    value={editReason}
-                    maxLength={500}
-                    placeholder="e.g. Amendment No. 2 raised the cap to 5.0x"
-                    onChange={(e) => setEditReason(e.target.value)}
-                  />
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" size="sm" variant="accent" disabled={saving || (editStated && !editValue.trim())}>
-                    <Check size={12} /> {saving ? "Saving…" : "Save correction"}
-                  </Button>
-                </div>
-              </form>
+              <CorrectionForm
+                column={d.column}
+                form={cell.form}
+                saving={saving}
+                onSave={() => void submitChange("correct")}
+                onCancel={() => setEditing(false)}
+              />
             )}
 
             {/* Supporting Quotes / Sources */}

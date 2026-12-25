@@ -617,11 +617,11 @@ def test_p2a_grid_spreadsheet_source_chip_jumps_to_cited_sheet_and_cell(env):
           if (btn) btn.click();
         })()"""
     )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"]')")
+    assert cdp.wait_for("document.querySelector('[data-testid=\"grid-review\"]')")
     # Wait for @extend-ai/react-xlsx sheet tab bar ('Cover' & 'Summary') to mount
     assert cdp.wait_for(
         """(() => {
-          const p = document.querySelector('[data-testid="evidence-panel"]');
+          const p = document.querySelector('[data-testid="grid-review"]');
           const tabs = [...(p?.querySelectorAll('button, [role="tab"]') || [])].map(b => b.textContent?.trim());
           return tabs.includes('Cover') && tabs.includes('Summary');
         })()""",
@@ -630,7 +630,7 @@ def test_p2a_grid_spreadsheet_source_chip_jumps_to_cited_sheet_and_cell(env):
     time.sleep(0.5)
     tab_state = cdp.eval(
         """(() => {
-          const p = document.querySelector('[data-testid="evidence-panel"]');
+          const p = document.querySelector('[data-testid="grid-review"]');
           const findTab = (name) => [...(p?.querySelectorAll('button, [role="tab"]') || [])].find(b => b.textContent?.trim() === name);
           const cover = findTab('Cover');
           const summary = findTab('Summary');

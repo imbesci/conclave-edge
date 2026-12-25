@@ -29,6 +29,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
   ApiError,
@@ -902,7 +903,7 @@ export function AgentCard({
       data-answer
     >
       {message.author && !["agent", "agent:lead"].includes(message.author) && (
-        <div className="ai-turn-head lbl">@{message.author.replace(/^agent:/, "")}</div>
+        <div className="ai-turn-head lbl">{modeLabel(message.author.replace(/^agent:/, ""))}</div>
       )}
 
       {typeof message.body?.thinking === "string" && message.body.thinking.trim() && (

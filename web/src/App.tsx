@@ -1582,6 +1582,7 @@ export function App() {
               <GridView
                 key={route.gridId}
                 gridId={route.gridId}
+                reviewing={Boolean(route.review)}
                 me={me}
                 spaces={spaces}
                 navigate={navigate}

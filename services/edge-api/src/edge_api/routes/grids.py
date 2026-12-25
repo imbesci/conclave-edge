@@ -390,6 +390,11 @@ class GridStopBody(BaseModel):
     row_ids: list[str] | None = Field(default=None, max_length=1_000)
 
 
+class GridSourceBody(BaseModel):
+    quote: str = Field(min_length=1, max_length=1000)
+    page: int | None = Field(default=None, ge=1, le=100_000)
+
+
 class GridCellChangeBody(BaseModel):
     action: Literal["correct", "confirm", "withdraw"] = "correct"
     stated: bool = True
@@ -398,6 +403,8 @@ class GridCellChangeBody(BaseModel):
     # The answers the person was looking at: core refuses the change when the cell has moved on since.
     answer_id: str | None = Field(default=None, max_length=120)
     agent_answer_id: str | None = Field(default=None, max_length=120)
+    # Where in the file the person found the right answer.
+    source: GridSourceBody | None = None
 
 
 @router.get("/api/grids")

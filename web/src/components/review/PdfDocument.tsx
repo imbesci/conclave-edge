@@ -1,0 +1,649 @@
+import { ChevronDown, ChevronUp, Minus, MoveHorizontal, Plus, Search, X } from "lucide-react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+
+import { findAll, findQuoteRanges, type TextRange } from "@/lib/pdf-text";
+import { cn } from "@/lib/utils";
+import { Button } from "../ui/primitives";
+import "./pdf-document.css";
+
+type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+
+/** A passage to show on the pages. The one that is `active` is scrolled to. */
+export type PdfQuote = { quote: string; page?: number | null; active?: boolean };
+export type PdfSelection = { text: string; page: number };
+export type PdfDocumentHandle = { goToPage: (page: number) => void; find: (words?: string) => void };
+
+type PdfDocumentProps = {
+  url: string;
+  /** The page to show. A new `target` shows it again, even when nothing else changed. */
+  page?: number | null;
+  target?: string | number;
+  quotes?: PdfQuote[];
+  onPageCount?: (n: number) => void;
+  onPageChange?: (page: number) => void;
+  /** Says whether the active quote was found, once the file has been searched for it. */
+  onQuoteFound?: (found: boolean) => void;
+  /** What to offer beside words the person selected. */
+  selectionAction?: (selection: PdfSelection, done: () => void) => ReactNode;
+  /** Lies over exactly the page, so shares of its width and height mean the same place for everyone. */
+  overlay?: (page: number) => ReactNode;
+  /** More buttons for the bar above the pages. */
+  tools?: ReactNode;
+};
+
+const ASSETS = "/assets/pdf";
+const GAP = 14;
+const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+const CANT_OPEN = "This PDF can't be shown here. Download it to read it.";
+
+async function loadPdfJs(): Promise<PdfJs> {
+  const [pdfjs, worker] = await Promise.all([
+    import("pdfjs-dist/legacy/build/pdf.mjs"),
+    import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"),
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  return pdfjs;
+}
+
+type Opened = { pdfjs: PdfJs; doc: PDFDocumentProxy; url: string };
+type Size = { width: number; height: number };
+
+/** A PDF as one long scroll of pages, drawn by the app itself: text can be searched and selected, and passages marked. */
+export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
+  { url, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, selectionAction, overlay, tools },
+  ref,
+) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [error, setError] = useState("");
+  const [sizes, setSizes] = useState<Record<number, Size>>({});
+  const [room, setRoom] = useState(0);
+  /** Null fits the width; a number is a share of the page's own size. */
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [current, setCurrent] = useState(1);
+  const [pageInput, setPageInput] = useState<string | null>(null);
+  const textsRef = useRef(new Map<number, string[]>());
+  const [found, setFound] = useState<{ quote: PdfQuote; page: number }[]>([]);
+  const goalRef = useRef<{ page: number; quote: string | null } | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<{ page: number; nth: number }[] | null>(null);
+  const [hit, setHit] = useState(0);
+  const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
+
+  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound });
+  callbacks.current = { onPageCount, onPageChange, onQuoteFound };
+
+  useEffect(() => {
+    let live = true;
+    let doc: PDFDocumentProxy | null = null;
+    setOpened(null);
+    setError("");
+    setSizes({});
+    setCurrent(1);
+    setFound([]);
+    setHits(null);
+    setSelection(null);
+    textsRef.current = new Map();
+    (async () => {
+      const pdfjs = await loadPdfJs();
+      doc = await pdfjs.getDocument({
+        url,
+        wasmUrl: `${ASSETS}/wasm/`,
+        cMapUrl: `${ASSETS}/cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${ASSETS}/standard_fonts/`,
+        iccUrl: `${ASSETS}/iccs/`,
+      }).promise;
+      const first = (await doc.getPage(1)).getViewport({ scale: 1 });
+      if (!live) return void doc.loadingTask.destroy();
+      setSizes({ 1: { width: first.width, height: first.height } });
+      setOpened({ pdfjs, doc, url });
+      callbacks.current.onPageCount?.(doc.numPages);
+    })().catch(() => {
+      if (!live) return;
+      setError(CANT_OPEN);
+      callbacks.current.onQuoteFound?.(false);
+    });
+    return () => {
+      live = false;
+      void doc?.loadingTask.destroy();
+    };
+  }, [url]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setRoom(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  const count = opened?.doc.numPages ?? 0;
+  const first = sizes[1];
+  const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
+  const scale = zoom ?? fit;
+
+  const tops = useMemo(() => {
+    const out: number[] = [];
+    let y = GAP;
+    for (let p = 1; p <= count; p++) {
+      out.push(y);
+      y += ((sizes[p] ?? first)?.height ?? 0) * scale + GAP;
+    }
+    out.push(y);
+    return out;
+  }, [count, sizes, first, scale]);
+
+  // Zooming, or learning the real height of a page above, keeps the same words in view.
+  const placeRef = useRef<{ page: number; share: number } | null>(null);
+  const topsRef = useRef(tops);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const place = placeRef.current;
+    if (el && place && topsRef.current !== tops && tops.length > place.page) {
+      const top = tops[place.page - 1]!;
+      el.scrollTop = top + place.share * (tops[place.page]! - top);
+    }
+    topsRef.current = tops;
+  }, [tops]);
+
+  const [view, setView] = useState({ from: 0, to: 0 });
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || topsRef.current.length < 2) return;
+    const all = topsRef.current;
+    const at = (y: number) => {
+      let lo = 0;
+      let hi = all.length - 2;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (all[mid]! <= y) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    };
+    const height = el.clientHeight || 800;
+    const top = at(el.scrollTop);
+    placeRef.current = { page: top, share: (el.scrollTop - all[top - 1]!) / Math.max(1, all[top]! - all[top - 1]!) };
+    setView({ from: at(el.scrollTop - height), to: at(el.scrollTop + 2 * height) });
+    const middle = at(el.scrollTop + height * 0.4);
+    setCurrent((p) => (p === middle ? p : middle));
+  }, []);
+  useEffect(onScroll, [onScroll, tops, room]);
+  useEffect(() => {
+    if (count) callbacks.current.onPageChange?.(current);
+  }, [current, count]);
+
+  const goToPage = useCallback((p: number) => {
+    const el = scrollRef.current;
+    const all = topsRef.current;
+    if (!el || all.length < 2) return;
+    const n = Math.max(1, Math.min(all.length - 1, Math.floor(p)));
+    el.scrollTop = Math.max(0, all[n - 1]! - GAP / 2);
+    onScroll();
+  }, [onScroll]);
+
+  const textOf = useCallback(async (from: Opened, p: number): Promise<string[]> => {
+    const known = textsRef.current.get(p);
+    if (known) return known;
+    const content = await (await from.doc.getPage(p)).getTextContent();
+    const items = content.items.flatMap((i) => ("str" in i ? [i.str] : []));
+    textsRef.current.set(p, items);
+    return items;
+  }, []);
+
+  // Find each quote: on the page it was said to be on, otherwise anywhere in the file.
+  const quotesKey = JSON.stringify(quotes);
+  useEffect(() => {
+    if (!opened || opened.url !== url) return;
+    let live = true;
+    goalRef.current = null;
+    setHits(null);
+    setQuery("");
+    setFinding(false);
+    const active = quotes.find((q) => q.active);
+    const start = active?.page ?? page;
+    if (start) goToPage(start);
+    else if (!active) goToPage(1);
+    (async () => {
+      const pages = Array.from({ length: opened.doc.numPages }, (_, i) => i + 1);
+      const at: { quote: PdfQuote; page: number }[] = [];
+      for (const quote of quotes) {
+        const hint = quote.page && quote.page <= pages.length ? quote.page : null;
+        const near = hint ? [hint, hint - 1, hint + 1].filter((p) => p >= 1 && p <= pages.length) : [];
+        const order = quote.active ? [...near, ...pages.filter((p) => !near.includes(p))] : near;
+        for (const p of order) {
+          const items = await textOf(opened, p);
+          if (!live) return;
+          if (!findQuoteRanges(items, quote.quote).length) continue;
+          at.push({ quote, page: p });
+          break;
+        }
+      }
+      const main = at.find((f) => f.quote.active);
+      if (main) goalRef.current = { page: main.page, quote: main.quote.quote };
+      setFound(at);
+      if (main && main.page !== start) goToPage(main.page);
+      if (active) callbacks.current.onQuoteFound?.(Boolean(main));
+    })().catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, url, page, target, quotesKey]);
+
+  // Find words anywhere in the file.
+  useEffect(() => {
+    if (!opened || !finding || !query.trim()) {
+      setHits(null);
+      return;
+    }
+    let live = true;
+    const wait = window.setTimeout(async () => {
+      const all: { page: number; nth: number }[] = [];
+      for (let p = 1; p <= opened.doc.numPages && all.length < 1000; p++) {
+        const items = await textOf(opened, p).catch(() => [] as string[]);
+        if (!live) return;
+        findAll(items, query).forEach((_, nth) => all.push({ page: p, nth }));
+      }
+      setHits(all);
+      const next = all.findIndex((h) => h.page >= (placeRef.current?.page ?? 1));
+      showHit(all, next < 0 ? 0 : next);
+    }, 180);
+    return () => {
+      live = false;
+      window.clearTimeout(wait);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, finding, query, textOf]);
+
+  const showHit = (all: { page: number; nth: number }[], i: number) => {
+    if (!all.length) return;
+    const n = (i + all.length) % all.length;
+    setHit(n);
+    goalRef.current = { page: all[n]!.page, quote: null };
+    if (all[n]!.page < view.from || all[n]!.page > view.to) goToPage(all[n]!.page);
+  };
+
+  const openFind = useCallback((words?: string) => {
+    setFinding(true);
+    if (words !== undefined) setQuery(words);
+    window.setTimeout(() => {
+      findRef.current?.focus();
+      findRef.current?.select();
+    }, 0);
+  }, []);
+  useImperativeHandle(ref, () => ({ goToPage, find: openFind }), [goToPage, openFind]);
+
+  const stopFinding = () => {
+    setFinding(false);
+    setHits(null);
+    setQuery("");
+  };
+
+  /** A page has marked its passages: bring the wanted one into view, once. */
+  const onMarked = useCallback((p: number, kind: "quote" | "hit", top: number, height: number) => {
+    const goal = goalRef.current;
+    const el = scrollRef.current;
+    if (!goal || !el || goal.page !== p || (goal.quote === null) !== (kind === "hit")) return;
+    goalRef.current = null;
+    const y = topsRef.current[p - 1]! + top;
+    const visible = y >= el.scrollTop + 40 && y + height <= el.scrollTop + el.clientHeight - 40;
+    if (!visible) el.scrollTop = Math.max(0, y - el.clientHeight * 0.3);
+  }, []);
+
+  const onSize = useCallback((p: number, size: Size) => {
+    setSizes((all) => {
+      const known = all[p] ?? all[1];
+      return known && Math.abs(known.width - size.width) < 0.5 && Math.abs(known.height - size.height) < 0.5
+        ? all
+        : { ...all, [p]: size };
+    });
+  }, []);
+
+  const readSelection = () => {
+    if (!selectionAction) return;
+    const sel = window.getSelection();
+    const text = sel?.toString().replace(/\s+/g, " ").trim() ?? "";
+    const el = scrollRef.current;
+    const node = sel?.anchorNode;
+    const holder = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("[data-pdf-page]");
+    if (!sel?.rangeCount || !text || !el || !holder || !el.contains(holder)) return setSelection(null);
+    const box = sel.getRangeAt(0).getBoundingClientRect();
+    const outer = el.getBoundingClientRect();
+    setSelection({
+      text: text.slice(0, 1000),
+      page: Number(holder.dataset.pdfPage),
+      x: Math.max(8, Math.min(outer.width - 190, box.left - outer.left)) + el.scrollLeft,
+      y: box.bottom - outer.top + el.scrollTop + 6,
+    });
+  };
+  const endSelection = useCallback(() => {
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+  }, []);
+  useEffect(() => {
+    if (!selection) return;
+    const onChange = () => {
+      if (!window.getSelection()?.toString().trim()) setSelection(null);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => document.removeEventListener("selectionchange", onChange);
+  }, [selection]);
+
+  const zoomBy = (dir: 1 | -1) => {
+    const next = dir > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
+    if (next) setZoom(next);
+  };
+
+  const shown = [];
+  for (let p = view.from; p <= view.to && p <= count; p++) if (p >= 1) shown.push(p);
+  const widest = Math.max(0, ...shown.map((p) => ((sizes[p] ?? first)?.width ?? 0) * scale));
+
+  return (
+    <div className="pdf-doc" data-testid="pdf-document">
+      <div className="pdf-doc-bar">
+        <div className="pdf-doc-group">
+          <label className="lbl pdf-doc-page">
+            <span className="hide-sm">Page</span>
+            <input
+              className="review-input"
+              inputMode="numeric"
+              aria-label="Page"
+              value={pageInput ?? String(current)}
+              disabled={!count}
+              onChange={(e) => {
+                setPageInput(e.target.value);
+                const n = Number(e.target.value);
+                if (Number.isInteger(n) && n >= 1 && n <= count) goToPage(n);
+              }}
+              onFocus={(e) => e.target.select()}
+              onBlur={() => setPageInput(null)}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            {count > 0 && <span>of {count}</span>}
+          </label>
+          <span className="pdf-doc-zoom">
+            <Button size="icon" variant="ghost" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(-1)}>
+              <Minus size={14} />
+            </Button>
+            <span className="lbl" aria-label="Zoom">{scale ? `${Math.round(scale * 100)}%` : ""}</span>
+            <Button size="icon" variant="ghost" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1)}>
+              <Plus size={14} />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Fit width"
+              title="Fit width"
+              aria-pressed={zoom === null}
+              onClick={() => setZoom(null)}
+            >
+              <MoveHorizontal size={14} />
+            </Button>
+          </span>
+        </div>
+        <div className="pdf-doc-group">
+          {finding ? (
+            <span className="pdf-doc-find" role="search">
+              <Search size={13} aria-hidden />
+              <input
+                ref={findRef}
+                value={query}
+                placeholder="Find in this file…"
+                aria-label="Find in this file"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stopFinding();
+                  } else if (e.key === "Enter" && hits?.length) {
+                    e.preventDefault();
+                    showHit(hits, hit + (e.shiftKey ? -1 : 1));
+                  }
+                }}
+              />
+              <span className="lbl" role="status">
+                {query.trim() && hits ? (hits.length ? `${hit + 1} of ${hits.length}` : "None") : ""}
+              </span>
+              <button type="button" aria-label="Previous match" disabled={!hits?.length} onClick={() => hits && showHit(hits, hit - 1)}>
+                <ChevronUp size={14} />
+              </button>
+              <button type="button" aria-label="Next match" disabled={!hits?.length} onClick={() => hits && showHit(hits, hit + 1)}>
+                <ChevronDown size={14} />
+              </button>
+              <button type="button" aria-label="Close find" onClick={stopFinding}>
+                <X size={14} />
+              </button>
+            </span>
+          ) : (
+            <Button size="icon" variant="ghost" aria-label="Find in this file" title="Find in this file" onClick={() => openFind()}>
+              <Search size={14} />
+            </Button>
+          )}
+          {tools}
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="pdf-doc-scroll" tabIndex={-1} onScroll={onScroll} onMouseUp={() => window.setTimeout(readSelection, 0)}>
+        {error ? (
+          <div className="alert-box" role="alert" style={{ margin: 16 }}>
+            {error}
+          </div>
+        ) : !opened || !scale ? (
+          <div className="lbl" style={{ padding: 24 }} role="status">
+            Opening the document…
+          </div>
+        ) : (
+          <div style={{ position: "relative", height: tops[count], minWidth: widest + 2 * GAP }}>
+            {shown.map((p) => (
+              <PdfPageView
+                key={p}
+                opened={opened}
+                page={p}
+                top={tops[p - 1]!}
+                size={sizes[p] ?? first!}
+                scale={scale}
+                quotes={found.filter((f) => f.page === p).map((f) => f.quote)}
+                query={finding && hits ? query : ""}
+                nth={hits?.[hit]?.page === p ? hits[hit]!.nth : null}
+                onSize={onSize}
+                onMarked={onMarked}
+              >
+                {overlay?.(p)}
+              </PdfPageView>
+            ))}
+            {selection && selectionAction && (
+              <div className="pdf-doc-selection" style={{ left: selection.x, top: selection.y }} onMouseUp={(e) => e.stopPropagation()}>
+                {selectionAction({ text: selection.text, page: selection.page }, endSelection)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+type Mark = { left: number; top: number; width: number; height: number; kind: "quote" | "active" | "hit" | "hit-now" };
+
+function PdfPageView({
+  opened,
+  page,
+  top,
+  size,
+  scale,
+  quotes,
+  query,
+  nth,
+  onSize,
+  onMarked,
+  children,
+}: {
+  opened: Opened;
+  page: number;
+  top: number;
+  size: Size;
+  scale: number;
+  quotes: PdfQuote[];
+  query: string;
+  nth: number | null;
+  onSize: (page: number, size: Size) => void;
+  onMarked: (page: number, kind: "quote" | "hit", top: number, height: number) => void;
+  children?: ReactNode;
+}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState<{ divs: HTMLElement[]; strs: string[]; scale: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [marks, setMarks] = useState<Mark[]>([]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const holder = textRef.current;
+    if (!canvas || !holder) return;
+    let live = true;
+    let draw: RenderTask | null = null;
+    // Flying past pages, or dragging the divider, shouldn't draw every step on the way.
+    const wait = window.setTimeout(async () => {
+      try {
+        const p = await opened.doc.getPage(page);
+        if (!live) return;
+        const plain = p.getViewport({ scale: 1 });
+        onSize(page, { width: plain.width, height: plain.height });
+        const viewport = p.getViewport({ scale });
+        const sharp = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(16_000_000 / (viewport.width * viewport.height)));
+        // Drawn aside first, so the page doesn't go blank while it is drawn again at another size.
+        const aside = document.createElement("canvas");
+        aside.width = Math.round(viewport.width * sharp);
+        aside.height = Math.round(viewport.height * sharp);
+        draw = p.render({ canvas: aside, viewport: p.getViewport({ scale: scale * sharp }) });
+        await draw.promise;
+        if (!live) return;
+        canvas.width = aside.width;
+        canvas.height = aside.height;
+        canvas.getContext("2d")?.drawImage(aside, 0, 0);
+        const content = await p.getTextContent();
+        if (!live) return;
+        const fresh = document.createElement("div");
+        fresh.className = "textLayer";
+        holder.replaceChildren(fresh);
+        const layer = new opened.pdfjs.TextLayer({ textContentSource: content, container: fresh, viewport });
+        await layer.render();
+        if (!live) return;
+        setText({ divs: layer.textDivs, strs: layer.textContentItemsStr, scale });
+        setFailed(false);
+      } catch (e) {
+        if (live && (e as Error)?.name !== "RenderingCancelledException") setFailed(true);
+      }
+    }, 40);
+    return () => {
+      live = false;
+      window.clearTimeout(wait);
+      draw?.cancel();
+    };
+  }, [opened, page, scale, onSize]);
+
+  const quotesKey = JSON.stringify(quotes);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box || !text || text.scale !== scale) return;
+    const origin = box.getBoundingClientRect();
+    const boxes = (ranges: TextRange[], kind: Mark["kind"]): Mark[] => {
+      const out: Mark[] = [];
+      for (const r of ranges) {
+        const node = text.divs[r.item]?.firstChild;
+        if (!node || node.nodeType !== Node.TEXT_NODE) continue;
+        const range = document.createRange();
+        const length = node.textContent?.length ?? 0;
+        range.setStart(node, Math.min(r.start, length));
+        range.setEnd(node, Math.min(r.end, length));
+        for (const b of range.getClientRects()) {
+          const last = out[out.length - 1];
+          const top = b.top - origin.top;
+          const left = b.left - origin.left;
+          if (b.width < 0.5) continue;
+          // Words of one line join up, so a quote reads as one stroke of the marker. Wide gaps, as in tables, stay open.
+          if (last && Math.abs(last.top - top) < b.height / 2 && left >= last.left && left - (last.left + last.width) < b.height * 1.2) {
+            last.width = Math.max(last.width, left + b.width - last.left);
+            last.height = Math.max(last.height, b.height);
+          } else {
+            out.push({ left, top, width: b.width, height: b.height, kind });
+          }
+        }
+      }
+      return out;
+    };
+    const all: Mark[] = [];
+    for (const q of quotes) {
+      const ranges = findQuoteRanges(text.strs, q.quote);
+      const got = boxes(ranges, q.active ? "active" : "quote");
+      all.push(...got);
+      if (q.active && got[0]) onMarked(page, "quote", got[0].top, got[0].height);
+    }
+    if (query.trim()) {
+      findAll(text.strs, query).forEach((ranges, i) => {
+        const got = boxes(ranges, i === nth ? "hit-now" : "hit");
+        all.push(...got);
+        if (i === nth && got[0]) onMarked(page, "hit", got[0].top, got[0].height);
+      });
+    }
+    setMarks(all);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, scale, quotesKey, query, nth, page, onMarked]);
+
+  return (
+    <div
+      ref={boxRef}
+      className="pdf-page"
+      data-pdf-page={page}
+      style={{
+        top,
+        width: size.width * scale,
+        height: size.height * scale,
+        ["--total-scale-factor" as string]: scale,
+        ["--scale-round-x" as string]: "1px",
+        ["--scale-round-y" as string]: "1px",
+      }}
+    >
+      <canvas ref={canvasRef} aria-label={`Page ${page}`} role="img" />
+      <div className="pdf-marks" aria-hidden>
+        {marks.map((m, i) => (
+          <span key={i} className={cn("pdf-mark", m.kind)} style={{ left: m.left, top: m.top, width: m.width, height: m.height }} />
+        ))}
+      </div>
+      {/* The marker disappears on dark backgrounds; its outline doesn't. */}
+      {marks
+        .filter((m) => m.kind === "active" || m.kind === "hit-now")
+        .map((m, i) => (
+          <span key={i} aria-hidden className={cn("pdf-ring", m.kind)} style={{ left: m.left - 3, top: m.top - 3, width: m.width + 6, height: m.height + 6 }} />
+        ))}
+      <div ref={textRef} />
+      {failed && (
+        <div className="lbl" role="alert" style={{ position: "absolute", inset: 0, padding: 24, color: "#52525b" }}>
+          Page {page} can&apos;t be drawn.
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}

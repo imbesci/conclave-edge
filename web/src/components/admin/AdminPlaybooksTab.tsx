@@ -51,6 +51,13 @@ function isPlaybookPaused(pb: Playbook): boolean {
   return Boolean(pb.schedule_cron && !pb.schedule_enabled);
 }
 
+const PLAYBOOK_ACCESS: Record<string, string> = {
+  researcher: "Search and read",
+  analyst: "Sandbox and files",
+  lead: "All tools",
+  reviewer: "Read only",
+};
+
 export function AdminPlaybooksTab({
   playbooks,
   schedules,
@@ -406,7 +413,7 @@ export function AdminPlaybooksTab({
                         {paused ? "Paused" : pb.schedule_cron ? "Scheduled" : "Manual"}
                       </Badge>
                       <Badge variant="outline">v{pb.version}</Badge>
-                      <Badge variant="outline">@{pb.role}</Badge>
+                      <Badge variant="outline">{PLAYBOOK_ACCESS[pb.role] ?? pb.role}</Badge>
                       {pb.division_id && <Badge variant="outline">{pb.division_id}</Badge>}
                     </div>
                     {pb.description && (
@@ -667,15 +674,15 @@ export function AdminPlaybooksTab({
                   </select>
                 </label>
                 <label className="form-field">
-                  <span className="lbl">Agent role</span>
+                  <span className="lbl">What the agent may use</span>
                   <select
                     value={form.role}
                     onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
                   >
-                    <option value="researcher">@researcher</option>
-                    <option value="analyst">@analyst</option>
-                    <option value="lead">@lead</option>
-                    <option value="reviewer">@reviewer</option>
+                    <option value="researcher">Search and read</option>
+                    <option value="analyst">Sandbox and this room's files</option>
+                    <option value="lead">All tools</option>
+                    <option value="reviewer">Read only, to check work</option>
                   </select>
                 </label>
               </div>

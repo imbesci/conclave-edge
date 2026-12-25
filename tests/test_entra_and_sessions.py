@@ -1940,7 +1940,7 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
             "Array.from(document.querySelectorAll('.session-item button.ri')).find(b => b.textContent.includes('Thread Beta'))?.click()",
         )
         time.sleep(0.25)
-        beta_pill = _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.textContent?.trim() || ''")
+        beta_pill = _cdp_eval(ws_url, "document.querySelector('button[aria-label=\"Choose model for this thread\"]')?.title || ''")
         assert "Default" in beta_pill, f"Thread Beta should still be Default, got: {beta_pill!r}"
 
         # On Thread Beta, select non-reasoning GPT-4.1 -> Thinking button must hide cleanly!

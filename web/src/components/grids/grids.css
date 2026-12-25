@@ -716,12 +716,23 @@
 }
 
 .grid-file-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.grid-file-name:hover {
+  text-decoration: underline;
 }
 
 .grid-file-sub {

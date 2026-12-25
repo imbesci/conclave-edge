@@ -1629,13 +1629,15 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
     canvas = "document.querySelector('.pdf-page canvas')"
     try:
         chrome.sign_in_and_open(f"{srv.url}/spaces/spc_deal/artifacts/art_pdf")
-        # Turning a page opens the same address again: it must still work.
-        frame = "document.querySelector('iframe.artifact-pdf-frame')"
-        chrome.wait_for(frame)
-        chrome.set_value(".pdf-review-bar input", "2")
-        chrome.wait_for(f"{frame}?.src.endsWith('#page=2')")
-        assert chrome.eval(f"fetch({frame}.src.split('#')[0]).then(r => r.ok, () => false)") is True
-        chrome.set_value(".pdf-review-bar input", "1")
+        # Naming a page brings that page into view.
+        chrome.wait_for(f"{canvas}?.width > 100")
+        scroll = "document.querySelector('.pdf-doc-scroll')"
+        offset = f"document.querySelector('[data-pdf-page=\"2\"]')?.getBoundingClientRect().top - {scroll}.getBoundingClientRect().top"
+        chrome.set_value(".pdf-doc-page input", "2")
+        chrome.wait_for(f"{scroll}.scrollTop > 0 || {scroll}.scrollHeight <= {scroll}.clientHeight")
+        assert chrome.eval(offset) < chrome.eval(f"{scroll}.clientHeight")
+        chrome.set_value(".pdf-doc-page input", "1")
+        chrome.wait_for(f"{scroll}.scrollTop < 20")
         chrome.click_text("Mark region")
         chrome.wait_for(f"{canvas}?.width > 100 && document.querySelector('.pdf-region-overlay')")
 

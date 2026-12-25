@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
   type Approval,
@@ -677,7 +678,7 @@ export function SpaceAside({
                       )}
                     />
                     <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
-                      @{t.agent_role || "lead"} · {t.task_id.slice(0, 8)}
+                      {modeLabel(t.agent_role) === "Auto" ? "Agent run" : modeLabel(t.agent_role)} · {t.task_id.slice(0, 8)}
                     </span>
                     <span className="lbl">{t.status}</span>
                   </button>

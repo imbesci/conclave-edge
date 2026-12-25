@@ -42,3 +42,18 @@ it("groups similar steps, and never lets a late live update reopen a finished on
     ["Running Python", 1, true],
   ]);
 });
+
+it("also takes ids in plain brackets, when every one of them is a source", () => {
+  const answer = "Debt rose (exp-b). Rates fell [doc-a#1; exp-b]. See (note 4) and (exp-b, exp-zz).";
+  expect(indexCitations(answer, sources).cited.map((g) => g.baseRef)).toEqual(["exp-b", "doc-a"]);
+  const known = new Set(["exp-b", "doc-a#1"]);
+  const p = { type: "element", tagName: "p", children: [text(answer)] };
+  rehypeCitations({ isSource: (id) => known.has(id) })({ type: "root", children: [p] });
+  expect(p.children.map((k) => ("value" in k ? k.value : (k as unknown as { properties: { dataRefs: string[] } }).properties.dataRefs))).toEqual([
+    "Debt rose",
+    ["exp-b"],
+    ". Rates fell",
+    ["doc-a#1", "exp-b"],
+    ". See (note 4) and (exp-b, exp-zz).",
+  ]);
+});

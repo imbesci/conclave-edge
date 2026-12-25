@@ -128,7 +128,7 @@ export function ModelPickerPopover({
           >
             <Sparkles size={12} className="text-blue-500 shrink-0" />
             <span className="truncate model-trigger-lbl">
-              {effectiveLabel}
+              {effectiveLabel.replace(/^Default · /, "")}
             </span>
             <ChevronDown size={12} className="opacity-65 shrink-0" />
           </button>
@@ -246,6 +246,7 @@ export function ModelPickerPopover({
             <button
               type="button"
               className="model-trigger"
+              data-short
               title="Configure thinking level for this thread"
               aria-label="Configure thinking level for this thread"
             >

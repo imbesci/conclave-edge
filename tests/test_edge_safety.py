@@ -453,6 +453,9 @@ def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
     r = client.post(cell, headers=ANA, json={**change, "answer_id": "old", "agent_answer_id": "ans_2"})
     assert (r.status_code, r.json()["detail"]) == (409, stale)
     assert (sent[-1][1]["answer_id"], sent[-1][1]["agent_answer_id"]) == ("old", "ans_2")
+    source = {"quote": "not to exceed 5.75 to 1.00", "page": 2}
+    client.post(cell, headers=ANA, json={"action": "correct", "value": "5.75", "source": source})
+    assert sent[-1][1]["source"] == source
     assert client.post(cell, headers=ANA, json={**change, "answer_id": "x" * 121}).status_code == 422
     r = client.post("/api/config/platform", headers=ANA, json={"base_version": 1})
     assert r.status_code == 409 and sent[-1] == ("/v1/config/platform", {"base_version": 1, "actor": "ana"})

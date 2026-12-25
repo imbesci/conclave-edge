@@ -38,6 +38,7 @@ import {
   type ArtifactReview,
   type DocumentBlock,
   type ReviewAnchor,
+  type ReviewRole,
   type TrackedChange,
 } from "@/lib/review";
 import { useSpace } from "@/lib/space-context";
@@ -51,6 +52,7 @@ import { TrackedChangesPanel } from "../review/TrackedChangesPanel";
 import "../review/review.css";
 import { ArtifactActionSlots } from "../slots/artifact-slots";
 import { Badge, Button } from "../ui/primitives";
+import { ModeSelect } from "../ui/ModeSelect";
 import { ExtractedTextTab } from "../grids/ExtractedTextTab";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -79,6 +81,9 @@ type ArtifactDrawerProps = {
   /** Incremented by SpaceView when live WS receives a comment/review event so open drawers refresh immediately. */
   liveRefreshTick?: number;
   escapeDisabled?: boolean;
+  /** "panel" floats over another page and may grow to the whole window. "embedded" fills a place its parent gives it,
+   * without a heading of its own. */
+  layout?: "split" | "panel" | "embedded";
   onClose: () => void;
   onSelectArtifact: (artifactId: string) => void;
   onCompareVersions?: (pair: { leftId: string; rightId: string }) => void;
@@ -89,6 +94,8 @@ type ArtifactDrawerProps = {
 };
 
 const WIDTH_STORAGE_KEY = "conclave.artifactWidth";
+/** As a panel over another page it can take the whole window, so it keeps a width of its own. */
+const PANEL_WIDTH_STORAGE_KEY = "conclave.sourcePanelWidth";
 const DEFAULT_WIDTH = 660;
 const MIN_WIDTH = 380;
 
@@ -138,14 +145,14 @@ function effectiveRenderMode(artifact?: Artifact): string {
   return "file";
 }
 
-function readInitialWidth(): number {
+function readInitialWidth(panel: boolean): number {
   try {
-    const raw = Number(localStorage.getItem(WIDTH_STORAGE_KEY));
-    if (Number.isFinite(raw) && raw >= MIN_WIDTH && raw <= 1400) return raw;
+    const raw = Number(localStorage.getItem(panel ? PANEL_WIDTH_STORAGE_KEY : WIDTH_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= MIN_WIDTH && raw <= 4000) return raw;
   } catch {
     /* ignore */
   }
-  return DEFAULT_WIDTH;
+  return panel ? Math.max(DEFAULT_WIDTH, Math.min(1100, Math.round(window.innerWidth * 0.62))) : DEFAULT_WIDTH;
 }
 
 export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(
@@ -164,6 +171,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       modelPref,
       liveRefreshTick = 0,
       escapeDisabled = false,
+      layout = "split",
       onClose,
       onSelectArtifact,
       onCompareVersions,
@@ -204,6 +212,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const officeRef = useRef<OfficeViewerHandle>(null);
     const directEditorRef = useRef<DirectEditorHandle>(null);
     const loadSeqRef = useRef(0);
+    const quoteMissedRef = useRef(-1);
 
     const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
     const detailRef = useRef<ArtifactDetail | undefined>(undefined);
@@ -229,7 +238,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
 
     // Resizable drawer width
-    const [drawerWidth, setDrawerWidth] = useState<number>(readInitialWidth);
+    const [drawerWidth, setDrawerWidth] = useState<number>(() => readInitialWidth(layout === "panel"));
     const [maxDrawerWidth, setMaxDrawerWidth] = useState<number>(1100);
     const [overlayMode, setOverlayMode] = useState<boolean>(false);
     const [resizing, setResizing] = useState(false);
@@ -237,7 +246,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     // Agent quick-revise bar (existing flow preserved)
     const [reviseOpen, setReviseOpen] = useState(false);
     const [revisePrompt, setRevisePrompt] = useState("");
-    const [reviseRole, setReviseRole] = useState<"lead" | "analyst" | "reviewer">("analyst");
+    const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
     const [includeComments, setIncludeComments] = useState(true);
     const [revising, setRevising] = useState(false);
 
@@ -259,6 +268,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
 
     const computeBounds = useCallback(() => {
+      // The panel is as wide as this drawer, so only the window says how much room there is.
+      if (layout === "panel") return { maxW: Math.max(320, window.innerWidth), shouldOverlay: false };
       const shellW =
         drawerRef.current?.parentElement?.clientWidth ||
         Math.max(320, window.innerWidth - (window.innerWidth > 960 ? 244 : 0));
@@ -268,29 +279,30 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         ? Math.max(MIN_WIDTH, Math.min(960, window.innerWidth))
         : Math.max(MIN_WIDTH, Math.min(1200, shellW - minChatW));
       return { maxW, shouldOverlay };
-    }, []);
+    }, [layout]);
 
     const persistWidth = useCallback(
       (w: number) => {
         const { maxW } = computeBounds();
-        const clamped = Math.max(MIN_WIDTH, Math.min(maxW, Math.round(w)));
+        const clamped = Math.min(maxW, Math.max(MIN_WIDTH, Math.round(w)));
         setMaxDrawerWidth(maxW);
         setDrawerWidth(clamped);
         try {
-          localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
+          localStorage.setItem(layout === "panel" ? PANEL_WIDTH_STORAGE_KEY : WIDTH_STORAGE_KEY, String(clamped));
         } catch {
           /* ignore */
         }
       },
-      [computeBounds],
+      [computeBounds, layout],
     );
 
     useEffect(() => {
+      if (layout === "embedded") return;
       const syncBounds = () => {
         const { maxW, shouldOverlay } = computeBounds();
         setOverlayMode(shouldOverlay);
         setMaxDrawerWidth(maxW);
-        setDrawerWidth((prev) => Math.max(MIN_WIDTH, Math.min(maxW, prev)));
+        setDrawerWidth((prev) => Math.min(maxW, Math.max(MIN_WIDTH, prev)));
       };
       syncBounds();
       window.addEventListener("resize", syncBounds);
@@ -301,7 +313,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         window.removeEventListener("resize", syncBounds);
         ro?.disconnect();
       };
-    }, [computeBounds]);
+    }, [computeBounds, layout]);
 
     const startResize = (e: React.PointerEvent) => {
       e.preventDefault();
@@ -409,7 +421,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           const m = effectiveRenderMode(d.artifact);
           const hasExtracted = d.chunks.length > 0 || Boolean(d.artifact.uploaded_by);
           if (!initialCommentId && !initialReviewId) {
-            if (initialFocusAnchor) {
+            if (m === "pdf" && !initialFocusAnchor && ((initialPage && initialPage >= 1) || highlight)) {
+              setTab("preview"); // the page itself, with the quoted words marked
+            } else if (initialFocusAnchor) {
               if (m === "xlsx" || m === "csv" || m === "docx" || m === "pptx") {
                 setFocusAnchor({ ...initialFocusAnchor });
                 setTab("preview");
@@ -472,6 +486,14 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       })();
     }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
 
+    /** Somebody came to see quoted words that the pages can't show: the extracted text has them. Only once, so the person
+     * can still go back to the pages. */
+    const showWordsInstead = (art: Artifact) => {
+      if (quoteMissedRef.current === loadSeqRef.current) return;
+      quoteMissedRef.current = loadSeqRef.current;
+      if ((detailRef.current?.chunks.length ?? 0) > 0 || art.uploaded_by) setTab("extracted");
+    };
+
     const loadedArtifact = detail?.artifact;
     useEffect(() => {
       const art = loadedArtifact;
@@ -508,7 +530,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             setTextContent(new TextDecoder("utf-8").decode(bytes));
           }
         } catch (err) {
-          if (current()) toast.error((err as Error).message || "Could not load file preview.");
+          if (!current()) return;
+          toast.error((err as Error).message || "Could not load file preview.");
+          if (m === "pdf" && ((initialPage && initialPage >= 1) || highlight)) showWordsInstead(art);
         } finally {
           if (current()) setContentLoading(false);
         }
@@ -661,6 +685,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       }
     };
 
+    const isWide = layout === "panel" ? drawerWidth >= maxDrawerWidth - 40 : drawerWidth > 800;
     const toggleExpand = () => {
       const { maxW } = computeBounds();
       const wide = Math.max(MIN_WIDTH, maxW);
@@ -672,7 +697,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         ref={drawerRef}
         className={cn(
           "drawer artifact-drawer",
-          overlayMode && "is-overlay",
+          overlayMode && layout !== "embedded" && "is-overlay",
+          layout === "embedded" && "is-embedded",
           resizing && "sidebar-resizing",
         )}
         data-testid="conclave-artifact-drawer"
@@ -680,21 +706,21 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           {
             "--art-drawer-w": `${drawerWidth}px`,
             "--artifact-w": `${drawerWidth}px`,
-            width: drawerWidth,
+            width: layout === "embedded" ? "100%" : drawerWidth,
           } as React.CSSProperties
         }
         aria-label="Document workspace"
       >
-        <div
+        {layout !== "embedded" && <div
           className="aside-resizer"
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize document viewer"
           onPointerDown={startResize}
           title="Drag to resize viewer"
-        />
+        />}
 
-        <div className="artifact-head">
+        {layout !== "embedded" && <div className="artifact-head">
           <div style={{ minWidth: 0, flex: 1, overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
               <FileText size={14} className="text-muted-foreground shrink-0" />
@@ -747,11 +773,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               size="icon"
               variant="ghost"
               className="hide-sm"
-              title={drawerWidth > 800 ? "Compact width" : "Expand split pane"}
-              aria-label={drawerWidth > 800 ? "Compact width" : "Expand split pane"}
+              title={isWide ? "Compact width" : layout === "panel" ? "Fill the window" : "Expand split pane"}
+              aria-label={isWide ? "Compact width" : "Expand split pane"}
               onClick={toggleExpand}
             >
-              {drawerWidth > 800 ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              {isWide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </Button>
             <Button
               size="icon"
@@ -763,7 +789,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               <X size={15} />
             </Button>
           </div>
-        </div>
+        </div>}
 
         {/* Action toolbar */}
         {artifact && (
@@ -927,16 +953,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    Agent:
-                    <select
-                      value={reviseRole}
-                      onChange={(e) => setReviseRole(e.target.value as any)}
-                      className="version-select"
-                    >
-                      <option value="analyst">@analyst</option>
-                      <option value="lead">@lead</option>
-                      <option value="reviewer">@reviewer</option>
-                    </select>
+                    Mode:
+                    <ModeSelect value={reviseRole} onChange={setReviseRole} className="version-select" />
                   </label>
                   {openComments.length > 0 && (
                     <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -1054,9 +1072,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               ) : mode === "pdf" && blobUrl ? (
                 <PdfReviewViewer
                   blobUrl={blobUrl}
-                  name={artifact.name}
-                  pageCount={artifact.page_count}
                   initialPage={initialPage}
+                  highlight={highlight}
+                  onQuoteMissing={() => showWordsInstead(artifact)}
                   comments={comments}
                   focusAnchor={focusAnchor}
                   onRequestComment={handleRequestComment}

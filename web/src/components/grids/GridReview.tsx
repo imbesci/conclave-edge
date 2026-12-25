@@ -1,0 +1,837 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Edit3,
+  ExternalLink,
+  Flag,
+  History,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Search,
+} from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { api } from "@/lib/api";
+import {
+  bestEvidence,
+  checkedCount,
+  isChecked,
+  needsCheck,
+  nextFile,
+  nextInFile,
+  pageOfWhere,
+  valueFromSelection,
+} from "@/lib/grid-review";
+import type { GridColumn, GridDetail, GridEvidenceItem, GridRow } from "@/lib/grids";
+import type { ReviewAnchor } from "@/lib/review";
+import { SpaceContext } from "@/lib/space-context";
+import { cn, dateTime } from "@/lib/utils";
+import { PdfDocument, type PdfDocumentHandle, type PdfSelection } from "../review/PdfDocument";
+import { Badge, Button } from "../ui/primitives";
+import type { ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
+import { useOpenEvidence } from "../viewers/EvidenceViewer";
+import { HISTORY_KIND_LABELS } from "./CellInspector";
+import { CorrectionForm } from "./CorrectionForm";
+import { useCellAnswer, type AskAgain } from "./use-cell-answer";
+import "./grid-review.css";
+
+const ArtifactDrawer = lazy(() => import("../viewers/ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })));
+
+const PANEL_KEY = "conclave.reviewPanelWidth";
+const MIN_PANEL = 320;
+
+export type ReviewPlace = { rowId: string; columnId: string };
+
+type GridReviewProps = {
+  grid: GridDetail;
+  me: string;
+  /** The files in the order of the table. */
+  rows: GridRow[];
+  place: ReviewPlace | null;
+  onPlace: (place: ReviewPlace) => void;
+  onClose: () => void;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+};
+
+/** The document on one side and the questions asked of it on the other. Each answer shows its passage marked on the page;
+ * confirming one goes on to the next that nobody has checked. */
+export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpdated, onAskAgain }: GridReviewProps) {
+  const openEvidence = useOpenEvidence();
+  const columns = grid.columns;
+  const row = rows.find((r) => r.row_id === place?.rowId) ?? rows.find((r) => nextInFile(r, columns, null)) ?? rows[0];
+  const column =
+    columns.find((c) => row && place?.rowId === row.row_id && c.column_id === place.columnId) ??
+    columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
+    columns[0];
+  const rowIdx = row ? rows.indexOf(row) : -1;
+
+  const pdfRef = useRef<PdfDocumentHandle>(null);
+  const drawerRef = useRef<ArtifactDrawerHandle>(null);
+  const [passage, setPassage] = useState<Passage | null>(null);
+  const [passageFound, setPassageFound] = useState(true);
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
+
+  // Editing an Office file here is possible, so leaving it may first ask about unsaved edits.
+  const leave = useCallback((go: () => void) => {
+    if (drawerRef.current) drawerRef.current.ifDiscardable(go);
+    else go();
+  }, []);
+  const goTo = useCallback(
+    (rowId: string, columnId: string) => {
+      setFilesOpen(false);
+      leave(() => onPlace({ rowId, columnId }));
+    },
+    [leave, onPlace],
+  );
+  const openFile = useCallback(
+    (r: GridRow | null | undefined) => {
+      if (r && columns[0]) goTo(r.row_id, nextInFile(r, columns, null) ?? columns[0].column_id);
+    },
+    [columns, goTo],
+  );
+  const close = useCallback(() => leave(onClose), [leave, onClose]);
+
+  const listed = onlyOpen && row ? columns.filter((c) => !isChecked(row, c.column_id) || c === column) : columns;
+  const step = (by: 1 | -1) => {
+    if (!row || !column) return;
+    const next = listed[listed.indexOf(column) + by];
+    if (next) goTo(row.row_id, next.column_id);
+  };
+
+  const actionsRef = useRef<{ confirm: () => void; correct: () => void } | null>(null);
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keysRef.current = (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [data-testid="conclave-command-palette"]')) return;
+    const el = e.target instanceof Element ? e.target : null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"], .office-canvas')) return;
+    const act = (run: () => void) => {
+      e.preventDefault();
+      run();
+    };
+    switch (e.key) {
+      case "Escape":
+        return act(() => (filesOpen ? setFilesOpen(false) : close()));
+      case "ArrowDown":
+      case "j":
+        return act(() => step(1));
+      case "ArrowUp":
+      case "k":
+        return act(() => step(-1));
+      case "[":
+        return act(() => openFile(rows[rowIdx - 1]));
+      case "]":
+        return act(() => openFile(rows[rowIdx + 1]));
+      case "/":
+        return pdfRef.current ? act(() => pdfRef.current?.find()) : undefined;
+      case "e":
+        return act(() => actionsRef.current?.correct());
+      case "Enter":
+        // Any other button does its own thing. A held key mustn't confirm one answer after another.
+        if (el?.closest("button, a") && !el.closest("[data-review-question]")) return;
+        return act(() => !e.repeat && actionsRef.current?.confirm());
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keysRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const [panelWidth, setPanelWidth] = useState(() => {
+    const kept = Number(localStorage.getItem(PANEL_KEY));
+    return kept >= MIN_PANEL && kept <= 900 ? kept : 400;
+  });
+  const [dragging, setDragging] = useState(false);
+  const startDrag = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const from = e.clientX;
+    const width = panelWidth;
+    let last = width;
+    setDragging(true);
+    const move = (ev: PointerEvent) => {
+      last = Math.max(MIN_PANEL, Math.min(window.innerWidth * 0.6, 900, width + from - ev.clientX));
+      setPanelWidth(last);
+    };
+    const up = () => {
+      setDragging(false);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      try {
+        localStorage.setItem(PANEL_KEY, String(Math.round(last)));
+      } catch {
+        /* the width just isn't kept */
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  useEffect(() => forgetPdfs, []);
+
+  // The panel tells which passage it is about; a passage of another answer is never shown.
+  const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
+  const shown = passage?.key === placeKey ? passage : null;
+
+  if (!row || !column) return null;
+  const total = rows.length * columns.length;
+  const done = rows.reduce((n, r) => n + checkedCount(r, columns), 0);
+  const isPdf = row.kind.toLowerCase() === "pdf";
+  const following = nextFile(rows, columns, row.row_id);
+
+  return (
+    <section className={cn("grid-review", dragging && "is-dragging")} aria-label="Check answers" data-testid="grid-review">
+      <header className="grid-review-bar">
+        <Button size="sm" variant="ghost" onClick={close} title="Back to the table (Esc)">
+          <ArrowLeft size={15} /> <span className="hide-sm">Table</span>
+        </Button>
+        <div className="grid-review-files">
+          <Button size="icon" variant="ghost" aria-label="Previous file" title="Previous file ( [ )" disabled={rowIdx <= 0} onClick={() => openFile(rows[rowIdx - 1])}>
+            <ChevronLeft size={16} />
+          </Button>
+          <button type="button" className="grid-review-file" aria-expanded={filesOpen} title={row.name} onClick={() => setFilesOpen((o) => !o)}>
+            <strong>{row.name}</strong>
+            <span className="lbl">
+              {rowIdx + 1} of {rows.length}
+            </span>
+            <ChevronDown size={14} />
+          </button>
+          <Button size="icon" variant="ghost" aria-label="Next file" title="Next file ( ] )" disabled={rowIdx >= rows.length - 1} onClick={() => openFile(rows[rowIdx + 1])}>
+            <ChevronRight size={16} />
+          </Button>
+          {filesOpen && (
+            <>
+              <div className="grid-review-shade" onClick={() => setFilesOpen(false)} />
+              <ul className="grid-review-filelist" aria-label="Files">
+                {rows.map((r) => {
+                  const n = checkedCount(r, columns);
+                  return (
+                    <li key={r.row_id}>
+                      <button type="button" className={cn(r === row && "on")} onClick={() => openFile(r)}>
+                        {n === columns.length ? <Check size={14} className="is-done" /> : <Circle size={14} />}
+                        <span className="truncate">{r.name}</span>
+                        <span className="lbl">
+                          {n}/{columns.length}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+        <div className="grid-review-progress" title={`${done} of ${total} answers in this data room checked by a person`}>
+          <span className="lbl">
+            {done} of {total} checked
+          </span>
+          <progress max={total || 1} value={done} aria-label="Answers checked" />
+        </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Comments, versions, extracted text and download"
+          onClick={() =>
+            openEvidence(
+              { server: "room_files", object_ref: row.artifact_id, artifact_id: row.artifact_id },
+              { spaceId: grid.space_id },
+            )
+          }
+        >
+          <ExternalLink size={13} /> <span className="hide-sm">File details</span>
+        </Button>
+      </header>
+
+      <div className="grid-review-stage">
+        <div className="grid-review-doc">
+          {isPdf ? (
+            <PdfPane
+              key={row.artifact_id}
+              pdfRef={pdfRef}
+              artifactId={row.artifact_id}
+              nextArtifactId={following?.kind.toLowerCase() === "pdf" ? following.artifact_id : null}
+              page={shown?.evidence?.page ?? pageOfWhere(row.cells[column.column_id]?.where)}
+              passage={shown}
+              target={placeKey}
+              onFound={setPassageFound}
+              canUse={grid.can_edit}
+              onUse={(s) => useSelectionRef.current?.(s)}
+            />
+          ) : (
+            <FilePane
+              key={row.artifact_id}
+              drawerRef={drawerRef}
+              me={me}
+              spaceId={grid.space_id}
+              artifactId={row.artifact_id}
+              evidence={shown?.evidence ?? null}
+              ready={shown !== null}
+            />
+          )}
+        </div>
+
+        <div
+          className="grid-review-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the questions"
+          title="Drag to resize"
+          onPointerDown={startDrag}
+        />
+
+        <aside className="grid-review-panel" style={{ width: panelWidth }} aria-label="Questions">
+          <div className="grid-review-panelhead">
+            <strong>
+              {checkedCount(row, columns)} of {columns.length} checked in this file
+            </strong>
+            <label className="lbl">
+              <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />
+              Only unchecked
+            </label>
+          </div>
+          <ol className="grid-review-list">
+            {listed.map((c) => (
+              <li key={c.column_id} className={cn("grid-review-item", c === column && "on")}>
+                <QuestionRow row={row} column={c} active={c === column} onOpen={() => goTo(row.row_id, c.column_id)} />
+                {c === column && (
+                  <ActiveAnswer
+                    key={placeKey}
+                    placeKey={placeKey}
+                    grid={grid}
+                    row={row}
+                    column={c}
+                    isPdf={isPdf}
+                    passage={shown}
+                    passageFound={passageFound}
+                    following={following}
+                    actionsRef={actionsRef}
+                    useSelectionRef={useSelectionRef}
+                    onPassage={setPassage}
+                    onFind={(words) => pdfRef.current?.find(words)}
+                    onRowsUpdated={onRowsUpdated}
+                    onAskAgain={onAskAgain}
+                    onNext={() => {
+                      const next = nextInFile(row, columns, c.column_id);
+                      if (next) goTo(row.row_id, next);
+                    }}
+                    onNextFile={() => openFile(following)}
+                    onDone={close}
+                  />
+                )}
+              </li>
+            ))}
+          </ol>
+          <footer className="grid-review-keys lbl hide-sm">
+            <span><kbd>↵</kbd> confirm</span>
+            <span><kbd>E</kbd> correct</span>
+            <span><kbd>↑</kbd><kbd>↓</kbd> question</span>
+            <span><kbd>[</kbd><kbd>]</kbd> file</span>
+            {isPdf && <span><kbd>/</kbd> find</span>}
+          </footer>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+function QuestionRow({ row, column, active, onOpen }: { row: GridRow; column: GridColumn; active: boolean; onOpen: () => void }) {
+  const cell = row.cells[column.column_id];
+  const busy = cell?.state === "queued" || cell?.state === "running";
+  const status = cell?.checked_by_person === "correction" ? "Corrected" : cell?.checked_by_person ? "Confirmed" : cell?.flag ? "Flagged" : "Not checked";
+  return (
+    <button type="button" className="grid-review-q" data-review-question aria-expanded={active} onClick={onOpen}>
+      <span className={cn("grid-review-status", cell?.checked_by_person && "is-done", cell?.flag && !cell.checked_by_person && "is-flagged")} title={status}>
+        {busy ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : cell?.checked_by_person === "correction" ? (
+          <Edit3 size={14} />
+        ) : cell?.checked_by_person ? (
+          <CheckCircle2 size={15} />
+        ) : cell?.flag ? (
+          <Flag size={14} />
+        ) : (
+          <Circle size={14} />
+        )}
+        <span className="sr-only">{status}</span>
+      </span>
+      <span className="grid-review-qtitle">{column.title}</span>
+      {!active && (
+        <span className={cn("grid-review-qval", !cell?.stated && "is-muted")}>
+          {cell?.text ?? (busy ? "Reading…" : cell?.state === "failed" ? "Failed" : "—")}
+        </span>
+      )}
+    </button>
+  );
+}
+
+type Passage = { key: string; evidence: GridEvidenceItem | null; others: GridEvidenceItem[] };
+
+const placeOf = (e: GridEvidenceItem): string =>
+  e.cell ? `${e.sheet ? `${e.sheet}!` : ""}${e.cell}` : e.page ? `Page ${e.page}` : e.sheet || "Document";
+
+function ActiveAnswer({
+  placeKey,
+  grid,
+  row,
+  column,
+  isPdf,
+  passage,
+  passageFound,
+  following,
+  actionsRef,
+  useSelectionRef,
+  onPassage,
+  onFind,
+  onRowsUpdated,
+  onAskAgain,
+  onNext,
+  onNextFile,
+  onDone,
+}: {
+  placeKey: string;
+  grid: GridDetail;
+  row: GridRow;
+  column: GridColumn;
+  isPdf: boolean;
+  passage: Passage | null;
+  passageFound: boolean;
+  following: GridRow | null;
+  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void } | null>;
+  useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
+  onPassage: (p: Passage) => void;
+  onFind: (words: string) => void;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  onNext: () => void;
+  onNextFile: () => void;
+  onDone: () => void;
+}) {
+  const cell = row.cells[column.column_id];
+  const state = useCellAnswer({
+    gridId: grid.grid_id,
+    spaceId: grid.space_id,
+    rowId: row.row_id,
+    columnId: column.column_id,
+    cellSignature: JSON.stringify([row.text_state, row.text_error, row.notice, cell]),
+    onRowsUpdated,
+    onAskAgain,
+    quiet: true,
+  });
+  const { detail, loading, error, justChanged, saving, rerunning } = state;
+  const { editing, setEditing } = state.form;
+  const [showHistory, setShowHistory] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const shownAtRef = useRef(0);
+
+  const answer = detail?.answer ?? null;
+  const evidence = useMemo(
+    () => (answer?.evidence.length ? answer.evidence : (detail?.agent_answer?.evidence ?? [])),
+    [answer, detail?.agent_answer],
+  );
+
+  useEffect(() => {
+    if (!detail) return;
+    shownAtRef.current = Date.now();
+    const at = bestEvidence(evidence, answer?.display ?? "");
+    onPassage({ key: placeKey, evidence: evidence[at] ?? null, others: evidence });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.answer?.answer_id, detail?.agent_answer?.answer_id, Boolean(detail), placeKey]);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (editing) box?.scrollIntoView?.({ block: "end" });
+    else box?.closest("li")?.scrollIntoView?.({ block: "nearest" });
+  }, [detail, editing]);
+
+  const checked = answer?.kind === "correction" || answer?.kind === "confirmation";
+  const busy = detail?.state === "queued" || detail?.state === "running";
+  const canConfirm = grid.can_edit && Boolean(detail?.agent_answer) && !checked;
+  const left = nextInFile(row, grid.columns, column.column_id);
+
+  const goOn = () => (left ? onNext() : following ? onNextFile() : onDone());
+  const save = async (action: "correct" | "confirm") => {
+    if ((await state.submitChange(action)) && left) onNext();
+  };
+
+  actionsRef.current = {
+    confirm: () => {
+      if (!detail || editing || saving || justChanged) return;
+      // Two quick presses mustn't confirm an answer that has only just appeared.
+      if (Date.now() - shownAtRef.current < 350) return;
+      if (canConfirm) void save("confirm");
+      else if (checked || !grid.can_edit) goOn();
+    },
+    correct: () => {
+      if (grid.can_edit && detail && !editing) state.startCorrect();
+    },
+  };
+  useSelectionRef.current = (s) => {
+    const value = valueFromSelection(column, s.text);
+    if (editing) {
+      if (value !== null) {
+        state.form.setEditStated(true);
+        state.form.setEditValue(value);
+      }
+      state.form.setEditSource({ quote: s.text, page: s.page });
+    } else {
+      const kept = answer?.stated && value === null ? answer.display : "";
+      state.startCorrect({ value: value ?? kept, quote: s.text, page: s.page });
+    }
+  };
+
+  if (loading || error || !detail) {
+    return (
+      <div className="grid-review-answer" ref={boxRef}>
+        {error ? (
+          <div className="alert-box">{error}</div>
+        ) : (
+          <div className="lbl">
+            <Loader2 size={13} className="animate-spin" style={{ display: "inline" }} /> Loading answer…
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid-review-answer" ref={boxRef}>
+      <p className="grid-review-question">{column.question}</p>
+
+      {answer ? (
+        <div className={cn("grid-review-value", !answer.stated && "is-muted")}>{answer.display}</div>
+      ) : (
+        !detail.error && (
+          <div className="lbl">
+            {detail.state === "queued"
+              ? "Waiting to be read."
+              : detail.state === "running"
+                ? "Reading this document now…"
+                : "No answer yet."}
+          </div>
+        )
+      )}
+
+      <div className="grid-review-badges">
+        {answer?.kind === "correction" && (
+          <Badge variant="accent">
+            <Edit3 size={11} /> Corrected by {answer.created_by_name}
+          </Badge>
+        )}
+        {answer?.kind === "confirmation" && (
+          <Badge variant="success">
+            <Check size={11} /> Confirmed by {answer.created_by_name}
+          </Badge>
+        )}
+        {!checked && answer?.confidence && (
+          <Badge variant={answer.confidence === "high" ? "success" : answer.confidence === "low" ? "warning" : "secondary"}>
+            {answer.confidence[0]!.toUpperCase() + answer.confidence.slice(1)} confidence
+          </Badge>
+        )}
+      </div>
+
+      {(detail.flag || detail.error) && (
+        <div className={cn("grid-review-flag", (detail.flag === "check" || detail.error) && "is-alert")}>
+          {detail.flag ? <Flag size={13} /> : <AlertTriangle size={13} />}
+          <span>{detail.error || detail.flag_reason || "Flagged for review"}</span>
+        </div>
+      )}
+      {detail.file.state === "failed" && (
+        <div className="grid-review-flag is-alert">
+          <AlertTriangle size={13} />
+          <span>
+            The file couldn&apos;t be read: {detail.file.error}{" "}
+            <button type="button" className="link-btn" onClick={() => void state.handleReadFileAgain()}>
+              Read it again
+            </button>
+          </span>
+        </div>
+      )}
+      {detail.file.notice && <div className="lbl">{detail.file.notice}</div>}
+      {answer?.reason && <div className="lbl">Note: {answer.reason}</div>}
+      {answer?.kind === "correction" && detail.agent_answer && (
+        <div className="lbl">The agent answered: {detail.agent_answer.display}</div>
+      )}
+      {!checked && answer && answer.reasons.length > 0 && (
+        <ul className="grid-review-reasons">
+          {answer.reasons.map((r, i) => (
+            <li key={i}>{r}</li>
+          ))}
+        </ul>
+      )}
+
+      {evidence.length > 0 ? (
+        <div className="grid-review-sources">
+          {evidence.map((ev, i) => {
+            const on = passage?.evidence === ev;
+            return (
+              <button
+                key={i}
+                type="button"
+                className={cn("grid-review-source", on && "on")}
+                aria-pressed={on}
+                onClick={() => onPassage({ key: placeKey, evidence: ev, others: evidence })}
+              >
+                <span className="grid-review-where">{placeOf(ev)}</span>
+                {ev.quote && <span className="grid-review-quote">{ev.quote}</span>}
+                {(ev.missing || (on && isPdf && !passageFound)) && (
+                  <span className="grid-review-missing">These words weren&apos;t found in the document</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        isPdf &&
+        answer && (
+          <button type="button" className="grid-review-search" onClick={() => onFind(column.title)}>
+            <Search size={12} /> Look for “{column.title}” in the document
+          </button>
+        )
+      )}
+
+      {editing ? (
+        <CorrectionForm
+          column={column}
+          form={state.form}
+          saving={saving}
+          onSave={() => void save("correct")}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <div className="grid-review-actions">
+          {canConfirm && (
+            <Button variant="accent" disabled={saving || justChanged} onClick={() => void save("confirm")}>
+              <Check size={15} /> Confirm
+            </Button>
+          )}
+          {checked && (left || following) && (
+            <Button variant="accent" onClick={goOn}>
+              {left ? "Next question" : "Next file"} <ArrowRight size={14} />
+            </Button>
+          )}
+          {grid.can_edit && (
+            <Button onClick={() => state.startCorrect()}>
+              <Edit3 size={13} /> Correct
+            </Button>
+          )}
+          {grid.can_edit && checked && detail.agent_answer && (
+            <Button variant="ghost" size="icon" title="Undo: use the agent's answer" aria-label="Undo: use the agent's answer" disabled={saving || justChanged} onClick={() => void state.submitChange("withdraw")}>
+              <RotateCcw size={14} />
+            </Button>
+          )}
+          {grid.can_ask && (
+            <Button variant="ghost" size="icon" title="Ask the agent again" aria-label="Ask the agent again" disabled={rerunning || busy} onClick={() => void state.handleRerunCell()}>
+              <RefreshCw size={14} className={cn((rerunning || busy) && "animate-spin")} />
+            </Button>
+          )}
+          {detail.history.length > 0 && (
+            <Button variant="ghost" size="icon" title="History" aria-label="History" aria-expanded={showHistory} onClick={() => setShowHistory((s) => !s)}>
+              <History size={14} />
+            </Button>
+          )}
+        </div>
+      )}
+
+      {checked && !left && (
+        <div className="grid-review-finished" role="status">
+          <CheckCircle2 size={15} />
+          {following ? `Nothing left to check in this file. Next: ${following.name}` : "Every answer has been checked."}
+          {!following && (
+            <button type="button" className="link-btn" onClick={onDone}>
+              Back to the table
+            </button>
+          )}
+        </div>
+      )}
+
+      {showHistory && (
+        <div className="grid-inspector-sec">
+          {detail.history.map((h) => (
+            <div key={h.answer_id} className="grid-history-item">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <strong>{HISTORY_KIND_LABELS[h.kind] ?? h.kind}</strong>
+                <span className="lbl">{dateTime(h.created_at)}</span>
+              </div>
+              <div style={{ overflowWrap: "anywhere" }}>{h.display}</div>
+              <div className="lbl">
+                {h.kind === "agent" ? `Asked by ${h.created_by_name}` : h.created_by_name}
+                {h.reason ? ` · ${h.reason}` : ""}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Files already fetched in this review, so going back and forth is instant. Kept small: a file can be large. */
+const fetched = new Map<string, Promise<string>>();
+const KEEP = 4;
+
+function pdfUrl(artifactId: string): Promise<string> {
+  const known = fetched.get(artifactId);
+  if (known) {
+    fetched.delete(artifactId);
+    fetched.set(artifactId, known);
+    return known;
+  }
+  const url = api
+    .artifactBytes(artifactId)
+    .then(({ bytes }) => URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })));
+  fetched.set(artifactId, url);
+  url.catch(() => fetched.delete(artifactId));
+  for (const [id, old] of fetched) {
+    if (fetched.size <= KEEP) break;
+    fetched.delete(id);
+    void old.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
+  }
+  return url;
+}
+
+function forgetPdfs() {
+  for (const url of fetched.values()) void url.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
+  fetched.clear();
+}
+
+function PdfPane({
+  pdfRef,
+  artifactId,
+  nextArtifactId,
+  page,
+  passage,
+  target,
+  onFound,
+  canUse,
+  onUse,
+}: {
+  pdfRef: React.RefObject<PdfDocumentHandle | null>;
+  artifactId: string;
+  nextArtifactId: string | null;
+  page: number | null;
+  passage: Passage | null;
+  target: string;
+  onFound: (found: boolean) => void;
+  canUse: boolean;
+  onUse: (s: PdfSelection) => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    pdfUrl(artifactId).then(
+      (u) => live && setUrl(u),
+      (e: Error) => live && setError(e.message || "This file can't be opened."),
+    );
+    return () => {
+      live = false;
+    };
+  }, [artifactId]);
+  // Have the next file ready by the time this one is done.
+  useEffect(() => {
+    if (url && nextArtifactId) pdfUrl(nextArtifactId).catch(() => undefined);
+  }, [url, nextArtifactId]);
+
+  const quotes = useMemo(
+    () =>
+      (passage?.others ?? [])
+        .filter((e) => e.quote && !e.missing)
+        .map((e) => ({ quote: e.quote!, page: e.page, active: e === passage?.evidence })),
+    [passage],
+  );
+
+  if (error) return <div className="alert-box" style={{ margin: 16 }}>{error}</div>;
+  if (!url) return <div className="lbl" style={{ padding: 24 }}>Opening the document…</div>;
+  return (
+    <PdfDocument
+      ref={pdfRef}
+      url={url}
+      page={page}
+      target={target}
+      quotes={quotes}
+      onQuoteFound={onFound}
+      selectionAction={
+        canUse
+          ? (s, done) => (
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={() => {
+                  onUse(s);
+                  done();
+                }}
+              >
+                <Edit3 size={12} /> Use as the answer
+              </Button>
+            )
+          : undefined
+      }
+    />
+  );
+}
+
+/** Spreadsheets, Word files, decks and text open in the app's own viewers, at the quoted place. */
+function FilePane({
+  drawerRef,
+  me,
+  spaceId,
+  artifactId,
+  evidence,
+  ready,
+}: {
+  drawerRef: React.RefObject<ArtifactDrawerHandle | null>;
+  me: string;
+  spaceId: string;
+  artifactId: string;
+  evidence: GridEvidenceItem | null;
+  ready: boolean;
+}) {
+  const [shown, setShown] = useState(artifactId);
+  // While the next answer loads, the document stays where it is.
+  const keptRef = useRef<GridEvidenceItem | null>(null);
+  const everRef = useRef(false);
+  if (ready) {
+    if (evidence) keptRef.current = evidence;
+    everRef.current = true;
+  }
+  const at = keptRef.current;
+  const anchor = useMemo<ReviewAnchor | null>(
+    () =>
+      at?.cell || at?.sheet
+        ? { kind: "cell", ...(at.sheet ? { sheet: at.sheet } : {}), range: at.cell ?? "", ...(at.quote ? { quote: at.quote } : {}) }
+        : null,
+    [at],
+  );
+  const context = useMemo(() => ({ spaceId, me }), [spaceId, me]);
+  if (!everRef.current) return <div className="lbl" style={{ padding: 24 }}>Opening the document…</div>;
+  return (
+    <SpaceContext value={context}>
+      <Suspense fallback={<div className="lbl" style={{ padding: 24 }}>Opening the document…</div>}>
+        <ArtifactDrawer
+          ref={drawerRef}
+          layout="embedded"
+          escapeDisabled
+          spaceId={spaceId}
+          me={me}
+          artifactId={shown}
+          initialPage={at?.page ?? null}
+          initialFocusAnchor={anchor}
+          highlight={at?.quote ?? null}
+          onClose={() => undefined}
+          onSelectArtifact={setShown}
+        />
+      </Suspense>
+    </SpaceContext>
+  );
+}

@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
+import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
   getCachedSkills,
@@ -23,6 +24,7 @@ import {
   type Space,
 } from "@/lib/api";
 import { Badge, Button } from "../ui/primitives";
+import { ModeSelect } from "../ui/ModeSelect";
 
 type SkillsViewProps = {
   me: Person;
@@ -314,7 +316,7 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
                       /{sk.slug}
                     </code>
                     <Badge variant="outline">{sk.scope}</Badge>
-                    <Badge variant="secondary">@{sk.preferred_role}</Badge>
+                    {sk.preferred_role !== "lead" && <Badge variant="secondary">{modeLabel(sk.preferred_role)}</Badge>}
                     {!sk.enabled && <Badge variant="warning">Disabled</Badge>}
                   </div>
                   <div style={{ fontWeight: 600, fontSize: 14, marginTop: 4 }}>
@@ -455,18 +457,11 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
                   </select>
                 </label>
                 <label className="form-field">
-                  <span className="lbl">Preferred agent</span>
-                  <select
+                  <span className="lbl">Agent mode</span>
+                  <ModeSelect
                     value={form.preferred_role}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, preferred_role: e.target.value as any }))
-                    }
-                  >
-                    <option value="lead">@lead</option>
-                    <option value="analyst">@analyst</option>
-                    <option value="researcher">@researcher</option>
-                    <option value="reviewer">@reviewer</option>
-                  </select>
+                    onChange={(preferred_role) => setForm((f) => ({ ...f, preferred_role }))}
+                  />
                 </label>
               </div>
 

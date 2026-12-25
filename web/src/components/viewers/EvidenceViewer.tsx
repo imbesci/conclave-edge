@@ -242,6 +242,7 @@ export function EvidenceProvider({
                   initialFocusAnchor={jumpPage == null ? initialFocusAnchor : null}
                   highlight={jumpPage == null && isTargetFile ? (opened.evidence.quote ?? null) : null}
                   escapeDisabled
+                  layout="panel"
                   onClose={closeImmediate}
                   onSelectArtifact={(id) => {
                     setJumpPage(null);

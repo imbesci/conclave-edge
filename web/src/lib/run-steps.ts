@@ -92,8 +92,10 @@ function titleOf(kind: Kind, steps: RunStep[], running: boolean): string {
     return EDITS.has(first.tool) ? `${say("Editing", "Edited")} ${name}` : `${say("Creating", "Created")} ${name}`;
   }
   if (kind === "delegate") {
-    const who = first.tool.slice("delegate.".length) || "specialist";
-    return say(`Working with the ${who}`, `Worked with the ${who}`);
+    const who = first.tool.slice("delegate.".length);
+    if (who === "researcher") return say("Researching further", "Researched further");
+    if (who === "reviewer") return say("Double-checking the work", "Double-checked the work");
+    return say("Handing off a part", "Handed off a part");
   }
   if (kind === "code") {
     if (steps.some((s) => s.tool === "sandbox.python" || s.tool === "sandbox.exec")) {

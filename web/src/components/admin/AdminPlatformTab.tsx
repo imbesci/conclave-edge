@@ -33,9 +33,12 @@ const KNOWN_SERVERS = ["store1", "docs", "crm", "sandbox", "actions"];
 const MAX_SYSTEM_PROMPT_CHARS = 32_000;
 
 const PROMPT_ROLES = [
-  { id: "lead", label: "Lead", group: "chat", hint: "Primary chat assistant. Leave blank to run with no system prompt." },
-  { id: "researcher", label: "Researcher", group: "chat", hint: "Delegated research specialist. Leave blank to run with no system prompt." },
-  { id: "reviewer", label: "Reviewer", group: "chat", hint: "Delegated review specialist. Leave blank to run with no system prompt." },
+  { id: "lead", label: "Agent", group: "chat", hint: "Goes with every chat answer, whatever the mode. Leave blank to run with no system prompt." },
+  { id: "mode_sandbox", label: "Sandbox mode", group: "mode", hint: "Added when someone picks Sandbox in the chat box." },
+  { id: "mode_research", label: "Research mode", group: "mode", hint: "Added when someone picks Research in the chat box." },
+  { id: "mode_audit", label: "Audit mode", group: "mode", hint: "Added when someone picks Audit in the chat box." },
+  { id: "researcher", label: "Research helper", group: "chat", hint: "A helper the agent can hand searches to. Leave blank to run with no system prompt." },
+  { id: "reviewer", label: "Checking helper", group: "chat", hint: "A helper the agent can ask to check its work. Leave blank to run with no system prompt." },
   { id: "extractor", label: "Extractor", group: "background", hint: "Background review-grid worker. Leave blank to use the built-in structured extraction prompt." },
   { id: "checker", label: "Checker", group: "background", hint: "Background answer-checking worker. Leave blank to use the built-in claim-checking prompt." },
   { id: "watcher", label: "Watcher", group: "background", hint: "Background monitor worker. Leave blank to use the built-in monitor prompt." },
@@ -57,6 +60,9 @@ type PlatformForm = {
   max_task_runtime_seconds: string;
   max_concurrent_tasks_per_room: string;
   prompt_lead: string;
+  prompt_mode_sandbox: string;
+  prompt_mode_research: string;
+  prompt_mode_audit: string;
   prompt_researcher: string;
   prompt_reviewer: string;
   prompt_extractor: string;
@@ -77,6 +83,9 @@ const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
   max_task_runtime_seconds: String(p.max_task_runtime_seconds ?? 300),
   max_concurrent_tasks_per_room: String(p.max_concurrent_tasks_per_room ?? 3),
   prompt_lead: p.system_prompts?.lead ?? "",
+  prompt_mode_sandbox: p.system_prompts?.mode_sandbox ?? "",
+  prompt_mode_research: p.system_prompts?.mode_research ?? "",
+  prompt_mode_audit: p.system_prompts?.mode_audit ?? "",
   prompt_researcher: p.system_prompts?.researcher ?? "",
   prompt_reviewer: p.system_prompts?.reviewer ?? "",
   prompt_extractor: p.system_prompts?.extractor ?? "",
@@ -125,6 +134,14 @@ export function AdminPlatformTab({
   const exportDenyRegex = form.export_deny_regex;
   const [newToolPat, setNewToolPat] = useState("");
   const [dlpTestSample, setDlpTestSample] = useState("");
+  /** The words each mode uses until an admin writes others, by prompt id. */
+  const [builtInModes, setBuiltInModes] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api
+      .agentModes()
+      .then((modes) => setBuiltInModes(Object.fromEntries(modes.map((m) => [`mode_${m.id}`, m.instructions]))))
+      .catch(() => undefined);
+  }, []);
   const [activePromptRole, setActivePromptRole] = useState<PromptRoleId>("lead");
   const [reason, setReason] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
@@ -774,6 +791,25 @@ export function AdminPlatformTab({
                   </span>
                 </div>
                 <span className="lbl">{activeMeta.hint}</span>
+                {activeMeta.group === "mode" && builtInModes[activeMeta.id] && !currentVal.trim() && (
+                  <div className="safe-note" style={{ whiteSpace: "pre-wrap" }}>
+                    <strong>In use now (built in)</strong>
+                    {"\n"}
+                    {builtInModes[activeMeta.id]}
+                    {isPlatform && (
+                      <>
+                        {"\n"}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => set(field, builtInModes[activeMeta.id] ?? "")}
+                        >
+                          Edit these words
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
                 <textarea
                   rows={8}
                   disabled={!isPlatform}
@@ -783,7 +819,9 @@ export function AdminPlatformTab({
                   placeholder={
                     activeMeta.group === "chat"
                       ? `No system prompt set for ${activeMeta.label}. Enter instructions to apply to every ${activeMeta.label} run…`
-                      : `Using built-in structured worker prompt for ${activeMeta.label}. Enter text to override…`
+                      : activeMeta.group === "mode"
+                        ? `Enter your own instructions for ${activeMeta.label} to use them instead of the built-in ones…`
+                        : `Using built-in structured worker prompt for ${activeMeta.label}. Enter text to override…`
                   }
                   style={{
                     width: "100%",

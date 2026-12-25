@@ -41,6 +41,13 @@ function collectOfficeAssets(rootDir: string): CopyEntry[] {
   addIfExists(path.join(pptxDist, "native-parser-worker.js"), "native-parser-worker.js");
   addIfExists(path.join(pptxDist, "index.css"), "assets/office-wasm/pptx/index.css");
 
+  // PDF: decoders for scanned pages, and the fonts and character maps a file may leave out.
+  for (const dir of ["wasm", "cmaps", "standard_fonts", "iccs"]) {
+    const from = path.join(nm, "pdfjs-dist", dir);
+    if (!fs.existsSync(from)) continue;
+    for (const file of fs.readdirSync(from)) addIfExists(path.join(from, file), `assets/pdf/${dir}/${file}`);
+  }
+
   return entries;
 }
 
