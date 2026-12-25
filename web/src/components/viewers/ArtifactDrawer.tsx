@@ -95,6 +95,8 @@ type ArtifactDrawerProps = {
   onRevised?: (ev: { task_id: string }) => void;
   onVersionSaved?: (created: Artifact) => void;
   onLineage?: (artifactId: string) => void;
+  /** Called when the drawer enters or exits workspace-expanded mode. */
+  onFullChange?: (full: boolean) => void;
 };
 
 const WIDTH_STORAGE_KEY = "conclave.artifactWidth";
@@ -184,6 +186,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       onRevised,
       onVersionSaved,
       onLineage,
+      onFullChange,
     },
     ref,
   ) {
@@ -356,6 +359,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
     // Expanded view: takes over the main working region while keeping browser chrome and the app sidebar visible.
     const [full, setFull] = useState(false);
+    const onFullChangeRef = useRef(onFullChange);
+    onFullChangeRef.current = onFullChange;
+    useEffect(() => {
+      onFullChangeRef.current?.(full);
+    }, [full]);
+    useEffect(() => () => onFullChangeRef.current?.(false), []);
     useEffect(() => {
       if (!full) return;
       const onKey = (e: KeyboardEvent) => {
@@ -853,7 +862,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <Button
               size="icon"
               variant="ghost"
-              className="hide-sm"
+              className={cn(!full && "hide-sm")}
               title={full ? "Collapse view (Esc)" : "Expand view"}
               aria-label={full ? "Collapse view" : "Expand view"}
               onClick={() => setFull((v) => !v)}

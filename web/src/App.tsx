@@ -45,6 +45,8 @@ import {
   parseNotificationLink,
 } from "@/lib/notifications";
 import { clearDrafts } from "@/lib/drafts";
+import { clearPendingSends } from "@/lib/pending-sends";
+import { configureToastDefaults } from "@/lib/toast-config";
 import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { NavigateContext } from "@/lib/navigate-context";
@@ -137,6 +139,7 @@ function readNavWidth(): number {
 }
 
 export function App() {
+  configureToastDefaults();
   const {
     isDark,
     toggle: toggleTheme,
@@ -552,6 +555,7 @@ export function App() {
     sessionRef.current += 1;
     clearClientCaches();
     clearDrafts();
+    clearPendingSends();
     setSpaces([]);
     setPendingApprovals(0);
     lastToolApprovalsRef.current = 0;

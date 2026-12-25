@@ -99,12 +99,16 @@ it("lets the user switch between Steer and Queue cleanly in the footer without a
   fireEvent.click(screen.getByRole("radio", { name: "Queue" }));
   type("Check maturities next");
   enter();
-  await waitFor(() => expect(onSteer).toHaveBeenCalledWith("Check maturities next", "follow_up"));
+  await waitFor(() =>
+    expect(onSteer).toHaveBeenCalledWith("Check maturities next", "follow_up", expect.objectContaining({ role: "lead" })),
+  );
 
   fireEvent.click(screen.getByRole("radio", { name: "Steer" }));
   type("Actually focus on 2027 capex");
   enter();
-  await waitFor(() => expect(onSteer).toHaveBeenCalledWith("Actually focus on 2027 capex", "steer"));
+  await waitFor(() =>
+    expect(onSteer).toHaveBeenCalledWith("Actually focus on 2027 capex", "steer", expect.objectContaining({ role: "lead" })),
+  );
 });
 
 describe("the run the room's own box talks to", () => {

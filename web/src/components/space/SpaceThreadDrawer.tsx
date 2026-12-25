@@ -26,7 +26,19 @@ import {
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
-import { readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
+import { onDraftSent, readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
+import {
+  addThreadPendingReply,
+  failThreadPendingReply,
+  hasMatchingCanonicalMessage,
+  mountThreadOwner,
+  nextClientId,
+  pruneThreadPendingReplies,
+  removeThreadPendingReply,
+  updateThreadPendingReply,
+  useThreadPendingReplies,
+  type PendingThreadReply,
+} from "@/lib/pending-sends";
 import { searchApi } from "@/lib/search";
 import {
   loadRoomAudience,
@@ -140,7 +152,6 @@ export function SpaceThreadDrawer({
   );
   const [role, setRole] = useState<ReviewRole>("lead");
   const [checkAnswer, setCheckAnswer] = useState(false);
-  const [sending, setSending] = useState(false);
   const [pendingTaskIds, setPendingTaskIds] = useState<string[]>([]);
   const [rootExpanded, setRootExpanded] = useState(false);
   const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
@@ -148,6 +159,23 @@ export function SpaceThreadDrawer({
   const focusScrolledRef = useRef<string | null>(null);
   /** Opened at an old reply of a long thread: the list ends before the newest replies. */
   const [showingOlder, setShowingOlder] = useState(false);
+  const showingOlderRef = useRef(false);
+  showingOlderRef.current = showingOlder;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(
+    () =>
+      onDraftSent((key) => {
+        if (key !== draftKey) return;
+        setText(readDraft(key).text);
+      }),
+    [draftKey],
+  );
   /** The linked reply the reader has moved on from, to the newest ones. */
   const newestForRef = useRef<string | null>(null);
 
@@ -482,76 +510,68 @@ export function SpaceThreadDrawer({
     }, 0);
   };
 
-  type PendingThreadReply = {
-    clientId: string;
-    text: string;
-    to: AudienceMode;
-    asAgent: boolean;
-    role: ReviewRole | null;
-    checkAnswer: boolean;
-    createdAt: string;
-    status: "sending" | "failed";
-    error?: string;
-    resolvedMessageId?: string;
-    resolvedTaskId?: string;
-  };
-  const threadOptSeqRef = useRef(0);
-  const [pendingReplies, setPendingReplies] = useState<PendingThreadReply[]>([]);
+  const pendingReplies = useThreadPendingReplies(me, rootMessage.message_id);
+  useEffect(() => mountThreadOwner(me, rootMessage.message_id), [me, rootMessage.message_id]);
 
   useEffect(() => {
-    setPendingReplies([]);
-  }, [rootMessage.message_id]);
-
-  useEffect(() => {
-    setPendingReplies((prev) => {
-      if (!prev.some((p) => p.resolvedMessageId || p.resolvedTaskId)) return prev;
-      const msgIds = new Set(replies.map((r) => r.message_id));
-      const taskIds = new Set(replies.filter((r) => r.kind === "task" && r.task_id).map((r) => r.task_id!));
-      const next = prev.filter((p) => {
-        if (p.resolvedMessageId && msgIds.has(p.resolvedMessageId)) return false;
-        if (p.resolvedTaskId && taskIds.has(p.resolvedTaskId)) return false;
-        return true;
-      });
-      return next.length === prev.length ? prev : next;
+    pruneThreadPendingReplies(me, rootMessage.message_id, (p) => {
+      if (p.status !== "sent") return false;
+      return hasMatchingCanonicalMessage(p, replies);
     });
-  }, [replies]);
+  }, [me, rootMessage.message_id, replies]);
 
   const dispatchReply = async (entry: PendingThreadReply) => {
-    setPendingReplies((prev) =>
-      prev.map((p) => (p.clientId === entry.clientId ? { ...p, status: "sending", error: undefined } : p)),
-    );
+    updateThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId, {
+      status: "sending",
+      error: undefined,
+    });
     try {
-      const res = await reviewApi.sendMessage(spaceId, {
+      const res = await reviewApi.sendMessage(entry.spaceId, {
         text: entry.text,
         to: entry.to,
         role: entry.asAgent ? entry.role : null,
-        thread_root_id: rootMessage.message_id,
+        thread_root_id: entry.rootMessageId,
         model_id: modelPref.modelId,
         thinking_level: modelPref.thinkingLevel,
         check_answer: entry.asAgent ? entry.checkAnswer : false,
       });
       if (res.to === "people" && res.message) {
         const created = res.message;
-        setReplies((prev) => (prev.some((r) => r.message_id === created.message_id) ? prev : [...prev, created]));
-        setPendingReplies((prev) => prev.filter((p) => p.clientId !== entry.clientId));
-        scrollToBottom();
+        updateThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId, {
+          status: "sent",
+          resolvedMessageId: created.message_id,
+        });
+        if (mountedRef.current) {
+          if (showingOlderRef.current) {
+            await showNewest();
+          } else {
+            setReplies((prev) =>
+              prev.some((r) => r.message_id === created.message_id) ? prev : [...prev, created],
+            );
+            scrollToBottom();
+          }
+        }
+        removeThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId);
       } else if (res.to === "agent" && res.run?.task_id) {
         const tid = res.run.task_id;
-        setPendingReplies((prev) =>
-          prev.map((p) => (p.clientId === entry.clientId ? { ...p, resolvedTaskId: tid } : p)),
-        );
-        setPendingTaskIds((prev) => (prev.includes(tid) ? prev : [...prev, tid]));
-        await showNewest();
+        if (mountedRef.current) {
+          updateThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId, {
+            status: "sent",
+            resolvedTaskId: tid,
+          });
+          setPendingTaskIds((prev) => (prev.includes(tid) ? prev : [...prev, tid]));
+          await showNewest();
+        } else {
+          removeThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId);
+        }
       } else {
-        setPendingReplies((prev) => prev.filter((p) => p.clientId !== entry.clientId));
-        await showNewest();
+        removeThreadPendingReply(entry.me, entry.rootMessageId, entry.clientId);
+        if (mountedRef.current) await showNewest();
       }
       onReplied();
     } catch (err) {
       const msg = (err as Error).message || "Could not send reply";
-      setPendingReplies((prev) =>
-        prev.map((p) => (p.clientId === entry.clientId ? { ...p, status: "failed", error: msg } : p)),
-      );
+      failThreadPendingReply(entry, msg);
     }
   };
 
@@ -559,13 +579,17 @@ export function SpaceThreadDrawer({
     const trimmed = text.trim();
     if (!trimmed) return;
     const entry: PendingThreadReply = {
-      clientId: `topt_${++threadOptSeqRef.current}`,
+      clientId: nextClientId("topt"),
+      me,
+      spaceId,
+      rootMessageId: rootMessage.message_id,
       text: trimmed,
       to: isPersonal ? "agent" : audience,
       asAgent: willAskAgent,
       role: willAskAgent ? (effectiveAudience.role ?? role) : null,
       checkAnswer: willAskAgent ? checkAnswer : false,
       createdAt: new Date().toISOString(),
+      preExistingIds: new Set(replies.map((r) => r.message_id)),
       status: "sending",
     };
     setText("");
@@ -573,7 +597,7 @@ export function SpaceThreadDrawer({
     setCheckAnswer(false);
     setMention(null);
     signalTyping(false);
-    setPendingReplies((prev) => [...prev, entry]);
+    addThreadPendingReply(entry);
     scrollToBottom();
     void dispatchReply(entry);
   };
@@ -586,10 +610,26 @@ export function SpaceThreadDrawer({
       .catch(() => toast.error("Could not copy link"));
   };
 
+  const visiblePendingReplies = useMemo(
+    () => pendingReplies.filter((p) => !hasMatchingCanonicalMessage(p, replies)),
+    [pendingReplies, replies],
+  );
   const streamingTaskIds = useMemo(() => new Set(streams.map((s) => s.task_id)), [streams]);
+  const pendingOptimisticTaskIds = useMemo(
+    () =>
+      new Set(
+        visiblePendingReplies
+          .filter((p) => p.status !== "failed" && p.resolvedTaskId)
+          .map((p) => p.resolvedTaskId!),
+      ),
+    [visiblePendingReplies],
+  );
   const unstreamedPendingIds = useMemo(
-    () => pendingTaskIds.filter((id) => !streamingTaskIds.has(id)),
-    [pendingTaskIds, streamingTaskIds],
+    () =>
+      pendingTaskIds.filter(
+        (id) => !streamingTaskIds.has(id) && !pendingOptimisticTaskIds.has(id),
+      ),
+    [pendingTaskIds, streamingTaskIds, pendingOptimisticTaskIds],
   );
 
   const isLongRoot = rootText.length > 240;
@@ -692,7 +732,12 @@ export function SpaceThreadDrawer({
           </div>
         )}
 
-        {!loading && !loadError && replies.length === 0 && streams.length === 0 && unstreamedPendingIds.length === 0 && (
+        {!loading &&
+          !loadError &&
+          replies.length === 0 &&
+          visiblePendingReplies.length === 0 &&
+          streams.length === 0 &&
+          unstreamedPendingIds.length === 0 && (
           <div className="thread-empty-hint">
             <MessageSquare size={14} className="text-blue-500 shrink-0" />
             <div>
@@ -745,34 +790,35 @@ export function SpaceThreadDrawer({
           </button>
         )}
 
-        {pendingReplies
-          .filter((p) => {
-            if (p.resolvedMessageId && replies.some((r) => r.message_id === p.resolvedMessageId)) return false;
-            if (p.resolvedTaskId && replies.some((r) => r.kind === "task" && r.task_id === p.resolvedTaskId)) return false;
-            return true;
-          })
-          .map((p) => (
-            <div key={p.clientId} className="thread-msg-slot">
-              <OptimisticMessageRow
-                inThread
-                me={me}
-                displayName={nameOf(people, me)}
-                text={p.text}
-                createdAt={p.createdAt}
-                asAgent={p.asAgent}
-                status={p.status}
-                showStartingIndicator={!p.resolvedTaskId || !streamingTaskIds.has(p.resolvedTaskId)}
-                error={p.error}
-                onRetry={() => void dispatchReply(p)}
-                onEdit={() => {
-                  setPendingReplies((prev) => prev.filter((x) => x.clientId !== p.clientId));
-                  setText(p.text);
-                  inputRef.current?.focus();
-                }}
-                onDismiss={() => setPendingReplies((prev) => prev.filter((x) => x.clientId !== p.clientId))}
-              />
-            </div>
-          ))}
+        {visiblePendingReplies.map((p) => (
+          <div key={p.clientId} className="thread-msg-slot">
+            <OptimisticMessageRow
+              inThread
+              me={me}
+              displayName={nameOf(people, me)}
+              text={p.text}
+              createdAt={p.createdAt}
+              asAgent={p.asAgent}
+              status={p.status === "sent" ? "sending" : p.status}
+              showStartingIndicator={!p.resolvedTaskId || !streamingTaskIds.has(p.resolvedTaskId)}
+              error={p.error}
+              onRetry={() => void dispatchReply(p)}
+              onEdit={() => {
+                removeThreadPendingReply(p.me, p.rootMessageId, p.clientId);
+                if (!isPersonal) chooseAudience(p.to);
+                if (p.role) setRole(p.role);
+                setCheckAnswer(p.checkAnswer);
+                setText((prev) => {
+                  if (!prev.trim()) return p.text;
+                  if (prev.trim() === p.text.trim()) return prev;
+                  return `${p.text}\n${prev}`;
+                });
+                window.setTimeout(() => inputRef.current?.focus(), 0);
+              }}
+              onDismiss={() => removeThreadPendingReply(p.me, p.rootMessageId, p.clientId)}
+            />
+          </div>
+        ))}
 
         {streams.map((draft) => (
           <LiveStreamCard
@@ -937,10 +983,9 @@ export function SpaceThreadDrawer({
                   spaceId={spaceId}
                   checked={checkAnswer}
                   onChange={setCheckAnswer}
-                  disabled={sending}
                 />
               )}
-              <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim() || sending}>
+              <Button type="submit" size="sm" variant={willAskAgent ? "accent" : "default"} disabled={!text.trim()}>
                 {willAskAgent ? <Bot size={12} /> : <Send size={12} />}
                 {willAskAgent ? "Ask agent" : "Send reply"}
               </Button>

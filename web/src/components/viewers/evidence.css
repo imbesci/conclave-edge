@@ -27,7 +27,9 @@
 .evidence-panel > .drawer.artifact-drawer.is-full {
   position: relative;
   inset: auto;
+  flex: 1 1 auto;
   width: 100% !important;
+  min-width: 0;
   max-width: none;
 }
 

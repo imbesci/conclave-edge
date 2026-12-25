@@ -26,8 +26,32 @@ const STOPWORDS = new Set([
   "about", "after", "before", "their", "there", "these", "those", "which", "where", "while",
   "would", "could", "should", "against", "between", "through", "during", "gives", "applies",
   "other", "also", "more", "most", "than", "then", "they", "them", "when", "what", "your",
-  "ours", "management", "company", "quarter", "total", "year",
+  "ours", "management", "company", "quarter", "total", "year", "according", "latest",
 ]);
+
+const PASSAGE_ABBREVS = new Set([
+  "u.s", "u.k", "e.u", "u.s.a", "inc", "corp", "ltd", "llc", "co", "vs", "v",
+  "e.g", "i.e", "etc", "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "no", "nos",
+  "fig", "figs", "est", "approx", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+  "sep", "sept", "oct", "nov", "dec", "st", "ave", "dept", "rev", "fy", "q1",
+  "q2", "q3", "q4", "pp", "p", "al", "vol", "sec", "ch",
+]);
+
+const SCALE_MULT: Record<string, number> = {
+  k: 1e3,
+  thousand: 1e3,
+  m: 1e6,
+  mm: 1e6,
+  mn: 1e6,
+  million: 1e6,
+  b: 1e9,
+  bn: 1e9,
+  billion: 1e9,
+  t: 1e12,
+  trillion: 1e12,
+};
+
+const MAX_PASSAGE_SCAN_CHARS = 100_000;
 
 function normalizeNum(raw: string): string {
   const cleaned = raw.replace(/,/g, "");
@@ -35,25 +59,256 @@ function normalizeNum(raw: string): string {
   return cleaned.replace(/\.?0+$/, "");
 }
 
-function extractMatchSignals(claim: string): { nums: Set<string>; words: Set<string> } {
-  const nums = new Set<string>();
-  for (const m of claim.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
-    const n = normalizeNum(m[0]);
-    if (n.length >= 2 || m[0].includes(".")) nums.add(n);
+function stemWord(w: string): string {
+  if (w.length >= 6 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+  if (w.length >= 6 && w.endsWith("ing")) return w.slice(0, -3);
+  if (w.length >= 5 && w.endsWith("ed")) return w.slice(0, -2);
+  if (w.length >= 5 && w.endsWith("es")) return w.slice(0, -2);
+  if (w.length >= 5 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+
+type NumericSignals = {
+  strong: Set<string>;
+  years: Set<string>;
+};
+
+function addTypedNum(
+  strong: Set<string>,
+  rawVal: string,
+  rawUnit: string,
+): void {
+  const norm = normalizeNum(rawVal);
+  const num = Number(norm);
+  if (!Number.isFinite(num)) return;
+  const u = rawUnit.toLowerCase().replace(/\s+/g, " ").trim();
+  if (u === "%" || u === "percent" || u === "pct") {
+    strong.add(`pct:${norm}`);
+    return;
   }
-  const words = new Set<string>();
-  for (const m of claim.toLowerCase().matchAll(/[a-z][a-z0-9-]{3,}/g)) {
-    const w = m[0];
-    if (!STOPWORDS.has(w)) {
-      words.add(w);
-      if (w.includes("-")) {
-        for (const part of w.split("-")) {
-          if (part.length >= 4 && !STOPWORDS.has(part)) words.add(part);
+  if (u === "bps" || u === "bp" || u.startsWith("basis point")) {
+    strong.add(`bps:${norm}`);
+    return;
+  }
+  if (u === "x") {
+    strong.add(`mul:${norm}`);
+    return;
+  }
+  const mult = SCALE_MULT[u];
+  if (mult) {
+    strong.add(`mag:${Math.round(num * mult)}`);
+  }
+}
+
+function extractNumericSignals(text: string): NumericSignals {
+  const strong = new Set<string>();
+  const years = new Set<string>();
+  const consumed: Array<[number, number]> = [];
+  const isConsumed = (start: number, end: number) =>
+    consumed.some(([s, e]) => start >= s && end <= e);
+
+  // Ranges with a shared trailing unit/scale, e.g. "3.5–4.5%", "18.0 to 18.5%", "$9.5–15M"
+  const rangeRe =
+    /\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:[-–—]|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
+  for (const m of text.matchAll(rangeRe)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    addTypedNum(strong, m[1]!, m[3]!);
+    addTypedNum(strong, m[2]!, m[3]!);
+    consumed.push([start, end]);
+  }
+
+  // Individual typed numbers: percentages, bps, multiples, scaled currency/amounts ("$1.2B", "$1,200 million")
+  const typedRe =
+    /\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
+  for (const m of text.matchAll(typedRe)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (isConsumed(start, end)) continue;
+    addTypedNum(strong, m[1]!, m[2]!);
+    consumed.push([start, end]);
+  }
+
+  // Remaining numbers: classify bare calendar years separately from strong standalone figures
+  for (const m of text.matchAll(/(?:[$€£]\s*)?(\d[\d,]*(?:\.\d+)?)/g)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (isConsumed(start, end)) continue;
+    const rawNum = m[1]!;
+    const hasCurrency = /^[$€£]/.test(m[0]);
+    const norm = normalizeNum(rawNum);
+    if (!hasCurrency && /^(?:19|20)\d{2}$/.test(norm)) {
+      years.add(`yr:${norm}`);
+      continue;
+    }
+    if (hasCurrency || rawNum.includes(".") || norm.length >= 2) {
+      strong.add(`num:${norm}`);
+    }
+  }
+
+  return { strong, years };
+}
+
+type WordGroup = {
+  compound: string;
+  parts: string[];
+};
+
+function tokenizeWords(text: string): { exact: Set<string>; stemmed: Set<string> } {
+  const exact = new Set<string>();
+  const stemmed = new Set<string>();
+  for (const m of text.toLowerCase().matchAll(/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/g)) {
+    const tok = m[0];
+    exact.add(tok);
+    stemmed.add(stemWord(tok));
+    if (tok.includes("-")) {
+      for (const p of tok.split("-")) {
+        if (p.length >= 3) {
+          exact.add(p);
+          stemmed.add(stemWord(p));
         }
       }
     }
   }
-  return { nums, words };
+  return { exact, stemmed };
+}
+
+function extractClaimWordGroups(claim: string): WordGroup[] {
+  const groups: WordGroup[] = [];
+  const seen = new Set<string>();
+  for (const m of claim.toLowerCase().matchAll(/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/g)) {
+    const tok = m[0];
+    if (tok.length < 4 || STOPWORDS.has(tok)) continue;
+    const stem = stemWord(tok);
+    if (seen.has(stem)) continue;
+    seen.add(stem);
+    const parts = tok.includes("-")
+      ? tok
+          .split("-")
+          .filter((p) => p.length >= 4 && !STOPWORDS.has(p))
+          .map(stemWord)
+      : [];
+    groups.push({ compound: stem, parts });
+  }
+  return groups;
+}
+
+function isPassageAbbrev(text: string, dotIdx: number): boolean {
+  let start = dotIdx;
+  while (start > 0 && /[A-Za-z0-9.]/.test(text[start - 1]!)) start--;
+  const token = text.slice(start, dotIdx).toLowerCase();
+  if (!token) return false;
+  if (PASSAGE_ABBREVS.has(token)) return true;
+  if (/^[a-z]$/.test(token)) return true;
+  if (/^[a-z](?:\.[a-z])+$/.test(token)) return true;
+  return false;
+}
+
+function isBlockStarterLine(trimmed: string): boolean {
+  if (/^(?:[-*•◦▪‣–—]|\d+[.)]|\([a-z0-9]+\))\s+/i.test(trimmed)) return true;
+  if (/^[A-Z][A-Za-z0-9\s.,'&()-]{1,42}:\s/.test(trimmed)) return true;
+  if (!/[a-z]/.test(trimmed) && /[A-Z]{3,}/.test(trimmed)) return true;
+  return false;
+}
+
+function isShortHeadingOrLabel(trimmed: string): boolean {
+  if (trimmed.length >= 64) return false;
+  if (!/[a-z]/.test(trimmed) && /[A-Z]{3,}/.test(trimmed)) return true;
+  if (/^(?:date|time|participants|subject|from|to|re|title|section)\s*:/i.test(trimmed)) return true;
+  if (/^[A-Z][A-Za-z0-9\s.,'&()-]{1,36}:\s/.test(trimmed) && !/[.!?]$/.test(trimmed)) return true;
+  return false;
+}
+
+/** Collect paragraph blocks preserving exact offsets while unwrapping soft PDF line breaks. */
+function collectLogicalBlocks(raw: string): Array<[number, number]> {
+  const blocks: Array<[number, number]> = [];
+  const limit = Math.min(raw.length, MAX_PASSAGE_SCAN_CHARS);
+  let curStart = -1;
+  let curEnd = -1;
+  let prevTrimmed = "";
+  let lineStart = 0;
+
+  while (lineStart <= limit) {
+    let nl = raw.indexOf("\n", lineStart);
+    if (nl === -1 || nl > limit) nl = limit;
+    const line = raw.slice(lineStart, nl);
+    const trimmed = line.trim();
+    const isDivider = !trimmed || /^[=\-_─═*]{4,}$/.test(trimmed);
+
+    if (isDivider) {
+      if (curStart >= 0) {
+        blocks.push([curStart, curEnd]);
+        curStart = -1;
+        curEnd = -1;
+      }
+      prevTrimmed = "";
+    } else {
+      const leadWs = line.length - line.trimStart().length;
+      const absStart = lineStart + leadWs;
+      const absEnd = absStart + trimmed.length;
+      const prevEndsSentence =
+        /[.!?:"')\]]$/.test(prevTrimmed) &&
+        !(prevTrimmed.endsWith(".") && isPassageAbbrev(prevTrimmed, prevTrimmed.length - 1));
+      const continuesWrapped = /^[a-z]/.test(trimmed);
+      const startsNew =
+        curStart < 0 ||
+        isBlockStarterLine(trimmed) ||
+        isShortHeadingOrLabel(prevTrimmed) ||
+        (!continuesWrapped && prevTrimmed.length < 52 && prevEndsSentence);
+
+      if (startsNew) {
+        if (curStart >= 0) blocks.push([curStart, curEnd]);
+        curStart = absStart;
+        curEnd = absEnd;
+      } else {
+        curEnd = absEnd;
+      }
+      prevTrimmed = trimmed;
+    }
+
+    if (nl >= limit) break;
+    lineStart = nl + 1;
+  }
+
+  if (curStart >= 0) blocks.push([curStart, curEnd]);
+  return blocks;
+}
+
+/** Split a logical block into sentences in strict O(n) linear time with abbreviation & decimal guards. */
+function splitBlockSentences(raw: string, blockStart: number, blockEnd: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let segStart = blockStart;
+  let i = blockStart;
+
+  while (i < blockEnd) {
+    const ch = raw[i]!;
+    if (ch === "." || ch === "!" || ch === "?") {
+      const punctStart = i;
+      while (i < blockEnd && (raw[i] === "." || raw[i] === "!" || raw[i] === "?")) i++;
+      const punctLen = i - punctStart;
+      while (
+        i < blockEnd &&
+        (raw[i] === '"' || raw[i] === "'" || raw[i] === ")" || raw[i] === "]" || raw[i] === "”" || raw[i] === "’")
+      ) {
+        i++;
+      }
+      if (i < blockEnd && !/\s/.test(raw[i]!)) continue;
+      let nextIdx = i;
+      while (nextIdx < blockEnd && /\s/.test(raw[nextIdx]!)) nextIdx++;
+      if (ch === "." && punctLen === 1) {
+        if (isPassageAbbrev(raw, punctStart)) continue;
+        if (nextIdx < blockEnd && /[a-z]/.test(raw[nextIdx]!)) continue;
+      }
+      out.push([segStart, i]);
+      segStart = nextIdx;
+      i = nextIdx;
+      continue;
+    }
+    i++;
+  }
+
+  if (segStart < blockEnd) out.push([segStart, blockEnd]);
+  return out;
 }
 
 /** Find the 1–2 best-supporting sentence spans in `passage` for a cited claim sentence. */
@@ -62,59 +317,64 @@ export function highlightSupportingSentences(passage: string, claimContext?: str
   const claim = (claimContext || "").trim();
   if (!raw || claim.length < 6) return null;
 
-  const { nums, words } = extractMatchSignals(claim);
-  if (nums.size === 0 && words.size === 0) return null;
+  const claimNums = extractNumericSignals(claim);
+  const wordGroups = extractClaimWordGroups(claim);
+  if (claimNums.strong.size === 0 && claimNums.years.size === 0 && wordGroups.length === 0) return null;
 
-  // Split passage into sentence/line spans preserving exact offsets (never breaking inside decimals like 9.5 or 18.0%).
   const spans: { start: number; end: number; score: number }[] = [];
-  const lines = raw.split("\n");
-  let offset = 0;
-  for (const line of lines) {
-    if (line.trim() && !/^[=\-_]{4,}$/.test(line.trim())) {
-      const sentStarts: Array<[number, number]> = [];
-      let segStart = 0;
-      const boundaryRe = /[.!?]+(?=\s+|$)/g;
-      let bm: RegExpExecArray | null;
-      while ((bm = boundaryRe.exec(line)) !== null) {
-        const segEnd = bm.index + bm[0].length;
-        sentStarts.push([segStart, segEnd]);
-        segStart = segEnd;
+  const blocks = collectLogicalBlocks(raw);
+
+  for (const [bStart, bEnd] of blocks) {
+    const sentRanges = splitBlockSentences(raw, bStart, bEnd);
+    for (const [s0, s1] of sentRanges) {
+      let start = s0;
+      let end = s1;
+      while (start < end && /\s/.test(raw[start]!)) start++;
+      while (end > start && /\s/.test(raw[end - 1]!)) end--;
+      if (end - start < 8) continue;
+
+      const slice = raw.slice(start, end);
+      const spanNums = extractNumericSignals(slice);
+      let strongNumHits = 0;
+      for (const n of claimNums.strong) {
+        if (spanNums.strong.has(n)) strongNumHits++;
       }
-      if (segStart < line.length) {
-        sentStarts.push([segStart, line.length]);
+      let yearHits = 0;
+      for (const y of claimNums.years) {
+        if (spanNums.years.has(y)) yearHits++;
       }
 
-      for (const [s0, s1] of sentStarts) {
-        const piece = line.slice(s0, s1);
-        const trimmed = piece.trim();
-        if (trimmed.length < 8) continue;
-        const leadWs = piece.length - piece.trimStart().length;
-        const start = offset + s0 + leadWs;
-        const end = start + trimmed.length;
-        const lower = trimmed.toLowerCase();
-        const spanNums = new Set<string>();
-        for (const nm of trimmed.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
-          spanNums.add(normalizeNum(nm[0]));
-        }
-        let numHits = 0;
-        for (const n of nums) {
-          if (spanNums.has(n)) numHits++;
-        }
-        let wordHits = 0;
-        for (const w of words) {
-          if (lower.includes(w)) wordHits++;
-        }
-        const score = numHits * 4 + wordHits * 1.5;
-        if (score >= 3.5) {
-          spans.push({ start, end, score });
+      const spanWords = tokenizeWords(slice);
+      let wordHits = 0;
+      for (const g of wordGroups) {
+        if (spanWords.stemmed.has(g.compound)) {
+          wordHits += 1;
+        } else if (g.parts.length >= 2 && g.parts.every((p) => spanWords.stemmed.has(p))) {
+          // Matches "cold chain" against "cold-chain" as a single hit, never triple-counting.
+          wordHits += 1;
         }
       }
+
+      // Gate out weak matches (e.g., year-only date headers/footers or a single lone term).
+      const meetsEvidenceGate =
+        (strongNumHits >= 1 && wordHits >= 1) ||
+        strongNumHits >= 2 ||
+        wordHits >= 3 ||
+        (wordHits >= 2 && yearHits >= 1) ||
+        (wordGroups.length > 0 && wordGroups.length <= 2 && wordHits === wordGroups.length && strongNumHits + yearHits >= 1);
+
+      if (!meetsEvidenceGate) continue;
+
+      const score = strongNumHits * 4 + wordHits * 1.5 + Math.min(yearHits, 2) * 0.7;
+      spans.push({ start, end, score });
     }
-    offset += line.length + 1;
   }
 
   if (!spans.length) return null;
-  const maxScore = Math.max(...spans.map((s) => s.score));
+  let maxScore = 0;
+  for (const s of spans) {
+    if (s.score > maxScore) maxScore = s.score;
+  }
   const picked = spans
     .filter((s) => s.score >= Math.max(3.5, maxScore * 0.72))
     .sort((a, b) => b.score - a.score)
@@ -194,7 +454,6 @@ export function CitationDrawer({
   onOpenLineage,
   onOpenArtifact,
 }: CitationDrawerProps) {
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const [citation, setCitation] = useState<CitationEvidence | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const reqSeqRef = useRef(0);
@@ -204,12 +463,13 @@ export function CitationDrawer({
     () => (target.allSources && target.allSources.length > 0 ? target.allSources : [target.source]),
     [target],
   );
-  const activeSource = allSources[Math.max(0, Math.min(selectedIdx, allSources.length - 1))] ?? target.source;
-
-  useEffect(() => {
+  const defaultIdx = useMemo(() => {
     const idx = allSources.findIndex((s) => s.object_ref === target.source.object_ref);
-    setSelectedIdx(idx >= 0 ? idx : 0);
-  }, [target, allSources]);
+    return idx >= 0 ? idx : 0;
+  }, [allSources, target.source.object_ref]);
+  const [tabOverride, setTabOverride] = useState<{ target: CitationTarget; idx: number } | null>(null);
+  const selectedIdx = tabOverride && tabOverride.target === target ? tabOverride.idx : defaultIdx;
+  const activeSource = allSources[Math.max(0, Math.min(selectedIdx, allSources.length - 1))] ?? target.source;
 
   useEffect(() => {
     const seq = ++reqSeqRef.current;
@@ -238,42 +498,51 @@ export function CitationDrawer({
     };
   }, [activeSource.server, activeSource.object_ref, target.messageId, target.taskId]);
 
-  const passageParts = useMemo(() => {
+  const { passageParts, sentenceMatchSnippet } = useMemo(() => {
     const passage = String(citation?.evidence["text"] ?? "");
     const hit = findQuote(passage, target.quote);
-    if (hit)
-      return [
+    if (hit) {
+      const parts = [
         { text: passage.slice(0, hit[0]), hit: false },
         { text: passage.slice(hit[0], hit[1]), hit: true },
         { text: passage.slice(hit[1]), hit: false },
       ];
+      return { passageParts: parts, sentenceMatchSnippet: passage.slice(hit[0], hit[1]).trim() };
+    }
     const sentenceHit = highlightSupportingSentences(passage, target.claimContext);
-    if (sentenceHit) return sentenceHit;
-    return citation
-      ? highlightSegments(
-          passage,
-          typeof citation.evidence["query"] === "string" ? citation.evidence["query"] : undefined,
-        )
-      : [];
+    if (sentenceHit) {
+      return {
+        passageParts: sentenceHit,
+        sentenceMatchSnippet: sentenceHit.find((p) => p.hit)?.text.trim() ?? "",
+      };
+    }
+    return {
+      passageParts: citation
+        ? highlightSegments(
+            passage,
+            typeof citation.evidence["query"] === "string" ? citation.evidence["query"] : undefined,
+          )
+        : [],
+      sentenceMatchSnippet: "",
+    };
   }, [citation, target.quote, target.claimContext]);
 
-  const firstMatchedSnippet = useMemo(
-    () => passageParts.find((p) => p.hit)?.text.trim() ?? "",
-    [passageParts],
-  );
+  const hasAnyMark = useMemo(() => passageParts.some((p) => p.hit), [passageParts]);
 
-  // Scroll the passage box directly to the highlighted sentence so the user sees the match immediately.
+  // Scroll the drawer and passage box directly to the highlighted sentence so the user sees the match immediately
+  // (including when re-clicking the same citation badge).
   useEffect(() => {
-    if (!firstMatchedSnippet) return;
+    if (!hasAnyMark) return;
     const id = window.requestAnimationFrame(() => {
       const box = passageBoxRef.current;
       const mark = box?.querySelector<HTMLElement>("mark");
       if (!box || !mark) return;
+      box.scrollIntoView?.({ block: "nearest" });
       const targetTop = Math.max(0, mark.offsetTop - Math.round(box.clientHeight * 0.3));
       box.scrollTop = targetTop;
     });
     return () => window.cancelAnimationFrame(id);
-  }, [citation, firstMatchedSnippet]);
+  }, [citation, hasAnyMark, target]);
 
   const sqlFields = useMemo(() => {
     const fields = citation?.evidence["fields"];
@@ -327,7 +596,7 @@ export function CitationDrawer({
               const passage = typeof citation?.evidence["text"] === "string" ? citation.evidence["text"] : "";
               const highlight =
                 target.quote?.trim() ||
-                firstMatchedSnippet.slice(0, 140) ||
+                sentenceMatchSnippet.slice(0, 140) ||
                 (typeof citation?.evidence["query"] === "string" ? citation.evidence["query"].trim() : "") ||
                 passage.trim().slice(0, 140) ||
                 null;
@@ -352,7 +621,7 @@ export function CitationDrawer({
                 background: selectedIdx === idx ? "var(--accent-bg)" : undefined,
               }}
               aria-selected={selectedIdx === idx}
-              onClick={() => setSelectedIdx(idx)}
+              onClick={() => setTabOverride({ target, idx })}
             >
               Section {sectionNum(s, idx)}
             </button>
@@ -445,7 +714,7 @@ export function CitationDrawer({
                     ),
                   )}
                 </div>
-                {target.claimContext && !firstMatchedSnippet && allSources.length > 1 && (
+                {target.claimContext && !sentenceMatchSnippet && allSources.length > 1 && (
                   <div className="lbl" style={{ fontSize: 12 }}>
                     No direct match in this section — try another Section tab above.
                   </div>

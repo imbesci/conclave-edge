@@ -5,10 +5,18 @@
   right: 10px;
   top: 50%;
   transform: translateY(-50%);
+  max-height: calc(100% - 24px);
   z-index: 16;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
   pointer-events: auto;
+}
+
+/* Reserve a subtle right gutter whenever the rail is mounted so it never covers message actions. */
+.feed-stage:has(> .turn-rail) > .feed {
+  padding-inline-end: 42px;
 }
 
 .turn-rail-track {
@@ -16,7 +24,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
-  max-height: 54vh;
+  max-height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
   padding: 6px 2px;
@@ -37,6 +45,7 @@
   justify-content: flex-end;
   cursor: pointer;
   border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .turn-rail-tick:focus-visible {
@@ -109,10 +118,16 @@
   .turn-rail {
     display: none;
   }
+  .feed-stage:has(> .turn-rail) > .feed {
+    padding-inline-end: 24px;
+  }
 }
 
 @media (max-width: 760px) {
   .turn-rail {
     display: none;
+  }
+  .feed-stage:has(> .turn-rail) > .feed {
+    padding-inline-end: 16px;
   }
 }

@@ -1633,8 +1633,10 @@ function lowerBound(offsets: number[], target: number): number {
 
 export type MessageFeedHandle = {
   captureAnchor: () => void;
-  scrollToMessage: (messageId: string) => void;
+  scrollToMessage: (messageId: string, opts?: { align?: "center" | "top" }) => void;
   scrollToBottom: (force?: boolean) => void;
+  /** Viewport-relative top offset of each requested message id (works for virtualized rooms too). */
+  getMessageTops: (messageIds: readonly string[]) => Map<string, number>;
 };
 
 type MessageFeedListProps = {
@@ -1723,7 +1725,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       prevScrollTop: number;
       attempts: number;
     } | null>(null);
-    const pendingFocusRef = useRef<{ id: string; attempts: number } | null>(null);
+    const pendingFocusRef = useRef<{ id: string; attempts: number; align: "center" | "top" } | null>(null);
     const atBottomRef = useRef(true);
     const suppressUntilRef = useRef(0);
     const programmaticRef = useRef(false);
@@ -1826,10 +1828,10 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     }, [feedRef, findVisibleAnchor, cancelPendingBottomScroll]);
 
     const scrollToMessage = useCallback(
-      (messageId: string) => {
+      (messageId: string, opts?: { align?: "center" | "top" }) => {
         cancelPendingBottomScroll();
         atBottomRef.current = false;
-        pendingFocusRef.current = { id: messageId, attempts: 0 };
+        pendingFocusRef.current = { id: messageId, attempts: 0, align: opts?.align ?? "center" };
         setLayoutTick((t) => t + 1);
       },
       [cancelPendingBottomScroll],
@@ -1860,12 +1862,6 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       [feedRef, setScrollTopProgrammatic, cancelPendingBottomScroll],
     );
 
-    useImperativeHandle(
-      ref,
-      () => ({ captureAnchor, scrollToMessage, scrollToBottom }),
-      [captureAnchor, scrollToMessage, scrollToBottom],
-    );
-
     // Prefix-sum offsets for virtualized rooms (>140 messages)
     const offsets = useMemo(() => {
       if (!virtualized) return null;
@@ -1882,12 +1878,53 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [virtualized, messages, measureTick]);
 
+    const offsetsRef = useRef<number[] | null>(null);
+    offsetsRef.current = offsets;
+    const messagesRef = useRef<Message[]>(messages);
+    messagesRef.current = messages;
+
     const listTopInFeed = useCallback(() => {
       const feedEl = feedRef.current;
       const stackEl = stackRef.current;
       if (!feedEl || !stackEl) return 0;
       return stackEl.getBoundingClientRect().top - feedEl.getBoundingClientRect().top + feedEl.scrollTop;
     }, [feedRef]);
+
+    const getMessageTops = useCallback(
+      (messageIds: readonly string[]): Map<string, number> => {
+        const out = new Map<string, number>();
+        const feedEl = feedRef.current;
+        if (!feedEl || messageIds.length === 0) return out;
+        const feedRect = feedEl.getBoundingClientRect();
+        const want = new Set(messageIds);
+        const curOffsets = offsetsRef.current;
+        const baseOffset = curOffsets ? listTopInFeed() - feedEl.scrollTop : 0;
+
+        for (const id of messageIds) {
+          const node = nodeMapRef.current.get(id);
+          if (node && node.isConnected) {
+            out.set(id, node.getBoundingClientRect().top - feedRect.top);
+          }
+        }
+
+        if (curOffsets && out.size < want.size) {
+          const msgs = messagesRef.current;
+          for (let i = 0; i < msgs.length; i++) {
+            const id = msgs[i]!.message_id;
+            if (!want.has(id) || out.has(id)) continue;
+            out.set(id, baseOffset + curOffsets[i]!);
+          }
+        }
+        return out;
+      },
+      [feedRef, listTopInFeed],
+    );
+
+    useImperativeHandle(
+      ref,
+      () => ({ captureAnchor, scrollToMessage, scrollToBottom, getMessageTops }),
+      [captureAnchor, scrollToMessage, scrollToBottom, getMessageTops],
+    );
 
     const windowRange = useMemo(() => {
       if (!virtualized || !offsets || messages.length === 0) {
@@ -2114,11 +2151,11 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           const feedRect = feedEl.getBoundingClientRect();
           const elRect = targetEl.getBoundingClientRect();
           const elTopInFeed = elRect.top - feedRect.top + feedEl.scrollTop;
-          const centeredTop = Math.max(
-            0,
-            elTopInFeed - Math.max(40, (feedEl.clientHeight - elRect.height) / 2),
-          );
-          setScrollTopProgrammatic(centeredTop, 350);
+          const desiredTop =
+            focus.align === "top"
+              ? Math.max(0, elTopInFeed - 28)
+              : Math.max(0, elTopInFeed - Math.max(40, (feedEl.clientHeight - elRect.height) / 2));
+          setScrollTopProgrammatic(desiredTop, 350);
           const finalRect = targetEl.getBoundingClientRect();
           anchorRef.current = {
             id: focus.id,
@@ -2128,10 +2165,10 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
         } else if (focus.attempts < 2 && virtualized && offsets) {
           const idx = messages.findIndex((m) => m.message_id === focus.id);
           if (idx >= 0) {
-            const approxTop = Math.max(
-              0,
-              listTopInFeed() + offsets[idx]! - feedEl.clientHeight * 0.4,
-            );
+            const approxTop =
+              focus.align === "top"
+                ? Math.max(0, listTopInFeed() + offsets[idx]! - 28)
+                : Math.max(0, listTopInFeed() + offsets[idx]! - feedEl.clientHeight * 0.4);
             setScrollTopProgrammatic(approxTop, 350);
             focus.attempts += 1;
             setViewport({ scrollTop: feedEl.scrollTop, clientHeight: feedEl.clientHeight });

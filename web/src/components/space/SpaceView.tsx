@@ -68,6 +68,24 @@ import {
 } from "@/lib/api";
 import type { RoomUnread } from "@/lib/notifications";
 import { useUserPreferences } from "@/lib/preferences";
+import { removeSent, roomDraftKey } from "@/lib/drafts";
+import {
+  addRoomPendingSend,
+  clearRecentRoomTask,
+  enqueueRoomOp,
+  failRoomPendingSend,
+  getRecentRoomTask,
+  hasMatchingCanonicalMessage,
+  mountRoomOwner,
+  nextClientId,
+  pruneRoomPendingSends,
+  recordRecentRoomTask,
+  removeRoomPendingSend,
+  sentFilesCache,
+  updateRoomPendingSend,
+  useRoomPendingSends,
+  type PendingRoomSend,
+} from "@/lib/pending-sends";
 import { reviewApi, type AudienceMode } from "@/lib/review";
 import { searchApi } from "@/lib/search";
 import { cn, nameOf, typingInField } from "@/lib/utils";
@@ -85,6 +103,7 @@ import {
   SpaceComposer,
   type AgentRole,
   type SpaceComposerHandle,
+  type SteerFallbackPayload,
 } from "./SpaceComposer";
 import { ClosedBar } from "./ClosedBar";
 import { SpaceInviteModal } from "./SpaceInviteModal";
@@ -504,6 +523,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
     const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
     const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
+    const streamsRef = useRef<Record<string, StreamDraft>>(streams);
+    streamsRef.current = streams;
+    const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
+    tasksRef.current = tasks;
+    const [artifactFull, setArtifactFull] = useState(false);
 
     const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
     const [loadError, setLoadError] = useState<string | undefined>(undefined);
@@ -1181,6 +1205,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               }
               return changed ? next : prev;
             });
+            for (const tid of answeredTaskIds) {
+              clearRecentRoomTask(me, spaceId, tid);
+            }
             refreshTasks(spaceId);
             callbacksRef.current.onRefreshSpaces();
           }
@@ -1208,7 +1235,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           heardOf.add(u.stream.task_id);
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
           // A run that is stopped posts no answer: this is the only word of its end.
-          if (u.stream.kind === "clear") refreshTasks(spaceId);
+          if (u.stream.kind === "clear") {
+            clearRecentRoomTask(me, spaceId, u.stream.task_id);
+            refreshTasks(spaceId);
+          }
           if (newerCursorRef.current === null) scrollToBottom();
         }
         if (u.event === "comment" || u.event === "review") {
@@ -1529,81 +1559,67 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     }, [memories]);
     const activeTaskId = useMemo(() => activeRoomRun(mainStreams, tasks, me), [mainStreams, tasks, me]);
 
-    const sentFilesRef = useRef(new WeakMap<File, { spaceId: string; post: boolean; artifactId: string }>());
-    type OptimisticSend = {
-      clientId: string;
-      spaceId: string;
-      text: string;
-      to: AudienceMode;
-      asAgent: boolean;
-      role: AgentRole;
-      files: File[];
-      existingArtifactIds: string[];
-      attachmentLabels: string[];
-      checkAnswer?: boolean;
-      createdAt: string;
-      status: "uploading" | "sending" | "failed";
-      error?: string;
-      resolvedMessageId?: string;
-      resolvedTaskId?: string;
-    };
-    const optSeqRef = useRef(0);
-    const [optimisticSends, setOptimisticSends] = useState<OptimisticSend[]>([]);
+    useEffect(() => {
+      if (!activeArtifact) setArtifactFull(false);
+    }, [activeArtifact]);
+
+    const optimisticSends = useRoomPendingSends(me, spaceId);
+    useEffect(() => mountRoomOwner(me, spaceId), [me, spaceId]);
+
+    const dispatchSteerRef = useRef<
+      (
+        targetSpaceId: string,
+        targetTaskId: string | undefined,
+        text: string,
+        mode: "steer" | "follow_up",
+        fallback: SteerFallbackPayload,
+        retryEntry?: PendingRoomSend,
+      ) => Promise<void>
+    >(async () => {});
 
     const runOptimisticSend = useCallback(
-      async (entry: OptimisticSend) => {
+      (entry: PendingRoomSend): Promise<void> => {
         const targetSpaceId = entry.spaceId;
-        setOptimisticSends((prev) =>
-          prev.map((o) =>
-            o.clientId === entry.clientId
-              ? { ...o, status: entry.files.length > 0 ? "uploading" : "sending", error: undefined }
-              : o,
-          ),
-        );
-        try {
-          const uploadedIds: string[] = [];
-          if (entry.files.length > 0) {
-            const post = !entry.asAgent && !entry.text;
-            for (const f of entry.files) {
-              // Sent before, but the message then failed: reuse that copy instead of uploading twice.
-              const before = sentFilesRef.current.get(f);
-              if (before && before.spaceId === targetSpaceId && before.post === post) {
-                uploadedIds.push(before.artifactId);
-                continue;
-              }
-              const up = await api.uploadFile(targetSpaceId, f, { postMessage: post });
-              sentFilesRef.current.set(f, { spaceId: targetSpaceId, post, artifactId: up.artifact_id });
-              uploadedIds.push(up.artifact_id);
-            }
-            setOptimisticSends((prev) =>
-              prev.map((o) => (o.clientId === entry.clientId ? { ...o, status: "sending" } : o)),
+        updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+          status: entry.files.length > 0 ? "uploading" : "sending",
+          error: undefined,
+        });
+
+        return enqueueRoomOp(entry.me, targetSpaceId, async () => {
+          // Retrying a failed steer must re-steer the active run rather than launching a second run.
+          if (entry.kind === "steer") {
+            await dispatchSteerRef.current(
+              targetSpaceId,
+              entry.steerTaskId,
+              entry.text,
+              entry.steerMode ?? "steer",
+              {
+                to: entry.to,
+                asAgent: true,
+                role: entry.role,
+                stagedArtifacts: entry.stagedArtifacts,
+                checkAnswer: entry.checkAnswer,
+                skillMatch: entry.skillMatch,
+              },
+              entry,
             );
+            return;
           }
 
-          const allArtifactIds = [...entry.existingArtifactIds, ...uploadedIds];
-
-          if (entry.text) {
-            const res = await reviewApi.sendMessage(targetSpaceId, {
-              text: entry.text,
-              to: entry.to,
-              role: canAgentModes ? entry.role : "lead",
-              artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
-              model_id: canModelPicker ? modelPref.modelId : undefined,
-              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
-              check_answer: canVerification ? entry.checkAnswer : undefined,
-            });
-            if (res.to === "people" && res.message) {
-              const created = res.message;
-              if (lastSpaceIdRef.current === targetSpaceId && newerCursorRef.current === null) {
-                setMessages((prev) => mergeIncrementalMessages(prev, [created]));
-                scrollToBottom(true);
-              }
-              setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
-            } else if (res.to === "agent" && res.run?.task_id) {
-              const taskId = res.run.task_id;
-              setOptimisticSends((prev) =>
-                prev.map((o) => (o.clientId === entry.clientId ? { ...o, resolvedTaskId: taskId } : o)),
-              );
+          try {
+            // 404/409 steer fallback for a /skill prompt preserves skill execution.
+            if (entry.skillMatch) {
+              await api.runSkill(entry.skillMatch.skill.skill_id, {
+                space_id: targetSpaceId,
+                values: {},
+                extra_note: entry.skillMatch.extraNote || undefined,
+                artifact_ids: entry.existingArtifactIds.length
+                  ? entry.existingArtifactIds
+                  : undefined,
+                model_id: canModelPicker ? modelPref.modelId : undefined,
+                thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+              });
+              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
               if (lastSpaceIdRef.current === targetSpaceId) {
                 if (newerCursorRef.current !== null) {
                   await jumpToLatest();
@@ -1612,32 +1628,150 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   scrollToBottom(true);
                 }
               }
-            } else {
-              setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
-              if (lastSpaceIdRef.current === targetSpaceId) {
-                void refreshSpaceData(targetSpaceId);
-              }
+              onRefreshSpaces();
+              return;
             }
-          } else {
-            if (lastSpaceIdRef.current === targetSpaceId) {
-              if (newerCursorRef.current !== null) {
-                await jumpToLatest();
-              } else {
-                await refreshSpaceData(targetSpaceId);
-                scrollToBottom(true);
-              }
-            }
-            setOptimisticSends((prev) => prev.filter((o) => o.clientId !== entry.clientId));
-          }
 
-          onRefreshSpaces();
-          for (const f of entry.files) sentFilesRef.current.delete(f);
-        } catch (err) {
-          const msg = (err as Error).message || "Could not send message";
-          setOptimisticSends((prev) =>
-            prev.map((o) => (o.clientId === entry.clientId ? { ...o, status: "failed", error: msg } : o)),
-          );
-        }
+            // If an earlier queued prompt in this room just started a run, steer/queue onto it
+            // instead of launching a duplicate parallel agent run.
+            if (
+              entry.asAgent &&
+              entry.text &&
+              entry.files.length === 0 &&
+              entry.existingArtifactIds.length === 0
+            ) {
+              const recentTid = getRecentRoomTask(entry.me, targetSpaceId);
+              const taskKnownDone =
+                recentTid &&
+                tasksRef.current.some(
+                  (t) =>
+                    t.task_id === recentTid &&
+                    t.status !== "running" &&
+                    t.status !== "queued" &&
+                    t.status !== "pending",
+                );
+              if (recentTid && !taskKnownDone) {
+                try {
+                  const res = await api.steerRun(recentTid, entry.text, "follow_up");
+                  const steerObj = res.steer;
+                  removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+                  if (lastSpaceIdRef.current === targetSpaceId && steerObj) {
+                    setStreams((prev) =>
+                      reduceStreamEvent(prev, {
+                        type: "stream",
+                        kind: "steer",
+                        task_id: recentTid,
+                        space_id: targetSpaceId,
+                        steer_id: steerObj.steerId,
+                        author: steerObj.author || entry.me,
+                        text: steerObj.text || entry.text,
+                        mode: steerObj.mode || "follow_up",
+                        applied: Boolean(steerObj.applied),
+                      }),
+                    );
+                    scrollToBottom(true);
+                  }
+                  return;
+                } catch (steerErr) {
+                  if (
+                    steerErr instanceof ApiError &&
+                    (steerErr.status === 404 || steerErr.status === 409)
+                  ) {
+                    clearRecentRoomTask(entry.me, targetSpaceId, recentTid);
+                    // First run already ended — proceed cleanly as a normal question below.
+                  } else {
+                    throw steerErr;
+                  }
+                }
+              }
+            }
+
+            const uploadedIds: string[] = [];
+            if (entry.files.length > 0) {
+              const post = !entry.asAgent && !entry.text;
+              for (const f of entry.files) {
+                // Sent before, but the message then failed: reuse that copy instead of uploading twice.
+                const before = sentFilesCache.get(f);
+                if (before && before.spaceId === targetSpaceId && before.post === post) {
+                  uploadedIds.push(before.artifactId);
+                  continue;
+                }
+                const up = await api.uploadFile(targetSpaceId, f, { postMessage: post });
+                sentFilesCache.set(f, { spaceId: targetSpaceId, post, artifactId: up.artifact_id });
+                uploadedIds.push(up.artifact_id);
+              }
+              updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, { status: "sending" });
+            }
+
+            const allArtifactIds = [...entry.existingArtifactIds, ...uploadedIds];
+
+            if (entry.text) {
+              const res = await reviewApi.sendMessage(targetSpaceId, {
+                text: entry.text,
+                to: entry.to,
+                role: canAgentModes ? entry.role : "lead",
+                artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
+                model_id: canModelPicker ? modelPref.modelId : undefined,
+                thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+                check_answer: canVerification ? entry.checkAnswer : undefined,
+              });
+              if (res.to === "people" && res.message) {
+                const created = res.message;
+                updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+                  status: "sent",
+                  resolvedMessageId: created.message_id,
+                  files: [],
+                  stagedArtifacts: [],
+                });
+                if (lastSpaceIdRef.current === targetSpaceId && newerCursorRef.current === null) {
+                  setMessages((prev) => mergeIncrementalMessages(prev, [created]));
+                  scrollToBottom(true);
+                }
+                removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+              } else if (res.to === "agent" && res.run?.task_id) {
+                const taskId = res.run.task_id;
+                recordRecentRoomTask(entry.me, targetSpaceId, taskId);
+                if (lastSpaceIdRef.current === targetSpaceId) {
+                  updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+                    status: "sent",
+                    resolvedTaskId: taskId,
+                    files: [],
+                    stagedArtifacts: [],
+                  });
+                  if (newerCursorRef.current !== null) {
+                    await jumpToLatest();
+                  } else {
+                    void refreshSpaceData(targetSpaceId);
+                    scrollToBottom(true);
+                  }
+                } else {
+                  removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+                }
+              } else {
+                removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+                if (lastSpaceIdRef.current === targetSpaceId) {
+                  void refreshSpaceData(targetSpaceId);
+                }
+              }
+            } else {
+              if (lastSpaceIdRef.current === targetSpaceId) {
+                if (newerCursorRef.current !== null) {
+                  await jumpToLatest();
+                } else {
+                  await refreshSpaceData(targetSpaceId);
+                  scrollToBottom(true);
+                }
+              }
+              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+            }
+
+            onRefreshSpaces();
+            for (const f of entry.files) sentFilesCache.delete(f);
+          } catch (err) {
+            const msg = (err as Error).message || "Could not send message";
+            failRoomPendingSend(entry, msg);
+          }
+        });
       },
       [
         canAgentModes,
@@ -1652,21 +1786,22 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       ],
     );
 
-    // Drop optimistic agent-question entries the moment the canonical `kind === "task"` message arrives.
+    // Drop durable "sent" entries as soon as their canonical message arrives or the feed has moved past them.
     useEffect(() => {
-      setOptimisticSends((prev) => {
-        if (!prev.some((o) => o.spaceId === spaceId && (o.resolvedTaskId || o.resolvedMessageId))) return prev;
-        const msgIds = new Set(messages.map((m) => m.message_id));
-        const taskIds = new Set(messages.filter((m) => m.kind === "task" && m.task_id).map((m) => m.task_id!));
-        const next = prev.filter((o) => {
-          if (o.spaceId !== spaceId) return true;
-          if (o.resolvedMessageId && msgIds.has(o.resolvedMessageId)) return false;
-          if (o.resolvedTaskId && taskIds.has(o.resolvedTaskId)) return false;
+      pruneRoomPendingSends(me, spaceId, (o) => {
+        if (o.status !== "sent") return false;
+        if (hasMatchingCanonicalMessage(o, messages)) return true;
+        if (
+          o.resolvedTaskId &&
+          tasks.some((t) => t.task_id === o.resolvedTaskId) &&
+          messages.length > 0 &&
+          messages[0]!.created_at > o.createdAt
+        ) {
           return true;
-        });
-        return next.length === prev.length ? prev : next;
+        }
+        return false;
       });
-    }, [messages, spaceId]);
+    }, [me, spaceId, messages, tasks]);
 
     const handleSend = async (payload: {
       text: string;
@@ -1674,29 +1809,35 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       asAgent: boolean;
       role: AgentRole;
       files: File[];
+      stagedArtifacts: Artifact[];
       existingArtifactIds: string[];
       checkAnswer?: boolean;
     }): Promise<boolean> => {
       const fileById = new Map(files.map((f) => [f.artifact_id, f.title || f.name]));
+      const stagedById = new Map(payload.stagedArtifacts.map((a) => [a.artifact_id, a.title || a.name]));
       const attachmentLabels = [
-        ...payload.existingArtifactIds.map((id) => fileById.get(id) || "Attached file"),
+        ...payload.existingArtifactIds.map((id) => stagedById.get(id) || fileById.get(id) || "Attached file"),
         ...payload.files.map((f) => f.name),
       ];
-      const entry: OptimisticSend = {
-        clientId: `opt_${++optSeqRef.current}`,
+      const entry: PendingRoomSend = {
+        clientId: nextClientId("opt"),
+        me,
         spaceId,
+        kind: "send",
         text: payload.text,
         to: payload.to,
         asAgent: payload.asAgent,
         role: payload.role,
         files: payload.files,
+        stagedArtifacts: payload.stagedArtifacts,
         existingArtifactIds: payload.existingArtifactIds,
         attachmentLabels,
         checkAnswer: payload.checkAnswer,
         createdAt: new Date().toISOString(),
+        preExistingIds: new Set(messagesRef.current.map((m) => m.message_id)),
         status: payload.files.length > 0 ? "uploading" : "sending",
       };
-      setOptimisticSends((prev) => [...prev, entry]);
+      addRoomPendingSend(entry);
       if (newerCursorRef.current !== null) {
         void jumpToLatest();
       } else {
@@ -1743,73 +1884,148 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       }
     };
 
-    const handleSteer = async (
-      text: string,
-      mode: "steer" | "follow_up" = "steer",
-    ): Promise<boolean | "ended"> => {
-      const targetTaskId = activeTaskId;
-      const targetSpaceId = spaceId;
-      if (!targetTaskId) return "ended";
-      const tempSteerId = `opt_steer_${++optSeqRef.current}`;
-      setStreams((prev) =>
-        reduceStreamEvent(prev, {
-          type: "stream",
-          kind: "steer",
-          task_id: targetTaskId,
-          space_id: targetSpaceId,
-          steer_id: tempSteerId,
-          author: me,
-          text,
-          mode,
-          applied: false,
-        }),
-      );
-      scrollToBottom(true);
+    const dispatchSteer = useCallback(
+      async (
+        targetSpaceId: string,
+        targetTaskId: string | undefined,
+        text: string,
+        mode: "steer" | "follow_up",
+        fallback: SteerFallbackPayload,
+        retryEntry?: PendingRoomSend,
+      ) => {
+        const sendFallbackToTargetSpace = () => {
+          if (retryEntry) {
+            removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
+          }
+          if (fallback.stagedArtifacts.length > 0) {
+            removeSent(roomDraftKey(me, targetSpaceId), {
+              text: "",
+              files: [],
+              artifacts: fallback.stagedArtifacts,
+            });
+          }
+          const entry: PendingRoomSend = {
+            clientId: nextClientId("opt"),
+            me,
+            spaceId: targetSpaceId,
+            kind: "send",
+            text,
+            to: fallback.to,
+            asAgent: true,
+            role: fallback.role,
+            files: [],
+            stagedArtifacts: fallback.stagedArtifacts,
+            existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
+            attachmentLabels: fallback.stagedArtifacts.map((a) => a.title || a.name),
+            checkAnswer: fallback.checkAnswer,
+            skillMatch: fallback.skillMatch,
+            createdAt: new Date().toISOString(),
+            preExistingIds: new Set(
+              lastSpaceIdRef.current === targetSpaceId
+                ? messagesRef.current.map((m) => m.message_id)
+                : [],
+            ),
+            status: "sending",
+          };
+          addRoomPendingSend(entry);
+          if (lastSpaceIdRef.current === targetSpaceId) {
+            if (newerCursorRef.current !== null) void jumpToLatest();
+            else scrollToBottom(true);
+          }
+          void runOptimisticSend(entry);
+        };
 
-      void (async () => {
+        if (!targetTaskId) {
+          sendFallbackToTargetSpace();
+          return;
+        }
+
+        const tempSteerId = nextClientId("opt_steer");
+        const hadStreamBefore = Boolean(streamsRef.current[targetTaskId]);
+        if (lastSpaceIdRef.current === targetSpaceId) {
+          setStreams((prev) =>
+            reduceStreamEvent(prev, {
+              type: "stream",
+              kind: "steer",
+              task_id: targetTaskId,
+              space_id: targetSpaceId,
+              steer_id: tempSteerId,
+              author: me,
+              text,
+              mode,
+              applied: false,
+            }),
+          );
+          scrollToBottom(true);
+        }
+
         try {
           const res = await api.steerRun(
             targetTaskId,
             text,
             mode === "follow_up" ? "follow_up" : undefined,
           );
+          if (retryEntry) {
+            removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
+          }
           const steerObj = res.steer;
           if (lastSpaceIdRef.current === targetSpaceId) {
             setStreams((prev) => {
               const cur = prev[targetTaskId];
-              if (!cur) return prev;
               const realId = steerObj?.steerId;
-              const alreadyHasReal = Boolean(realId && cur.steers.some((s) => s.steer_id === realId));
-              const nextSteers = cur.steers
-                .filter((s) => !(alreadyHasReal && s.steer_id === tempSteerId))
-                .map((s) =>
-                  s.steer_id === tempSteerId
-                    ? {
-                        ...s,
-                        steer_id: realId || s.steer_id,
-                        author: steerObj?.author || s.author,
-                        text: steerObj?.text || s.text,
-                        mode: steerObj?.mode || s.mode,
-                        applied: Boolean(steerObj?.applied),
-                      }
-                    : s,
-                );
+              const realItem = {
+                steer_id: realId || tempSteerId,
+                author: steerObj?.author || me,
+                text: steerObj?.text || text,
+                mode: steerObj?.mode || mode,
+                applied: Boolean(steerObj?.applied),
+              };
+              if (!cur) {
+                return reduceStreamEvent(prev, {
+                  type: "stream",
+                  kind: "steer",
+                  task_id: targetTaskId,
+                  space_id: targetSpaceId,
+                  steer_id: realItem.steer_id,
+                  author: realItem.author,
+                  text: realItem.text,
+                  mode: realItem.mode,
+                  applied: realItem.applied,
+                });
+              }
+              // Upsert real steer even if a stream snapshot replaced `steers` mid-flight.
+              const withoutTemp = cur.steers.filter((s) => s.steer_id !== tempSteerId);
+              const existingIdx = realId ? withoutTemp.findIndex((s) => s.steer_id === realId) : -1;
+              const nextSteers =
+                existingIdx >= 0
+                  ? withoutTemp.map((s, i) => (i === existingIdx ? { ...s, ...realItem } : s))
+                  : [...withoutTemp, realItem];
               return { ...prev, [targetTaskId]: { ...cur, steers: nextSteers } };
             });
           }
         } catch (err) {
-          // Remove the optimistic steer bubble first.
+          // Remove the optimistic steer bubble and drop any blank stream card we created for it.
           if (lastSpaceIdRef.current === targetSpaceId) {
             setStreams((prev) => {
               const cur = prev[targetTaskId];
               if (!cur) return prev;
-              return {
-                ...prev,
-                [targetTaskId]: { ...cur, steers: cur.steers.filter((s) => s.steer_id !== tempSteerId) },
-              };
+              const remainingSteers = cur.steers.filter((s) => s.steer_id !== tempSteerId);
+              const isEmptyDraft =
+                !hadStreamBefore &&
+                !cur.text &&
+                !cur.thinking &&
+                cur.activities.length === 0 &&
+                remainingSteers.length === 0;
+              if (isEmptyDraft) {
+                const next = { ...prev };
+                delete next[targetTaskId];
+                return next;
+              }
+              return { ...prev, [targetTaskId]: { ...cur, steers: remainingSteers } };
             });
           }
           if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+            clearRecentRoomTask(me, targetSpaceId, targetTaskId);
             if (lastSpaceIdRef.current === targetSpaceId) {
               setStreams((prev) =>
                 reduceStreamEvent(prev, {
@@ -1822,35 +2038,48 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               setTasks((prev) => prev.filter((t) => t.task_id !== targetTaskId));
               refreshTasks(targetSpaceId);
             }
-            // The run already ended — seamlessly send as a fresh optimistic question instead.
-            void handleSend({
-              text,
-              to: "agent",
-              asAgent: true,
-              role: "lead",
-              files: [],
-              existingArtifactIds: [],
-            });
+            sendFallbackToTargetSpace();
             return;
           }
           const msg = (err as Error).message || "Could not steer run";
-          const failedEntry: OptimisticSend = {
-            clientId: `opt_${++optSeqRef.current}`,
+          const failedEntry: PendingRoomSend = retryEntry ?? {
+            clientId: nextClientId("opt"),
+            me,
             spaceId: targetSpaceId,
+            kind: "steer",
+            steerMode: mode,
+            steerTaskId: targetTaskId,
             text,
-            to: "agent",
+            to: fallback.to,
             asAgent: true,
-            role: "lead",
+            role: fallback.role,
             files: [],
-            existingArtifactIds: [],
+            stagedArtifacts: fallback.stagedArtifacts,
+            existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
             attachmentLabels: [],
+            checkAnswer: fallback.checkAnswer,
+            skillMatch: fallback.skillMatch,
             createdAt: new Date().toISOString(),
+            preExistingIds: new Set(),
             status: "failed",
             error: msg,
           };
-          setOptimisticSends((prev) => [...prev, failedEntry]);
+          failRoomPendingSend(failedEntry, msg);
         }
-      })();
+      },
+      [jumpToLatest, me, refreshTasks, runOptimisticSend, scrollToBottom],
+    );
+    dispatchSteerRef.current = dispatchSteer;
+
+    const handleSteer = async (
+      text: string,
+      mode: "steer" | "follow_up" = "steer",
+      fallback: SteerFallbackPayload,
+    ): Promise<boolean | "ended"> => {
+      const targetTaskId = activeTaskId;
+      const targetSpaceId = spaceId;
+      if (!targetTaskId) return "ended";
+      void dispatchSteer(targetSpaceId, targetTaskId, text, mode, fallback);
       return true;
     };
 
@@ -2343,7 +2572,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         )}
 
         {/* Center workspace column */}
-        <main className="space-main drop-host">
+        <main className="space-main drop-host" inert={artifactFull || undefined}>
           {/* Header */}
           <header className="space-head head">
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
@@ -2679,12 +2908,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
               {newerCursor === null &&
                 optimisticSends
-                  .filter((o) => {
-                    if (o.spaceId !== spaceId) return false;
-                    if (o.resolvedMessageId && messages.some((m) => m.message_id === o.resolvedMessageId)) return false;
-                    if (o.resolvedTaskId && messages.some((m) => m.kind === "task" && m.task_id === o.resolvedTaskId)) return false;
-                    return true;
-                  })
+                  .filter((o) => !hasMatchingCanonicalMessage(o, messages))
                   .map((opt) => (
                     <OptimisticMessageRow
                       key={opt.clientId}
@@ -2694,21 +2918,26 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                       attachments={opt.attachmentLabels}
                       createdAt={opt.createdAt}
                       asAgent={opt.asAgent}
-                      status={opt.status}
+                      status={opt.status === "sent" ? "sending" : opt.status}
                       showStartingIndicator={!opt.resolvedTaskId || !streams[opt.resolvedTaskId]}
                       error={opt.error}
                       onRetry={() => void runOptimisticSend(opt)}
                       onEdit={
-                        opt.text
+                        opt.text || opt.files.length > 0 || opt.stagedArtifacts.length > 0
                           ? () => {
-                              setOptimisticSends((prev) => prev.filter((x) => x.clientId !== opt.clientId));
-                              composerRef.current?.setPromptAndFocus(opt.text, opt.role);
+                              removeRoomPendingSend(opt.me, opt.spaceId, opt.clientId);
+                              composerRef.current?.restoreDraft({
+                                text: opt.text,
+                                files: opt.files,
+                                artifacts: opt.stagedArtifacts,
+                                to: opt.to,
+                                role: opt.role,
+                                checkAnswer: opt.checkAnswer,
+                              });
                             }
                           : undefined
                       }
-                      onDismiss={() =>
-                        setOptimisticSends((prev) => prev.filter((x) => x.clientId !== opt.clientId))
-                      }
+                      onDismiss={() => removeRoomPendingSend(opt.me, opt.spaceId, opt.clientId)}
                     />
                   ))}
 
@@ -2757,8 +2986,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             drafts={streams}
             people={stablePeople}
             feedRef={feedRef}
+            feedListRef={feedListRef}
             onSelectTurn={(mid) => {
-              feedListRef.current?.scrollToMessage(mid);
+              feedListRef.current?.scrollToMessage(mid, { align: "top" });
               flashHighlight(mid);
             }}
           />
@@ -2863,6 +3093,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               });
             }}
             onLineage={(id) => setLineageReq({ artifactId: id })}
+            onFullChange={setArtifactFull}
           />
         ) : shareMessage ? (
           <SpaceShareDrawer

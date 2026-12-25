@@ -23,6 +23,8 @@ export function reloadForNewBuild(reload: () => void = () => window.location.rel
       id: "new-build",
       description: "Save your work, then reload to continue.",
       duration: Infinity,
+      dismissible: false,
+      closeButton: false,
       action: { label: "Reload", onClick: reload },
     });
     return "asked";

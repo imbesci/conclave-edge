@@ -56,10 +56,28 @@ import { ModelPickerPopover } from "./ModelPickerPopover";
 
 export type AgentRole = "lead" | "analyst" | "researcher" | "reviewer";
 
+export type SteerFallbackPayload = {
+  to: AudienceMode;
+  asAgent: boolean;
+  role: AgentRole;
+  stagedArtifacts: Artifact[];
+  checkAnswer?: boolean;
+  skillMatch?: { skill: Skill; extraNote: string };
+};
+
 export type SpaceComposerHandle = {
   stageFiles: (list: FileList | File[]) => void;
   stageArtifactForSandbox: (artifact: Artifact) => void;
   setPromptAndFocus: (prompt: string, role?: AgentRole) => void;
+  /** Restore a failed message back into the composer preserving audience, role, files, artifacts, and existing text. */
+  restoreDraft: (draft: {
+    text?: string;
+    files?: File[];
+    artifacts?: Artifact[];
+    to?: AudienceMode;
+    role?: AgentRole;
+    checkAnswer?: boolean;
+  }) => void;
   dismissEscape: () => boolean;
 };
 
@@ -102,11 +120,16 @@ type SpaceComposerProps = {
     asAgent: boolean;
     role: AgentRole;
     files: File[];
+    stagedArtifacts: Artifact[];
     existingArtifactIds: string[];
     checkAnswer?: boolean;
   }) => Promise<boolean>;
   /** "ended" when that run is over: the text then goes out as a new question. */
-  onSteer: (text: string, mode: "steer" | "follow_up") => Promise<boolean | "ended">;
+  onSteer: (
+    text: string,
+    mode: "steer" | "follow_up",
+    fallback: SteerFallbackPayload,
+  ) => Promise<boolean | "ended">;
   onCancelActive?: () => void;
   /** Files were copied into the room from somewhere else. */
   onFilesBrought?: () => void;
@@ -358,6 +381,64 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       [isPersonal, chooseAudience, space],
     );
 
+    const restoreDraft = useCallback(
+      (incoming: {
+        text?: string;
+        files?: File[];
+        artifacts?: Artifact[];
+        to?: AudienceMode;
+        role?: AgentRole;
+        checkAnswer?: boolean;
+      }) => {
+        if (!isPersonal && incoming.to) chooseAudience(incoming.to);
+        if (incoming.role) setRole(incoming.role);
+        if (incoming.checkAnswer !== undefined) setCheckAnswer(Boolean(incoming.checkAnswer));
+        if (incoming.text) {
+          setDraft((prev) => {
+            if (!prev.trim()) return incoming.text!;
+            if (prev.trim() === incoming.text!.trim()) return prev;
+            return `${incoming.text}\n${prev}`;
+          });
+        }
+        if (incoming.files && incoming.files.length > 0) {
+          setStagedFiles((prev) => {
+            const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
+            const next = [...prev];
+            for (const f of incoming.files!) {
+              const k = `${f.name}:${f.size}`;
+              if (!seen.has(k)) {
+                seen.add(k);
+                next.push(f);
+              }
+            }
+            return next;
+          });
+        }
+        if (incoming.artifacts && incoming.artifacts.length > 0) {
+          setStagedArtifacts((prev) => {
+            const seen = new Set(prev.map((a) => a.artifact_id));
+            const next = [...prev];
+            for (const a of incoming.artifacts!) {
+              if (!seen.has(a.artifact_id)) {
+                seen.add(a.artifact_id);
+                next.push(a);
+              }
+            }
+            return next;
+          });
+        }
+        setSuggest(null);
+        window.setTimeout(() => {
+          const el = textareaRef.current;
+          if (el) {
+            el.focus();
+            el.setSelectionRange(el.value.length, el.value.length);
+          }
+        }, 0);
+      },
+      [isPersonal, chooseAudience],
+    );
+
     const dismissEscape = useCallback((): boolean => {
       if (suggest) {
         setSuggest(null);
@@ -376,9 +457,10 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         stageFiles,
         stageArtifactForSandbox,
         setPromptAndFocus,
+        restoreDraft,
         dismissEscape,
       }),
-      [stageFiles, stageArtifactForSandbox, setPromptAndFocus, dismissEscape],
+      [stageFiles, stageArtifactForSandbox, setPromptAndFocus, restoreDraft, dismissEscape],
     );
 
     const detectSuggest = (value: string, cursor: number) => {
@@ -561,18 +643,41 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       effectiveRole,
     ]);
 
+    const matchLeadingSkill = (trimmed: string): { skill: Skill; extraNote: string } | undefined => {
+      if (!canSkills || !trimmed.startsWith("/") || !willAskAgent) return undefined;
+      const slugMatch = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(trimmed);
+      if (!slugMatch) return undefined;
+      const matched = skills.find(
+        (s) => s.enabled && s.slug.toLowerCase() === slugMatch[1]!.toLowerCase(),
+      );
+      if (!matched) return undefined;
+      return { skill: matched, extraNote: slugMatch[2]?.trim() ?? "" };
+    };
+
     const submitMessage = async () => {
       const trimmed = draft.trim();
       if (!trimmed && stagedFiles.length === 0) return;
       if (!space || sending || uploading || steering) return;
       const key = draftKeyRef.current;
       const sent: Draft = { text: draft, files: stagedFiles, artifacts: stagedArtifacts };
+      const selectedTo: AudienceMode = isPersonal ? "agent" : audience;
+      const skillMatch = matchLeadingSkill(trimmed);
 
       // Unified steering: when an agent run is in flight and user is talking to the agent, steer or queue follow-up
       if (activeTaskId && willAskAgent && trimmed && stagedFiles.length === 0) {
         setSteering(true);
         try {
-          const ok = await onSteer(trimmed, steerMode);
+          const ok = await onSteer(trimmed, steerMode, {
+            to: selectedTo,
+            asAgent: true,
+            role: effectiveRole,
+            stagedArtifacts,
+            checkAnswer: willAskAgent && checkAnswer,
+            skillMatch:
+              skillMatch && !(skillMatch.skill.parameters.length > 0 && !skillMatch.extraNote)
+                ? skillMatch
+                : undefined,
+          });
           if (ok === true) {
             removeSent(key, { ...sent, artifacts: [] });
             signalTyping(false);
@@ -584,45 +689,38 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       }
 
       // Check for leading /slug skill match (disabled when automations.skills is turned off)
-      if (canSkills && trimmed.startsWith("/") && willAskAgent) {
-        const slugMatch = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(trimmed);
-        if (slugMatch) {
-          const matched = skills.find(
-            (s) => s.enabled && s.slug.toLowerCase() === slugMatch[1]!.toLowerCase(),
-          );
-          if (matched) {
-            if (matched.parameters.length > 0 && !slugMatch[2]?.trim()) {
-              const defaults: Record<string, string> = {};
-              for (const p of matched.parameters) defaults[p.name] = p.default ?? "";
-              setActiveSkill(matched);
-              setSkillValues(defaults);
-              setSkillNote("");
-              setDraft("");
-              return;
-            }
-            const ok = await onRunSkill({
-              skill: matched,
-              values: {},
-              extraNote: slugMatch[2]?.trim() ?? "",
-              existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
-            });
-            if (ok) {
-              removeSent(key, sent);
-              signalTyping(false);
-            }
-            return;
-          }
+      if (skillMatch) {
+        const { skill: matched, extraNote } = skillMatch;
+        if (matched.parameters.length > 0 && !extraNote) {
+          const defaults: Record<string, string> = {};
+          for (const p of matched.parameters) defaults[p.name] = p.default ?? "";
+          setActiveSkill(matched);
+          setSkillValues(defaults);
+          setSkillNote("");
+          setDraft("");
+          return;
         }
+        const ok = await onRunSkill({
+          skill: matched,
+          values: {},
+          extraNote,
+          existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
+        });
+        if (ok) {
+          removeSent(key, sent);
+          signalTyping(false);
+        }
+        return;
       }
 
       signalTyping(false);
-      const selectedTo: AudienceMode = isPersonal ? "agent" : audience;
       const ok = await onSend({
         text: trimmed,
         to: selectedTo,
         asAgent: willAskAgent,
         role: effectiveRole,
         files: stagedFiles,
+        stagedArtifacts,
         existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
         checkAnswer: willAskAgent && checkAnswer,
       });

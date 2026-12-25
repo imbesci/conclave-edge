@@ -40,6 +40,36 @@ export function removeSent(key: string, sent: Draft): void {
   for (const listener of listeners) listener(key);
 }
 
+/** Merge unsent text/files/artifacts back into a draft without clobbering anything typed since. */
+export function restoreToDraft(key: string, restored: Partial<Draft>): void {
+  const now = readDraft(key);
+  const restoredText = restored.text ?? "";
+  let nextText = now.text;
+  if (restoredText) {
+    if (!now.text.trim()) nextText = restoredText;
+    else if (now.text.trim() !== restoredText.trim()) nextText = `${restoredText}\n${now.text}`;
+  }
+  const seenFiles = new Set(now.files.map((f) => `${f.name}:${f.size}`));
+  const nextFiles = [...now.files];
+  for (const f of restored.files ?? []) {
+    const k = `${f.name}:${f.size}`;
+    if (!seenFiles.has(k)) {
+      seenFiles.add(k);
+      nextFiles.push(f);
+    }
+  }
+  const seenArts = new Set(now.artifacts.map((a) => a.artifact_id));
+  const nextArts = [...now.artifacts];
+  for (const a of restored.artifacts ?? []) {
+    if (!seenArts.has(a.artifact_id)) {
+      seenArts.add(a.artifact_id);
+      nextArts.push(a);
+    }
+  }
+  saveDraft(key, { text: nextText, files: nextFiles, artifacts: nextArts });
+  for (const listener of listeners) listener(key);
+}
+
 export function clearDrafts(): void {
   drafts.clear();
 }
