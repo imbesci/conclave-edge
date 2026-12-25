@@ -46,6 +46,7 @@ from .routes import (
     search,
     spaces,
     verification,
+    workflows_events,
 )
 
 # Ensure self-hosted Extend-HQ WASM binaries always serve with application/wasm.
@@ -116,6 +117,7 @@ app.include_router(monitors.router)
 app.include_router(notifications.router)
 app.include_router(reviews.router)
 app.include_router(scenarios.router)
+app.include_router(workflows_events.router)
 
 
 # ---------------------------------------------------------------- the web app

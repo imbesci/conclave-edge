@@ -65,12 +65,14 @@ class Services:
 
     async def call(self, method: str, base: str, path: str, **kw: Any) -> Any:
         _check_path(path)
+        extra_headers = kw.pop("headers", None)
+        merged_headers = {**(extra_headers or {}), **_service_headers()}
         shared = self._shared
         if shared is not None and shared[0] is asyncio.get_running_loop():
-            r = await shared[1].request(method, f"{base}{path}", headers=_service_headers(), **kw)
+            r = await shared[1].request(method, f"{base}{path}", headers=merged_headers, **kw)
         else:
             async with httpx.AsyncClient(timeout=30, transport=self.transport) as c:
-                r = await c.request(method, f"{base}{path}", headers=_service_headers(), **kw)
+                r = await c.request(method, f"{base}{path}", headers=merged_headers, **kw)
         if r.status_code >= 300:
             try:
                 detail = r.json().get("detail")

@@ -75,7 +75,7 @@ class _UploadTooLargeError(Exception):
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Called from outside the app on purpose; each carries its own proof (a signature, or the token in the email).
-_CROSS_SITE_RE = re.compile(r"^/api/(?:bridges/[^/]+/webhook|notifications/unsubscribe)$")
+_CROSS_SITE_RE = re.compile(r"^/api/(?:bridges/[^/]+/webhook|events/ingest/[^/]+|notifications/unsubscribe)$")
 
 
 def same_host(origin: str, host: str) -> bool:
@@ -190,6 +190,11 @@ class _JsonSafetyMiddleware:
         if scope.get("method") not in ("POST", "PUT", "PATCH"):
             await self.app(scope, receive, send)
             return
+        # Public webhook ingest enforces its own 256 KB streaming cap and parses JSON in core only AFTER
+        # cryptographic HMAC/bearer authentication (L3: avoid unauthenticated 8 MB JSON parsing pre-auth).
+        if scope.get("path", "").startswith("/api/events/ingest/"):
+            await self.app(scope, receive, send)
+            return
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         ct = headers.get(b"content-type", b"").decode("latin-1").split(";", 1)[0].strip().lower()
         if ct != "application/json" and not ct.endswith("+json"):
@@ -256,7 +261,7 @@ def _scrub_surrogates(val: Any) -> Any:
 
 
 _SENSITIVE_FIELDS = frozenset({"api_key", "secret", "password", "token", "signing_secret"})
-_SENSITIVE_PATH_PARTS = ("provider-secrets", "/auth/", "/scim/", "channel-bindings")
+_SENSITIVE_PATH_PARTS = ("provider-secrets", "/auth/", "/scim/", "channel-bindings", "event-sources", "my-token", "/secret")
 
 
 def _redact_validation_errors(errs: Any, path: str = "") -> Any:

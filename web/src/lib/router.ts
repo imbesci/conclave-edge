@@ -37,6 +37,8 @@ export type AppRoute =
   | { view: "connect-chat"; provider: "slack" | "teams" }
   | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
+  | { view: "digest" }
+  | { view: "workflows" }
   | { view: "compliance" }
   | { view: "preferences" }
   | { view: "admin"; tab: AdminTab }
@@ -122,6 +124,8 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     return { view: "connect-chat", provider: segs[1] };
   }
   if (head === "scenarios") return segs[1] ? { view: "scenario", scenarioId: segs[1] } : { view: "scenarios" };
+  if (head === "digest") return { view: "digest" };
+  if (head === "workflows") return { view: "workflows" };
   if (head === "compliance") return { view: "compliance" };
   if (head === "preferences") return { view: "preferences" };
   if (head === "admin") {
@@ -187,6 +191,10 @@ export function routePath(route: AppRoute): string {
       return "/scenarios";
     case "scenario":
       return `/scenarios/${encodeURIComponent(route.scenarioId)}`;
+    case "digest":
+      return "/digest";
+    case "workflows":
+      return "/workflows";
     case "compliance":
       return "/compliance";
     case "preferences":

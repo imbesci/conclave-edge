@@ -18,6 +18,7 @@ PUBLIC_ROUTES = frozenset(
         ("GET", "/healthz"),
         ("GET", "/api/auth/config"),
         ("POST", "/api/bridges/{provider}/webhook"),
+        ("POST", "/api/events/ingest/{source_id}"),
         ("GET", "/api/notifications/unsubscribe"),
         ("POST", "/api/notifications/unsubscribe"),
         ("GET", "/{path:path}"),

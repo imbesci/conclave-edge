@@ -165,7 +165,8 @@ export function AdminPlatformTab({
     description: "",
     instructions: "",
     access_mode: "read_only" as "read_only" | "read_write",
-    auth_type: "broker_jwt" as "broker_jwt" | "bearer_secret" | "none",
+    auth_type: "broker_jwt" as "broker_jwt" | "bearer_secret" | "user_oauth" | "none",
+    allow_shared_room_reads: false,
     enabled: true,
     rollout_scope: "global" as "global" | "divisions" | "spaces",
     allowed_divisions: [] as string[],
@@ -345,6 +346,7 @@ export function AdminPlatformTab({
       instructions: "",
       access_mode: "read_only",
       auth_type: "bearer_secret",
+      allow_shared_room_reads: false,
       enabled: true,
       rollout_scope: "global",
       allowed_divisions: [],
@@ -365,6 +367,7 @@ export function AdminPlatformTab({
       instructions: c.instructions ?? "",
       access_mode: c.access_mode ?? "read_only",
       auth_type: c.auth_type ?? "broker_jwt",
+      allow_shared_room_reads: Boolean(c.allow_shared_room_reads),
       enabled: c.enabled,
       rollout_scope: c.rollout_scope,
       allowed_divisions: c.allowed_divisions ?? [],
@@ -390,6 +393,7 @@ export function AdminPlatformTab({
         instructions: connForm.instructions.trim(),
         access_mode: connForm.access_mode,
         auth_type: connForm.auth_type,
+        allow_shared_room_reads: connForm.allow_shared_room_reads,
         enabled: connForm.enabled,
         rollout_scope: connForm.rollout_scope,
         allowed_divisions: connForm.allowed_divisions,
@@ -1225,16 +1229,49 @@ export function AdminPlatformTab({
                     onChange={(e) =>
                       setConnForm((f) => ({
                         ...f,
-                        auth_type: e.target.value as "broker_jwt" | "bearer_secret" | "none",
+                        auth_type: e.target.value as "broker_jwt" | "bearer_secret" | "user_oauth" | "none",
                       }))
                     }
                   >
-                    <option value="bearer_secret">Bearer token (encrypted secret)</option>
+                    <option value="bearer_secret">Bearer token (shared encrypted secret)</option>
+                    <option value="user_oauth">Per-user OAuth / Personal token</option>
                     <option value="broker_jwt">Conclave Broker JWT (internal servers)</option>
                     <option value="none">No outbound auth header</option>
                   </select>
                 </label>
               </div>
+              {connForm.auth_type === "user_oauth" && (
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    background: "var(--surface-subtle)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    style={{ marginTop: 2 }}
+                    checked={connForm.allow_shared_room_reads}
+                    onChange={(e) =>
+                      setConnForm((f) => ({ ...f, allow_shared_room_reads: e.target.checked }))
+                    }
+                  />
+                  <div>
+                    <div className="lbl" style={{ fontWeight: 600 }}>
+                      Allow reads inside shared rooms
+                    </div>
+                    <div className="lbl">
+                      Keep unchecked (recommended) so users&apos; personal OAuth accounts (e.g. Outlook Calendar/Mail)
+                      are only readable inside their Personal space and never spill into shared rooms.
+                    </div>
+                  </div>
+                </label>
+              )}
               {connForm.access_mode === "read_write" && (
                 <div className="lbl" style={{ marginTop: -4 }}>
                   Non-replay-safe calls on Read / Write connectors require human approval unless

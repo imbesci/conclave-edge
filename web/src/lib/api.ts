@@ -93,7 +93,9 @@ export type ConnectorConfig = {
   description?: string;
   instructions?: string;
   access_mode?: "read_only" | "read_write";
-  auth_type?: "broker_jwt" | "bearer_secret" | "none";
+  auth_type?: "broker_jwt" | "bearer_secret" | "user_oauth" | "none";
+  oauth_config?: Record<string, any>;
+  allow_shared_room_reads?: boolean;
   has_secret?: boolean;
   secret_hint?: string;
   catalog_tools?: ConnectorCatalogTool[];
@@ -106,6 +108,138 @@ export type ConnectorConfig = {
   allowed_spaces: string[];
   replay_safe_tools: string[];
   timeout_seconds: number;
+};
+export type UserConnectorConnection = {
+  server_id: string;
+  display_name: string;
+  description?: string;
+  access_mode?: "read_only" | "read_write";
+  allow_shared_room_reads: boolean;
+  connected: boolean;
+  expired: boolean;
+  key_hint: string;
+  expires_at?: string | null;
+  connected_at?: string | null;
+};
+export type EventSource = {
+  source_id: string;
+  display_name: string;
+  kind: "webhook" | "internal" | "mcp_poll";
+  auth_mode: "hmac_sha256" | "bearer_secret" | "none";
+  signature_header: string;
+  timestamp_header: string;
+  trust_level: "external_untrusted" | "internal_verified";
+  mapping: Record<string, string>;
+  division_id: string | null;
+  allowed_spaces: string[];
+  enabled: boolean;
+  has_secret?: boolean;
+  secret_hint?: string;
+  created_by?: string;
+  updated_at?: string;
+};
+export type BusEvent = {
+  bus_event_id: string;
+  source_id: string;
+  event_type: string;
+  subject_ref: string;
+  space_id: string | null;
+  principal_id: string | null;
+  trust_level: string;
+  payload: Record<string, any>;
+  chain_depth: number;
+  dispatched: boolean;
+  occurred_at: string;
+  received_at: string;
+};
+export type WorkflowTrigger = {
+  trigger_id?: string;
+  kind: "cron" | "event" | "manual";
+  cron_expr?: string | null;
+  timezone?: string;
+  next_run_at?: string | null;
+  event_pattern?: string;
+  source_filter?: string;
+  match_rules?: Record<string, any>;
+  debounce_seconds?: number;
+  max_runs_per_hour?: number;
+  concurrency_mode?: "coalesce" | "queue" | "drop";
+  enabled?: boolean;
+};
+export type WorkflowRun = {
+  run_id: string;
+  workflow_id: string;
+  trigger_id?: string | null;
+  trigger_kind: "cron" | "event" | "manual";
+  space_id: string;
+  requested_by: string;
+  task_id?: string | null;
+  status: string;
+  summary: string;
+  error: string;
+  untrusted_trigger: boolean;
+  chain_depth: number;
+  started_at: string;
+  completed_at?: string | null;
+};
+export type WorkflowAgent = {
+  workflow_id: string;
+  slug: string;
+  name: string;
+  description: string;
+  scope: "template" | "user" | "space" | "division";
+  template_id?: string | null;
+  owner_principal_id?: string | null;
+  division_id?: string | null;
+  space_id?: string | null;
+  run_as: "owner" | "space_service";
+  instructions: string;
+  allowed_tools: string[];
+  write_policy: "read_only" | "propose_writes" | "auto_internal";
+  approver_mode: "owner" | "division_admin" | "space_member";
+  output_mode: "room" | "inbox" | "digest";
+  model_id: string;
+  thinking_level: string;
+  token_budget?: number | null;
+  enabled: boolean;
+  version: number;
+  triggers: WorkflowTrigger[];
+  last_run?: WorkflowRun | null;
+  created_at?: string;
+  updated_at?: string;
+};
+export type WorkflowStateEntry = {
+  state_key: string;
+  value: any;
+  label_ids: number[];
+  updated_by_task_id?: string | null;
+  updated_at: string;
+};
+export type DigestItem = {
+  item_id: string;
+  space_id: string;
+  space_name: string;
+  space_kind: string;
+  principal_id?: string | null;
+  workflow_id?: string | null;
+  task_id?: string | null;
+  title: string;
+  summary: string;
+  source_name: string;
+  source_url: string;
+  relevance_score: number;
+  tags: string[];
+  suggested_action: string;
+  suggested_prompt: string;
+  status: "active" | "saved" | "dismissed" | "acted";
+  created_at: string;
+  updated_at: string;
+};
+export type DigestResponse = {
+  items: DigestItem[];
+  sensitivity: number;
+  saved_sensitivity: number;
+  suppressed_count: number;
 };
 export type ConnectorRefreshResult = {
   ok: boolean;
@@ -1613,6 +1747,88 @@ export const api = {
       "POST",
       `/api/connectors/${encodeURIComponent(serverId)}/refresh`,
       {},
+    ),
+  myConnectorConnections: () =>
+    req<UserConnectorConnection[]>("GET", "/api/connectors/my-connections"),
+  setMyConnectorToken: (serverId: string, token: string, expiresAt?: string) =>
+    req<{ server_id: string; connected: boolean; key_hint: string }>(
+      "PUT",
+      `/api/connectors/${encodeURIComponent(serverId)}/my-token`,
+      { token, ...(expiresAt ? { expires_at: expiresAt } : {}) },
+    ),
+  clearMyConnectorToken: (serverId: string) =>
+    req<{ server_id: string; connected: boolean }>(
+      "DELETE",
+      `/api/connectors/${encodeURIComponent(serverId)}/my-token`,
+    ),
+  eventSources: () => req<EventSource[]>("GET", "/api/event-sources"),
+  upsertEventSource: (body: Record<string, any>) =>
+    req<EventSource>("POST", "/api/event-sources", body),
+  deleteEventSource: (sourceId: string) =>
+    req<{ deleted: boolean }>("DELETE", `/api/event-sources/${encodeURIComponent(sourceId)}`),
+  setEventSourceSecret: (sourceId: string, secret: string) =>
+    req<{ source_id: string; has_secret: boolean; secret_hint: string }>(
+      "PUT",
+      `/api/event-sources/${encodeURIComponent(sourceId)}/secret`,
+      { secret },
+    ),
+  clearEventSourceSecret: (sourceId: string) =>
+    req<{ source_id: string; has_secret: boolean }>(
+      "DELETE",
+      `/api/event-sources/${encodeURIComponent(sourceId)}/secret`,
+    ),
+  busEvents: (params?: { event_type?: string; source_id?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.event_type) sp.set("event_type", params.event_type);
+    if (params?.source_id) sp.set("source_id", params.source_id);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return req<BusEvent[]>("GET", `/api/bus-events${qs ? `?${qs}` : ""}`);
+  },
+  workflows: (params?: { scope?: string; space_id?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.scope) sp.set("scope", params.scope);
+    if (params?.space_id) sp.set("space_id", params.space_id);
+    const qs = sp.toString();
+    return req<WorkflowAgent[]>("GET", `/api/workflows${qs ? `?${qs}` : ""}`);
+  },
+  createWorkflow: (body: Record<string, any>) =>
+    req<WorkflowAgent>("POST", "/api/workflows", body),
+  patchWorkflow: (workflowId: string, body: Record<string, any>) =>
+    req<WorkflowAgent>("PATCH", `/api/workflows/${encodeURIComponent(workflowId)}`, body),
+  deleteWorkflow: (workflowId: string) =>
+    req<{ deleted: boolean }>("DELETE", `/api/workflows/${encodeURIComponent(workflowId)}`),
+  instantiateWorkflow: (workflowId: string, body: Record<string, any>) =>
+    req<WorkflowAgent>(
+      "POST",
+      `/api/workflows/${encodeURIComponent(workflowId)}/instantiate`,
+      body,
+    ),
+  runWorkflow: (workflowId: string, input = "") =>
+    req<WorkflowRun>("POST", `/api/workflows/${encodeURIComponent(workflowId)}/run`, { input }),
+  workflowRuns: (workflowId: string, limit = 25) =>
+    req<WorkflowRun[]>(
+      "GET",
+      `/api/workflows/${encodeURIComponent(workflowId)}/runs?limit=${limit}`,
+    ),
+  workflowState: (workflowId: string) =>
+    req<WorkflowStateEntry[]>(
+      "GET",
+      `/api/workflows/${encodeURIComponent(workflowId)}/state`,
+    ),
+  digest: (params?: { min_score?: number; status?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.min_score !== undefined) sp.set("min_score", String(params.min_score));
+    if (params?.status) sp.set("status", params.status);
+    if (params?.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return req<DigestResponse>("GET", `/api/digest${qs ? `?${qs}` : ""}`);
+  },
+  updateDigestItem: (itemId: string, status: "active" | "saved" | "dismissed" | "acted") =>
+    req<{ ok: boolean; item_id: string; status: string }>(
+      "PATCH",
+      `/api/digest/${encodeURIComponent(itemId)}`,
+      { status },
     ),
   divisions: () => req<Division[]>("GET", "/api/divisions"),
   patchDivision: (id: string, body: Record<string, any>) =>

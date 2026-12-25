@@ -95,6 +95,12 @@ const NewRoomView = lazy(() =>
 const PreferencesView = lazy(() =>
   import("./components/views/PreferencesView").then((m) => ({ default: m.PreferencesView })),
 );
+const DigestView = lazy(() =>
+  import("./components/views/DigestView").then((m) => ({ default: m.DigestView })),
+);
+const WorkflowsView = lazy(() =>
+  import("./components/views/WorkflowsView").then((m) => ({ default: m.WorkflowsView })),
+);
 const SkillsView = lazy(() =>
   import("./components/views/SkillsView").then((m) => ({ default: m.SkillsView })),
 );
@@ -1615,6 +1621,14 @@ export function App() {
             {route.view === "scenario" && (
               <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
             )}
+            {route.view === "digest" && (
+              <DigestView
+                me={me}
+                onAskAgent={handleAskAgent}
+                onOpenWorkflows={() => navigate({ view: "workflows" })}
+              />
+            )}
+            {route.view === "workflows" && <WorkflowsView me={me} spaces={spaces} />}
             {route.view === "compliance" && <ComplianceView me={me} />}
             {route.view === "preferences" && (
               <PreferencesView

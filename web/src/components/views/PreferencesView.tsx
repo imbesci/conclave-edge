@@ -2,23 +2,28 @@ import {
   ArrowRight,
   Bell,
   Check,
+  KeyRound,
   Keyboard,
+  Link2,
   Monitor,
   Moon,
   Palette,
   SlidersHorizontal,
   Sun,
+  Unlink,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  api,
   THINKING_LABELS,
   type DensityPreference,
   type ModelsCatalog,
   type Person,
   type ThemePreference,
   type ThinkingLevel,
+  type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
 import { useUserPreferences } from "@/lib/preferences";
@@ -65,6 +70,50 @@ export function PreferencesView({
   const { preferences, loaded, updatePreferences } = useUserPreferences();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
+  const [tokenInputs, setTokenInputs] = useState<Record<string, string>>({});
+  const [connBusy, setConnBusy] = useState<string | null>(null);
+
+  const loadConnections = useCallback(() => {
+    void api
+      .myConnectorConnections()
+      .then(setConnections)
+      .catch(() => setConnections([]));
+  }, []);
+
+  useEffect(() => {
+    loadConnections();
+  }, [loadConnections, me.principal_id]);
+
+  const handleSaveToken = async (serverId: string) => {
+    const raw = (tokenInputs[serverId] ?? "").trim();
+    if (!raw || connBusy) return;
+    setConnBusy(serverId);
+    try {
+      await api.setMyConnectorToken(serverId, raw);
+      setTokenInputs((prev) => ({ ...prev, [serverId]: "" }));
+      toast.success(`Connected personal account for ${serverId}`);
+      loadConnections();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not store token");
+    } finally {
+      setConnBusy(null);
+    }
+  };
+
+  const handleDisconnect = async (serverId: string) => {
+    if (connBusy) return;
+    setConnBusy(serverId);
+    try {
+      await api.clearMyConnectorToken(serverId);
+      toast.success(`Disconnected ${serverId}`);
+      loadConnections();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not disconnect");
+    } finally {
+      setConnBusy(null);
+    }
+  };
 
   const modelChoices = useMemo(() => {
     const list = modelsCatalog?.models ?? [];
@@ -292,6 +341,98 @@ export function PreferencesView({
               </select>
             </label>
           </div>
+        </section>
+
+        {/* Connected Personal Accounts (Per-User OAuth MCP Connectors) */}
+        <section className="policy-card">
+          <div className="admin-section-head">
+            <h2 className="admin-section-title">
+              <Link2 size={15} /> Connected Accounts
+            </h2>
+          </div>
+          <p className="lbl" style={{ margin: 0 }}>
+            Personal OAuth / API tokens for external MCP connectors (e.g. Outlook Calendar, DealCloud). Encrypted
+            per user with AES-256-GCM; never shared with other users.
+          </p>
+          {connections.length === 0 ? (
+            <div className="lbl" style={{ padding: "8px 0" }}>
+              No per-user OAuth connectors are enabled by your administrator yet.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {connections.map((c) => (
+                <div
+                  key={c.server_id}
+                  style={{
+                    border: "1px solid var(--line)",
+                    borderRadius: 10,
+                    padding: "10px 12px",
+                    background: "var(--surface-subtle)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <div>
+                      <strong style={{ fontSize: 13.5 }}>{c.display_name}</strong>{" "}
+                      <span className="lbl">({c.server_id})</span>
+                      {c.description && <div className="lbl">{c.description}</div>}
+                    </div>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      {!c.allow_shared_room_reads && (
+                        <Badge variant="default">Personal space only</Badge>
+                      )}
+                      {c.connected && !c.expired ? (
+                        <Badge variant="success">Connected · {c.key_hint || "stored"}</Badge>
+                      ) : c.expired ? (
+                        <Badge variant="warning">Token expired</Badge>
+                      ) : (
+                        <Badge variant="default">Not connected</Badge>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      aria-label={`Personal token for ${c.display_name}`}
+                      value={tokenInputs[c.server_id] ?? ""}
+                      onChange={(e) =>
+                        setTokenInputs((prev) => ({ ...prev, [c.server_id]: e.target.value }))
+                      }
+                      placeholder={
+                        c.connected
+                          ? "Paste a new personal token to rotate…"
+                          : "Paste personal OAuth / API access token…"
+                      }
+                      style={{ flex: 1 }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="accent"
+                      disabled={connBusy === c.server_id || !(tokenInputs[c.server_id] ?? "").trim()}
+                      onClick={() => void handleSaveToken(c.server_id)}
+                    >
+                      <KeyRound size={12} /> {c.connected ? "Update" : "Connect"}
+                    </Button>
+                    {c.connected && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={connBusy === c.server_id}
+                        onClick={() => void handleDisconnect(c.server_id)}
+                      >
+                        <Unlink size={12} /> Disconnect
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Notifications link */}
