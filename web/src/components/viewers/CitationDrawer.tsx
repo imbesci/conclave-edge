@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
+import { useSpace } from "@/lib/space-context";
 import { dateTime, exactNumber, sourceLabel } from "@/lib/utils";
+import { schedulePrefetchDocument } from "@/lib/viewer-preload";
 import { ReportCitationAction } from "../verification/ReportCitationAction";
 import "../verification/verification.css";
 
@@ -457,6 +459,7 @@ export function CitationDrawer({
   onOpenLineage,
   onOpenArtifact,
 }: CitationDrawerProps) {
+  const { spaceId } = useSpace();
   const [citation, setCitation] = useState<CitationEvidence | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const reqSeqRef = useRef(0);
@@ -566,13 +569,37 @@ export function CitationDrawer({
     return Array.isArray(inputs) ? inputs.map((x) => String(x)) : [];
   }, [citation]);
 
+  const cancelOpenFilePrefetchRef = useRef<((abortInflight?: boolean) => void) | null>(null);
+  const prefetchingOpenFileIdRef = useRef<string | null>(null);
+  useEffect(() => () => cancelOpenFilePrefetchRef.current?.(true), []);
+
+  const startOpenFilePrefetch = () => {
+    if (!spaceId || !target.artifactId) return;
+    if (prefetchingOpenFileIdRef.current === target.artifactId && cancelOpenFilePrefetchRef.current) return;
+    cancelOpenFilePrefetchRef.current?.(true);
+    prefetchingOpenFileIdRef.current = target.artifactId;
+    cancelOpenFilePrefetchRef.current = schedulePrefetchDocument(spaceId, target.artifactId, {
+      name: target.label,
+    });
+  };
+  const cancelOpenFilePrefetch = (abortInflight = true) => {
+    cancelOpenFilePrefetchRef.current?.(abortInflight);
+    cancelOpenFilePrefetchRef.current = null;
+    prefetchingOpenFileIdRef.current = null;
+  };
+
   const openFileButton =
     target.artifactId && onOpenArtifact ? (
       <button
         className="link-btn"
         type="button"
         style={{ fontSize: 12, whiteSpace: "nowrap" }}
+        onMouseEnter={startOpenFilePrefetch}
+        onMouseLeave={() => cancelOpenFilePrefetch(true)}
+        onFocus={startOpenFilePrefetch}
+        onBlur={() => cancelOpenFilePrefetch(true)}
         onClick={() => {
+          cancelOpenFilePrefetch(false);
           const rawPage = citation?.evidence["page"];
           const page = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
           const hashIdx = activeSource.object_ref.indexOf("#");

@@ -24,6 +24,8 @@ import { toast } from "sonner";
 
 import {
   api,
+  getCachedSpace,
+  invalidateArtifactDetail,
   type Artifact,
   type ArtifactComment,
   type ArtifactDetail,
@@ -32,6 +34,7 @@ import {
   type Person,
   type ThreadModelPref,
 } from "@/lib/api";
+import { prefetchDocument, preloadViewerForMode } from "@/lib/viewer-preload";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { triggerBlobDownload, type SelectedDiagramElement } from "@/lib/diagrams";
 import {
@@ -404,6 +407,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
     const refreshComments = useCallback(async () => {
       const seq = loadSeqRef.current;
+      invalidateArtifactDetail(artifactId);
       try {
         const fresh = await reviewApi.listComments(spaceId, artifactId);
         if (loadSeqRef.current !== seq) return;
@@ -423,7 +427,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         const done = fresh[0];
         const before = reviewsRef.current.find((r) => r.review_id === done?.review_id);
         if (done && done.status !== before?.status && (done.status === "done" || done.status === "stale")) {
-          const d = await api.artifactDetail(spaceId, artifactId);
+          invalidateArtifactDetail(artifactId);
+          const d = await api.artifactDetail(spaceId, artifactId, { fresh: true });
           if (loadSeqRef.current !== seq) return;
           setDetail(d);
         }
@@ -455,14 +460,26 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setFocusAnchor(initialFocusAnchor ? { ...initialFocusAnchor } : null);
       setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl(null);
-      if (initialCommentId || initialReviewId) {
-        setTab("comments");
-      } else if (initialFocusAnchor) {
-        setTab("preview");
-      } else if ((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) {
-        setTab("extracted");
-      } else {
-        setTab("preview");
+      const initialTab =
+        initialCommentId || initialReviewId
+          ? "comments"
+          : initialFocusAnchor
+            ? "preview"
+            : (initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight
+              ? "extracted"
+              : "preview";
+      setTab(initialTab);
+
+      // Parallelize document open: start viewer JS+WASM preload (and Office/image byte fetch when opening Preview)
+      // simultaneously with artifactDetail instead of waiting for a serial 4-step waterfall.
+      const knownFile = getCachedSpace(spaceId)?.files?.find((f) => f.artifact_id === artifactId);
+      if (knownFile) {
+        prefetchDocument(spaceId, artifactId, {
+          kind: knownFile.render_mode || knownFile.kind,
+          name: knownFile.name,
+          sizeBytes: knownFile.size_bytes,
+          prefetchBytes: initialTab === "preview",
+        });
       }
 
       void (async () => {
@@ -473,6 +490,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           setLoading(false);
 
           const m = effectiveRenderMode(d.artifact);
+          preloadViewerForMode(m);
           const hasExtracted = d.chunks.length > 0 || Boolean(d.artifact.uploaded_by);
           if (!initialCommentId && !initialReviewId) {
             if (m === "pdf" && !initialFocusAnchor && ((initialPage && initialPage >= 1) || highlight)) {
@@ -553,9 +571,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       const art = loadedArtifact;
       if (!art) return;
       const m = effectiveRenderMode(art);
-      if (m === "docx" || m === "xlsx" || m === "pptx") return;
-      const isBinaryPreview = m === "pdf" || m === "image";
-      // Defer downloading PDF/image bytes until Preview tab is active so Extracted text jumps stay instant.
+      // Office viewers load bytes in parallel with WASM; PDFs stream directly via HTTP Range (206).
+      if (m === "docx" || m === "xlsx" || m === "pptx" || m === "pdf") return;
+      const isBinaryPreview = m === "image";
+      // Defer downloading image bytes until Preview tab is active so Extracted text jumps stay instant.
       if (isBinaryPreview && tab !== "preview") return;
       if (!isBinaryPreview && tab === "extracted") return;
       if (
@@ -564,7 +583,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       ) {
         return;
       }
-      if (!["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "pdf", "image"].includes(m)) {
+      if (!["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "image"].includes(m)) {
         return;
       }
       if (isBinaryPreview ? blobUrl : textContent) return;
@@ -578,7 +597,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           const { bytes, contentType } = await api.artifactBytes(art.artifact_id);
           if (!current()) return;
           if (isBinaryPreview) {
-            const mime = m === "pdf" ? "application/pdf" : art.mime_type || contentType || "image/png";
+            const mime = art.mime_type || contentType || "image/png";
             setBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
           } else {
             setTextContent(new TextDecoder("utf-8").decode(bytes));
@@ -586,7 +605,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         } catch (err) {
           if (!current()) return;
           toast.error((err as Error).message || "Could not load file preview.");
-          if (m === "pdf" && ((initialPage && initialPage >= 1) || highlight)) showWordsInstead(art);
         } finally {
           if (current()) setContentLoading(false);
         }
@@ -1131,6 +1149,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 blocks={blocks}
                 focusAnchor={focusAnchor}
                 onSaved={(created) => {
+                  invalidateArtifactDetail(artifact.artifact_id);
+                  invalidateArtifactDetail(created.artifact_id);
                   setOfficeAlive(false);
                   toast.success(`Saved ${created.name} as v${created.version ?? ""}`);
                   onVersionSaved?.(created);
@@ -1176,7 +1196,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                         [...versions].sort((a, b) => b.version - a.version)[0]?.artifact_id
                     }
                     readOnly={closed}
-                    onSaved={(created) => onVersionSaved?.(created)}
+                    onSaved={(created) => {
+                      invalidateArtifactDetail(artifact.artifact_id);
+                      invalidateArtifactDetail(created.artifact_id);
+                      onVersionSaved?.(created);
+                    }}
                     onSelectVersion={handleSwitchVersion}
                     onSelectionChange={(els) => {
                       setSelectedDiagramElements(els);
@@ -1226,9 +1250,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   onRequestComment={onRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
-              ) : mode === "pdf" && blobUrl ? (
+              ) : mode === "pdf" ? (
                 <PdfReviewViewer
-                  blobUrl={blobUrl}
+                  blobUrl={api.artifactContentUrl(artifact.artifact_id)}
                   spaceId={spaceId}
                   artifactId={artifact.artifact_id}
                   initialPage={initialPage}
@@ -1284,6 +1308,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 mode={mode}
                 initialContent={textContent}
                 onSaved={(created) => {
+                  invalidateArtifactDetail(artifact.artifact_id);
+                  invalidateArtifactDetail(created.artifact_id);
                   setDirectEditorAlive(false);
                   onVersionSaved?.(created);
                   onSelectArtifact(created.artifact_id);

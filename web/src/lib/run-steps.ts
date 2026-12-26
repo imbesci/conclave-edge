@@ -35,9 +35,12 @@ const PLACES: Record<string, string> = {
 };
 
 /** What the agent is at between its steps. A long script takes minutes to write, so say what it is and how far it is. */
-export function phaseWords(d: { phase?: string; writing?: { tool: string; lines: number } | null } | undefined, quietSec = 0): string {
+export function phaseWords(
+  d: { phase?: string; writing?: { tool: string; lines: number; chars?: number; preview?: string } | null } | undefined,
+  quietSec = 0,
+): string {
   if (d?.phase === "writing" && d.writing) {
-    const { tool, lines } = d.writing;
+    const { tool, lines, chars } = d.writing;
     const what =
       tool === "sandbox.python" || tool === "sandbox.exec"
         ? "Writing code"
@@ -46,7 +49,15 @@ export function phaseWords(d: { phase?: string; writing?: { tool: string; lines:
           : tool.startsWith("diagrams.")
             ? "Drawing the diagram"
             : "Preparing the next step";
-    return lines > 1 ? `${what} · ${lines} lines` : what;
+    const sizeLabel =
+      typeof chars === "number" && chars >= 1024
+        ? `${(chars / 1024).toFixed(1)} KB`
+        : typeof chars === "number" && chars >= 120
+          ? `${chars} chars`
+          : "";
+    if (lines > 1) return sizeLabel ? `${what} · ${lines} lines · ${sizeLabel}` : `${what} · ${lines} lines`;
+    if (sizeLabel) return `${what} · ${sizeLabel}`;
+    return what;
   }
   if (d?.phase !== "token" && d?.phase !== "thinking") return "Working";
   // Some models send a tool call only once all of it is written.

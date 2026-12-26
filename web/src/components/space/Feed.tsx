@@ -172,22 +172,30 @@ function WorkingLine({
   const secondsSince = (at: number) => Math.max(0, Math.floor((now - at) / 1000));
   const elapsedSec = secondsSince((startedAt && Date.parse(startedAt)) || opened);
   const phaseLabel = stepLabel ?? (showSpinner ? phaseWords(draft, secondsSince(draft?.updatedAt ?? now)) : undefined);
+  const writingPreview = draft?.phase === "writing" ? draft.writing?.preview : undefined;
 
   return (
-    <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      {(showSpinner || phaseLabel) && (
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-          {showSpinner && <Spinner size={12} className="shrink-0 opacity-70" />}
-          {phaseLabel && <span>{phaseLabel}</span>}
-        </span>
-      )}
-      {elapsedSec > 2 && <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedWords(elapsedSec)}</span>}
-      {onDetails && <button type="button" className="link-btn" onClick={onDetails}>Run details</button>}
-      {onCancel && (
-        <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
-          <Square size={10} />
-          Stop
-        </button>
+    <div className="working-line-wrap">
+      <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        {(showSpinner || phaseLabel) && (
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+            {showSpinner && <Spinner size={12} className="shrink-0 opacity-70" />}
+            {phaseLabel && <span>{phaseLabel}</span>}
+          </span>
+        )}
+        {elapsedSec > 2 && <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedWords(elapsedSec)}</span>}
+        {onDetails && <button type="button" className="link-btn" onClick={onDetails}>Run details</button>}
+        {onCancel && (
+          <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
+            <Square size={10} />
+            Stop
+          </button>
+        )}
+      </div>
+      {writingPreview && (
+        <pre className="writing-preview" data-testid="conclave-writing-preview" aria-live="off">
+          <code>{writingPreview}</code>
+        </pre>
       )}
     </div>
   );

@@ -256,9 +256,9 @@ export type StreamEvent = {
   seq?: number; text?: string; delta?: string; thinking?: string; reset?: boolean;
   step_id?: string; tool?: string; label?: string; status?: string; args_preview?: string; detail?: string;
   error?: string; steer_id?: string; author?: string; mode?: "steer" | "follow_up"; applied?: boolean;
-  activities?: StreamActivity[]; steers?: StreamSteer[]; lines?: number;
+  activities?: StreamActivity[]; steers?: StreamSteer[]; lines?: number; chars?: number; preview?: string;
   /** In a snapshot: the kind of the last frame, and the tool call being written, if that is what is going on. */
-  phase?: string; writing?: { tool: string; lines: number } | null;
+  phase?: string; writing?: { tool: string; lines: number; chars?: number; preview?: string } | null;
 };
 export type StreamDraft = {
   task_id: string; role: string; thread_root_id?: string | null; text: string; thinking: string;
@@ -266,7 +266,7 @@ export type StreamDraft = {
   /** The kind of the last frame: what the agent is doing right now. */
   phase?: string;
   /** The tool call the model is still writing. */
-  writing?: { tool: string; lines: number } | null; seq: number; updatedAt?: number;
+  writing?: { tool: string; lines: number; chars?: number; preview?: string } | null; seq: number; updatedAt?: number;
 };
 export type TaskStep = {
   stepId: string; rootTaskId: string; taskId: string; role: string; tool: string; label: string;
@@ -475,9 +475,29 @@ export type AdminCacheEntry = {
 const MAX_SPACE_CACHE = 32;
 const PREFETCH_FRESH_MS = 12_000;
 const MODELS_FRESH_MS = 30_000;
+const ARTIFACT_DETAIL_FRESH_MS = 10_000;
+const MAX_ARTIFACT_DETAIL_CACHE = 24;
+const MAX_ARTIFACT_BYTES_ENTRIES = 16;
+const MAX_ARTIFACT_BYTES_TOTAL = 64 * 1024 * 1024;
+const MAX_ARTIFACT_SINGLE_CACHE_BYTES = 24 * 1024 * 1024;
+const ARTIFACT_BYTES_FRESH_MS = 60_000;
 let cacheOwner: string | null = null;
 const spaceCache = new Map<string, SpaceCacheEntry>();
 const inflightPrefetch = new Map<string, Promise<void>>();
+let artifactDetailGen = 0;
+let artifactBytesGen = 0;
+const artifactDetailCache = new Map<string, { data: ArtifactDetail; fetchedAt: number }>();
+const inflightArtifactDetail = new Map<string, Promise<ArtifactDetail>>();
+const artifactBytesCache = new Map<
+  string,
+  { bytes: ArrayBuffer; contentType: string; size: number; fetchedAt: number }
+>();
+let artifactBytesCacheTotal = 0;
+type InflightBytesEntry = {
+  promise: Promise<{ bytes: ArrayBuffer; contentType: string }>;
+  adopted: boolean;
+};
+const inflightArtifactBytes = new Map<string, InflightBytesEntry>();
 let inboxCache: { data: InboxData; fetchedAt: number } | undefined;
 let skillsCache: { data: Skill[]; fetchedAt: number } | undefined;
 let complianceCache: { crossings: WallCrossing[]; releases: ReleaseRequest[]; fetchedAt: number } | undefined;
@@ -488,6 +508,13 @@ onClearClientCaches(() => {
   cacheOwner = null;
   spaceCache.clear();
   inflightPrefetch.clear();
+  artifactDetailGen++;
+  artifactBytesGen++;
+  artifactDetailCache.clear();
+  inflightArtifactDetail.clear();
+  artifactBytesCache.clear();
+  artifactBytesCacheTotal = 0;
+  inflightArtifactBytes.clear();
   inboxCache = skillsCache = complianceCache = adminCache = modelsCache = undefined;
 });
 
@@ -499,6 +526,78 @@ const trackPrefetch = (key: string, fn: (ep: number) => Promise<unknown>) => {
   inflightPrefetch.set(key, job);
   void job.finally(() => { if (inflightPrefetch.get(key) === job) inflightPrefetch.delete(key); });
 };
+
+export function invalidateArtifactDetail(artifactId?: string): void {
+  artifactDetailGen++;
+  if (!artifactId) {
+    artifactDetailCache.clear();
+    inflightArtifactDetail.clear();
+    return;
+  }
+  for (const key of artifactDetailCache.keys()) {
+    if (key.endsWith(`:${artifactId}`)) artifactDetailCache.delete(key);
+  }
+  for (const key of inflightArtifactDetail.keys()) {
+    if (key.endsWith(`:${artifactId}`)) inflightArtifactDetail.delete(key);
+  }
+}
+
+export function clearArtifactBytesCache(): void {
+  artifactBytesGen++;
+  artifactBytesCache.clear();
+  artifactBytesCacheTotal = 0;
+  inflightArtifactBytes.clear();
+}
+
+function storeArtifactBytes(
+  artifactId: string,
+  entry: { bytes: ArrayBuffer; contentType: string },
+  expectedEpoch: number,
+  expectedGen: number,
+): void {
+  if (expectedEpoch !== getCacheEpoch() || expectedGen !== artifactBytesGen) return;
+  const size = entry.bytes.byteLength;
+  if (size <= 0 || size > MAX_ARTIFACT_SINGLE_CACHE_BYTES) return;
+  const prev = artifactBytesCache.get(artifactId);
+  if (prev) {
+    artifactBytesCacheTotal -= prev.size;
+    artifactBytesCache.delete(artifactId);
+  }
+  while (
+    artifactBytesCache.size >= MAX_ARTIFACT_BYTES_ENTRIES ||
+    artifactBytesCacheTotal + size > MAX_ARTIFACT_BYTES_TOTAL
+  ) {
+    const oldestKey = artifactBytesCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = artifactBytesCache.get(oldestKey);
+    artifactBytesCache.delete(oldestKey);
+    if (oldest) artifactBytesCacheTotal -= oldest.size;
+  }
+  artifactBytesCache.set(artifactId, {
+    bytes: entry.bytes.slice(0),
+    contentType: entry.contentType,
+    size,
+    fetchedAt: Date.now(),
+  });
+  artifactBytesCacheTotal += size;
+}
+
+export function prefetchArtifactDetail(spaceId: string, artifactId: string): void {
+  if (!spaceId || !artifactId) return;
+  const key = `${spaceId}:${artifactId}`;
+  const existing = artifactDetailCache.get(key);
+  if (existing && Date.now() - existing.fetchedAt < ARTIFACT_DETAIL_FRESH_MS) return;
+  if (inflightArtifactDetail.has(key)) return;
+  void api.artifactDetail(spaceId, artifactId).catch(() => undefined);
+}
+
+export function prefetchArtifactBytes(artifactId: string, signal?: AbortSignal): void {
+  if (!artifactId) return;
+  const existing = artifactBytesCache.get(artifactId);
+  if (existing && Date.now() - existing.fetchedAt < ARTIFACT_BYTES_FRESH_MS) return;
+  if (inflightArtifactBytes.has(artifactId)) return;
+  void api.artifactBytes(artifactId, { signal }).catch(() => undefined);
+}
 
 export const getCachedModels = (): ModelsCatalog | undefined => modelsCache?.data;
 export const invalidateModelsCache = (): void => { modelsCache = undefined; };
@@ -820,13 +919,100 @@ export const api = {
     req<DiffResult>("GET", `/api/spaces/${spaceId}/diff/artifacts${qs({ left_id: leftId, right_id: rightId })}`),
   diffPlaybookRuns: (playbookId: string, leftRunId: string, rightRunId: string) =>
     req<DiffResult>("GET", `/api/playbooks/${enc(playbookId)}/diff${qs({ left_run_id: leftRunId, right_run_id: rightRunId })}`),
-  artifactDetail: (spaceId: string, artifactId: string) =>
-    req<ArtifactDetail>("GET", `/api/spaces/${enc(spaceId)}/artifacts/${enc(artifactId)}`),
+  async artifactDetail(spaceId: string, artifactId: string, opts?: { fresh?: boolean }): Promise<ArtifactDetail> {
+    const key = `${spaceId}:${artifactId}`;
+    if (!opts?.fresh) {
+      const cached = artifactDetailCache.get(key);
+      if (cached && Date.now() - cached.fetchedAt < ARTIFACT_DETAIL_FRESH_MS) {
+        artifactDetailCache.delete(key);
+        artifactDetailCache.set(key, cached);
+        return cached.data;
+      }
+      const inflight = inflightArtifactDetail.get(key);
+      if (inflight) return inflight;
+    } else {
+      // Bump generation so any older in-flight non-fresh request resolving later cannot overwrite the fresher result.
+      artifactDetailGen += 1;
+    }
+    const ep = getCacheEpoch();
+    const gen = artifactDetailGen;
+    const job = req<ArtifactDetail>("GET", `/api/spaces/${enc(spaceId)}/artifacts/${enc(artifactId)}`).then((data) => {
+      if (ep === getCacheEpoch() && gen === artifactDetailGen) {
+        if (artifactDetailCache.size >= MAX_ARTIFACT_DETAIL_CACHE) {
+          const oldest = artifactDetailCache.keys().next().value;
+          if (oldest) artifactDetailCache.delete(oldest);
+        }
+        artifactDetailCache.set(key, { data, fetchedAt: Date.now() });
+      }
+      return data;
+    });
+    inflightArtifactDetail.set(key, job);
+    void job
+      .finally(() => {
+        if (inflightArtifactDetail.get(key) === job) inflightArtifactDetail.delete(key);
+      })
+      .catch(() => undefined);
+    return job;
+  },
+  artifactContentUrl: (artifactId: string) => `/api/artifacts/${enc(artifactId)}/content`,
   agentModes: () => req<{ id: string; label: string; instructions: string }[]>("GET", "/api/agent-modes"),
-  async artifactBytes(artifactId: string): Promise<{ bytes: ArrayBuffer; contentType: string }> {
-    const r = await fetch(`/api/artifacts/${enc(artifactId)}/content`, { headers: authHeaders() });
-    if (!r.ok) throw new ApiError(r.status, "You can't open this artifact.");
-    return { bytes: await r.arrayBuffer(), contentType: r.headers.get("content-type") ?? "application/octet-stream" };
+  async artifactBytes(
+    artifactId: string,
+    opts?: { signal?: AbortSignal },
+  ): Promise<{ bytes: ArrayBuffer; contentType: string }> {
+    const cached = artifactBytesCache.get(artifactId);
+    if (cached) {
+      if (Date.now() - cached.fetchedAt < ARTIFACT_BYTES_FRESH_MS) {
+        // Refresh LRU position and return an independent copy so Web Worker transfers never detach cached bytes.
+        artifactBytesCache.delete(artifactId);
+        artifactBytesCache.set(artifactId, cached);
+        return { bytes: cached.bytes.slice(0), contentType: cached.contentType };
+      }
+      artifactBytesCache.delete(artifactId);
+      artifactBytesCacheTotal -= cached.size;
+    }
+    const existing = inflightArtifactBytes.get(artifactId);
+    if (existing) {
+      if (!opts?.signal) existing.adopted = true;
+      const res = await existing.promise;
+      return { bytes: res.bytes.slice(0), contentType: res.contentType };
+    }
+    const ep = getCacheEpoch();
+    const gen = artifactBytesGen;
+    const ctrl = opts?.signal ? new AbortController() : null;
+    const entry: InflightBytesEntry = { promise: null as never, adopted: !opts?.signal };
+    const onCallerAbort = () => {
+      // If a real click adopted this in-flight prefetch, do not cancel it on pointer leave.
+      if (!entry.adopted) ctrl?.abort();
+    };
+    if (opts?.signal) {
+      if (opts.signal.aborted) ctrl?.abort();
+      else opts.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+    const job = (async () => {
+      const r = await fetch(`/api/artifacts/${enc(artifactId)}/content`, {
+        headers: authHeaders(),
+        signal: ctrl?.signal,
+      });
+      if (!r.ok) throw new ApiError(r.status, "You can't open this artifact.");
+      const result = {
+        bytes: await r.arrayBuffer(),
+        contentType: r.headers.get("content-type") ?? "application/octet-stream",
+      };
+      storeArtifactBytes(artifactId, result, ep, gen);
+      return result;
+    })();
+    entry.promise = job;
+    inflightArtifactBytes.set(artifactId, entry);
+    try {
+      const res = await job;
+      return { bytes: res.bytes.slice(0), contentType: res.contentType };
+    } finally {
+      opts?.signal?.removeEventListener("abort", onCallerAbort);
+      if (inflightArtifactBytes.get(artifactId) === entry) {
+        inflightArtifactBytes.delete(artifactId);
+      }
+    }
   },
   saveArtifactVersion(
     spaceId: string,

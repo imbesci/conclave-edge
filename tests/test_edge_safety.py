@@ -461,3 +461,106 @@ def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
     assert client.post(cell, headers=ANA, json={**change, "answer_id": "x" * 121}).status_code == 422
     r = client.post("/api/config/platform", headers=ANA, json={"base_version": 1})
     assert r.status_code == 409 and sent[-1] == ("/v1/config/platform", {"base_version": 1, "actor": "ana"})
+
+
+# ---------------------------------------------------------------- artifact Range streaming & GZip safety
+def test_artifact_content_supports_head_and_http_byte_ranges(client):
+    sid = _room(client, name="Range streaming room")
+    payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" * 50  # 3100 bytes
+    up = client.post(
+        f"/api/spaces/{sid}/files",
+        headers=ANA,
+        files={"file": ("range_test.txt", payload, "text/plain")},
+    )
+    assert up.status_code == 201, up.text
+    art_id = up.json()["artifact_id"]
+
+    # HEAD returns Accept-Ranges and exact Content-Length without body
+    head = client.head(f"/api/artifacts/{art_id}/content", headers=ANA)
+    assert head.status_code == 200, head.text
+    assert head.headers.get("accept-ranges") == "bytes"
+    assert head.headers.get("content-length") == str(len(payload))
+    assert head.content == b""
+
+    # Explicit byte slice -> 206 Partial Content
+    r1 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=10-25"})
+    assert r1.status_code == 206, r1.text
+    assert r1.headers.get("content-range") == f"bytes 10-25/{len(payload)}"
+    assert r1.headers.get("accept-ranges") == "bytes"
+    assert r1.headers.get("content-encoding") is None
+    assert r1.content == payload[10:26]
+
+    # Suffix range -> last 16 bytes
+    r2 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=-16"})
+    assert r2.status_code == 206
+    assert r2.headers.get("content-range") == f"bytes {len(payload) - 16}-{len(payload) - 1}/{len(payload)}"
+    assert r2.content == payload[-16:]
+
+    # Open-ended range beyond EOF -> 416 Range Not Satisfiable
+    r3 = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": f"bytes={len(payload) + 10}-"})
+    assert r3.status_code == 416
+    assert r3.headers.get("content-range") == f"bytes */{len(payload)}"
+
+    # RFC 9110 regressions: reversed range (5-2), giant 5000-digit range, and If-Range fall back cleanly to 200 (never 500)
+    r_rev = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": "bytes=5-2"})
+    assert r_rev.status_code == 200 and r_rev.content == payload
+    r_big = client.get(f"/api/artifacts/{art_id}/content", headers={**ANA, "Range": f"bytes=0-{'9' * 5000}"})
+    assert r_big.status_code == 200 and r_big.content == payload
+    r_if = client.get(
+        f"/api/artifacts/{art_id}/content",
+        headers={**ANA, "Range": "bytes=0-15", "If-Range": '"stale-etag"'},
+    )
+    assert r_if.status_code == 200 and r_if.content == payload
+
+    # HEAD and GET on download endpoint (/api/artifacts/{id}) both stay uncompressed with matching length (L5)
+    dl_head = client.head(f"/api/artifacts/{art_id}", headers=ANA)
+    assert dl_head.status_code == 200 and dl_head.headers.get("content-length") == str(len(payload))
+    dl_get = client.get(f"/api/artifacts/{art_id}", headers={**ANA, "Accept-Encoding": "gzip"})
+    assert dl_get.status_code == 200 and dl_get.headers.get("content-encoding") is None
+    assert dl_get.headers.get("accept-ranges") == "bytes"
+    assert dl_get.content == payload
+
+    # HEAD /healthz hits healthz route, not SPA catch-all (L1)
+    hz = client.head("/healthz")
+    assert hz.status_code == 200 and "text/html" not in (hz.headers.get("content-type") or "")
+
+    # Unauthorized user still blocked on Range and HEAD (404 opaque not-found or 403 forbidden)
+    assert client.head(f"/api/artifacts/{art_id}/content", headers={"X-Conclave-User": "chloe"}).status_code in (403, 404)
+    assert (
+        client.get(
+            f"/api/artifacts/{art_id}/content",
+            headers={"X-Conclave-User": "chloe", "Range": "bytes=0-15"},
+        ).status_code
+        in (403, 404)
+    )
+
+
+def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
+    from edge_api.app import _static_cache_control
+    from edge_api.middleware import accepts_encoding
+
+    _room(client, name="GZip safety room")
+    # /api/spaces returns compressible JSON; force >1KB by creating a couple spaces
+    for i in range(5):
+        _room(client, name=f"Padding room {i} " + ("x" * 80))
+    r = client.get("/api/spaces", headers={**ANA, "Accept-Encoding": "gzip"})
+    assert r.status_code == 200
+    assert r.headers.get("content-encoding") == "gzip"
+    assert r.headers.get("accept-ranges") is None
+    assert "accept-encoding" in (r.headers.get("vary") or "").lower()
+    assert isinstance(r.json(), list)
+
+    # RFC 9110 q=0 must not compress
+    r_q0 = client.get("/api/spaces", headers={**ANA, "Accept-Encoding": "gzip;q=0"})
+    assert r_q0.status_code == 200 and r_q0.headers.get("content-encoding") is None
+    assert not accepts_encoding("br;q=0, gzip;q=0.000", "br")
+    assert not accepts_encoding("br;q=0, gzip;q=0.000", "gzip")
+    assert accepts_encoding("br;q=0.8, gzip;q=0.5", "br")
+
+    # Static cache policy (M4, M5): top-level Vite hash and matching deployed build_id get immutable;
+    # arbitrary ?v= mismatches and unversioned viewer assets get no-cache (revalidated via ETag).
+    assert "immutable" in _static_cache_control("assets/index-XOh3_2KO.js", None, build_id="a1b2c3d4e5f6")
+    assert "immutable" in _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "a1b2c3d4e5f6", build_id="a1b2c3d4e5f6")
+    assert _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "deadbeef", build_id="a1b2c3d4e5f6") == "public, no-cache"
+    assert _static_cache_control("assets/pdf/cmaps/78-RKSJ-H.bcmap", None, build_id="a1b2c3d4e5f6") == "public, no-cache"
+    assert _static_cache_control("assets/excalidraw/fonts/Assistant/Assistant-Regular.woff2", None, build_id="a1b2c3d4e5f6") == "public, no-cache"

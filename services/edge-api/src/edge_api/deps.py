@@ -110,6 +110,7 @@ async def _launch_room_run(
     role: str = "lead",
     thread_root_id: str | None = None,
     artifact_ids: list[str] | None = None,
+    source_taint_label_ids: list[int] | None = None,
     model_id: str | None = None,
     thinking_level: ThinkingLevel | None = None,
     check_answer: bool = False,
@@ -167,6 +168,8 @@ async def _launch_room_run(
         run_payload["thread_root_id"] = thread_root_id
     if attached:
         run_payload["source_artifact_ids"] = [a["artifact_id"] for a in attached]
+    if source_taint_label_ids:
+        run_payload["source_taint_label_ids"] = sorted({int(x) for x in source_taint_label_ids})
     if clean_model:
         run_payload["model_id"] = clean_model
     if thinking_level:

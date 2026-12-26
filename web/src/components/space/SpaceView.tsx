@@ -43,8 +43,10 @@ import { modeLabel } from "@/lib/agent-modes";
 import {
   api,
   ApiError,
+  clearArtifactBytesCache,
   getCachedSpace,
   getCacheEpoch,
+  invalidateArtifactDetail,
   invalidateSpaceCache,
   live,
   loadThreadModelPref,
@@ -230,7 +232,18 @@ function reduceStreamEvent(
   if (ev.kind === "writing") {
     return {
       ...prev,
-      [id]: { ...cur, thread_root_id: threadRootId, phase: ev.kind, writing: { tool: ev.tool ?? "", lines: ev.lines ?? 0 }, updatedAt: Date.now() },
+      [id]: {
+        ...cur,
+        thread_root_id: threadRootId,
+        phase: ev.kind,
+        writing: {
+          tool: ev.tool ?? "",
+          lines: ev.lines ?? 0,
+          ...(ev.chars !== undefined ? { chars: ev.chars } : {}),
+          ...(ev.preview ? { preview: ev.preview } : {}),
+        },
+        updatedAt: Date.now(),
+      },
     };
   }
   if (ev.kind === "thinking") {
@@ -1123,6 +1136,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         const clearRevokedSpace = () => {
           invalidateSpaceCache(spaceId);
+          clearArtifactBytesCache();
+          invalidateArtifactDetail();
           setSpace(undefined);
           setMessages([]);
           setFiles([]);
@@ -1247,6 +1262,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           callbacksRef.current.onRefreshSpaces();
         }
         if (u.files) {
+          invalidateArtifactDetail();
           setFiles(u.files);
           setCachedSpace(spaceId, { files: u.files }, ep);
         }
@@ -1272,6 +1288,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           if (newerCursorRef.current === null) scrollToBottom();
         }
         if (u.event === "comment" || u.event === "review") {
+          invalidateArtifactDetail();
           setLiveReviewTick((n) => n + 1);
         }
         const roomChanged =
@@ -1285,6 +1302,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             ),
           );
         if (roomChanged) {
+          clearArtifactBytesCache();
+          invalidateArtifactDetail();
           void api
             .space(spaceId)
             .then((sp) => {

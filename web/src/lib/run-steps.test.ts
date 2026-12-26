@@ -12,5 +12,11 @@ it("says what the agent is at", () => {
   expect(phaseWords({ phase: "thinking" })).toBe("Reasoning");
   expect(phaseWords({ phase: "thinking" }, 8)).toBe("Preparing the next step");
   expect(phaseWords({ phase: "writing", writing: { tool: "sandbox.python", lines: 1 } })).toBe("Writing code");
+  expect(phaseWords({ phase: "writing", writing: { tool: "sandbox.python", lines: 18, chars: 740 } })).toBe(
+    "Writing code · 18 lines · 740 chars",
+  );
+  expect(phaseWords({ phase: "writing", writing: { tool: "sandbox.python", lines: 42, chars: 2560 } })).toBe(
+    "Writing code · 42 lines · 2.5 KB",
+  );
   expect(phaseWords({ phase: "writing", writing: { tool: "docs.search", lines: 0 } })).toBe("Preparing the next step");
 });

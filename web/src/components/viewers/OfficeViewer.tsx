@@ -2,6 +2,7 @@ import { MapPin, MessageSquarePlus, Minus, Pencil, Plus, RefreshCw, Save, Square
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
+import { preloadOfficeViewer } from "@/lib/viewer-preload";
 import { useSpace } from "@/lib/space-context";
 import type { SelectionSum } from "@/lib/formula-refs";
 import { findQuote } from "@/lib/quote";
@@ -39,20 +40,6 @@ type MountedHandle = {
 };
 
 const KIND_WORDS: Record<OfficeKind, string> = { docx: "document", xlsx: "workbook", pptx: "slides" };
-
-let pptxCssLoaded = false;
-let docxWasmConfigured = false;
-let xlsxWasmConfigured = false;
-let pptxWasmConfigured = false;
-
-function ensurePptxCss() {
-  if (pptxCssLoaded || typeof document === "undefined") return;
-  pptxCssLoaded = true;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = "/assets/office-wasm/pptx/index.css";
-  document.head.appendChild(link);
-}
 
 function normalizeSheetName(sheet?: string): string | undefined {
   const raw = (sheet ?? "").trim();
@@ -204,16 +191,15 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
 
       void (async () => {
         try {
-          const { bytes } = await api.artifactBytes(artifactId);
+          // Parallelize document byte fetch + viewer JS/WASM loading instead of waiting serially.
+          const [{ bytes }, loadedMod] = await Promise.all([
+            api.artifactBytes(artifactId),
+            preloadOfficeViewer(kind),
+          ]);
           if (mountSeqRef.current !== seq) return;
 
           if (kind === "docx") {
-            const mod = await import("@extend-ai/react-docx/vanilla");
-            if (mountSeqRef.current !== seq) return;
-            if (!docxWasmConfigured) {
-              mod.setWasmSource("/assets/office-wasm/docx_wasm_bg.wasm");
-              docxWasmConfigured = true;
-            }
+            const mod = loadedMod as typeof import("@extend-ai/react-docx/vanilla");
             const viewer = mod.createDocxViewer(el, {
               file: bytes,
               fileName,
@@ -319,12 +305,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               },
             };
           } else if (kind === "xlsx") {
-            const mod = await import("@extend-ai/react-xlsx/vanilla");
-            if (mountSeqRef.current !== seq) return;
-            if (!xlsxWasmConfigured) {
-              mod.setWasmSource("/assets/office-wasm/duke_sheets_wasm_bg.wasm");
-              xlsxWasmConfigured = true;
-            }
+            const mod = loadedMod as typeof import("@extend-ai/react-xlsx/vanilla");
             const viewer = mod.createXlsxViewer(el, {
               file: bytes,
               fileName,
@@ -501,13 +482,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               },
             };
           } else {
-            ensurePptxCss();
-            const mod = await import("@extend-ai/react-pptx/vanilla");
-            if (mountSeqRef.current !== seq) return;
-            if (!pptxWasmConfigured) {
-              mod.setWasmSource("/assets/office-wasm/pptx_wasm_bg.wasm");
-              pptxWasmConfigured = true;
-            }
+            const mod = loadedMod as typeof import("@extend-ai/react-pptx/vanilla");
             const initialHeight = Math.max(420, (el.clientHeight || 660) - 52);
             const viewer = mod.createPptxViewer(el, {
               source: bytes,

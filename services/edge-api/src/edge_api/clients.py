@@ -177,6 +177,19 @@ async def read_artifact(uri: str) -> bytes:
     return await asyncio.to_thread(obj["Body"].read)
 
 
+async def stat_artifact(uri: str) -> int:
+    """Total byte length of a stored file without reading its contents."""
+    parsed = _stored_at(uri)
+    if parsed.scheme == "file":
+        return (await asyncio.to_thread(os.stat, parsed.path)).st_size
+    import boto3
+
+    head = await asyncio.to_thread(
+        boto3.client("s3").head_object, Bucket=parsed.netloc, Key=parsed.path.lstrip("/")
+    )
+    return int(head["ContentLength"])
+
+
 async def open_artifact(uri: str) -> tuple[int, AsyncIterator[bytes]]:
     """``(size, blocks)`` of a stored file, read from storage a block at a time as they are sent on."""
     parsed = _stored_at(uri)
@@ -197,6 +210,52 @@ async def open_artifact(uri: str) -> tuple[int, AsyncIterator[bytes]]:
             body.close()
 
     return size, blocks()
+
+
+async def open_artifact_range(uri: str, start: int, end: int) -> AsyncIterator[bytes]:
+    """Stream an inclusive byte range ``[start, end]`` of a stored file (local disk or S3)."""
+    parsed = _stored_at(uri)
+    remaining = max(0, end - start + 1)
+    if parsed.scheme == "file":
+        body: Any = await asyncio.to_thread(open, parsed.path, "rb")
+        try:
+            await asyncio.to_thread(body.seek, start)
+        except Exception:
+            body.close()
+            raise
+
+        async def file_blocks() -> AsyncIterator[bytes]:
+            nonlocal remaining
+            try:
+                while remaining > 0:
+                    chunk = await asyncio.to_thread(body.read, min(65_536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+            finally:
+                body.close()
+
+        return file_blocks()
+
+    import boto3
+
+    obj = await asyncio.to_thread(
+        boto3.client("s3").get_object,
+        Bucket=parsed.netloc,
+        Key=parsed.path.lstrip("/"),
+        Range=f"bytes={start}-{end}",
+    )
+    s3_body = obj["Body"]
+
+    async def s3_blocks() -> AsyncIterator[bytes]:
+        try:
+            while chunk := await asyncio.to_thread(s3_body.read, 65_536):
+                yield chunk
+        finally:
+            s3_body.close()
+
+    return s3_blocks()
 
 
 async def delete_artifact(uri: str) -> None:

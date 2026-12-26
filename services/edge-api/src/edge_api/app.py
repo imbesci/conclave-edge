@@ -13,12 +13,13 @@ import mimetypes
 import os
 import re
 from contextlib import asynccontextmanager
+from email.utils import formatdate
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from .auth import auth, bind_core_call
 from .clients import Upstream
@@ -29,9 +30,11 @@ from .middleware import (
     _JsonSafetyMiddleware,
     _PlainPathMiddleware,
     _redact_validation_errors,
+    _SafeGZipMiddleware,
     _SameSiteMiddleware,
     _scrub_surrogates,
     _UploadSizeLimitMiddleware,
+    accepts_encoding,
 )
 from .review_worker import start_review_worker
 from .routes import (
@@ -128,6 +131,7 @@ async def _lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)
+app.add_middleware(_SafeGZipMiddleware)
 app.add_middleware(_UploadSizeLimitMiddleware)
 app.add_middleware(_JsonSafetyMiddleware)
 app.add_middleware(_SameSiteMiddleware)
@@ -152,7 +156,7 @@ async def upstream_error(_request, exc: Upstream):
     return JSONResponse({"detail": exc.detail}, status_code=status)
 
 
-@app.get("/healthz")
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 def healthz() -> dict:
     return {"ok": True}
 
@@ -231,12 +235,121 @@ def _spa_headers(host: str) -> dict[str, str]:
     return {**_SPA_INDEX_HEADERS, "Content-Security-Policy": policy}
 
 
+# Top-level Vite content-hashed chunks only (e.g. assets/index-XOh3_2KO.js); never matches unhashed subdirectory
+# files like assets/pdf/cmaps/78-RKSJ-H.bcmap or assets/excalidraw/fonts/Assistant-Regular.woff2.
+_VITE_HASHED_BUNDLE_RE = re.compile(r"^assets/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]{1,8}$")
+_VERSION_QUERY_RE = re.compile(r"^[a-f0-9]{8,32}$")
+_STATIC_CACHEABLE_EXTS = frozenset({".wasm", ".woff", ".woff2", ".ttf", ".bcmap", ".icc", ".pfb", ".js", ".mjs", ".css", ".svg", ".png", ".webp"})
+
+
+def _web_build_id() -> str | None:
+    bid_file = WEB / ".build-id"
+    try:
+        if bid_file.is_file():
+            val = bid_file.read_text(encoding="utf-8").strip()
+            if _VERSION_QUERY_RE.fullmatch(val):
+                return val
+    except OSError:
+        return None
+    return None
+
+
+def _static_cache_control(rel_path: str, query_v: str | None, *, build_id: str | None = None) -> str:
+    """Immutable 1-year caching for top-level content-hashed Vite bundles and assets matching the deployed build ID
+    (?v=<build_id>); ETag-validated no-cache for unversioned or mismatched-version viewer assets."""
+    clean = rel_path.lstrip("/")
+    if _VITE_HASHED_BUNDLE_RE.fullmatch(clean):
+        return "public, max-age=31536000, immutable"
+    expected_bid = build_id if build_id is not None else _web_build_id()
+    if query_v and expected_bid and query_v == expected_bid and _VERSION_QUERY_RE.fullmatch(query_v):
+        return "public, max-age=31536000, immutable"
+    return "public, no-cache"
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    norm = etag.removeprefix("W/")
+    for cand in if_none_match.split(","):
+        c = cand.strip()
+        if c == "*":
+            return True
+        if c.removeprefix("W/") == norm:
+            return True
+    return False
+
+
+def _stream_file_chunks(path: Path, chunk_size: int = 65_536):
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+
+
+def _serve_static_file(target: Path, rel_path: str, request: Request) -> Response:
+    """Serve a static asset with pre-compressed Brotli/Gzip negotiation, ETag/304 validation, HEAD support,
+    and clean headers (never advertising Accept-Ranges on encoded representations)."""
+    cache_control = _static_cache_control(rel_path, request.query_params.get("v"))
+    media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    chosen = target
+    encoding: str | None = None
+    br_path = target.with_name(target.name + ".br")
+    gz_path = target.with_name(target.name + ".gz")
+    has_variants = br_path.is_file() or gz_path.is_file()
+    if "range" not in request.headers:
+        ae = request.headers.get("accept-encoding", "")
+        if accepts_encoding(ae, "br") and br_path.is_file():
+            chosen = br_path
+            encoding = "br"
+        elif accepts_encoding(ae, "gzip") and gz_path.is_file():
+            chosen = gz_path
+            encoding = "gzip"
+
+    st = chosen.stat()
+    raw_etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+    etag = f"W/{raw_etag}" if encoding else raw_etag
+    last_modified = formatdate(st.st_mtime, usegmt=True)
+    headers: dict[str, str] = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": cache_control,
+        "ETag": etag,
+        "Last-Modified": last_modified,
+    }
+    if encoding:
+        headers["Content-Encoding"] = encoding
+        headers["Vary"] = "Accept-Encoding"
+    elif has_variants:
+        headers["Vary"] = "Accept-Encoding"
+
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(b"", status_code=304, headers=headers)
+
+    if request.method == "HEAD":
+        head_headers = {**headers, "Content-Length": str(st.st_size)}
+        if not encoding:
+            head_headers["Accept-Ranges"] = "bytes"
+        return Response(b"", status_code=200, media_type=media_type, headers=head_headers)
+
+    if encoding:
+        # Stream pre-compressed variant without Starlette FileResponse's unconditional Accept-Ranges header.
+        return StreamingResponse(
+            _stream_file_chunks(chosen),
+            status_code=200,
+            media_type=media_type,
+            headers={**headers, "Content-Length": str(st.st_size)},
+        )
+    return FileResponse(chosen, media_type=media_type, headers=headers)
+
+
 WEB = Path(os.environ.get("CONCLAVE_WEB_DIR", Path(__file__).resolve().parents[4] / "web" / "dist" / "browser"))
 if (WEB / "index.html").is_file():
 
-    @app.get("/{path:path}", include_in_schema=False)
-    async def web(path: str, request: Request) -> FileResponse:
-        """The Angular app: real files as they are, 404 for missing static assets, CSP-hardened index.html for SPA routes."""
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def web(path: str, request: Request) -> Response:
+        """The web app: real files as they are (with Brotli/Gzip + ETag/304 + caching), 404 for missing static assets
+        or direct .br/.gz sidecars, CSP-hardened index.html for SPA routes."""
         if "\x00" in path:
             raise HTTPException(400, "invalid path")
         # HIGH 2: Always apply strict SPA CSP headers whether requested as `/`, `/index.html`, `/INDEX.HTML`, or any client route!
@@ -244,6 +357,8 @@ if (WEB / "index.html").is_file():
         page_headers = _spa_headers(request.headers.get("host", ""))
         if norm == "api" or norm.startswith("api/"):
             raise HTTPException(404, "not found")
+        if norm.endswith((".br", ".gz")) or Path(norm).name.startswith("."):
+            raise HTTPException(404, "asset not found")
         if not norm or norm == "index.html":
             return FileResponse(WEB / "index.html", headers=page_headers)
         web_root = WEB.resolve()
@@ -258,7 +373,7 @@ if (WEB / "index.html").is_file():
                 return FileResponse(
                     target, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
                 )
-            return FileResponse(target, headers={"X-Content-Type-Options": "nosniff"})
+            return _serve_static_file(target, path, request)
         # H3: Never return index.html for missing .js/.wasm/.css worker or asset files!
         if Path(path).suffix.lower() in _STATIC_ASSET_EXTS:
             raise HTTPException(404, "asset not found")

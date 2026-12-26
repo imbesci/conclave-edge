@@ -16,12 +16,14 @@ EDGE_API_DIR = pathlib.Path(__file__).resolve().parents[1] / "services" / "edge-
 PUBLIC_ROUTES = frozenset(
     {
         ("GET", "/healthz"),
+        ("HEAD", "/healthz"),
         ("GET", "/api/auth/config"),
         ("POST", "/api/bridges/{provider}/webhook"),
         ("POST", "/api/events/ingest/{source_id}"),
         ("GET", "/api/notifications/unsubscribe"),
         ("POST", "/api/notifications/unsubscribe"),
         ("GET", "/{path:path}"),
+        ("HEAD", "/{path:path}"),
     }
 )
 

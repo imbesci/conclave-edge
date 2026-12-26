@@ -139,6 +139,9 @@ export function PdfReviewViewer({
           setNotFound(!found && Boolean(highlight));
           if (!found && highlight) onQuoteMissing?.();
         }}
+        onLoadError={() => {
+          if ((initialPage && initialPage >= 1) || highlight) onQuoteMissing?.();
+        }}
         tools={
           onRequestComment && (
             <>

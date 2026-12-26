@@ -130,7 +130,7 @@ export function DiagramView({
   const refreshComments = useCallback(async () => {
     if (!detail) return;
     try {
-      const ad = await api.artifactDetail(detail.space_id, detail.artifact_id);
+      const ad = await api.artifactDetail(detail.space_id, detail.artifact_id, { fresh: true });
       setArtifactDetail(ad);
       setComments(ad.comments ?? []);
     } catch {

@@ -13,13 +13,14 @@ import {
 
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
-import { api, type ScannedLine } from "@/lib/api";
+import { api, authHeaders, type ScannedLine } from "@/lib/api";
 import { findAll, findQuoteRanges, type TextRange } from "@/lib/pdf-text";
 import { cn } from "@/lib/utils";
+import { preloadPdfViewer, type PdfJsModule } from "@/lib/viewer-preload";
 import { Button } from "../ui/primitives";
 import "./pdf-document.css";
 
-type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+type PdfJs = PdfJsModule;
 
 /** A passage to show on the pages. The one that is `active` is scrolled to. */
 export type PdfQuote = { quote: string; page?: number | null; active?: boolean };
@@ -39,6 +40,8 @@ type PdfDocumentProps = {
   onPageChange?: (page: number) => void;
   /** Says whether the active quote was found, once the file has been searched for it. */
   onQuoteFound?: (found: boolean) => void;
+  /** Fired if the PDF stream could not be opened or parsed. */
+  onLoadError?: () => void;
   /** What to offer beside words the person selected. */
   selectionAction?: (selection: PdfSelection, done: () => void) => ReactNode;
   /** Lies over exactly the page, so shares of its width and height mean the same place for everyone. */
@@ -51,15 +54,6 @@ const ASSETS = "/assets/pdf";
 const GAP = 14;
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const CANT_OPEN = "This PDF can't be shown here. Download it to read it.";
-
-async function loadPdfJs(): Promise<PdfJs> {
-  const [pdfjs, worker] = await Promise.all([
-    import("pdfjs-dist/legacy/build/pdf.mjs"),
-    import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"),
-  ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-  return pdfjs;
-}
 
 type Opened = {
   pdfjs: PdfJs;
@@ -115,7 +109,7 @@ function layLines(into: HTMLElement, lines: ScannedLine[], width: number, height
 
 /** A PDF as one long scroll of pages, drawn by the app itself: text can be searched and selected, and passages marked. */
 export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
-  { url, spaceId, artifactId, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, selectionAction, overlay, tools },
+  { url, spaceId, artifactId, page = null, target = "", quotes = [], onPageCount, onPageChange, onQuoteFound, onLoadError, selectionAction, overlay, tools },
   ref,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -123,6 +117,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState("");
   const [sizes, setSizes] = useState<Record<number, Size>>({});
+  const [fallbackSize, setFallbackSize] = useState<Size | null>(null);
   const [room, setRoom] = useState(0);
   /** Null fits the width; a number is a share of the page's own size. */
   const [zoom, setZoom] = useState<number | null>(null);
@@ -137,15 +132,17 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const [hit, setHit] = useState(0);
   const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
 
-  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound });
-  callbacks.current = { onPageCount, onPageChange, onQuoteFound };
+  const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
+  callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
 
   useEffect(() => {
     let live = true;
+    let loadingTask: ReturnType<PdfJs["getDocument"]> | null = null;
     let doc: PDFDocumentProxy | null = null;
     setOpened(null);
     setError("");
     setSizes({});
+    setFallbackSize(null);
     setCurrent(1);
     setFound([]);
     setHits(null);
@@ -153,28 +150,45 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
     textsRef.current = new Map();
     (async () => {
       const linesOf = scanReader(spaceId, artifactId); // asked for while the file opens
-      const pdfjs = await loadPdfJs();
-      doc = await pdfjs.getDocument({
+      const pdfjs = await preloadPdfViewer();
+      if (!live) return;
+      const isRemote = !url.startsWith("blob:") && !url.startsWith("data:");
+      loadingTask = pdfjs.getDocument({
         url,
+        ...(isRemote
+          ? {
+              httpHeaders: authHeaders(),
+              withCredentials: true,
+              disableAutoFetch: true,
+              disableStream: true,
+              rangeChunkSize: 256 * 1024,
+            }
+          : {}),
         wasmUrl: `${ASSETS}/wasm/`,
         cMapUrl: `${ASSETS}/cmaps/`,
         cMapPacked: true,
         standardFontDataUrl: `${ASSETS}/standard_fonts/`,
         iccUrl: `${ASSETS}/iccs/`,
-      }).promise;
-      const first = (await doc.getPage(1)).getViewport({ scale: 1 });
-      if (!live) return void doc.loadingTask.destroy();
-      setSizes({ 1: { width: first.width, height: first.height } });
+      });
+      doc = await loadingTask.promise;
+      if (!live) return void loadingTask.destroy();
+      const initialTarget = page && page >= 1 ? Math.min(page, doc.numPages) : 1;
+      const first = (await doc.getPage(initialTarget)).getViewport({ scale: 1 });
+      if (!live) return void loadingTask.destroy();
+      const initialSize = { width: first.width, height: first.height };
+      setFallbackSize(initialSize);
+      setSizes({ [initialTarget]: initialSize });
       setOpened({ pdfjs, doc, url, linesOf });
       callbacks.current.onPageCount?.(doc.numPages);
     })().catch(() => {
       if (!live) return;
       setError(CANT_OPEN);
       callbacks.current.onQuoteFound?.(false);
+      callbacks.current.onLoadError?.();
     });
     return () => {
       live = false;
-      void doc?.loadingTask.destroy();
+      void (doc?.loadingTask ?? loadingTask)?.destroy();
     };
     // The names of the file come with its address and never change without it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,7 +206,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   }, []);
 
   const count = opened?.doc.numPages ?? 0;
-  const first = sizes[1];
+  const first = fallbackSize ?? sizes[1] ?? Object.values(sizes)[0];
   const fit = first && room > 40 ? Math.min(2.2, (room - 2 * GAP) / first.width) : 0;
   const scale = zoom ?? fit;
 

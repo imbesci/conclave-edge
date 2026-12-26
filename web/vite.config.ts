@@ -1,8 +1,58 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+
+function computeDeterministicViewerBuildId(rootDir: string): string {
+  const hash = crypto.createHash("sha256");
+  const pkgDirs = [
+    "@extend-ai/react-docx",
+    "@extend-ai/react-xlsx",
+    "@extend-ai/react-pptx",
+    "pdfjs-dist",
+    "@excalidraw/excalidraw",
+  ];
+  for (const pkg of pkgDirs) {
+    const pkgJson = path.join(rootDir, "node_modules", pkg, "package.json");
+    if (fs.existsSync(pkgJson)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(pkgJson, "utf8")) as { version?: string };
+        hash.update(`${pkg}@${parsed.version ?? "0"}\n`);
+      } catch {
+        hash.update(`${pkg}@unknown\n`);
+      }
+    }
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
+const BUILD_ID = computeDeterministicViewerBuildId(__dirname);
+const COMPRESSIBLE_EXTS = new Set([".js", ".mjs", ".css", ".wasm", ".svg", ".json", ".bcmap"]);
+
+function precompressTree(dir: string) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      precompressTree(full);
+      continue;
+    }
+    if (!entry.isFile() || entry.name === "index.html" || entry.name === "sw.js") continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    if (!COMPRESSIBLE_EXTS.has(ext)) continue;
+    const raw = fs.readFileSync(full);
+    if (raw.length < 1024) continue;
+    const gz = zlib.gzipSync(raw, { level: 6 });
+    if (gz.length < raw.length * 0.95) fs.writeFileSync(`${full}.gz`, gz);
+    const br = zlib.brotliCompressSync(raw, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 },
+    });
+    if (br.length < raw.length * 0.95) fs.writeFileSync(`${full}.br`, br);
+  }
+}
 
 type CopyEntry = { src: string; relDest: string };
 
@@ -97,11 +147,16 @@ function officeWasmAssetsPlugin(): Plugin {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(src, dest);
       }
+      fs.writeFileSync(path.join(outDir, ".build-id"), BUILD_ID, "utf8");
+      precompressTree(outDir);
     },
   };
 }
 
 export default defineConfig({
+  define: {
+    __CONCLAVE_BUILD_ID__: JSON.stringify(BUILD_ID),
+  },
   plugins: [react(), tailwindcss(), officeWasmAssetsPlugin()],
   worker: {
     format: "es",

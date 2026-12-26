@@ -39,6 +39,7 @@ import type { GridColumn, GridDetail, GridEvidenceItem, GridRow } from "@/lib/gr
 import type { ReviewAnchor } from "@/lib/review";
 import { SpaceContext } from "@/lib/space-context";
 import { cn } from "@/lib/utils";
+import { preloadPdfViewer } from "@/lib/viewer-preload";
 import { PdfDocument, type PdfDocumentHandle, type PdfSelection } from "../review/PdfDocument";
 import { Button } from "../ui/primitives";
 import type { ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
@@ -191,7 +192,10 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
     window.addEventListener("pointerup", up);
   };
 
-  useEffect(() => forgetPdfs, []);
+  // Warm PDF.js + worker as soon as the review workspace opens so PDF pages render immediately via Range streaming.
+  useEffect(() => {
+    void preloadPdfViewer().catch(() => undefined);
+  }, []);
 
   const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
   const shown = passage?.key === placeKey ? passage : null;
@@ -307,7 +311,6 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
               pdfRef={pdfRef}
               spaceId={grid.space_id}
               artifactId={row.artifact_id}
-              nextArtifactId={following?.kind.toLowerCase() === "pdf" ? following.artifact_id : null}
               page={shown?.evidence?.page ?? pageOfWhere(row.cells[column.column_id]?.where)}
               passage={shown}
               target={placeKey}
@@ -852,35 +855,12 @@ function ActiveAnswer({
   );
 }
 
-const fetched = new Map<string, Promise<string>>();
-const KEEP = 4;
-
-function pdfUrl(artifactId: string): Promise<string> {
-  const known = fetched.get(artifactId);
-  if (known) { fetched.delete(artifactId); fetched.set(artifactId, known); return known; }
-  const url = api.artifactBytes(artifactId).then(({ bytes }) => URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })));
-  fetched.set(artifactId, url);
-  url.catch(() => fetched.delete(artifactId));
-  for (const [id, old] of fetched) {
-    if (fetched.size <= KEEP) break;
-    fetched.delete(id);
-    void old.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
-  }
-  return url;
-}
-
-function forgetPdfs() {
-  for (const url of fetched.values()) void url.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
-  fetched.clear();
-}
-
 function PdfPane({
-  pdfRef, spaceId, artifactId, nextArtifactId, page, passage, target, onFound, canUse, onUse,
+  pdfRef, spaceId, artifactId, page, passage, target, onFound, canUse, onUse,
 }: {
   pdfRef: React.RefObject<PdfDocumentHandle | null>;
   spaceId: string;
   artifactId: string;
-  nextArtifactId: string | null;
   page: number | null;
   passage: Passage | null;
   target: string;
@@ -888,22 +868,12 @@ function PdfPane({
   canUse: boolean;
   onUse: (s: PdfSelection) => void;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    pdfUrl(artifactId).then((u) => live && setUrl(u), (e: Error) => live && setError(e.message || "This file can't be opened."));
-    return () => { live = false; };
-  }, [artifactId]);
-  useEffect(() => { if (url && nextArtifactId) pdfUrl(nextArtifactId).catch(() => undefined); }, [url, nextArtifactId]);
-
+  const url = useMemo(() => api.artifactContentUrl(artifactId), [artifactId]);
   const quotes = useMemo(
     () => (passage?.others ?? []).filter((e) => e.quote && !e.missing).map((e) => ({ quote: e.quote!, page: e.page, active: e === passage?.evidence })),
     [passage],
   );
 
-  if (error) return <div className="alert-box m-4">{error}</div>;
-  if (!url) return <div className="lbl p-6">Opening the document…</div>;
   return (
     <PdfDocument
       ref={pdfRef}

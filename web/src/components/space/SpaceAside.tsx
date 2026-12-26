@@ -29,6 +29,7 @@ import { gridsApi, type RoomFileItem } from "@/lib/grids";
 import { useFeature } from "@/lib/feature-flags";
 import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
 import { cn, formatBytes } from "@/lib/utils";
+import { schedulePrefetchDocument } from "@/lib/viewer-preload";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
@@ -330,16 +331,47 @@ export function SpaceAside({
     }
   };
 
+  const cancelPrefetchRef = useRef<((abortInflight?: boolean) => void) | null>(null);
+  const prefetchingIdRef = useRef<string | null>(null);
+  useEffect(() => () => cancelPrefetchRef.current?.(true), []);
+
   const renderFileRow = (f: Artifact) => {
     const rf = fileTextStates.get(f.artifact_id);
     const state = rf?.text_state;
     const ext = fileKind(f.name, f.kind);
+    const startHoverPrefetch = () => {
+      // Mousedown focuses the button before click fires; do not abort an already-active prefetch for the same artifact.
+      if (prefetchingIdRef.current === f.artifact_id && cancelPrefetchRef.current) return;
+      cancelPrefetchRef.current?.(true);
+      prefetchingIdRef.current = f.artifact_id;
+      cancelPrefetchRef.current = schedulePrefetchDocument(space.space_id, f.artifact_id, {
+        kind: f.render_mode || f.kind,
+        name: f.name,
+        sizeBytes: f.size_bytes,
+      });
+    };
+    const cancelHoverPrefetch = (abortInflight = true) => {
+      // Only cancel if this row owns the active prefetch (prevents a previously focused row's blur from aborting
+      // the hovered/clicked row's prefetch during `mousedown -> focusout -> focusin -> click`).
+      if (prefetchingIdRef.current !== f.artifact_id) return;
+      cancelPrefetchRef.current?.(abortInflight);
+      cancelPrefetchRef.current = null;
+      prefetchingIdRef.current = null;
+    };
     return (
       <div key={f.artifact_id} className="sidecard-file-row">
         <button
           type="button"
           className="aside-file-main link-btn"
-          onClick={() => onOpenArtifact(f.artifact_id)}
+          onMouseEnter={startHoverPrefetch}
+          onMouseLeave={() => cancelHoverPrefetch(true)}
+          onFocus={startHoverPrefetch}
+          onBlur={() => cancelHoverPrefetch(true)}
+          onClick={() => {
+            // Keep any already-started hover download alive so the drawer adopts it instead of re-fetching.
+            cancelHoverPrefetch(false);
+            onOpenArtifact(f.artifact_id);
+          }}
         >
           <FileText size={13} className="shrink-0" />
           <div className="sidecard-file-text">

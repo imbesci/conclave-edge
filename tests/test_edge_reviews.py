@@ -454,9 +454,9 @@ def test_chrome_co_review_threads_audience_and_editors(client, stack):
         chrome.sign_in_dev("ana")
 
         # Wait for the shared room composer audience bar (defaults to "Message people" in a 2-person room!)
-        chrome.wait_for('Boolean(document.querySelector(\'[data-testid="composer-audience-bar"]\'))')
-        hint = chrome.eval('document.querySelector(\'[data-testid="composer-audience-hint"]\')?.textContent || ""')
-        assert "agent won't answer" in hint, hint
+        chrome.wait_for(
+            "(document.querySelector('[data-testid=\"composer-audience-hint\"]')?.textContent || '').includes(\"agent won't answer\")"
+        )
 
         # Post a message to people -> verify NO agent run started
         runs_before = len(stack["agents_seen"]["runs"])
@@ -468,6 +468,9 @@ def test_chrome_co_review_threads_audience_and_editors(client, stack):
         assert len(stack["agents_seen"]["runs"]) == runs_before
 
         # Open thread drawer from that message and reply to people in the thread
+        chrome.wait_for(
+            "[...document.querySelectorAll('.msg-chat button')].some(el => (el.textContent || '').includes('Reply'))"
+        )
         chrome.click_text(".msg-chat button", "Reply")
         chrome.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-thread-drawer"]\'))')
         chrome.set_value(

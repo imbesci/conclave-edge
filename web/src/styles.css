@@ -460,6 +460,16 @@
   .trace-foot { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted-text); }
   .trace-foot .link-btn { color: inherit; font-size: inherit; }
   .trace-foot .link-btn:hover { color: var(--text); }
+  .working-line-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+  .writing-preview {
+    display: flex; flex-direction: column; justify-content: flex-end;
+    margin: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface-subtle); color: var(--soft);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11.5px; line-height: 1.45; max-height: 118px; overflow: hidden;
+    white-space: pre-wrap; word-break: break-word;
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.55) 0%, #000 28%, #000 100%);
+  }
 
   .py-reset-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
   .py-reset-wrap.is-compact { align-items: flex-start; width: auto; }
