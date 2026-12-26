@@ -2,34 +2,37 @@
 
 from __future__ import annotations
 
-import base64
 import io
 import json
 import os
-import shutil
-import socket
-import subprocess
-import tempfile
 import time
 import uuid
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-import httpx
 import openpyxl
 import pytest
 from edge_api.workbook_check import analyze_workbook
 
-
-def _h(user: str) -> dict[str, str]:
-    return {"X-Conclave-User": user}
+from tests.browser_driver import ChromeSession, require_chrome
+from tests.helpers import as_user, create_room, minimal_xlsx
 
 
 def _xlsx_bytes(wb: openpyxl.Workbook) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _flawed_pnl_xlsx(typed_over: int = 999, *, incomplete_sum: bool = False) -> bytes:
+    """Build a 9-row P&L workbook (B10:C18) with a typed-over cell in C14 and optional incomplete SUM in C19."""
+    rows: list[list] = [[None] for _ in range(9)]
+    for r in range(10, 19):
+        rows.append([None, r * 10, typed_over if r == 14 else f"=B{r}*2"])
+    if incomplete_sum:
+        rows.append([None, None, "=SUM(C10:C17)"])
+    return minimal_xlsx({"P&L": rows})
 
 
 def _inject_cached_values(data: bytes, sheet_xml_path: str, cached: dict[str, str]) -> bytes:
@@ -95,7 +98,7 @@ def test_workbook_check_detects_all_nine_issue_kinds_with_low_false_alarms():
     ws["F3"] = "TBD"
     ws["F4"] = "=F3*10"  # text cell in arithmetic
     ws["F5"] = "=F9+10"  # F9 is empty!
-    ws["F6"] = '=IF(ISBLANK(F9), 0, F9)'  # safe IF(ISBLANK) -> must NOT flag empty_or_text_ref!
+    ws["F6"] = "=IF(ISBLANK(F9), 0, F9)"  # safe IF(ISBLANK) -> must NOT flag empty_or_text_ref!
     ws["F7"] = "=[OtherModel.xlsx]Summary!B4"  # external workbook link
 
     # Circular reference G2 <-> G3
@@ -122,14 +125,13 @@ def test_workbook_check_detects_all_nine_issue_kinds_with_low_false_alarms():
     hidden_ws["A1"] = 50
     ws["J1"] = "=SUM(HiddenInputs!A1:A1)"
 
-    raw = _xlsx_bytes(wb)
     raw = _inject_cached_values(
-        raw,
+        _xlsx_bytes(wb),
         "xl/worksheets/sheet1.xml",
         {"F2": "#DIV/0!", "I3": "999", "I4": "30"},
     )
     report = analyze_workbook(raw)
-    by_kind = {}
+    by_kind: dict[str, list[dict]] = {}
     for f in report.findings:
         by_kind.setdefault(f["kind"], []).append(f)
 
@@ -176,15 +178,18 @@ def test_workbook_check_flags_hidden_sheet_references_outside_aggregates():
 
 
 def test_clean_workbook_has_zero_findings():
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Summary"
-    ws["A1"], ws["B1"], ws["C1"], ws["D1"] = "Line", 2024, 2025, 2026
-    ws["A2"], ws["B2"], ws["C2"], ws["D2"] = "Revenue", 100, 110, 121
-    ws["A3"], ws["B3"], ws["C3"], ws["D3"] = "Costs", 60, 65, 70
-    ws["A4"], ws["B4"], ws["C4"], ws["D4"] = "EBITDA", "=B2-B3", "=C2-C3", "=D2-D3"
-    ws["A5"], ws["B5"], ws["C5"], ws["D5"] = "Margin", "=B4/B2", "=C4/C2", "=D4/D2"
-    raw = _inject_cached_values(_xlsx_bytes(wb), "xl/worksheets/sheet1.xml", {"B4": "40", "C4": "45", "D4": "51"})
+    raw = minimal_xlsx(
+        {
+            "Summary": [
+                ["Line", 2024, 2025, 2026],
+                ["Revenue", 100, 110, 121],
+                ["Costs", 60, 65, 70],
+                ["EBITDA", "=B2-B3", "=C2-C3", "=D2-D3"],
+                ["Margin", "=B4/B2", "=C4/C2", "=D4/D2"],
+            ]
+        }
+    )
+    raw = _inject_cached_values(raw, "xl/worksheets/sheet1.xml", {"B4": "40", "C4": "45", "D4": "51"})
     report = analyze_workbook(raw)
     assert report.findings == []
     assert report.formulas == 6
@@ -412,199 +417,187 @@ def _ensure_checker(stack) -> None:
     ).raise_for_status()
 
 
+def _add_doc_read(stack, task_id: str, label_id: int, doc_id: str, title: str, text: str) -> None:
+    stack["core"].post(
+        f"{stack['session']}/v1/tasks/{task_id}/reads",
+        json={
+            "server": "docs",
+            "items": [
+                {
+                    "label_id": label_id,
+                    "object_ref": f"{doc_id}#0",
+                    "evidence": {
+                        "kind": "passage",
+                        "doc_id": doc_id,
+                        "chunk_id": f"{doc_id}#0",
+                        "title": title,
+                        "text": text,
+                    },
+                }
+            ],
+        },
+    ).raise_for_status()
+
+
+def _settle_checker_launches(stack, claims: list[dict], *, require_one: bool = False) -> None:
+    claimed = stack["core"].post(f"{stack['session']}/v1/launches/claim", json={"limit": 20}).json()
+    if require_one:
+        assert len(claimed) >= 1
+    for item in claimed:
+        stack["core"].post(
+            f"{stack['session']}/v1/tasks/{item['task_id']}/result",
+            json={"result": {"claims": claims}},
+        ).raise_for_status()
+
+
 def test_edge_verification_answers_settings_signoff_reports_and_quality(client, stack):
-    core = stack["core"]
-    session = stack["session"]
+    core, session = stack["core"], stack["session"]
     free_label = _free_label(stack)
     _ensure_checker(stack)
     _run_core_jobs("verify-new-answers", "launch-outcomes")  # initialize consumer cursor before delivering
 
     # Create a private room owned by ana with ben as member (chloe is outsider)
-    sp = client.post("/api/spaces", headers=_h("ana"), json={"name": "Credit Verify Room", "members": ["ben"]})
-    assert sp.status_code == 201
-    space_id = sp.json()["space_id"]
+    space_id = create_room(client, "ana", "Credit Verify Room", ["ben"])
 
     # Room setting: owner can change, regular member gets 403, outsider gets 404
-    assert client.get(f"/api/spaces/{space_id}/verification-setting", headers=_h("chloe")).status_code == 404
-    assert client.put(f"/api/spaces/{space_id}/verification-setting", headers=_h("ben"), json={"mode": "on"}).status_code == 403
-    r_set = client.put(f"/api/spaces/{space_id}/verification-setting", headers=_h("ana"), json={"mode": "on"})
+    assert client.get(f"/api/spaces/{space_id}/verification-setting", headers=as_user("chloe")).status_code == 404
+    assert client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ben"), json={"mode": "on"}).status_code == 403
+    r_set = client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "on"})
     assert r_set.status_code == 200 and r_set.json()["effective"] == "on"
 
     # Per-run check_answer flag flows through edge -> agents -> core task
     run_res = client.post(
         f"/api/spaces/{space_id}/runs",
-        headers=_h("ana"),
+        headers=as_user("ana"),
         json={"prompt": "Check Northwind leverage", "check_answer": True},
     )
     assert run_res.status_code == 201
     task_id = run_res.json()["task_id"]
     assert stack["agents_seen"]["runs"][-1].get("check_answer") is True
 
-    # Record a source read and deliver an answer with 1 supported claim + 1 unsupported claim
-    core.post(
-        f"{session}/v1/tasks/{task_id}/reads",
-        json={
-            "server": "docs",
-            "items": [
-                {
-                    "label_id": free_label,
-                    "object_ref": "doc-nw#0",
-                    "evidence": {
-                        "kind": "passage",
-                        "doc_id": "doc-nw",
-                        "chunk_id": "doc-nw#0",
-                        "title": "Northwind Q4",
-                        "text": "Northwind net leverage stood at 4.1x at Q4 close.",
-                    },
-                }
-            ],
-        },
-    ).raise_for_status()
-    delivered = core.post(
+    # Record a source read and deliver an answer
+    _add_doc_read(stack, task_id, free_label, "doc-nw", "Northwind Q4", "Northwind net leverage stood at 4.1x at Q4 close.")
+    mid = core.post(
         f"{session}/v1/tasks/{task_id}/deliver",
         json={"body": {"text": "Net leverage is 4.1x."}},
-    ).json()
-    mid = delivered["message_id"]
+    ).json()["message_id"]
 
     # Run core verification jobs and wait briefly for the check to finish
+    batch = None
     for _ in range(30):
         _run_core_jobs("verify-new-answers", "verify-run")
-        batch = client.get(f"/api/spaces/{space_id}/verification", headers=_h("ben"), params={"message_ids": mid})
+        batch = client.get(f"/api/spaces/{space_id}/verification", headers=as_user("ben"), params={"message_ids": mid})
         assert batch.status_code == 200
         if batch.json()["messages"][mid]["status"] == "done":
             break
         time.sleep(0.1)
+    assert batch is not None
     assert batch.json()["messages"][mid]["status"] == "done"
     assert batch.json()["messages"][mid]["passed"] == 1
 
-    single = client.get(f"/api/messages/{mid}/verification", headers=_h("ben"))
+    single = client.get(f"/api/messages/{mid}/verification", headers=as_user("ben"))
     assert single.status_code == 200 and len(single.json()["claims"]) == 1
-    assert client.get(f"/api/messages/{mid}/verification", headers=_h("chloe")).status_code == 404
+    assert client.get(f"/api/messages/{mid}/verification", headers=as_user("chloe")).status_code == 404
 
     # Manual re-check endpoint
-    recheck = client.post(f"/api/messages/{mid}/verification", headers=_h("ben"))
-    assert recheck.status_code == 202
+    assert client.post(f"/api/messages/{mid}/verification", headers=as_user("ben")).status_code == 202
 
     # Desk-approve an answer & withdraw it
     d_ok = client.post(
         "/api/desk-approvals",
-        headers=_h("ben"),
+        headers=as_user("ben"),
         json={"subject_kind": "message", "subject_id": mid, "note": "Verified against Q4 report"},
     )
     assert d_ok.status_code == 201 and len(d_ok.json()["approvals"]) == 1
     did = d_ok.json()["approvals"][0]["desk_approval_id"]
-    listed = client.get("/api/desk-approvals", headers=_h("ana"), params={"subject_kind": "message", "subject_id": mid})
+    listed = client.get("/api/desk-approvals", headers=as_user("ana"), params={"subject_kind": "message", "subject_id": mid})
     assert listed.status_code == 200 and listed.json()["approvals"][0]["note"] == "Verified against Q4 report"
-    assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=_h("ana")).status_code == 403
-    assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=_h("ben")).status_code == 200
+    assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=as_user("ana")).status_code == 403
+    assert client.post(f"/api/desk-approvals/{did}/withdraw", headers=as_user("ben")).status_code == 200
 
     # Report a bad citation
     rpt = client.post(
         "/api/citation-reports",
-        headers=_h("ben"),
+        headers=as_user("ben"),
         json={"message_id": mid, "claim_n": 1, "reason": "Quoted gross leverage instead of net"},
     )
     assert rpt.status_code == 201 and len(rpt.json()["reports"]) == 1
-    assert client.post(
-        "/api/citation-reports",
-        headers=_h("chloe"),
-        json={"message_id": mid, "claim_n": 1, "reason": "Unauthorized"},
-    ).status_code == 404
+    assert (
+        client.post(
+            "/api/citation-reports",
+            headers=as_user("chloe"),
+            json={"message_id": mid, "claim_n": 1, "reason": "Unauthorized"},
+        ).status_code
+        == 404
+    )
 
     # Platform admin can view model quality; regular user and compliance admin cannot
-    assert client.get("/api/model-quality", headers=_h("frank"), params={"days": 30}).status_code == 200
-    assert client.get("/api/model-quality", headers=_h("ana"), params={"days": 30}).status_code == 403
-    assert client.get("/api/model-quality", headers=_h("elena"), params={"days": 30}).status_code == 403
-    assert client.get("/api/model-quality", headers=_h("frank"), params={"days": 14}).status_code == 400
+    assert client.get("/api/model-quality", headers=as_user("frank"), params={"days": 30}).status_code == 200
+    assert client.get("/api/model-quality", headers=as_user("ana"), params={"days": 30}).status_code == 403
+    assert client.get("/api/model-quality", headers=as_user("elena"), params={"days": 30}).status_code == 403
+    assert client.get("/api/model-quality", headers=as_user("frank"), params={"days": 14}).status_code == 400
 
 
 def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
     from session_svc.approval_engine import _args_digest
 
-    core = stack["core"]
-    session = stack["session"]
+    core, session = stack["core"], stack["session"]
     free_label = _free_label(stack)
     _ensure_checker(stack)
 
     # Create a room with verification required before sending
-    sp = client.post("/api/spaces", headers=_h("ana"), json={"name": "Send Gate Room", "members": ["ben"]})
-    space_id = sp.json()["space_id"]
-    client.put(f"/api/spaces/{space_id}/verification-setting", headers=_h("ana"), json={"mode": "required"}).raise_for_status()
+    space_id = create_room(client, "ana", "Send Gate Room", ["ben"])
+    client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}).raise_for_status()
 
     # Upload an Excel file with a typed-over cell and run the edge workbook check
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "P&L"
-    for r in range(10, 19):
-        ws.cell(r, 2, r * 10)
-        ws.cell(r, 3, f"=B{r}*2")
-    ws["C14"] = 999
     up = client.post(
         f"/api/spaces/{space_id}/files",
-        headers=_h("ana"),
-        files={"file": ("model.xlsx", _xlsx_bytes(wb), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=as_user("ana"),
+        files={"file": ("model.xlsx", _flawed_pnl_xlsx(999), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert up.status_code == 201
     art_id = up.json()["artifact_id"]
 
-    # Before running: status none
-    assert client.get(f"/api/artifacts/{art_id}/workbook-check", headers=_h("ben")).json()["status"] == "none"
-    # Outsider gets 404
-    assert client.post(f"/api/artifacts/{art_id}/workbook-check", headers=_h("chloe")).status_code == 404
-    # Member runs check -> findings persisted in core
-    ran = client.post(f"/api/artifacts/{art_id}/workbook-check", headers=_h("ben"))
+    # Before running: status none; outsider gets 404; member runs check -> findings persisted in core
+    assert client.get(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("ben")).json()["status"] == "none"
+    assert client.post(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("chloe")).status_code == 404
+    ran = client.post(f"/api/artifacts/{art_id}/workbook-check", headers=as_user("ben"))
     assert ran.status_code == 201
     body = ran.json()
     assert body["status"] == "done" and body["formulas"] == 8
     assert any(f["kind"] == "typed_over" and f["cell"] == "C14" for f in body["findings"])
+
     # Author cannot desk-approve own uploaded file, peer ben can
-    assert client.post(
-        "/api/desk-approvals",
-        headers=_h("ana"),
-        json={"subject_kind": "artifact", "subject_id": art_id},
-    ).status_code == 403
-    assert client.post(
-        "/api/desk-approvals",
-        headers=_h("ben"),
-        json={"subject_kind": "artifact", "subject_id": art_id, "note": "Reviewed"},
-    ).status_code == 201
+    assert (
+        client.post("/api/desk-approvals", headers=as_user("ana"), json={"subject_kind": "artifact", "subject_id": art_id}).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/desk-approvals",
+            headers=as_user("ben"),
+            json={"subject_kind": "artifact", "subject_id": art_id, "note": "Reviewed"},
+        ).status_code
+        == 201
+    )
 
     # Non-xlsx file returns 400 from workbook check
     up_txt = client.post(
         f"/api/spaces/{space_id}/files",
-        headers=_h("ana"),
+        headers=as_user("ana"),
         files={"file": ("notes.txt", b"Just text", "text/plain")},
     )
     assert up_txt.status_code == 201
-    assert client.post(f"/api/artifacts/{up_txt.json()['artifact_id']}/workbook-check", headers=_h("ana")).status_code == 400
+    assert client.post(f"/api/artifacts/{up_txt.json()['artifact_id']}/workbook-check", headers=as_user("ana")).status_code == 400
 
     # Outgoing email approval gated until checked (and failing claim accepted with reason)
-    t_res = core.post(
+    tid = core.post(
         f"{session}/v1/tasks",
         json={"space_id": space_id, "requested_by": "ana", "agent_role": "lead"},
-    ).json()
-    tid = t_res["task_id"]
-    core.post(
-        f"{session}/v1/tasks/{tid}/reads",
-        json={
-            "server": "docs",
-            "items": [
-                {
-                    "label_id": free_label,
-                    "object_ref": "doc-sg#0",
-                    "evidence": {
-                        "kind": "passage",
-                        "doc_id": "doc-sg",
-                        "chunk_id": "doc-sg#0",
-                        "title": "Brief",
-                        "text": "Northwind leverage is 4.1x.",
-                    },
-                }
-            ],
-        },
-    ).raise_for_status()
+    ).json()["task_id"]
+    _add_doc_read(stack, tid, free_label, "doc-sg", "Brief", "Northwind leverage is 4.1x.")
     email_args = {"to": ["client@example.com"], "subject": "Update", "body": "Northwind leverage is 4.1x. Cash is $9 million."}
-    apr = core.post(
+    apr_id = core.post(
         f"{session}/v1/approvals",
         json={
             "task_id": tid,
@@ -612,41 +605,39 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
             "args_digest": _args_digest(email_args),
             "summary": {"action": "Send email", **email_args},
         },
-    ).json()
-    apr_id = apr["approval_id"]
+    ).json()["approval_id"]
 
     # Blocked before check completes
-    blocked = client.post(f"/api/approvals/{apr_id}", headers=_h("ana"), json={"allow": True})
+    blocked = client.post(f"/api/approvals/{apr_id}", headers=as_user("ana"), json={"allow": True})
     assert blocked.status_code == 409 and blocked.json()["detail"]["error"] == "check_required"
 
     # Run first pass + complete checker agent with claim 2 unsupported
     _run_core_jobs("verify-run")
-    claims_launch = core.post(f"{session}/v1/launches/claim", json={"limit": 20}).json()
-    assert len(claims_launch) >= 1
-    chk_task = claims_launch[-1]["task_id"]
-    core.post(
-        f"{session}/v1/tasks/{chk_task}/result",
-        json={"result": {"claims": [{"n": 2, "verdict": "not_supported", "reason": "No cash figure found."}]}},
-    ).raise_for_status()
+    _settle_checker_launches(
+        stack,
+        [{"n": 2, "verdict": "not_supported", "reason": "No cash figure found."}],
+        require_one=True,
+    )
 
     # Approver sees failing claim via edge send-check endpoint; outsider gets 404
-    assert client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("chloe")).status_code == 404
-    gate = client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("ana")).json()
+    assert client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("chloe")).status_code == 404
+    gate = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("ana")).json()
     assert gate["required"] is True and gate["state"] == "needs_look" and gate["check"]["passed"] == 1
 
     # Accept failing claim with written reason -> gate turns passed -> approval succeeds
     acc = client.post(
         f"/api/send-checks/approval/{apr_id}/accept",
-        headers=_h("ana"),
+        headers=as_user("ana"),
         json={"n": 2, "reason": "Confirmed with treasury"},
     )
     assert acc.status_code == 200 and acc.json()["state"] == "passed"
-    approved = client.post(f"/api/approvals/{apr_id}", headers=_h("ana"), json={"allow": True})
+    approved = client.post(f"/api/approvals/{apr_id}", headers=as_user("ana"), json={"allow": True})
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
 
 
 def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
     """Non-member compliance_admin (Elena) has no automatic view into Ana's personal send-check claims or sources."""
+    import psycopg
     from session_svc.approval_engine import _args_digest
     from session_svc.config_common import canonical_tool_args
 
@@ -664,8 +655,6 @@ def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
     secret_quote = f"EDGE_PERSONAL_SOURCE_QUOTE_{tag}"
     email_args = {"to": ["ben"], "subject": "Private", "body": secret_claim}
     digest = _args_digest(canonical_tool_args("actions.email_send", email_args))
-
-    import psycopg
 
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
         apr_id = f"apr_e_{tag}"
@@ -690,73 +679,15 @@ def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
         )
 
     # Elena (compliance_admin, not in Ana's personal space and not deciding this stage) gets 404.
-    r_elena = client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("elena"))
+    r_elena = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("elena"))
     assert r_elena.status_code == 404 and secret_claim not in r_elena.text and secret_quote not in r_elena.text
 
     # Ana (requester) can still inspect her own send-check.
-    r_ana = client.get(f"/api/send-checks/approval/{apr_id}", headers=_h("ana"))
+    r_ana = client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("ana"))
     assert r_ana.status_code == 200 and secret_claim in r_ana.text
 
 
 # ---------------------------------------------------------------- Headless Chrome UI test
-
-
-def _find_chrome() -> str | None:
-    for cand in (
-        os.environ.get("CHROME_BIN"),
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        shutil.which("google-chrome"),
-        shutil.which("chromium"),
-    ):
-        if cand and Path(cand).exists():
-            return cand
-    return None
-
-
-class _CDP:
-    """Single persistent CDP session so device emulation (390px mobile) stays active across commands."""
-
-    def __init__(self, ws_url: str) -> None:
-        import websockets.sync.client as ws_sync
-
-        self._cm = ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=32 * 1024 * 1024)
-        self._conn = self._cm.__enter__()
-        self._id = 0
-
-    def close(self) -> None:
-        self._cm.__exit__(None, None, None)
-
-    def call(self, method: str, params: dict | None = None) -> dict:
-        self._id += 1
-        req_id = self._id
-        self._conn.send(json.dumps({"id": req_id, "method": method, "params": params or {}}))
-        while True:
-            msg = json.loads(self._conn.recv(timeout=15))
-            if msg.get("id") == req_id:
-                return msg.get("result") or {}
-
-    def eval(self, expr: str):
-        res = self.call(
-            "Runtime.evaluate",
-            {"expression": expr, "returnByValue": True, "awaitPromise": True},
-        )
-        return res.get("result", {}).get("value")
-
-    def shot(self, out_dir: Path | None, name: str) -> None:
-        if out_dir is None:
-            return
-        out_dir.mkdir(parents=True, exist_ok=True)
-        res = self.call("Page.captureScreenshot", {"format": "png"})
-        raw = res.get("data")
-        if raw:
-            (out_dir / name).write_bytes(base64.b64decode(raw))
-
-    def resize(self, width: int, height: int, *, mobile: bool = False) -> None:
-        self.call(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": width, "height": height, "deviceScaleFactor": 2, "mobile": mobile},
-        )
 
 
 def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
@@ -767,47 +698,24 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
 
     from tests.conftest import Served
 
-    chrome = _find_chrome()
-    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
-    if not chrome or not web_dist.exists():
-        pytest.skip("Chrome binary or built web/dist/browser not available")
+    require_chrome()
 
-    core = stack["core"]
-    session = stack["session"]
+    core, session = stack["core"], stack["session"]
     free_label = _free_label(stack)
     _ensure_checker(stack)
     _run_core_jobs("verify-new-answers", "launch-outcomes")
 
     # 1. Seed a room with required verification, a mixed verified answer, a gated email approval, and a flawed .xlsx
-    sp = client.post(
-        "/api/spaces",
-        headers=_h("ana"),
-        json={"name": "Northwind Credit Desk", "members": ["ben", "frank"]},
-    )
-    assert sp.status_code == 201
-    space_id = sp.json()["space_id"]
-    client.put(
-        f"/api/spaces/{space_id}/verification-setting",
-        headers=_h("ana"),
-        json={"mode": "required"},
-    ).raise_for_status()
+    space_id = create_room(client, "ana", "Northwind Credit Desk", ["ben", "frank"])
+    client.put(f"/api/spaces/{space_id}/verification-setting", headers=as_user("ana"), json={"mode": "required"}).raise_for_status()
 
-    # Upload an Excel file with typed-over cell + incomplete total
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "P&L"
-    for r in range(10, 19):
-        ws.cell(r, 2, r * 10)
-        ws.cell(r, 3, f"=B{r}*2")
-    ws["C14"] = 280
-    ws["C19"] = "=SUM(C10:C17)"
     up = client.post(
         f"/api/spaces/{space_id}/files",
-        headers=_h("ben"),
+        headers=as_user("ben"),
         files={
             "file": (
                 "Northwind_Model.xlsx",
-                _xlsx_bytes(wb),
+                _flawed_pnl_xlsx(280, incomplete_sum=True),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
         },
@@ -826,25 +734,14 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
             f"{session}/v1/tasks",
             json={"space_id": space_id, "requested_by": who, "agent_role": "lead"},
         ).json()["task_id"]
-        core.post(
-            f"{session}/v1/tasks/{t_id}/reads",
-            json={
-                "server": "docs",
-                "items": [
-                    {
-                        "label_id": free_label,
-                        "object_ref": "doc-nw-ui#0",
-                        "evidence": {
-                            "kind": "passage",
-                            "doc_id": "doc-nw-ui",
-                            "chunk_id": "doc-nw-ui#0",
-                            "title": "Northwind Q4 Credit Review",
-                            "text": "Northwind net leverage is 4.1x against a 3.5x target. Covenant headroom is 18%.",
-                        },
-                    }
-                ],
-            },
-        ).raise_for_status()
+        _add_doc_read(
+            stack,
+            t_id,
+            free_label,
+            "doc-nw-ui",
+            "Northwind Q4 Credit Review",
+            "Northwind net leverage is 4.1x against a 3.5x target. Covenant headroom is 18%.",
+        )
         body_text = (
             "Net leverage is 4.1x. Cash on hand was $9 million."
             if idx == 5
@@ -859,23 +756,15 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
 
     for _ in range(30):
         _run_core_jobs("verify-new-answers", "verify-run")
-        st = client.get(f"/api/messages/{first_mid}/verification", headers=_h("ana")).json()
+        st = client.get(f"/api/messages/{first_mid}/verification", headers=as_user("ana")).json()
         if st["status"] in ("checking", "done"):
             break
         time.sleep(0.1)
 
-    # Settle the checker run for the mixed answer (claim 2 unsupported)
-    for c in core.post(f"{session}/v1/launches/claim", json={"limit": 20}).json():
-        core.post(
-            f"{session}/v1/tasks/{c['task_id']}/result",
-            json={
-                "result": {
-                    "claims": [
-                        {"n": 2, "verdict": "not_supported", "reason": "No source mentions cash on hand."}
-                    ]
-                }
-            },
-        ).raise_for_status()
+    _settle_checker_launches(
+        stack,
+        [{"n": 2, "verdict": "not_supported", "reason": "No source mentions cash on hand."}],
+    )
     _run_core_jobs("launch-outcomes")
 
     # Add a pending outgoing email approval in the same room so we see the blocked send-gate card
@@ -883,25 +772,7 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         f"{session}/v1/tasks",
         json={"space_id": space_id, "requested_by": "ana", "agent_role": "lead"},
     ).json()["task_id"]
-    core.post(
-        f"{session}/v1/tasks/{t_em}/reads",
-        json={
-            "server": "docs",
-            "items": [
-                {
-                    "label_id": free_label,
-                    "object_ref": "doc-nw-ui#0",
-                    "evidence": {
-                        "kind": "passage",
-                        "doc_id": "doc-nw-ui",
-                        "chunk_id": "doc-nw-ui#0",
-                        "title": "Northwind Q4 Credit Review",
-                        "text": "Northwind net leverage is 4.1x.",
-                    },
-                }
-            ],
-        },
-    ).raise_for_status()
+    _add_doc_read(stack, t_em, free_label, "doc-nw-ui", "Northwind Q4 Credit Review", "Northwind net leverage is 4.1x.")
     email_args = {
         "to": ["desk@example.com"],
         "subject": "Northwind update",
@@ -917,218 +788,125 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         },
     ).json()
     _run_core_jobs("verify-run")
-    for c in core.post(f"{session}/v1/launches/claim", json={"limit": 20}).json():
-        core.post(
-            f"{session}/v1/tasks/{c['task_id']}/result",
-            json={
-                "result": {
-                    "claims": [
-                        {"n": 2, "verdict": "not_supported", "reason": "Cash figure is not in the credit review."}
-                    ]
-                }
-            },
-        ).raise_for_status()
+    _settle_checker_launches(
+        stack,
+        [{"n": 2, "verdict": "not_supported", "reason": "Cash figure is not in the credit review."}],
+    )
     _run_core_jobs("launch-outcomes")
-    assert client.get(f"/api/send-checks/approval/{apr['approval_id']}", headers=_h("ana")).json()["state"] == "needs_look"
+    assert client.get(f"/api/send-checks/approval/{apr['approval_id']}", headers=as_user("ana")).json()["state"] == "needs_look"
 
     shot_env = os.environ.get("CONCLAVE_VERIF_SHOTS")
     shot_dir = Path(shot_env) if shot_env else None
 
-    edge_srv = Served(edge_app, "edge-verif-chrome")
-    with socket.socket() as s_port:
-        s_port.bind(("127.0.0.1", 0))
-        cdp_port = s_port.getsockname()[1]
-    user_dir = tempfile.mkdtemp(prefix="conclave-verif-chrome-")
-    proc = subprocess.Popen(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--window-size=1280,840",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            f"{edge_srv.url}/spaces/{space_id}",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        ws_url = None
-        for _ in range(50):
-            try:
-                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
-                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-            except (httpx.HTTPError, OSError, ValueError):
-                time.sleep(0.15)
-        assert ws_url, "Chrome CDP did not become ready"
-        cdp = _CDP(ws_url)
-        try:
-            # Sign in as ana in dev mode
-            for _ in range(40):
-                if cdp.eval("Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'ana')"):
-                    break
-                time.sleep(0.15)
-            cdp.eval("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()")
+    with Served(edge_app, "edge-verif-chrome") as edge_srv, ChromeSession(
+        f"{edge_srv.url}/spaces/{space_id}", width=1280, height=840
+    ) as chrome:
 
-            # Navigate directly to our verification room once signed in
-            for _ in range(40):
-                if cdp.eval("Boolean(document.querySelector('nav.nav'))"):
-                    break
-                time.sleep(0.15)
-            cdp.eval(
-                "Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Northwind Credit Desk'))?.click()"
-            )
+        def shot(name: str) -> None:
+            chrome.screenshot(shot_dir / name if shot_dir else None)
 
-            # Wait for verification strip, in-text mark, room setting, and blocked send-check card
-            for _ in range(50):
-                ready = cdp.eval(
-                    """Boolean(
-                      document.querySelector('mark.verif-claim-mark') &&
-                      document.querySelector('[data-testid="conclave-room-verification-setting"]') &&
-                      document.querySelector('[data-testid="conclave-send-check-approval"]')
-                    )"""
-                )
-                if ready:
-                    break
-                time.sleep(0.15)
-            assert cdp.eval("Boolean(document.querySelector('mark.verif-claim-mark'))"), "unsupported claim should be marked in answer text"
-            assert cdp.eval(
-                "document.body.innerText.includes('1 of 2 verified, 1 needs a look')"
-            ), "score label should appear"
-            assert cdp.eval(
-                "Boolean(document.querySelector('[data-testid=\"conclave-approval-card\"] button[disabled]'))"
-            ), "Approve button must be disabled while send-check fails"
+        # Sign in as ana in dev mode and navigate to the verification room
+        chrome.sign_in_dev("ana")
+        chrome.wait_for("Boolean(document.querySelector('nav.nav'))")
+        chrome.click_text("nav.nav button.ri", "Northwind Credit Desk")
 
-            # Click the in-text marked claim to open the unified Proof drawer
-            cdp.eval("document.querySelector('mark.verif-claim-mark')?.click()")
-            for _ in range(30):
-                if cdp.eval("Boolean(document.querySelector('.verif-panel .verif-claim-row'))"):
-                    break
-                time.sleep(0.1)
-            # Unsupported claim spotlight renders first; expand & select the verified claim to inspect its EvidenceLink
-            cdp.eval(
-                """(() => {
-                  const toggle = Array.from(document.querySelectorAll('.verif-panel button')).find(b => b.textContent?.includes('Verified'));
-                  toggle?.click();
-                })()"""
-            )
-            for _ in range(30):
-                if cdp.eval("Boolean(document.querySelector('.verif-panel .proof-claim-item.is-pass'))"):
-                    break
-                time.sleep(0.1)
-            cdp.eval("document.querySelector('.verif-panel .proof-claim-item.is-pass')?.click()")
-            for _ in range(30):
-                if cdp.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))"):
-                    break
-                time.sleep(0.1)
-            assert cdp.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))")
-            cdp.shot(shot_dir, "01-space-light.png")
+        # Wait for verification strip, in-text mark, room setting, and blocked send-check card
+        chrome.wait_for(
+            """Boolean(
+              document.querySelector('mark.verif-claim-mark') &&
+              document.querySelector('[data-testid="conclave-room-verification-setting"]') &&
+              document.querySelector('[data-testid="conclave-send-check-approval"]')
+            )""",
+            desc="verification strip, room setting, and send-check card",
+        )
+        assert chrome.eval("Boolean(document.querySelector('mark.verif-claim-mark'))"), "unsupported claim should be marked in answer text"
+        assert chrome.eval("document.body.innerText.includes('1 of 2 verified, 1 needs a look')"), "score label should appear"
+        assert chrome.eval(
+            'Boolean(document.querySelector(\'[data-testid="conclave-approval-card"] button[disabled]\'))'
+        ), "Approve button must be disabled while send-check fails"
 
-            # Close Proof drawer to return to SpaceAside and open the Excel file
-            cdp.eval("document.querySelector('[data-testid=\"conclave-proof-drawer\"] button[aria-label=\"Close proof panel\"]')?.click()")
-            for _ in range(30):
-                if cdp.eval("Array.from(document.querySelectorAll('.aside-file-main')).some(b => b.textContent.includes('Northwind_Model.xlsx'))"):
-                    break
-                time.sleep(0.1)
+        # Click the in-text marked claim to open the unified Proof drawer
+        chrome.click("mark.verif-claim-mark")
+        chrome.wait_for("Boolean(document.querySelector('.verif-panel .verif-claim-row'))")
+        # Unsupported claim spotlight renders first; expand & select the verified claim to inspect its EvidenceLink
+        chrome.click_text(".verif-panel button", "Verified")
+        chrome.wait_for("Boolean(document.querySelector('.verif-panel .proof-claim-item.is-pass'))")
+        chrome.click(".verif-panel .proof-claim-item.is-pass")
+        chrome.wait_for("Boolean(document.querySelector('.verif-panel .evidence-link'))")
+        assert chrome.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))")
+        shot("01-space-light.png")
 
-            # Scroll to the blocked outgoing email approval card and capture it
-            cdp.eval("document.querySelector('[data-testid=\"conclave-approval-card\"]')?.scrollIntoView({ block: 'center' })")
-            time.sleep(0.2)
-            cdp.shot(shot_dir, "01b-send-gate-light.png")
+        # Close Proof drawer to return to SpaceAside and open the Excel file
+        chrome.click('[data-testid="conclave-proof-drawer"] button[aria-label="Close proof panel"]')
+        chrome.wait_for(
+            "Array.from(document.querySelectorAll('.aside-file-main')).some(b => b.textContent.includes('Northwind_Model.xlsx'))"
+        )
 
-            # Open the Excel file and inspect the Formula check tab
-            cdp.eval(
-                "Array.from(document.querySelectorAll('.aside-file-main')).find(b => b.textContent.includes('Northwind_Model.xlsx'))?.click()"
-            )
-            for _ in range(40):
-                if cdp.eval(
-                    "Array.from(document.querySelectorAll('[data-testid=\"conclave-artifact-drawer\"] button')).some(b => b.textContent.trim() === 'Formula check')"
-                ):
-                    break
-                time.sleep(0.15)
-            cdp.eval(
-                "Array.from(document.querySelectorAll('[data-testid=\"conclave-artifact-drawer\"] button')).find(b => b.textContent.trim() === 'Formula check')?.click()"
-            )
-            for _ in range(40):
-                if cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-workbook-check\"] .verif-wb-finding'))"):
-                    break
-                time.sleep(0.15)
-            assert cdp.eval(
-                "document.querySelector('[data-testid=\"conclave-workbook-check\"]')?.innerText.includes('C14 is a typed number')"
-            )
-            cdp.shot(shot_dir, "02-workbook-light.png")
+        # Scroll to the blocked outgoing email approval card and capture it
+        chrome.eval('document.querySelector(\'[data-testid="conclave-approval-card"]\')?.scrollIntoView({ block: "center" })')
+        time.sleep(0.2)
+        shot("01b-send-gate-light.png")
 
-            # Toggle dark mode and capture space + workbook in dark mode
-            cdp.eval("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
-            time.sleep(0.25)
-            cdp.shot(shot_dir, "03-workbook-dark.png")
-            cdp.eval("document.querySelector('button[aria-label=\"Close artifact drawer\"]')?.click()")
-            time.sleep(0.25)
-            cdp.shot(shot_dir, "04-space-dark.png")
+        # Open the Excel file and inspect the Formula check tab
+        chrome.click_text(".aside-file-main", "Northwind_Model.xlsx")
+        chrome.wait_for(
+            "Array.from(document.querySelectorAll('[data-testid=\"conclave-artifact-drawer\"] button')).some(b => b.textContent.trim() === 'Formula check')"
+        )
+        chrome.click_text('[data-testid="conclave-artifact-drawer"] button', "Formula check", exact=True)
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-workbook-check\"] .verif-cell-tag'))")
+        assert chrome.eval(
+            "document.querySelector('[data-testid=\"conclave-workbook-check\"]')?.innerText.includes('C14 is a typed number')"
+        )
+        shot("02-workbook-light.png")
 
-            # Check 390px mobile layout (real mobile viewport width!)
-            cdp.resize(390, 844, mobile=True)
-            time.sleep(0.35)
-            assert cdp.eval("window.innerWidth") == 390
-            overflow = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
-            assert overflow <= 2, f"horizontal overflow on 390px space view: {overflow}px"
-            cdp.shot(shot_dir, "05-space-mobile-dark.png")
+        # Toggle dark mode and capture space + workbook in dark mode
+        chrome.click('button[aria-label="Toggle theme"]')
+        time.sleep(0.25)
+        shot("03-workbook-dark.png")
+        chrome.click('button[aria-label="Close artifact drawer"]')
+        time.sleep(0.25)
+        shot("04-space-dark.png")
 
-            # Switch to frank (platform_admin) and verify Model quality tab in desktop light + dark + 390px mobile
-            cdp.resize(1280, 840, mobile=False)
-            time.sleep(0.2)
-            cdp.eval("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
-            cdp.eval("document.querySelector('button[aria-label=\"Sign out\"]')?.click()")
-            for _ in range(40):
-                if cdp.eval("Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'frank')"):
-                    break
-                time.sleep(0.15)
-            cdp.eval("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'frank')?.click()")
-            for _ in range(40):
-                if cdp.eval("Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"):
-                    break
-                time.sleep(0.15)
-            cdp.eval("Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Admin config'))?.click()")
-            for _ in range(40):
-                if cdp.eval("Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')"):
-                    break
-                time.sleep(0.15)
-            cdp.eval("Array.from(document.querySelectorAll('.page-tab')).find(b => b.textContent.trim() === 'Platform')?.click()")
-            time.sleep(0.3)
-            cdp.eval("Array.from(document.querySelectorAll('.admin-parts button')).find(b => b.textContent.trim() === 'Model quality')?.click()")
-            for _ in range(40):
-                if cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-model-quality-tab\"] table tbody tr'))"):
-                    break
-                time.sleep(0.15)
-            assert cdp.eval(
-                "document.querySelector('[data-testid=\"conclave-model-quality-tab\"]')?.innerText.includes('claude-sonnet-4.5')"
-            )
-            assert cdp.eval(
-                "document.querySelector('[data-testid=\"conclave-model-quality-tab\"]')?.innerText.includes('Small sample')"
-            )
-            cdp.shot(shot_dir, "06-model-quality-light.png")
+        # Check 390px mobile layout (real mobile viewport width!)
+        chrome.set_viewport(390, 844, mobile=True, scale=2)
+        time.sleep(0.35)
+        assert chrome.eval("window.innerWidth") == 390
+        overflow = chrome.overflow_px()
+        assert overflow <= 2, f"horizontal overflow on 390px space view: {overflow}px"
+        shot("05-space-mobile-dark.png")
 
-            cdp.eval("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
-            time.sleep(0.25)
-            cdp.shot(shot_dir, "07-model-quality-dark.png")
+        # Switch to frank (platform_admin) and verify Model quality tab in desktop light + dark + 390px mobile
+        chrome.set_viewport(1280, 840, mobile=False, scale=2)
+        time.sleep(0.2)
+        chrome.click('button[aria-label="Toggle theme"]')
+        chrome.click('button[aria-label="Sign out"]')
+        chrome.sign_in_dev("frank")
+        chrome.wait_for(
+            "Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Admin config'))"
+        )
+        chrome.click_text("nav.nav button.ri", "Admin config")
+        chrome.wait_for("Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')")
+        chrome.click_text(".page-tab", "Platform", exact=True)
+        chrome.wait_for(
+            "Array.from(document.querySelectorAll('.admin-parts button')).some(b => b.textContent.trim() === 'Model quality')"
+        )
+        chrome.click_text(".admin-parts button", "Model quality", exact=True)
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-model-quality-tab\"] table tbody tr'))")
+        assert chrome.eval(
+            "document.querySelector('[data-testid=\"conclave-model-quality-tab\"]')?.innerText.includes('claude-sonnet-4.5')"
+        )
+        assert chrome.eval(
+            "document.querySelector('[data-testid=\"conclave-model-quality-tab\"]')?.innerText.includes('Small sample')"
+        )
+        shot("06-model-quality-light.png")
 
-            cdp.resize(390, 844, mobile=True)
-            time.sleep(0.35)
-            assert cdp.eval("window.innerWidth") == 390
-            mq_overflow = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
-            assert mq_overflow <= 2, f"horizontal overflow on 390px model quality view: {mq_overflow}px"
-            cdp.shot(shot_dir, "08-model-quality-mobile.png")
-        finally:
-            cdp.close()
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        shutil.rmtree(user_dir, ignore_errors=True)
+        chrome.click('button[aria-label="Toggle theme"]')
+        time.sleep(0.25)
+        shot("07-model-quality-dark.png")
 
+        chrome.set_viewport(390, 844, mobile=True, scale=2)
+        time.sleep(0.35)
+        assert chrome.eval("window.innerWidth") == 390
+        mq_overflow = chrome.overflow_px()
+        assert mq_overflow <= 2, f"horizontal overflow on 390px model quality view: {mq_overflow}px"
+        shot("08-model-quality-mobile.png")

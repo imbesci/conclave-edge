@@ -7,6 +7,7 @@ import io
 import time
 import tracemalloc
 import zipfile
+from xml.etree import ElementTree as ET
 
 import openpyxl
 import pytest
@@ -17,11 +18,24 @@ from edge_api.workbook_check import analyze_workbook
 from openpyxl.utils import get_column_letter
 from pypdf import PdfWriter
 
+from .helpers import minimal_docx, minimal_pdf, minimal_xlsx
+
+_SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
 
 def _wb_bytes(wb: openpyxl.Workbook) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def _rows_wb(title: str, rows: list[list]) -> openpyxl.Workbook:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = title
+    for row in rows:
+        ws.append(row)
+    return wb
 
 
 def _raw_xlsx(
@@ -36,11 +50,9 @@ def _raw_xlsx(
         zf.writestr(
             "xl/workbook.xml",
             (
-                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                f'<workbook xmlns="{_SS_NS}" '
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                f"{workbook_pr}"
-                '<sheets><sheet name="Terms" sheetId="1" r:id="rId1"/></sheets>'
-                "</workbook>"
+                f'{workbook_pr}<sheets><sheet name="Terms" sheetId="1" r:id="rId1"/></sheets></workbook>'
             ),
         )
         zf.writestr(
@@ -49,31 +61,57 @@ def _raw_xlsx(
                 '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                 '<Relationship Id="rId1" '
                 'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
-                'Target="worksheets/sheet1.xml"/>'
-                "</Relationships>"
+                'Target="worksheets/sheet1.xml"/></Relationships>'
             ),
         )
         if styles_xml is not None:
             zf.writestr("xl/styles.xml", styles_xml)
         if shared_strings is not None:
             sis = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
-            zf.writestr(
-                "xl/sharedStrings.xml",
-                f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{sis}</sst>',
-            )
-        zf.writestr(
-            "xl/worksheets/sheet1.xml",
-            (
-                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                f"<sheetData>{sheet_xml}</sheetData>"
-                "</worksheet>"
-            ),
-        )
+            zf.writestr("xl/sharedStrings.xml", f'<sst xmlns="{_SS_NS}">{sis}</sst>')
+        zf.writestr("xl/worksheets/sheet1.xml", f'<worksheet xmlns="{_SS_NS}"><sheetData>{sheet_xml}</sheetData></worksheet>')
     return buf.getvalue()
+
+
+def _with_cached(
+    source: bytes | openpyxl.Workbook,
+    cached: dict[str, object],
+    sheet_xml_path: str = "xl/worksheets/sheet1.xml",
+) -> bytes:
+    """Inject cached formula values/errors into an XLSX worksheet (openpyxl writes formulas without cached <v>)."""
+    data = _wb_bytes(source) if isinstance(source, openpyxl.Workbook) else source
+    out = io.BytesIO()
+    ET.register_namespace("", _SS_NS)
+    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == sheet_xml_path:
+                root = ET.fromstring(raw)
+                for cell in root.iter(f"{{{_SS_NS}}}c"):
+                    ref = cell.attrib.get("r", "")
+                    if ref in cached:
+                        val_str = str(cached[ref])
+                        if val_str.startswith("#"):
+                            cell.attrib["t"] = "e"
+                        v_el = cell.find(f"{{{_SS_NS}}}v")
+                        if v_el is None:
+                            v_el = ET.SubElement(cell, f"{{{_SS_NS}}}v")
+                        v_el.text = val_str
+                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            zout.writestr(item, raw)
+    return out.getvalue()
 
 
 def _all_text(parsed) -> str:
     return "\n".join(c["text"] for c in parsed.chunks)
+
+
+def _encrypted_pdf(text: str, *, user_password: str, owner_password: str, algorithm: str) -> bytes:
+    writer = PdfWriter(clone_from=io.BytesIO(minimal_pdf([text])))
+    writer.encrypt(user_password=user_password, owner_password=owner_password, algorithm=algorithm)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -85,26 +123,25 @@ def test_a37_xlsx_openpyxl_dates_times_booleans_percents_and_numbers():
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Schedule"
-    ws["A1"], ws["B1"] = "Maturity", dt.date(2029, 1, 1)
-    ws["B1"].number_format = "mm/dd/yyyy"
-    ws["A2"], ws["B2"] = "Signed", dt.datetime(2029, 1, 1, 14, 30, 0)
-    ws["B2"].number_format = "yyyy-mm-dd hh:mm:ss"
-    ws["A3"], ws["B3"] = "Cutoff", dt.time(14, 30, 0)
-    ws["B3"].number_format = "h:mm"
-    ws["A4"], ws["B4"] = "Secured", True
-    ws["A5"], ws["B5"] = "Subordinated", False
-    ws["A6"], ws["B6"] = "Spread", 0.0425
-    ws["B6"].number_format = "0.00%"
-    ws["A7"], ws["B7"] = "RoundedPct", 0.1455
-    ws["B7"].number_format = "0.0%"
-    ws["A8"], ws["B8"] = "AmountM", 250.5
-    ws["B8"].number_format = '$#,##0.0"m"'
-    ws["A9"], ws["B9"] = "Years", 5.5
-    ws["B9"].number_format = '0.0" yrs"'
+    rows = [
+        ("Maturity", dt.date(2029, 1, 1), "mm/dd/yyyy"),
+        ("Signed", dt.datetime(2029, 1, 1, 14, 30, 0), "yyyy-mm-dd hh:mm:ss"),
+        ("Cutoff", dt.time(14, 30, 0), "h:mm"),
+        ("Secured", True, None),
+        ("Subordinated", False, None),
+        ("Spread", 0.0425, "0.00%"),
+        ("RoundedPct", 0.1455, "0.0%"),
+        ("AmountM", 250.5, '$#,##0.0"m"'),
+        ("Years", 5.5, '0.0" yrs"'),
+    ]
+    for idx, (label, val, fmt) in enumerate(rows, start=1):
+        ws.cell(idx, 1, label)
+        cell = ws.cell(idx, 2, val)
+        if fmt:
+            cell.number_format = fmt
 
     parsed = parse_upload("schedule.xlsx", _wb_bytes(wb))
-    lines = _all_text(parsed).splitlines()
-    assert lines == [
+    assert _all_text(parsed).splitlines() == [
         "Maturity | 2029-01-01",
         "Signed | 2029-01-01T14:30:00",
         "Cutoff | 14:30",
@@ -119,7 +156,7 @@ def test_a37_xlsx_openpyxl_dates_times_booleans_percents_and_numbers():
 
 def test_a37_xlsx_raw_styles_1900_leap_bug_float_noise_and_edge_cases():
     styles = (
-        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<styleSheet xmlns="{_SS_NS}">'
         '<numFmts count="6">'
         '<numFmt numFmtId="164" formatCode="d-mmm-yy"/>'
         '<numFmt numFmtId="165" formatCode="0.##%"/>'
@@ -130,60 +167,40 @@ def test_a37_xlsx_raw_styles_1900_leap_bug_float_noise_and_edge_cases():
         "</numFmts>"
         '<cellStyleXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellStyleXfs>'
         '<cellXfs count="11">'
-        '<xf numFmtId="0"/>'  # s=0 general
-        '<xf numFmtId="14"/>'  # s=1 built-in date
-        '<xf numFmtId="22"/>'  # s=2 built-in datetime
-        '<xf numFmtId="20"/>'  # s=3 built-in time
-        '<xf numFmtId="9"/>'  # s=4 built-in 0%
-        '<xf numFmtId="10"/>'  # s=5 built-in 0.00%
-        '<xf numFmtId="164"/>'  # s=6 custom date
-        '<xf numFmtId="165"/>'  # s=7 custom 0.##%
-        '<xf numFmtId="166"/>'  # s=8 elapsed [h]:mm
-        '<xf numFmtId="167"/>'  # s=9 [Red]#,##0.00 (not a date!)
-        '<xf numFmtId="0" xfId="1" applyNumberFormat="0"/>'  # s=10 inherits date from cellStyleXfs[1]
-        "</cellXfs>"
-        "</styleSheet>"
+        '<xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="22"/><xf numFmtId="20"/>'
+        '<xf numFmtId="9"/><xf numFmtId="10"/><xf numFmtId="164"/><xf numFmtId="165"/>'
+        '<xf numFmtId="166"/><xf numFmtId="167"/>'
+        '<xf numFmtId="0" xfId="1" applyNumberFormat="0"/>'
+        "</cellXfs></styleSheet>"
     )
     rows = (
         '<row r="1">'
-        '<c r="A1" t="s" s="1"><v>0</v></c>'  # string header with date style stays string
-        '<c r="B1" s="1"><v>1</v></c>'  # 1900-01-01
-        '<c r="C1" s="1"><v>59</v></c>'  # 1900-02-28
-        '<c r="D1" s="1"><v>61</v></c>'  # 1900-03-01
-        '<c r="E1" s="6"><v>47119</v></c>'  # 2029-01-01
+        '<c r="A1" t="s" s="1"><v>0</v></c>'
+        '<c r="B1" s="1"><v>1</v></c><c r="C1" s="1"><v>59</v></c>'
+        '<c r="D1" s="1"><v>61</v></c><c r="E1" s="6"><v>47119</v></c>'
         "</row>"
         '<row r="2">'
-        '<c r="A2" s="2"><v>47119.604166666664</v></c>'  # 2029-01-01T14:30:00
-        '<c r="B2" s="3"><v>0.375</v></c>'  # 09:00
-        '<c r="C2" s="8"><v>1.5</v></c>'  # 36:00 elapsed
-        '<c r="D2" s="10"><v>47119</v></c>'  # inherited date 2029-01-01
-        '<c r="E2" t="d"><v>2028-06-30</v></c>'  # ISO date cell
+        '<c r="A2" s="2"><v>47119.604166666664</v></c><c r="B2" s="3"><v>0.375</v></c>'
+        '<c r="C2" s="8"><v>1.5</v></c><c r="D2" s="10"><v>47119</v></c>'
+        '<c r="E2" t="d"><v>2028-06-30</v></c>'
         "</row>"
         '<row r="3">'
-        '<c r="A3" s="4"><v>0.0425</v></c>'  # 0% -> 4%
-        '<c r="B3" s="5"><v>0.042500000000000003</v></c>'  # 0.00% -> 4.25%
-        '<c r="C3" s="7"><v>0.04</v></c>'  # 0.##% -> 4%
-        '<c r="D3" s="7"><v>0.0425</v></c>'  # 0.##% -> 4.25%
-        '<c r="E3" s="5"><v>-0.0425</v></c>'  # -4.25%
+        '<c r="A3" s="4"><v>0.0425</v></c><c r="B3" s="5"><v>0.042500000000000003</v></c>'
+        '<c r="C3" s="7"><v>0.04</v></c><c r="D3" s="7"><v>0.0425</v></c>'
+        '<c r="E3" s="5"><v>-0.0425</v></c>'
         "</row>"
         '<row r="4">'
-        '<c r="A4"><v>0.30000000000000004</v></c>'
-        '<c r="B4"><v>12.300000000000001</v></c>'
-        '<c r="C4"><v>1.9999999999999998</v></c>'
-        '<c r="D4" s="9"><v>125.0</v></c>'
+        '<c r="A4"><v>0.30000000000000004</v></c><c r="B4"><v>12.300000000000001</v></c>'
+        '<c r="C4"><v>1.9999999999999998</v></c><c r="D4" s="9"><v>125.0</v></c>'
         '<c r="E4"><v>12345678901234567</v></c>'
         "</row>"
         '<row r="5">'
-        '<c r="A5" t="e"><v>#DIV/0!</v></c>'
-        '<c r="B5" t="str"><v>0.30000000000000004</v></c>'
-        '<c r="C5" s="1"><v>-5</v></c>'  # out-of-range date falls back safely
-        '<c r="D5"><v>-0.0</v></c>'
+        '<c r="A5" t="e"><v>#DIV/0!</v></c><c r="B5" t="str"><v>0.30000000000000004</v></c>'
+        '<c r="C5" s="1"><v>-5</v></c><c r="D5"><v>-0.0</v></c>'
         "</row>"
     )
-    data = _raw_xlsx(rows, styles_xml=styles, shared_strings=["Maturity"])
-    parsed = parse_upload("terms.xlsx", data)
-    lines = _all_text(parsed).splitlines()
-    assert lines == [
+    parsed = parse_upload("terms.xlsx", _raw_xlsx(rows, styles_xml=styles, shared_strings=["Maturity"]))
+    assert _all_text(parsed).splitlines() == [
         "Maturity | 1900-01-01 | 1900-02-28 | 1900-03-01 | 2029-01-01",
         "2029-01-01T14:30:00 | 09:00 | 36:00 | 2029-01-01 | 2028-06-30",
         "4% | 4.25% | 4% | 4.25% | -4.25%",
@@ -193,21 +210,16 @@ def test_a37_xlsx_raw_styles_1900_leap_bug_float_noise_and_edge_cases():
 
 
 def test_a37_xlsx_1904_date_system():
-    styles = (
-        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        '<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="22"/></cellXfs>'
-        "</styleSheet>"
-    )
+    styles = f'<styleSheet xmlns="{_SS_NS}"><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="22"/></cellXfs></styleSheet>'
     rows = (
         '<row r="1">'
-        '<c r="A1" s="1"><v>0</v></c>'  # 1904-01-01
-        '<c r="B1" s="1"><v>45657</v></c>'  # 2029-01-01
-        '<c r="C1" s="2"><v>45657.604166666664</v></c>'  # 2029-01-01T14:30:00
+        '<c r="A1" s="1"><v>0</v></c>'
+        '<c r="B1" s="1"><v>45657</v></c>'
+        '<c r="C1" s="2"><v>45657.604166666664</v></c>'
         "</row>"
     )
     data = _raw_xlsx(rows, styles_xml=styles, workbook_pr='<workbookPr date1904="1"/>')
-    parsed = parse_upload("mac1904.xlsx", data)
-    assert _all_text(parsed) == "1904-01-01 | 2029-01-01 | 2029-01-01T14:30:00"
+    assert _all_text(parse_upload("mac1904.xlsx", data)) == "1904-01-01 | 2029-01-01 | 2029-01-01T14:30:00"
 
 
 # ---------------------------------------------------------------------------
@@ -222,8 +234,7 @@ def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
         b"",
         b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
     ]
-    kids = []
-    oid = 4
+    kids, oid = [], 4
     for content in pages:
         p_id, c_id = oid, oid + 1
         oid += 2
@@ -233,23 +244,16 @@ def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {c_id} 0 R >> endobj\n".encode()
         )
         if content is None:
-            bad_stream = b"ZZZZZZ>"
+            bad = b"ZZZZZZ>"
             objs.append(
-                f"{c_id} 0 obj << /Filter /ASCIIHexDecode /Length {len(bad_stream)} >> stream\n".encode()
-                + bad_stream
-                + b"\nendstream endobj\n"
+                f"{c_id} 0 obj << /Filter /ASCIIHexDecode /Length {len(bad)} >> stream\n".encode() + bad + b"\nendstream endobj\n"
             )
         else:
             esc = content.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
             stream = f"BT /F1 11 Tf 72 720 Td ({esc}) Tj ET".encode("latin-1") if esc else b""
-            objs.append(
-                f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode()
-                + stream
-                + b"\nendstream endobj\n"
-            )
+            objs.append(f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode() + stream + b"\nendstream endobj\n")
     objs[1] = f"2 0 obj << /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >> endobj\n".encode()
-    buf = bytearray(b"%PDF-1.4\n")
-    offs = [0]
+    buf, offs = bytearray(b"%PDF-1.4\n"), [0]
     for o in objs:
         offs.append(len(buf))
         buf.extend(o)
@@ -262,34 +266,25 @@ def _make_pdf_with_bad_pages(pages: list[str | None]) -> bytes:
 
 
 def test_a35_pdf_unreadable_page_does_not_fail_whole_file():
-    pdf = _make_pdf_with_bad_pages(["Credit Agreement Page One", None, "Covenant Schedule Page Three"])
-    parsed = parse_upload("agreement.pdf", pdf)
-    assert parsed.page_count == 3
+    parsed = parse_upload("agreement.pdf", _make_pdf_with_bad_pages(["Credit Agreement Page One", None, "Covenant Schedule Page Three"]))
     text = _all_text(parsed)
-    assert "Credit Agreement Page One" in text
-    assert "Covenant Schedule Page Three" in text
+    assert parsed.page_count == 3
+    assert "Credit Agreement Page One" in text and "Covenant Schedule Page Three" in text
     assert "page 2" in parsed.notice.lower()
-    assert parsed.meta["extracted_pages"] == 2
-    assert parsed.meta["unreadable_pages"] == [2]
+    assert parsed.meta["extracted_pages"] == 2 and parsed.meta["unreadable_pages"] == [2]
 
 
 def test_a35_pdf_multiple_unreadable_pages_listed_compactly():
-    pdf = _make_pdf_with_bad_pages(["P1", None, None, None, "P5", "P6", None, "P8"])
-    parsed = parse_upload("mixed.pdf", pdf)
+    parsed = parse_upload("mixed.pdf", _make_pdf_with_bad_pages(["P1", None, None, None, "P5", "P6", None, "P8"]))
     assert parsed.page_count == 8
-    assert parsed.meta["extracted_pages"] == 4
-    assert parsed.meta["unreadable_pages"] == [2, 3, 4, 7]
+    assert parsed.meta["extracted_pages"] == 4 and parsed.meta["unreadable_pages"] == [2, 3, 4, 7]
     assert "2-4" in parsed.notice and "7" in parsed.notice
 
 
 def test_a35_pdf_all_pages_unreadable_keeps_file_and_reports_pages():
-    pdf = _make_pdf_with_bad_pages([None, None])
-    parsed = parse_upload("broken_pages.pdf", pdf)
-    assert parsed.page_count == 2
-    assert parsed.meta["extracted_pages"] == 0
-    assert parsed.meta["no_text"] is True
-    assert "1-2" in parsed.notice
-    assert "scan" not in parsed.notice.lower()
+    parsed = parse_upload("broken_pages.pdf", _make_pdf_with_bad_pages([None, None]))
+    assert parsed.page_count == 2 and parsed.meta["extracted_pages"] == 0 and parsed.meta["no_text"] is True
+    assert "1-2" in parsed.notice and "scan" not in parsed.notice.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -299,27 +294,16 @@ def test_a35_pdf_all_pages_unreadable_keeps_file_and_reports_pages():
 
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
 def test_a36_pdf_with_permissions_lock_only_opens_and_extracts(algorithm: str):
-    base = _make_pdf_with_bad_pages(["Confidential Term Sheet Facility B"])
-    writer = PdfWriter(clone_from=io.BytesIO(base))
-    writer.encrypt(user_password="", owner_password="dataroom-owner-lock", algorithm=algorithm)
-    buf = io.BytesIO()
-    writer.write(buf)
-
-    parsed = parse_upload("restricted.pdf", buf.getvalue())
-    assert parsed.page_count == 1
-    assert "Confidential Term Sheet Facility B" in _all_text(parsed)
+    raw = _encrypted_pdf("Confidential Term Sheet Facility B", user_password="", owner_password="dataroom-owner-lock", algorithm=algorithm)
+    parsed = parse_upload("restricted.pdf", raw)
+    assert parsed.page_count == 1 and "Confidential Term Sheet Facility B" in _all_text(parsed)
 
 
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-256"])
 def test_a36_pdf_requiring_user_password_is_still_refused(algorithm: str):
-    base = _make_pdf_with_bad_pages(["Secret content"])
-    writer = PdfWriter(clone_from=io.BytesIO(base))
-    writer.encrypt(user_password="open-sesame", owner_password="owner", algorithm=algorithm)
-    buf = io.BytesIO()
-    writer.write(buf)
-
+    raw = _encrypted_pdf("Secret content", user_password="open-sesame", owner_password="owner", algorithm=algorithm)
     with pytest.raises(ValueError, match="password"):
-        parse_upload("locked.pdf", buf.getvalue())
+        parse_upload("locked.pdf", raw)
 
 
 # ---------------------------------------------------------------------------
@@ -327,195 +311,137 @@ def test_a36_pdf_requiring_user_password_is_still_refused(algorithm: str):
 # ---------------------------------------------------------------------------
 
 
-def _inject_cached(data: bytes, sheet_xml_path: str, cached: dict[str, str]) -> bytes:
-    from xml.etree import ElementTree as ET
-
-    out = io.BytesIO()
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    ET.register_namespace("", ns)
-    with zipfile.ZipFile(io.BytesIO(data), "r") as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            raw = zin.read(item.filename)
-            if item.filename == sheet_xml_path:
-                root = ET.fromstring(raw)
-                for cell in root.iter(f"{{{ns}}}c"):
-                    ref = cell.attrib.get("r", "")
-                    if ref in cached:
-                        val_str = cached[ref]
-                        if val_str.startswith("#"):
-                            cell.attrib["t"] = "e"
-                        v_el = cell.find(f"{{{ns}}}v")
-                        if v_el is None:
-                            v_el = ET.SubElement(cell, f"{{{ns}}}v")
-                        v_el.text = val_str
-                raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-            zout.writestr(item, raw)
-    return out.getvalue()
-
-
 def _model_three_statement() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "ThreeStatement"
-    ws.append(["Line Item", 2023, 2024, 2025, 2026, 2027, 2028])
-    # Income Statement (2 historical + 4 forecast years)
-    ws.append(["Revenue", 400, 440, "=C2*1.08", "=D2*1.08", "=E2*1.08", "=F2*1.08"])
-    ws.append(["COGS", 220, 240, "=C3*1.06", "=D3*1.06", "=E3*1.06", "=F3*1.06"])
-    ws.append(["Gross Profit", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=G2-G3"])
-    ws.append(["SG&A", 70, 75, "=C5*1.04", "=D5*1.04", "=E5*1.04", "=F5*1.04"])
-    ws.append(["R&D", 30, 32, "=C6*1.04", "=D6*1.04", "=E6*1.04", "=F6*1.04"])
-    ws.append([
-        "Total OpEx",
-        "=SUM(B5:B6)",
-        "=SUM(C5:C6)",
-        "=SUM(D5:D6)",
-        "=SUM(E5:E6)",
-        "=SUM(F5:F6)",
-        "=SUM(G5:G6)",
-    ])
-    ws.append(["EBITDA", "=B4-B7", "=C4-C7", "=D4-D7", "=E4-E7", "=F4-F7", "=G4-G7"])
-    ws.append(["D&A", 20, 22, "=D2*0.05", "=E2*0.05", "=F2*0.05", "=G2*0.05"])
-    ws.append(["EBIT", "=B8-B9", "=C8-C9", "=D8-D9", "=E8-E9", "=F8-F9", "=G8-G9"])
-    ws.append(["Interest", 15, 14, "=C17*0.06", "=D17*0.06", "=E17*0.06", "=F17*0.06"])
-    ws.append(["EBT", "=B10-B11", "=C10-C11", "=D10-D11", "=E10-E11", "=F10-F11", "=G10-G11"])
-    ws.append([
-        "Taxes",
-        "=MAX(0,B12*0.25)",
-        "=MAX(0,C12*0.25)",
-        "=MAX(0,D12*0.25)",
-        "=MAX(0,E12*0.25)",
-        "=MAX(0,F12*0.25)",
-        "=MAX(0,G12*0.25)",
-    ])
-    ws.append(["Net Income", "=B12-B13", "=C12-C13", "=D12-D13", "=E12-E13", "=F12-F13", "=G12-G13"])
-    ws.append([])
-    # Balance Sheet & Cash Flow Roll-Forward
-    ws.append(["Cash", 50, "=B16+C22", "=C16+D22", "=D16+E22", "=E16+F22", "=F16+G22"])
-    ws.append(["Debt", 250, "=B17-C21", "=C17-D21", "=D17-E21", "=E17-F21", "=F17-G21"])
-    ws.append(["PP&E", 300, "=B18+C20-C9", "=C18+D20-D9", "=D18+E20-E9", "=E18+F20-F9", "=F18+G20-G9"])
-    ws.append(["Operating CF", "=B14+B9", "=C14+C9", "=D14+D9", "=E14+E9", "=F14+F9", "=G14+G9"])
-    ws.append(["CapEx", 25, 26, "=D2*0.06", "=E2*0.06", "=F2*0.06", "=G2*0.06"])
-    ws.append(["Debt Paydown", 10, 15, 15, 15, 15, 15])
-    ws.append(["Net Cash Change", "=B19-B20-B21", "=C19-C20-C21", "=D19-D20-D21", "=E19-E20-E21", "=F19-F20-F21", "=G19-G20-G21"])
-    return wb
+    cols = "BCDEFG"
+    prev_next = list(zip("BCDEF", "CDEFG", strict=True))
+    return _rows_wb(
+        "ThreeStatement",
+        [
+            ["Line Item", 2023, 2024, 2025, 2026, 2027, 2028],
+            ["Revenue", 400, 440, *(f"={p}2*1.08" for p in "CDEF")],
+            ["COGS", 220, 240, *(f"={p}3*1.06" for p in "CDEF")],
+            ["Gross Profit", *(f"={c}2-{c}3" for c in cols)],
+            ["SG&A", 70, 75, *(f"={p}5*1.04" for p in "CDEF")],
+            ["R&D", 30, 32, *(f"={p}6*1.04" for p in "CDEF")],
+            ["Total OpEx", *(f"=SUM({c}5:{c}6)" for c in cols)],
+            ["EBITDA", *(f"={c}4-{c}7" for c in cols)],
+            ["D&A", 20, 22, *(f"={c}2*0.05" for c in "DEFG")],
+            ["EBIT", *(f"={c}8-{c}9" for c in cols)],
+            ["Interest", 15, 14, *(f"={p}17*0.06" for p in "CDEF")],
+            ["EBT", *(f"={c}10-{c}11" for c in cols)],
+            ["Taxes", *(f"=MAX(0,{c}12*0.25)" for c in cols)],
+            ["Net Income", *(f"={c}12-{c}13" for c in cols)],
+            [],
+            ["Cash", 50, *(f"={p}16+{c}22" for p, c in prev_next)],
+            ["Debt", 250, *(f"={p}17-{c}21" for p, c in prev_next)],
+            ["PP&E", 300, *(f"={p}18+{c}20-{c}9" for p, c in prev_next)],
+            ["Operating CF", *(f"={c}14+{c}9" for c in cols)],
+            ["CapEx", 25, 26, *(f"={c}2*0.06" for c in "DEFG")],
+            ["Debt Paydown", 10, 15, 15, 15, 15, 15],
+            ["Net Cash Change", *(f"={c}19-{c}20-{c}21" for c in cols)],
+        ],
+    )
 
 
 def _model_ltm_bridge() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "LTMBridge"
-    ws.append(["Metric", "Q1'24", "Q2'24", "Q3'24", "Q4'24", "Q1'25", "Q2'25", "FY24", "LTM Q2'25"])
-    ws.append(["Revenue", 100, 105, 110, 115, 112, 118, "=SUM(B2:E2)", "=SUM(D2:G2)"])
-    ws.append(["COGS", 55, 57, 59, 61, 60, 62, "=SUM(B3:E3)", "=SUM(D3:G3)"])
-    ws.append(["EBITDA", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=G2-G3", "=SUM(B4:E4)", "=SUM(D4:G4)"])
-    # Rolling 4-quarter LTM series underneath
-    ws.append(["LTM Revenue", None, None, None, "=SUM(B2:E2)", "=SUM(C2:F2)", "=SUM(D2:G2)"])
-    ws.append(["LTM EBITDA", None, None, None, "=SUM(B4:E4)", "=SUM(C4:F4)", "=SUM(D4:G4)"])
-    ws.append([])
-    # Standard FY - Prior YTD + Current YTD bridge
-    ws.append(["Bridge Line", "FY24", "6M'24", "6M'25", "LTM"])
-    ws.append(["Revenue", "=H2", "=SUM(B2:C2)", "=SUM(F2:G2)", "=B9-C9+D9"])
-    ws.append(["EBITDA", "=H4", "=SUM(B4:C4)", "=SUM(F4:G4)", "=B10-C10+D10"])
-    return wb
+    return _rows_wb(
+        "LTMBridge",
+        [
+            ["Metric", "Q1'24", "Q2'24", "Q3'24", "Q4'24", "Q1'25", "Q2'25", "FY24", "LTM Q2'25"],
+            ["Revenue", 100, 105, 110, 115, 112, 118, "=SUM(B2:E2)", "=SUM(D2:G2)"],
+            ["COGS", 55, 57, 59, 61, 60, 62, "=SUM(B3:E3)", "=SUM(D3:G3)"],
+            ["EBITDA", *(f"={c}2-{c}3" for c in "BCDEFG"), "=SUM(B4:E4)", "=SUM(D4:G4)"],
+            ["LTM Revenue", None, None, None, "=SUM(B2:E2)", "=SUM(C2:F2)", "=SUM(D2:G2)"],
+            ["LTM EBITDA", None, None, None, "=SUM(B4:E4)", "=SUM(C4:F4)", "=SUM(D4:G4)"],
+            [],
+            ["Bridge Line", "FY24", "6M'24", "6M'25", "LTM"],
+            ["Revenue", "=H2", "=SUM(B2:C2)", "=SUM(F2:G2)", "=B9-C9+D9"],
+            ["EBITDA", "=H4", "=SUM(B4:C4)", "=SUM(F4:G4)", "=B10-C10+D10"],
+        ],
+    )
 
 
 def _model_borrowing_base() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "BorrowingBase"
-    ws.append(["Collateral Category", "Gross Balance", "Ineligibles", "Eligible", "Advance Rate", "Availability"])
-    ws.append(["Domestic AR < 90d", 80.0, 5.0, "=B2-C2", 0.85, "=D2*E2"])
-    ws.append(["Investment Grade AR", 45.0, 2.0, "=B3-C3", 0.90, "=D3*E3"])
-    ws.append(["Finished Goods Inv", 60.0, 8.0, "=B4-C4", 0.65, "=D4*E4"])
-    ws.append(["Raw Materials Inv", 25.0, 4.0, "=B5-C5", 0.50, "=D5*E5"])
-    ws.append(["Total Collateral", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)", "=F6/D6", "=SUM(F2:F5)"])
-    ws.append([])
-    ws.append(["Reserves", None, None, None, None, 12.0])
-    ws.append(["Net Borrowing Base", None, None, None, None, "=F6-F8"])
-    ws.append(["Facility Commitment", None, None, None, None, 150.0])
-    ws.append(["Effective Line Cap", None, None, None, None, "=MIN(F9,F10)"])
-    ws.append(["Drawn Revolver", None, None, None, None, 85.0])
-    ws.append(["Excess Availability", None, None, None, None, "=F11-F12"])
-    return wb
+    return _rows_wb(
+        "BorrowingBase",
+        [
+            ["Collateral Category", "Gross Balance", "Ineligibles", "Eligible", "Advance Rate", "Availability"],
+            ["Domestic AR < 90d", 80.0, 5.0, "=B2-C2", 0.85, "=D2*E2"],
+            ["Investment Grade AR", 45.0, 2.0, "=B3-C3", 0.90, "=D3*E3"],
+            ["Finished Goods Inv", 60.0, 8.0, "=B4-C4", 0.65, "=D4*E4"],
+            ["Raw Materials Inv", 25.0, 4.0, "=B5-C5", 0.50, "=D5*E5"],
+            ["Total Collateral", "=SUM(B2:B5)", "=SUM(C2:C5)", "=SUM(D2:D5)", "=F6/D6", "=SUM(F2:F5)"],
+            [],
+            ["Reserves", None, None, None, None, 12.0],
+            ["Net Borrowing Base", None, None, None, None, "=F6-F8"],
+            ["Facility Commitment", None, None, None, None, 150.0],
+            ["Effective Line Cap", None, None, None, None, "=MIN(F9,F10)"],
+            ["Drawn Revolver", None, None, None, None, 85.0],
+            ["Excess Availability", None, None, None, None, "=F11-F12"],
+        ],
+    )
 
 
 def _model_quarterly_h1_h2_fy() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Quarterly"
-    ws.append(["Line Item", "Q1", "Q2", "Q3", "Q4", "H1", "H2", "FY"])
-    ws.append(["Revenue", 120, 128, 135, 142, "=SUM(B2:C2)", "=SUM(D2:E2)", "=SUM(B2:E2)"])
-    ws.append(["COGS", 66, 70, 74, 78, "=SUM(B3:C3)", "=SUM(D3:E3)", "=SUM(B3:E3)"])
-    ws.append(["Gross Profit", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=SUM(B4:C4)", "=SUM(D4:E4)", "=SUM(F4:G4)"])
-    ws.append(["OpEx", 24, 25, 26, 27, "=SUM(B5:C5)", "=SUM(D5:E5)", "=SUM(B5:E5)"])
-    ws.append(["EBITDA", "=B4-B5", "=C4-C5", "=D4-D5", "=E4-E5", "=SUM(B6:C6)", "=SUM(D6:E6)", "=SUM(F6:G6)"])
-    ws.append([])
-    # Interleaved Q1, Q2, H1, Q3, Q4, H2, FY layout on same sheet
-    ws.append(["Interleaved", "Q1", "Q2", "H1", "Q3", "Q4", "H2", "FY"])
-    ws.append(["Bookings", 50, 55, "=SUM(B9:C9)", 60, 65, "=SUM(E9:F9)", "=D9+G9"])
-    ws.append(["Billings", 48, 52, "=SUM(B10:C10)", 58, 62, "=SUM(E10:F10)", "=D10+G10"])
-    return wb
+    return _rows_wb(
+        "Quarterly",
+        [
+            ["Line Item", "Q1", "Q2", "Q3", "Q4", "H1", "H2", "FY"],
+            ["Revenue", 120, 128, 135, 142, "=SUM(B2:C2)", "=SUM(D2:E2)", "=SUM(B2:E2)"],
+            ["COGS", 66, 70, 74, 78, "=SUM(B3:C3)", "=SUM(D3:E3)", "=SUM(B3:E3)"],
+            ["Gross Profit", *(f"={c}2-{c}3" for c in "BCDE"), "=SUM(B4:C4)", "=SUM(D4:E4)", "=SUM(F4:G4)"],
+            ["OpEx", 24, 25, 26, 27, "=SUM(B5:C5)", "=SUM(D5:E5)", "=SUM(B5:E5)"],
+            ["EBITDA", *(f"={c}4-{c}5" for c in "BCDE"), "=SUM(B6:C6)", "=SUM(D6:E6)", "=SUM(F6:G6)"],
+            [],
+            ["Interleaved", "Q1", "Q2", "H1", "Q3", "Q4", "H2", "FY"],
+            ["Bookings", 50, 55, "=SUM(B9:C9)", 60, 65, "=SUM(E9:F9)", "=D9+G9"],
+            ["Billings", 48, 52, "=SUM(B10:C10)", 58, 62, "=SUM(E10:F10)", "=D10+G10"],
+        ],
+    )
 
 
 def _model_cumulative_cash_flow() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "CashFlow"
-    ws.append(["Metric", "Y1", "Y2", "Y3", "Y4", "Y5", "Total"])
-    ws.append(["Operating CF", 40, 48, 55, 62, 70, "=SUM(B2:F2)"])
-    ws.append(["CapEx", 15, 16, 17, 18, 19, "=SUM(B3:F3)"])
-    ws.append(["Free Cash Flow", "=B2-B3", "=C2-C3", "=D2-D3", "=E2-E3", "=F2-F3", "=SUM(B4:F4)"])
-    ws.append([
-        "Cumulative FCF",
-        "=B4",
-        "=SUM($B4:C4)",
-        "=SUM($B4:D4)",
-        "=SUM($B4:E4)",
-        "=SUM($B4:F4)",
-    ])
-    ws.append([])
-    # Vertical cumulative schedule
-    ws.append(["Period", "Cash Flow", "Cumulative"])
-    for idx, cf in enumerate((25, 32, 38, 44, 51), start=8):
-        ws.cell(idx, 1, f"Year {idx - 7}")
-        ws.cell(idx, 2, cf)
-        ws.cell(idx, 3, f"=SUM(B$8:B{idx})")
-    ws.cell(13, 1, "Total")
-    ws.cell(13, 2, "=SUM(B8:B12)")
-    return wb
+    rows: list[list] = [
+        ["Metric", "Y1", "Y2", "Y3", "Y4", "Y5", "Total"],
+        ["Operating CF", 40, 48, 55, 62, 70, "=SUM(B2:F2)"],
+        ["CapEx", 15, 16, 17, 18, 19, "=SUM(B3:F3)"],
+        ["Free Cash Flow", *(f"={c}2-{c}3" for c in "BCDEF"), "=SUM(B4:F4)"],
+        ["Cumulative FCF", "=B4", *(f"=SUM($B4:{c}4)" for c in "CDEF")],
+        [],
+        ["Period", "Cash Flow", "Cumulative"],
+        *([f"Year {idx - 7}", cf, f"=SUM(B$8:B{idx})"] for idx, cf in enumerate((25, 32, 38, 44, 51), start=8)),
+        ["Total", "=SUM(B8:B12)"],
+    ]
+    return _rows_wb("CashFlow", rows)
 
 
 def _model_returns_table() -> openpyxl.Workbook:
-    wb = openpyxl.Workbook()
+    wb = _rows_wb(
+        "Returns",
+        [
+            ["Entry EBITDA", 50],
+            ["Entry Multiple", 8.0],
+            ["Entry EV", "=B1*B2"],
+            ["Entry Debt", 250],
+            ["Sponsor Equity", "=B3-B4"],
+            ["Hold Years", 5],
+            ["Exit Debt", 120],
+            [],
+        ],
+    )
     ws = wb.active
-    ws.title = "Returns"
-    ws.append(["Entry EBITDA", 50])
-    ws.append(["Entry Multiple", 8.0])
-    ws.append(["Entry EV", "=B1*B2"])
-    ws.append(["Entry Debt", 250])
-    ws.append(["Sponsor Equity", "=B3-B4"])
-    ws.append(["Hold Years", 5])
-    ws.append(["Exit Debt", 120])
-    ws.append([])
-    # 2D MOIC sensitivity table: Exit Multiple (cols) x Exit EBITDA (rows)
-    ws["A10"] = "MOIC"
-    multiples = [7.0, 7.5, 8.0, 8.5, 9.0]
-    ebitdas = [60, 65, 70, 75, 80]
-    for j, mult in enumerate(multiples, start=2):
-        ws.cell(10, j, mult)
-    for i, eb in enumerate(ebitdas, start=11):
-        ws.cell(i, 1, eb)
-        for j in range(2, 7):
-            cl = get_column_letter(j)
-            ws.cell(i, j, f"=($A{i}*{cl}$10-$B$7)/$B$5")
-    ws["A17"] = "IRR"
-    for j, mult in enumerate(multiples, start=2):
-        ws.cell(17, j, mult)
-    for i, eb in enumerate(ebitdas, start=18):
-        ws.cell(i, 1, eb)
-        for j in range(2, 7):
-            cl = get_column_letter(j)
-            ws.cell(i, j, f"=((($A{i}*{cl}$17-$B$7)/$B$5)^(1/$B$6))-1")
+    multiples, ebitdas = [7.0, 7.5, 8.0, 8.5, 9.0], [60, 65, 70, 75, 80]
+    for header_row, label, formula in (
+        (10, "MOIC", lambda i, cl: f"=($A{i}*{cl}$10-$B$7)/$B$5"),
+        (17, "IRR", lambda i, cl: f"=((($A{i}*{cl}$17-$B$7)/$B$5)^(1/$B$6))-1"),
+    ):
+        ws.cell(header_row, 1, label)
+        for j, mult in enumerate(multiples, start=2):
+            ws.cell(header_row, j, mult)
+        for i, eb in enumerate(ebitdas, start=header_row + 1):
+            ws.cell(i, 1, eb)
+            for j in range(2, 7):
+                ws.cell(i, j, formula(i, get_column_letter(j)))
     return wb
 
 
@@ -531,8 +457,7 @@ def _model_returns_table() -> openpyxl.Workbook:
     ],
 )
 def test_a32_realistic_clean_models_have_no_alarms(name: str, builder):
-    wb = builder()
-    report = analyze_workbook(_wb_bytes(wb))
+    report = analyze_workbook(_wb_bytes(builder()))
     assert report.findings == [], f"{name} produced unexpected findings: {report.findings}"
 
 
@@ -565,60 +490,36 @@ def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_sta
 
 
 def test_a32_ten_planted_mistakes_across_models_are_all_caught():
-    # Plant 10 distinct mistakes in realistic models and assert each is found.
+    def kinds(raw: bytes) -> set[tuple[str, str]]:
+        return {(f["kind"], f["cell"]) for f in analyze_workbook(raw).findings}
+
     # 1-2: Three-statement -> typed-over forecast cell + pattern break
     wb1 = _model_three_statement()
-    ws1 = wb1["ThreeStatement"]
-    ws1["E2"] = 515.0  # Mistake 1: typed-over number inside Revenue forecast formulas
-    ws1["D4"] = "=D2-D3+99"  # Mistake 2: formula pattern break in Gross Profit
-    r1 = analyze_workbook(_wb_bytes(wb1))
-    f1 = {(f["kind"], f["cell"]) for f in r1.findings}
-    assert ("typed_over", "E2") in f1
-    assert ("pattern_break", "D4") in f1
+    wb1["ThreeStatement"]["E2"] = 515.0
+    wb1["ThreeStatement"]["D4"] = "=D2-D3+99"
+    assert {("typed_over", "E2"), ("pattern_break", "D4")} <= kinds(_wb_bytes(wb1))
 
     # 3-4: Borrowing base -> incomplete vertical SUM + text cell in arithmetic
     wb2 = _model_borrowing_base()
-    ws2 = wb2["BorrowingBase"]
-    ws2["B6"] = "=SUM(B2:B4)"  # Mistake 3: misses B5
-    ws2["C3"] = "TBD"  # Mistake 4: text cell used in D3 = B3-C3
-    r2 = analyze_workbook(_wb_bytes(wb2))
-    f2 = {(f["kind"], f["cell"]) for f in r2.findings}
-    assert ("incomplete_total", "B6") in f2
-    assert ("empty_or_text_ref", "D3") in f2
+    wb2["BorrowingBase"]["B6"] = "=SUM(B2:B4)"
+    wb2["BorrowingBase"]["C3"] = "TBD"
+    assert {("incomplete_total", "B6"), ("empty_or_text_ref", "D3")} <= kinds(_wb_bytes(wb2))
 
-    # 5-6: Quarterly model -> incomplete horizontal SUM (missing Q4 not covered elsewhere) + hidden row in total
+    # 5-6: Quarterly model -> incomplete horizontal SUM (missing Q4) + hidden row in total
     wb3 = _model_quarterly_h1_h2_fy()
     ws3 = wb3["Quarterly"]
-    ws3["G2"] = "=SUM(D2:D2)"  # H2 doesn't cover E2
-    ws3["H2"] = "=SUM(B2:D2)"  # Mistake 5: FY misses E2 and no other sum covers E2
+    ws3["G2"], ws3["H2"] = "=SUM(D2:D2)", "=SUM(B2:D2)"
     ws3.row_dimensions[3].hidden = True
-    ws3["B12"] = "=SUM(B2:B3)"  # Mistake 6: sums hidden row 3 with non-zero COGS
-    r3 = analyze_workbook(_wb_bytes(wb3))
-    f3 = {(f["kind"], f["cell"]) for f in r3.findings}
-    assert ("incomplete_total", "H2") in f3
-    assert ("hidden_in_total", "B12") in f3
+    ws3["B12"] = "=SUM(B2:B3)"
+    assert {("incomplete_total", "H2"), ("hidden_in_total", "B12")} <= kinds(_wb_bytes(wb3))
 
-    # 7-10: Returns / CashFlow -> error value, external link, circular ref, stale cached value
+    # 7-10: CashFlow -> error value, external link, circular ref, stale cached value
     wb4 = _model_cumulative_cash_flow()
     ws4 = wb4["CashFlow"]
-    ws4["H2"] = "=1/0"  # Mistake 7: error value (injected cached #DIV/0!)
-    ws4["H3"] = "=[Other.xlsx]CashFlow!B2"  # Mistake 8: external link
-    ws4["H5"] = "=H6+1"  # Mistake 9: circular reference H5 <-> H6
-    ws4["H6"] = "=H5+1"
-    raw4 = _inject_cached(
-        _wb_bytes(wb4),
-        "xl/worksheets/sheet1.xml",
-        {
-            "H2": "#DIV/0!",
-            "G2": "999",  # Mistake 10: stale cached value (true SUM(B2:F2) = 275)
-        },
-    )
-    r4 = analyze_workbook(raw4)
-    f4 = {(f["kind"], f["cell"]) for f in r4.findings}
-    assert ("error_value", "H2") in f4
-    assert ("external_link", "H3") in f4
+    ws4["H2"], ws4["H3"], ws4["H5"], ws4["H6"] = "=1/0", "=[Other.xlsx]CashFlow!B2", "=H6+1", "=H5+1"
+    f4 = kinds(_with_cached(wb4, {"H2": "#DIV/0!", "G2": "999"}))
+    assert {("error_value", "H2"), ("external_link", "H3"), ("stale_cached_value", "G2")} <= f4
     assert ("circular_reference", "H5") in f4 or ("circular_reference", "H6") in f4
-    assert ("stale_cached_value", "G2") in f4
 
 
 # ---------------------------------------------------------------------------
@@ -631,9 +532,7 @@ def _sparse_workbook(sheet_count: int) -> bytes:
     for idx in range(sheet_count):
         ws = wb.active if idx == 0 else wb.create_sheet(f"Sparse{idx + 1}")
         ws.title = f"Sparse{idx + 1}"
-        ws["A1"] = 10
-        ws["A2"] = 20
-        ws["A3"] = "=SUM(A1:A2)"
+        ws["A1"], ws["A2"], ws["A3"] = 10, 20, "=SUM(A1:A2)"
         ws.cell(5000, 100, idx + 1)
     return _wb_bytes(wb)
 
@@ -648,9 +547,7 @@ def test_a33_sparse_sheets_stay_fast_and_low_memory(sheet_count: int):
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 
-    assert report.sheets == sheet_count
-    assert report.formulas == sheet_count
-    assert report.findings == []
+    assert report.sheets == sheet_count and report.formulas == sheet_count and report.findings == []
     assert peak < 25 * 1024 * 1024, f"Peak memory too high for {sheet_count} sparse sheets: {peak / 1024 / 1024:.1f} MB"
     assert elapsed < 2.0, f"Elapsed time too high for {sheet_count} sparse sheets: {elapsed:.2f}s"
 
@@ -661,15 +558,8 @@ def test_a33_sparse_sheets_stay_fast_and_low_memory(sheet_count: int):
 
 
 def test_a31_number_over_placeholder_text_is_stored_as_number_unless_text_format_or_id():
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Model"
-    ws["A1"] = "TBD"  # placeholder text in General cell -> editing to number stores numeric
-    ws["A2"] = "n/a"  # placeholder text -> editing to formatted number stores numeric
-    ws["A3"] = "00123"  # numeric-looking text ID -> editing keeps text
-    ws["A4"] = "TBD"
-    ws["A4"].number_format = "@"  # explicit Text format -> editing keeps text
-    ws["A5"] = "=SUM(A1:A2)"
+    wb = _rows_wb("Model", [["TBD"], ["n/a"], ["00123"], ["TBD"], ["=SUM(A1:A2)"]])
+    wb["Model"]["A4"].number_format = "@"
 
     new, out = xr.apply_edits(
         _wb_bytes(wb),
@@ -692,20 +582,21 @@ def test_a31_refuses_unit_numbers_text_and_slash_dates_in_number_and_date_cells(
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Model"
-    ws["B2"] = 25.0
-    ws["B3"] = 40.0
-    ws["E2"] = dt.date(2026, 4, 30)
+    ws["B2"], ws["B3"], ws["E2"] = 25.0, 40.0, dt.date(2026, 4, 30)
     data = _wb_bytes(wb)
 
-    cases = [
-        ({"comment_id": "c1", "ref": "Model!B2", "old": "25", "new": "$4.2m"}, "number"),
-        ({"comment_id": "c2", "ref": "Model!B2", "old": "25", "new": "250 bps"}, "number"),
-        ({"comment_id": "c3", "ref": "Model!B3", "old": "40", "new": "TBD"}, "number"),
-        ({"comment_id": "c4", "ref": "Model!E2", "old": "2026-04-30", "new": "15/05/2026"}, "date"),
-        ({"comment_id": "c5", "ref": "Model!E2", "old": "2026-04-30", "new": "05/15/2026"}, "date"),
-        ({"comment_id": "c6", "ref": "Model!E2", "old": "2026-04-30", "new": "next quarter"}, "date"),
-    ]
-    for edit, expected_word in cases:
+    for idx, (ref, old, new, expected_word) in enumerate(
+        [
+            ("Model!B2", "25", "$4.2m", "number"),
+            ("Model!B2", "25", "250 bps", "number"),
+            ("Model!B3", "40", "TBD", "number"),
+            ("Model!E2", "2026-04-30", "15/05/2026", "date"),
+            ("Model!E2", "2026-04-30", "05/15/2026", "date"),
+            ("Model!E2", "2026-04-30", "next quarter", "date"),
+        ],
+        start=1,
+    ):
+        edit = {"comment_id": f"c{idx}", "ref": ref, "old": old, "new": new}
         same, (res,) = xr.apply_edits(data, [edit])
         assert res["status"] == "refused", (edit, res)
         assert expected_word in res["reason"].lower(), res
@@ -717,10 +608,8 @@ def test_a31_percentages_and_ids_stay_what_they_look_like():
     ws = wb.active
     ws.title = "Model"
     ws["A1"], ws["A2"], ws["A3"] = "n/a", "TBD", "+44 20 7946 0000"
-    ws["B1"] = 0.18
+    ws["B1"], ws["B2"], ws["C1"] = 0.18, 18, dt.date(2026, 4, 30)
     ws["B1"].number_format = "0.0%"
-    ws["B2"] = 18  # a percentage held as a plain number
-    ws["C1"] = dt.date(2026, 4, 30)
     data = _wb_bytes(wb)
 
     def put(ref: str, old: str, new: str):
@@ -771,29 +660,23 @@ def test_a_grid_title_with_a_slash_keeps_all_its_words():
 
 # ---------------------------------------------------------------- order of additions, encodings, footnotes, zips
 def test_a7_two_additions_after_one_paragraph_keep_their_order():
-    import docx
     import pptx
     from edge_api import docx_review as dr
     from edge_api import pptx_review as pr
     from pptx.util import Inches
 
-    doc = docx.Document()
-    doc.add_paragraph("Intro.")
-    doc.add_paragraph("Close.")
-    buf = io.BytesIO()
-    doc.save(buf)
-    ref = next(b["ref"] for b in dr.list_blocks(buf.getvalue()) if b["text"] == "Intro.")
+    doc_bytes = minimal_docx(["Intro.", "Close."])
+    ref = next(b["ref"] for b in dr.list_blocks(doc_bytes) if b["text"] == "Intro.")
     edits = [
         {"comment_id": f"c{i}", "ref": ref, "old": "Intro.", "new": text, "action": "insert_after"}
         for i, text in enumerate(["First.\nFirst, part two.", "Second.", "Third."])
     ]
-    new, out = dr.apply_edits(buf.getvalue(), edits, [], asked_by="Ana")
+    new, out = dr.apply_edits(doc_bytes, edits, [], asked_by="Ana")
     assert [o["status"] for o in out] == ["applied"] * 3, out
     assert [b["text"] for b in dr.list_blocks(new)] == ["Intro.", "First.", "First, part two.", "Second.", "Third.", "Close."]
 
     deck = pptx.Presentation()
-    slide = deck.slides.add_slide(deck.slide_layouts[6])
-    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(2))
+    box = deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(2))
     box.text_frame.text = "Intro."
     buf = io.BytesIO()
     deck.save(buf)
@@ -827,21 +710,20 @@ def test_a39_one_damaged_byte_does_not_change_the_whole_file():
 
 
 def test_a40_footnotes_and_endnotes_are_read_in_order():
-    import docx
-
-    doc = docx.Document()
-    doc.add_paragraph("Leverage was 4.5x")
-    buf = io.BytesIO()
-    doc.save(buf)
     w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 
     def note(kind: str, i: int, text: str, extra: str = "") -> str:
         return f'<w:{kind} w:id="{i}"{extra}><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:{kind}>'
 
-    foot = f'<w:footnotes {w}>{note("footnote", -1, "line", chr(32) + chr(119) + ":type=" + chr(34) + "separator" + chr(34))}{note("footnote", 2, "Before synergies of $12m.")}{note("footnote", 5, "Net of cash.")}</w:footnotes>'
+    foot = (
+        f'<w:footnotes {w}>'
+        f'{note("footnote", -1, "line", " w:type=\"separator\"")}'
+        f'{note("footnote", 2, "Before synergies of $12m.")}'
+        f'{note("footnote", 5, "Net of cash.")}</w:footnotes>'
+    )
     end = f'<w:endnotes {w}>{note("endnote", 3, "Source: lender call.")}</w:endnotes>'
     out = io.BytesIO()
-    with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w") as dst:
+    with zipfile.ZipFile(io.BytesIO(minimal_docx(["Leverage was 4.5x"]))) as src, zipfile.ZipFile(out, "w") as dst:
         for n in src.namelist():
             raw = src.read(n)
             if n == "word/document.xml":
@@ -850,8 +732,7 @@ def test_a40_footnotes_and_endnotes_are_read_in_order():
             dst.writestr(n, raw)
         dst.writestr("word/footnotes.xml", foot)
         dst.writestr("word/endnotes.xml", end)
-    parsed = parse_upload("memo.docx", out.getvalue())
-    by_heading = {c["heading"]: c["text"] for c in parsed.chunks}
+    by_heading = {c["heading"]: c["text"] for c in parse_upload("memo.docx", out.getvalue()).chunks}
     assert by_heading["Footnotes"] == "Footnote 1: Net of cash.\n\nFootnote 2: Before synergies of $12m."
     assert by_heading["Endnotes"] == "Endnote 1: Source: lender call."
 
@@ -890,40 +771,29 @@ def test_a41_grid_figures_show_every_digit_that_was_read():
     assert fmt("years", [0.1 + 0.2]) == '#,##0.0" years"'
 
 
-def _with_results(wb: openpyxl.Workbook, results: dict[str, float]) -> bytes:
-    """A workbook as Excel saves it, with the result of each formula. (openpyxl writes formulas without one.)"""
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(_wb_bytes(wb))) as src, zipfile.ZipFile(out, "w") as dst:
-        for n in src.namelist():
-            raw = src.read(n).decode() if n == "xl/worksheets/sheet1.xml" else src.read(n)
-            if isinstance(raw, str):
-                for ref, value in results.items():
-                    head, cell, rest = raw.partition(f'<c r="{ref}"')
-                    raw = head + cell + rest.replace("<v />", f"<v>{value}</v>", 1).replace("<v></v>", f"<v>{value}</v>", 1)
-            dst.writestr(n, raw)
-    return out.getvalue()
-
-
 def test_a34_results_that_excel_works_out_its_own_way_are_not_called_stale():
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    for r, v in enumerate([10, 20, "=SUBTOTAL(9,A1:A2)", 5, "=SUBTOTAL(9,A1:A4)"], start=1):
-        ws.cell(r, 1, v)
-    ws["B1"], ws["B2"], ws["B3"] = "=ROUND(2.5,0)", "=ROUND(-2.5,0)", "=ROUND(1.005,2)"
-    ws["C1"], ws["C2"] = 4, 6
-    ws["C4"], ws["C5"] = "=AVERAGE(C1,C2,C3)", "=MAX(C3,D9,-2)"
+    raw = minimal_xlsx({
+        "Sheet1": [
+            [10, "=ROUND(2.5,0)", 4],
+            [20, "=ROUND(-2.5,0)", 6],
+            ["=SUBTOTAL(9,A1:A2)", "=ROUND(1.005,2)", None],
+            [5, None, "=AVERAGE(C1,C2,C3)"],
+            ["=SUBTOTAL(9,A1:A4)", None, "=MAX(C3,D9,-2)"],
+        ]
+    })
     good = {"A3": 30, "A5": 35, "B1": 3, "B2": -3, "B3": 1.01, "C4": 5, "C5": -2}
-    stale = lambda res: {f["cell"] for f in analyze_workbook(_with_results(wb, res)).findings if f["kind"] == "stale_cached_value"}
+
+    def stale(res: dict[str, float]) -> set[str]:
+        return {f["cell"] for f in analyze_workbook(_with_cached(raw, res)).findings if f["kind"] == "stale_cached_value"}
+
     assert stale(good) == set()
     assert stale({**good, "A5": 65, "B1": 2, "C4": 3.33}) == {"A5", "B1", "C4"}
 
 
 def test_a34_a_filtered_sheet_is_not_second_guessed():
-    wb = openpyxl.Workbook()
+    wb = _rows_wb("Sheet1", [[v] for v in ("Amount", 10, 20, 30, "=SUBTOTAL(9,A2:A4)")])
     ws = wb.active
-    for r, v in enumerate(["Amount", 10, 20, 30, "=SUBTOTAL(9,A2:A4)"], start=1):
-        ws.cell(r, 1, v)
     ws.auto_filter.ref = "A1:A4"
     ws.row_dimensions[3].hidden = True
-    found = analyze_workbook(_with_results(wb, {"A5": 40})).findings
+    found = analyze_workbook(_with_cached(wb, {"A5": 40})).findings
     assert not [f for f in found if f["kind"] == "stale_cached_value"]

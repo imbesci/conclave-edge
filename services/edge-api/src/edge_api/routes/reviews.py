@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import UTC, datetime
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..clients import delete_artifact
+from ..clients import Upstream, delete_artifact
 from ..deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
@@ -520,4 +522,25 @@ async def send_message(space_id: str, body: SendIn, user: str = Depends(current_
     if body.thread_root_id:
         msg_payload["thread_root_id"] = body.thread_root_id
     created = await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=msg_payload)
-    return {"to": "people", "role": None, "mentions": decision.get("mentions") or [], "message": created}
+    try:
+        msg = await svc.core(
+            "GET",
+            f"/v1/spaces/{space_id}/messages/{created['message_id']}",
+            params={"viewer": user},
+            timeout=5.0,
+        )
+    except (Upstream, httpx.HTTPError, OSError):
+        body_out: dict = dict(msg_payload["body"])
+        if body.artifact_ids:
+            body_out["attachments"] = list(body.artifact_ids)
+        msg = {
+            **created,
+            "space_id": space_id,
+            "author": user,
+            "kind": "chat",
+            "body": body_out,
+            "task_id": None,
+            "thread_root_id": body.thread_root_id,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+    return {"to": "people", "role": None, "mentions": decision.get("mentions") or [], "message": msg}

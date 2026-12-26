@@ -2,27 +2,18 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import os
-import shutil
-import socket
-import subprocess
-import tempfile
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import httpx
 import psycopg
-import pytest
 
+from .browser_driver import ChromeSession
 from .conftest import BASE, DB, Served
-
-
-def as_(who: str) -> dict[str, str]:
-    return {"X-Conclave-User": who}
+from .helpers import as_user, create_room
 
 
 def _db_url() -> str:
@@ -91,11 +82,7 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
     assert client.post("/api/search/people", json={"q": ""}).status_code == 401
 
     # Ana creates a shared private room with Ben (Chloe is NOT a member).
-    room = client.post(
-        "/api/spaces",
-        json={"name": f"Beryllium Credit {tag}", "members": ["ben"]},
-        headers=as_("ana"),
-    ).json()["space_id"]
+    room = create_room(client, "ana", f"Beryllium Credit {tag}", ["ben"])
 
     msg_id = _insert_message(room, "ana", f"Beryllium_{tag} senior facility covenant is 4.5x.")
     ans_id = _insert_message(room, "agent:lead", f"Beryllium_{tag} EBITDA headroom stands at 0.8x.", kind="agent")
@@ -108,7 +95,7 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
     note_id = client.post(
         f"/api/spaces/{room}/memories",
         json={"title": f"Beryllium_{tag} thesis", "body": f"Watch Beryllium_{tag} coverage ratio."},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).json()["memory_id"]
     skill_id = client.post(
         "/api/skills",
@@ -118,7 +105,7 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
             "scope": "personal",
             "instructions": "Check leverage.",
         },
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).json()["skill_id"]
 
     # Labeled agent answer requiring deal-falcon (Ana holds it; Ben does not).
@@ -132,7 +119,7 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
     )
 
     # Ana finds every kind including the labeled answer and personal skill.
-    ana_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_("ana"))
+    ana_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_user("ana"))
     assert ana_res.status_code == 200, ana_res.text
     by_kind = {g["kind"]: g["items"] for g in ana_res.json()["groups"]}
     assert msg_id in [i["id"] for i in by_kind["message"]]
@@ -143,16 +130,19 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
     assert skill_id in [i["id"] for i in by_kind["skill"]]
 
     # Ben sees the room items he is entitled to, NEVER the deal-falcon answer or Ana's personal skill.
-    ben_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_("ben")).json()
+    ben_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_user("ben")).json()
     ben_ids = {i["id"] for g in ben_res["groups"] for i in g["items"]}
     assert {msg_id, ans_id, file_id, note_id} <= ben_ids
     assert secret_ans not in ben_ids
     assert skill_id not in ben_ids
 
     # Chloe (outside the room) finds nothing and gets 404 when filtering to that room.
-    chloe_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_("chloe")).json()
+    chloe_res = client.post("/api/search", json={"q": f"Beryllium_{tag}"}, headers=as_user("chloe")).json()
     assert chloe_res == {"groups": [], "filters": [], "problems": [], "incomplete": False}
-    assert client.post("/api/search", json={"q": f"Beryllium_{tag}", "space_id": room}, headers=as_("chloe")).status_code == 404
+    assert (
+        client.post("/api/search", json={"q": f"Beryllium_{tag}", "space_id": room}, headers=as_user("chloe")).status_code
+        == 404
+    )
 
     # People suggestions only return teammates who share a room (create an isolated outsider so session state can't interfere).
     outsider = f"outsider_{tag}"
@@ -160,26 +150,26 @@ def test_edge_search_permissions_kinds_and_people(client, stack):
         f"{stack['session']}/v1/principals",
         json={"principal_id": outsider, "display_name": f"Oscar Isolated {tag}", "barrier": "public", "groups": ["research"]},
     ).raise_for_status()
-    people_ana = client.post("/api/search/people", json={"q": "ben"}, headers=as_("ana")).json()
+    people_ana = client.post("/api/search/people", json={"q": "ben"}, headers=as_user("ana")).json()
     assert any(p["principal_id"] == "ben" for p in people_ana)
-    people_ana_out = client.post("/api/search/people", json={"q": f"oscar isolated {tag}"}, headers=as_("ana")).json()
+    people_ana_out = client.post("/api/search/people", json={"q": f"oscar isolated {tag}"}, headers=as_user("ana")).json()
     assert not any(p["principal_id"] == outsider for p in people_ana_out)
-    people_out = client.post("/api/search/people", json={"q": "ben"}, headers=as_(outsider)).json()
+    people_out = client.post("/api/search/people", json={"q": "ben"}, headers=as_user(outsider)).json()
     assert not any(p["principal_id"] == "ben" for p in people_out)
 
     # NUL byte rejected (400), oversized query rejected (422).
-    assert client.post("/api/search", json={"q": "bad\x00term"}, headers=as_("ana")).status_code == 400
-    assert client.post("/api/search", json={"q": "x" * 301}, headers=as_("ana")).status_code == 422
+    assert client.post("/api/search", json={"q": "bad\x00term"}, headers=as_user("ana")).status_code == 400
+    assert client.post("/api/search", json={"q": "x" * 301}, headers=as_user("ana")).status_code == 422
 
 
 def test_edge_paging_epoch_and_thread_jumps(client, stack):
     tag = uuid.uuid4().hex[:6]
     # Private room starts with Ana only -> pre-join message -> invite Ben -> post-join messages.
-    room = client.post("/api/spaces", json={"name": f"Paging {tag}", "members": []}, headers=as_("ana")).json()["space_id"]
+    room = create_room(client, "ana", f"Paging {tag}")
     base_ts = datetime(2026, 2, 1, 10, 0, tzinfo=UTC)
     pre_join = _insert_message(room, "ana", f"Prejoin secret {tag}", created_at=base_ts)
 
-    client.post(f"/api/spaces/{room}/members", json={"principal_id": "ben"}, headers=as_("ana")).raise_for_status()
+    client.post(f"/api/spaces/{room}/members", json={"principal_id": "ben"}, headers=as_user("ana")).raise_for_status()
 
     # Create 75 post-join messages with groups of 3 sharing identical timestamps.
     falcon_label = _intern_label(stack, ["deal-falcon"])
@@ -204,18 +194,17 @@ def test_edge_paging_epoch_and_thread_jumps(client, stack):
     )
 
     # Outsider gets 404.
-    assert client.get(f"/api/spaces/{room}/messages/page", headers=as_("chloe")).status_code == 404
+    assert client.get(f"/api/spaces/{room}/messages/page", headers=as_user("chloe")).status_code == 404
 
     # Ben pages all the way backward in chunks of 20: zero duplicates, hidden & pre-join absent, reaches older=None.
     collected: list[str] = []
     cursor = None
     for _ in range(10):
         params = {"limit": 20, **({"before": cursor} if cursor else {})}
-        r = client.get(f"/api/spaces/{room}/messages/page", params=params, headers=as_("ben"))
+        r = client.get(f"/api/spaces/{room}/messages/page", params=params, headers=as_user("ben"))
         assert r.status_code == 200, r.text
         body = r.json()
-        page_ids = [m["message_id"] for m in body["messages"]]
-        collected = page_ids + collected
+        collected = [m["message_id"] for m in body["messages"]] + collected
         cursor = body["older"]
         if cursor is None:
             break
@@ -226,110 +215,26 @@ def test_edge_paging_epoch_and_thread_jumps(client, stack):
     assert hidden_mid not in collected
 
     # Jumping around pre-join or unlabeled-for-Ben messages returns 404.
-    assert client.get(f"/api/spaces/{room}/messages/page", params={"around": pre_join}, headers=as_("ben")).status_code == 404
-    assert client.get(f"/api/spaces/{room}/messages/page", params={"around": hidden_mid}, headers=as_("ben")).status_code == 404
+    assert client.get(f"/api/spaces/{room}/messages/page", params={"around": pre_join}, headers=as_user("ben")).status_code == 404
+    assert client.get(f"/api/spaces/{room}/messages/page", params={"around": hidden_mid}, headers=as_user("ben")).status_code == 404
 
     # Jumping around a mid-history message returns both cursors and pages forward cleanly to the tail.
     around = client.get(
-        f"/api/spaces/{room}/messages/page",
-        params={"around": post_ids[30], "limit": 20},
-        headers=as_("ben"),
+        f"/api/spaces/{room}/messages/page", params={"around": post_ids[30], "limit": 20}, headers=as_user("ben")
     ).json()
-    assert around["focus_id"] == post_ids[30]
-    assert around["older"] and around["newer"]
+    assert around["focus_id"] == post_ids[30] and around["older"] and around["newer"]
     forward = client.get(
-        f"/api/spaces/{room}/messages/page",
-        params={"after": around["newer"], "limit": 100},
-        headers=as_("ben"),
+        f"/api/spaces/{room}/messages/page", params={"after": around["newer"], "limit": 100}, headers=as_user("ben")
     ).json()
     assert forward["newer"] is None
     assert post_ids[-1] in [m["message_id"] for m in forward["messages"]]
 
     # Jumping around a thread reply returns its thread_root_id and includes root in the main page.
     tr = client.get(
-        f"/api/spaces/{room}/messages/page",
-        params={"around": reply_id, "limit": 20},
-        headers=as_("ben"),
+        f"/api/spaces/{room}/messages/page", params={"around": reply_id, "limit": 20}, headers=as_user("ben")
     ).json()
     assert tr["focus_id"] == reply_id and tr["thread_root_id"] == post_ids[12]
     assert post_ids[12] in [m["message_id"] for m in tr["messages"]]
-
-
-def _find_chrome_bin() -> str | None:
-    for cand in (
-        os.environ.get("CHROME_BIN"),
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        shutil.which("google-chrome"),
-        shutil.which("chromium"),
-    ):
-        if cand and Path(cand).exists():
-            return cand
-    return None
-
-
-class _CDP:
-    """Minimal synchronous Chrome DevTools Protocol client for browser verification."""
-
-    def __init__(self, ws_url: str) -> None:
-        import websockets.sync.client as ws_sync
-
-        self._ws = ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=20 * 1024 * 1024)
-        self._id = 0
-
-    def close(self) -> None:
-        self._ws.close()
-
-    def call(self, method: str, params: dict | None = None) -> dict:
-        self._id += 1
-        req_id = self._id
-        self._ws.send(json.dumps({"id": req_id, "method": method, "params": params or {}}))
-        while True:
-            msg = json.loads(self._ws.recv(timeout=15))
-            if msg.get("id") == req_id:
-                return msg.get("result", {})
-
-    def eval(self, expr: str):
-        res = self.call(
-            "Runtime.evaluate",
-            {"expression": expr, "returnByValue": True, "awaitPromise": True},
-        )
-        return res.get("result", {}).get("value")
-
-    def set_input(self, selector: str, value: str) -> bool:
-        return bool(
-            self.eval(
-                f"""(() => {{
-                  const el = document.querySelector({json.dumps(selector)});
-                  if (!el) return false;
-                  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
-                    : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype
-                    : HTMLInputElement.prototype;
-                  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-                  if (setter) setter.call(el, {json.dumps(value)});
-                  else el.value = {json.dumps(value)};
-                  el.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                  el.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                  return true;
-                }})()"""
-            )
-        )
-
-    def wait_for(self, expr: str, timeout: float = 8.0):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            val = self.eval(expr)
-            if val:
-                return val
-            time.sleep(0.1)
-        return None
-
-    def screenshot(self, path: Path) -> None:
-        res = self.call("Page.captureScreenshot", {"format": "png"})
-        data = res.get("data")
-        if data:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(base64.b64decode(data))
 
 
 def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
@@ -342,19 +247,10 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
     """
     from edge_api.app import app as edge_app
 
-    chrome = _find_chrome_bin()
-    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
-    if not chrome or not web_dist.exists():
-        pytest.skip("Chrome binary or built web/dist/browser not available")
-
     tag = uuid.uuid4().hex[:6]
     # 1. Seed a rich workspace for Ana with messages, an answer, a multi-page file, a pinned note, a thread reply,
     #    and a 160-message history room, PLUS a 5,000-message room for smoothness measurement.
-    room = client.post(
-        "/api/spaces",
-        json={"name": f"Aurora Deal {tag}", "members": ["ben"]},
-        headers=as_("ana"),
-    ).json()["space_id"]
+    room = create_room(client, "ana", f"Aurora Deal {tag}", ["ben"])
 
     start = datetime(2026, 1, 10, 9, 0, tzinfo=UTC)
     history_ids = [
@@ -366,8 +262,7 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
         )
         for i in range(150)
     ]
-    old_target = history_ids[15]
-    reply_root = history_ids[22]
+    old_target, reply_root = history_ids[15], history_ids[22]
     reply_mid = _insert_message(
         room,
         "ben",
@@ -395,85 +290,61 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
     client.post(
         f"/api/spaces/{room}/memories",
         json={"title": f"Aurora_{tag} key note", "body": f"Aurora_{tag} amendment signed."},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).raise_for_status()
 
     # 5,000-message room seeded directly via Postgres COPY (takes <0.5s)
-    big_room = client.post(
-        "/api/spaces",
-        json={"name": f"Mega Room {tag}", "members": ["ben"]},
-        headers=as_("ana"),
-    ).json()["space_id"]
+    big_room = create_room(client, "ana", f"Mega Room {tag}", ["ben"])
     with (
         psycopg.connect(_db_url(), autocommit=True) as conn,
         conn.cursor().copy(
             "copy message (message_id, space_id, epoch, author, kind, body, label_ids, thread_root_id, created_at) from stdin"
         ) as cp,
     ):
-            for i in range(5000):
-                cp.write_row((
-                    f"m5k_{tag}_{i:05d}",
-                    big_room,
-                    1,
-                    "ana" if i % 2 == 0 else "ben",
-                    "chat",
-                    psycopg.types.json.Jsonb({"text": f"Long room turn {i:04d} for windowing check."}),
-                    [],
-                    None,
-                    start + timedelta(seconds=i * 15),
-                ))
+        for i in range(5000):
+            cp.write_row((
+                f"m5k_{tag}_{i:05d}",
+                big_room,
+                1,
+                "ana" if i % 2 == 0 else "ben",
+                "chat",
+                psycopg.types.json.Jsonb({"text": f"Long room turn {i:04d} for windowing check."}),
+                [],
+                None,
+                start + timedelta(seconds=i * 15),
+            ))
 
     shot_dir = Path(os.environ["CONCLAVE_SEARCH_SCREENSHOT_DIR"]) if os.environ.get("CONCLAVE_SEARCH_SCREENSHOT_DIR") else None
-    edge_srv = Served(edge_app, "edge-search-chrome")
-    with socket.socket() as s_port:
-        s_port.bind(("127.0.0.1", 0))
-        cdp_port = s_port.getsockname()[1]
-    user_dir = tempfile.mkdtemp(prefix="conclave-search-chrome-")
-    proc = subprocess.Popen(
-        [
-            chrome,
-            "--headless=new",
-            "--disable-gpu",
-            "--no-sandbox",
-            "--window-size=1280,820",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            f"{edge_srv.url}/spaces/{room}",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    cdp: _CDP | None = None
-    try:
-        ws_url = None
-        for _ in range(50):
-            try:
-                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
-                tab = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
-                if tab:
-                    ws_url = tab["webSocketDebuggerUrl"]
-                    break
-            except (httpx.HTTPError, OSError, ValueError):
-                time.sleep(0.1)
-                continue
-            time.sleep(0.1)
-        assert ws_url, "Chrome CDP did not become ready"
-        cdp = _CDP(ws_url)
-        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 820, "deviceScaleFactor": 2, "mobile": False})
+    combo_sel = '[data-testid="conclave-command-palette"] input[role="combobox"]'
+    palette_js = 'Boolean(document.querySelector(\'[data-testid="conclave-command-palette"]\'))'
 
-        # Sign in as Ana in dev mode via localStorage once the SPA boots on the origin
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-sign-in\"]'))", timeout=10.0), "Sign-in screen did not boot"
-        cdp.eval(f"localStorage.setItem('conclave.user', 'ana'); location.href = {json.dumps(f'{edge_srv.url}/spaces/{room}')}; true")
-        assert cdp.wait_for("document.querySelectorAll('[data-message-id]').length >= 50", timeout=10.0), "Room did not load latest page"
+    with (
+        Served(edge_app, "edge-search-chrome") as edge_srv,
+        ChromeSession(f"{edge_srv.url}/spaces/{room}", width=1280, height=820) as browser,
+    ):
+        def snap(name: str) -> None:
+            browser.screenshot(shot_dir / name if shot_dir else None)
+
+        def anchor_top(mid: str) -> float | None:
+            return browser.eval(
+                f"""(() => {{
+                  const feed = document.querySelector('.feed');
+                  const el = document.querySelector('[data-message-id="{mid}"]');
+                  return (feed && el) ? (el.getBoundingClientRect().top - feed.getBoundingClientRect().top) : null;
+                }})()"""
+            )
+
+        def nav(path: str) -> None:
+            browser.eval(f"location.href = {json.dumps(f'{edge_srv.url}{path}')}; true")
+
+        browser.set_viewport(1280, 820, scale=2)
+        browser.sign_in_dev("ana", url=f"{edge_srv.url}/spaces/{room}", by_storage=True)
+        browser.wait_for("document.querySelectorAll('[data-message-id]').length >= 50", timeout=10.0)
 
         # 2. Scroll anchoring test on prepend AND async height change above anchor!
-        cdp.eval("""(() => {
-          const feed = document.querySelector('.feed');
-          feed.scrollTop = 320;
-          feed.dispatchEvent(new Event('scroll'));
-        })()""")
+        browser.eval("const f = document.querySelector('.feed'); f.scrollTop = 320; f.dispatchEvent(new Event('scroll')); true")
         time.sleep(0.15)
-        anchor_before = cdp.eval("""(() => {
+        anchor_before = browser.eval("""(() => {
           const feed = document.querySelector('.feed');
           const fTop = feed.getBoundingClientRect().top;
           for (const el of document.querySelectorAll('[data-message-id]')) {
@@ -483,41 +354,31 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
           return null;
         })()""")
         assert anchor_before and anchor_before["id"]
+
         # Trigger Load older button directly and verify anchor stays steady
-        cdp.eval("document.querySelector('[data-testid=\"conclave-load-older\"] button')?.click(); true")
-        assert cdp.wait_for(f"document.querySelectorAll('[data-message-id]').length > {anchor_before['count']}", timeout=6.0)
+        browser.click('[data-testid="conclave-load-older"] button')
+        browser.wait_for(f"document.querySelectorAll('[data-message-id]').length > {anchor_before['count']}", timeout=6.0)
         time.sleep(0.25)
-        anchor_after_prepend = cdp.eval(f"""(() => {{
-          const feed = document.querySelector('.feed');
-          const el = document.querySelector('[data-message-id="{anchor_before["id"]}"]');
-          if (!feed || !el) return null;
-          return el.getBoundingClientRect().top - feed.getBoundingClientRect().top;
-        }})()""")
+        anchor_after_prepend = anchor_top(anchor_before["id"])
         assert anchor_after_prepend is not None and abs(anchor_after_prepend - anchor_before["top"]) < 4.0, (
             f"Scroll jumped on prepend: before={anchor_before['top']} after={anchor_after_prepend}"
         )
 
         # Simulate an image/chart loading ABOVE the anchor (+240px height growth) -> ResizeObserver holds anchor steady!
-        cdp.eval(f"""(() => {{
+        browser.eval(f"""(() => {{
           const all = [...document.querySelectorAll('[data-message-id]')];
           const idx = all.findIndex(e => e.dataset.messageId === {json.dumps(anchor_before["id"])});
           if (idx > 2) {{
-            const above = all[idx - 3];
             const box = document.createElement('div');
             box.style.height = '240px';
             box.dataset.simImage = '1';
-            above.appendChild(box);
+            all[idx - 3].appendChild(box);
           }}
         }})()""")
         time.sleep(0.25)
-        anchor_after_resize = cdp.eval(f"""(() => {{
-          const feed = document.querySelector('.feed');
-          const el = document.querySelector('[data-message-id="{anchor_before["id"]}"]');
-          if (!feed || !el) return null;
-          return el.getBoundingClientRect().top - feed.getBoundingClientRect().top;
-        }})()""")
+        anchor_after_resize = anchor_top(anchor_before["id"])
         if anchor_after_resize is None or abs(anchor_after_resize - anchor_before["top"]) >= 4.0:
-            diag = cdp.eval(f"""(() => {{
+            diag = browser.eval(f"""(() => {{
               const feed = document.querySelector('.feed');
               const div = document.querySelector('[data-testid="new-messages-divider"]');
               const stack = document.querySelector('.feed-list-stack');
@@ -538,132 +399,116 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
             )
 
         # 3. Open Command Palette from the visible sidebar search button
-        assert cdp.eval("Boolean(document.querySelector('[data-testid=\"sidebar-search-btn\"]'))")
-        cdp.eval("document.querySelector('[data-testid=\"sidebar-search-btn\"]').click(); true")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-command-palette\"]'))")
-        if shot_dir:
-            cdp.screenshot(shot_dir / "01-palette-empty-light.png")
+        assert browser.eval('Boolean(document.querySelector(\'[data-testid="sidebar-search-btn"]\'))')
+        browser.click('[data-testid="sidebar-search-btn"]')
+        browser.wait_for(palette_js, timeout=8.0)
+        snap("01-palette-empty-light.png")
 
         # Type query, wait for grouped server results with highlighted snippets
-        cdp.set_input('[data-testid="conclave-command-palette"] input[role="combobox"]', f"Aurora_{tag} covenant")
-        assert cdp.wait_for("document.querySelectorAll('[data-testid=\"conclave-command-palette\"] mark.search-hit').length >= 2", timeout=6.0)
-        if shot_dir:
-            cdp.screenshot(shot_dir / "02-palette-results-light.png")
+        browser.set_value(combo_sel, f"Aurora_{tag} covenant")
+        browser.wait_for('document.querySelectorAll(\'[data-testid="conclave-command-palette"] mark.search-hit\').length >= 2', timeout=6.0)
+        snap("02-palette-results-light.png")
 
         # Press Tab to narrow to the current room
-        cdp.eval("""(() => {
-          const inp = document.querySelector('[data-testid="conclave-command-palette"] input[role="combobox"]');
-          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-        })()""")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"cmdk-room-scope\"]'))")
+        browser.eval(f"document.querySelector({json.dumps(combo_sel)}).dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Tab', bubbles: true, cancelable: true }}))")
+        browser.wait_for('Boolean(document.querySelector(\'[data-testid="cmdk-room-scope"]\'))', timeout=8.0)
 
         # ArrowDown moves selection, and selection stays stable while another search resolves
-        sel_before = cdp.eval("document.querySelector('[data-testid=\"conclave-command-palette\"] [aria-selected=\"true\"]')?.dataset.entryKey")
-        cdp.eval("""(() => {
-          const inp = document.querySelector('[data-testid="conclave-command-palette"] input[role="combobox"]');
-          inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-        })()""")
-        sel_after = cdp.eval("document.querySelector('[data-testid=\"conclave-command-palette\"] [aria-selected=\"true\"]')?.dataset.entryKey")
+        sel_before = browser.eval('document.querySelector(\'[data-testid="conclave-command-palette"] [aria-selected="true"]\')?.dataset.entryKey')
+        browser.eval(f"document.querySelector({json.dumps(combo_sel)}).dispatchEvent(new KeyboardEvent('keydown', {{ key: 'ArrowDown', bubbles: true, cancelable: true }}))")
+        sel_after = browser.eval('document.querySelector(\'[data-testid="conclave-command-palette"] [aria-selected="true"]\')?.dataset.entryKey')
         assert sel_before and sel_after and sel_before != sel_after
 
         # Click "Ask the agent about ..." -> prefills composer in the current room
-        cdp.eval("document.querySelector('[data-entry-key=\"action:ask-agent\"]')?.click(); true")
-        prefilled = cdp.wait_for("document.querySelector('.composer textarea')?.value", timeout=4.0)
+        browser.click('[data-entry-key="action:ask-agent"]')
+        prefilled = browser.wait_for("document.querySelector('.composer textarea')?.value", timeout=4.0)
         assert prefilled and f"Aurora_{tag} covenant" in prefilled
 
         # Re-open palette via Ctrl+K shortcut, search, and click the file hit -> ArtifactDrawer page 2 + highlight
-        cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })); true")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-command-palette\"]'))")
-        cdp.set_input('[data-testid="conclave-command-palette"] input[role="combobox"]', f"Aurora_{tag} covenant")
-        assert cdp.wait_for(
+        browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })); true")
+        browser.wait_for(palette_js, timeout=8.0)
+        browser.set_value(combo_sel, f"Aurora_{tag} covenant")
+        browser.wait_for(
             f"[...document.querySelectorAll('[data-testid=\"conclave-command-palette\"] a.cmdk-row')].some(a => a.getAttribute('href')?.includes({json.dumps(pdf_id)}))",
             timeout=6.0,
         )
-        clicked = cdp.eval(f"""(() => {{
-          const links = [...document.querySelectorAll('[data-testid="conclave-command-palette"] a.cmdk-row')];
-          const hit = links.find(a => a.getAttribute('href')?.includes({json.dumps(pdf_id)}));
+        assert browser.eval(f"""(() => {{
+          const hit = [...document.querySelectorAll('[data-testid="conclave-command-palette"] a.cmdk-row')]
+            .find(a => a.getAttribute('href')?.includes({json.dumps(pdf_id)}));
           if (!hit) return false;
           hit.click();
           return true;
         }})()""")
-        assert clicked
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-artifact-drawer\"] mark.quote-hit'))", timeout=8.0)
-        assert "page=2" in str(cdp.eval("location.search"))
+        browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-artifact-drawer"] mark.quote-hit\'))', timeout=8.0)
+        assert "page=2" in str(browser.eval("location.search"))
 
         # 4. Jump straight to an old message (/spaces/:id/messages/:old_target)
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/spaces/{room}/messages/{old_target}')}; true")
-        assert cdp.wait_for(f"Boolean(document.querySelector('[data-message-id=\"{old_target}\"][data-highlighted=\"true\"]'))", timeout=8.0)
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-jump-latest\"]'))")
-        # Reaching beginning of conversation via older load (old_target is #15 so already at beginning!)
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-feed-beginning\"]'))")
-        # Return to latest
-        cdp.eval("document.querySelector('[data-testid=\"conclave-jump-latest\"]').click(); true")
-        assert cdp.wait_for("!document.querySelector('[data-testid=\"conclave-jump-latest\"]')", timeout=6.0)
+        nav(f"/spaces/{room}/messages/{old_target}")
+        browser.wait_for(f'Boolean(document.querySelector(\'[data-message-id="{old_target}"][data-highlighted="true"]\'))', timeout=8.0)
+        browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-jump-latest"]\'))', timeout=8.0)
+        browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-feed-beginning"]\'))', timeout=8.0)
+        browser.click('[data-testid="conclave-jump-latest"]')
+        browser.wait_for('!document.querySelector(\'[data-testid="conclave-jump-latest"]\')', timeout=6.0)
 
         # 5. Jump to a thread reply -> opens SpaceThreadDrawer and highlights reply
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/spaces/{room}/messages/{reply_mid}')}; true")
-        assert cdp.wait_for(
-            f"Boolean(document.querySelector('[data-testid=\"conclave-thread-drawer\"] [data-message-id=\"{reply_mid}\"]'))",
+        nav(f"/spaces/{room}/messages/{reply_mid}")
+        browser.wait_for(
+            f'Boolean(document.querySelector(\'[data-testid="conclave-thread-drawer"] [data-message-id="{reply_mid}"]\'))',
             timeout=8.0,
         )
 
         # 6. Jump to a missing/inaccessible message -> shows calm unavailable notice
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/spaces/{room}/messages/msg_unavailable_999')}; true")
-        notice_text = cdp.wait_for("document.querySelector('[data-testid=\"conclave-focus-notice\"]')?.textContent", timeout=8.0)
+        nav(f"/spaces/{room}/messages/msg_unavailable_999")
+        notice_text = browser.wait_for('document.querySelector(\'[data-testid="conclave-focus-notice"]\')?.textContent', timeout=8.0)
         assert notice_text and "not available" in notice_text.lower()
 
         # 7. Full /search page (light mode, dark mode, 390px mobile)
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/search')}; true")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-search-view\"]'))", timeout=8.0)
-        cdp.set_input('[data-testid="conclave-search-view"] input[aria-label="Search query"]', f"Aurora_{tag}")
-        assert cdp.wait_for("document.querySelectorAll('[data-testid^=\"search-hit-\"]').length >= 3", timeout=8.0)
-        if shot_dir:
-            cdp.screenshot(shot_dir / "03-search-page-light.png")
+        nav("/search")
+        browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-search-view"]\'))', timeout=8.0)
+        browser.set_value('[data-testid="conclave-search-view"] input[aria-label="Search query"]', f"Aurora_{tag}")
+        browser.wait_for('document.querySelectorAll(\'[data-testid^="search-hit-"]\').length >= 3', timeout=8.0)
+        snap("03-search-page-light.png")
 
         # Dark mode screenshots & check
-        cdp.eval("document.documentElement.classList.add('dark'); true")
+        browser.eval("document.documentElement.classList.add('dark'); true")
         time.sleep(0.15)
-        if shot_dir:
-            cdp.screenshot(shot_dir / "04-search-page-dark.png")
-        cdp.eval("document.querySelector('[data-testid=\"sidebar-search-btn\"]').click(); true")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-command-palette\"]'))")
-        cdp.set_input('[data-testid="conclave-command-palette"] input[role="combobox"]', f"Aurora_{tag} covenant")
-        assert cdp.wait_for("document.querySelectorAll('[data-testid=\"conclave-command-palette\"] mark.search-hit').length >= 1", timeout=6.0)
-        if shot_dir:
-            cdp.screenshot(shot_dir / "05-palette-dark.png")
-        cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")
+        snap("04-search-page-dark.png")
+        browser.click('[data-testid="sidebar-search-btn"]')
+        browser.wait_for(palette_js, timeout=8.0)
+        browser.set_value(combo_sel, f"Aurora_{tag} covenant")
+        browser.wait_for('document.querySelectorAll(\'[data-testid="conclave-command-palette"] mark.search-hit\').length >= 1', timeout=6.0)
+        snap("05-palette-dark.png")
+        browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true")
 
         # Mobile 390px viewport check (zero horizontal overflow on /search and CommandPalette!)
-        cdp.eval("document.documentElement.classList.remove('dark'); true")
-        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
+        browser.eval("document.documentElement.classList.remove('dark'); true")
+        browser.set_viewport(390, 844, mobile=True, scale=2)
         time.sleep(0.2)
-        overflow_search = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        overflow_search = browser.overflow_px()
         assert overflow_search <= 1, f"/search overflows horizontally at 390px by {overflow_search}px"
-        if shot_dir:
-            cdp.screenshot(shot_dir / "06-search-mobile-390.png")
-        cdp.eval("document.querySelector('.mobile-bar [aria-label=\"Open command palette\"]').click(); true")
-        assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-command-palette\"]'))")
-        cdp.set_input('[data-testid="conclave-command-palette"] input[role="combobox"]', f"Aurora_{tag}")
-        assert cdp.wait_for("document.querySelectorAll('[data-testid=\"conclave-command-palette\"] mark.search-hit').length >= 1", timeout=6.0)
-        overflow_palette = cdp.eval("document.documentElement.scrollWidth - window.innerWidth")
+        snap("06-search-mobile-390.png")
+        browser.click('.mobile-bar [aria-label="Open command palette"]')
+        browser.wait_for(palette_js, timeout=8.0)
+        browser.set_value(combo_sel, f"Aurora_{tag}")
+        browser.wait_for('document.querySelectorAll(\'[data-testid="conclave-command-palette"] mark.search-hit\').length >= 1', timeout=6.0)
+        overflow_palette = browser.overflow_px()
         assert overflow_palette <= 1, f"CommandPalette overflows horizontally at 390px by {overflow_palette}px"
-        if shot_dir:
-            cdp.screenshot(shot_dir / "07-palette-mobile-390.png")
+        snap("07-palette-mobile-390.png")
 
         # 8. 5,000-message room smoothness & DOM windowing verification
-        cdp.call("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 820, "deviceScaleFactor": 2, "mobile": False})
+        browser.set_viewport(1280, 820, scale=2)
         t0 = time.perf_counter()
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/spaces/{big_room}')}; true")
-        assert cdp.wait_for("Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0) >= 60", timeout=10.0)
+        nav(f"/spaces/{big_room}")
+        total_js = "Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0)"
+        browser.wait_for(f"{total_js} >= 60", timeout=10.0)
         initial_load_ms = (time.perf_counter() - t0) * 1000
-        # Page backward 4 times (240+ messages loaded) to activate windowing (threshold 140) and verify bounded DOM
+        # Page backward to activate windowing (threshold 140) and verify bounded DOM
         for expected in (120, 180, 240):
-            if (cdp.eval("Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0)") or 0) < expected:
-                assert cdp.wait_for("Boolean(document.querySelector('[data-testid=\"conclave-load-older\"] button'))", timeout=8.0)
-                cdp.eval("document.querySelector('[data-testid=\"conclave-load-older\"] button').click(); true")
-            assert cdp.wait_for(f"Number(document.querySelector('.feed-list-stack')?.dataset.totalMessages || 0) >= {expected}", timeout=8.0)
-        # Scroll across the windowed feed and measure frame latency
-        scroll_ms = cdp.eval("""(async () => {
+            if (browser.eval(total_js) or 0) < expected:
+                browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-load-older"] button\'))', timeout=8.0)
+                browser.click('[data-testid="conclave-load-older"] button')
+            browser.wait_for(f"{total_js} >= {expected}", timeout=8.0)
+        scroll_ms = browser.eval("""(async () => {
           const feed = document.querySelector('.feed');
           const t0 = performance.now();
           for (const frac of [0.1, 0.4, 0.7, 0.95, 0.25, 0.6]) {
@@ -673,7 +518,7 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
           }
           return Math.round((performance.now() - t0) / 6);
         })()""")
-        stats = cdp.eval("""(() => {
+        stats = browser.eval("""(() => {
           const stack = document.querySelector('.feed-list-stack');
           return {
             virtualized: stack?.dataset.virtualized,
@@ -681,27 +526,16 @@ def test_chrome_search_palette_jumps_paging_and_5000_room(client, stack):
             rendered: Number(stack?.dataset.renderedMessages || 0),
           };
         })()""")
-        assert stats["virtualized"] == "true"
-        assert stats["total"] >= 240
+        assert stats["virtualized"] == "true" and stats["total"] >= 240
         assert stats["rendered"] < stats["total"], f"Expected windowed DOM, got {stats}"
         # Jump directly to message #2500 in the 5,000-message room
         t_jump = time.perf_counter()
         mid_5k = f"m5k_{tag}_02500"
-        cdp.eval(f"location.href = {json.dumps(f'{edge_srv.url}/spaces/{big_room}/messages/{mid_5k}')}; true")
-        assert cdp.wait_for(f"Boolean(document.querySelector('[data-message-id=\"{mid_5k}\"][data-highlighted=\"true\"]'))", timeout=8.0)
+        nav(f"/spaces/{big_room}/messages/{mid_5k}")
+        browser.wait_for(f'Boolean(document.querySelector(\'[data-message-id="{mid_5k}"][data-highlighted="true"]\'))', timeout=8.0)
         jump_5k_ms = (time.perf_counter() - t_jump) * 1000
         assert initial_load_ms < 5000
         print(
             f"\n[5000-msg room] initial load {initial_load_ms:.0f}ms, jump #2500 {jump_5k_ms:.0f}ms, "
             f"loaded={stats['total']} msgs, rendered DOM rows={stats['rendered']}, avg scroll frame {scroll_ms}ms"
         )
-    finally:
-        if cdp is not None:
-            cdp.close()
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        shutil.rmtree(user_dir, ignore_errors=True)
-        edge_srv.server.should_exit = True

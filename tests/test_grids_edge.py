@@ -3,160 +3,93 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import datetime as dt
 import io
-import json
 import os
 import re
-import shutil
-import socket
 import subprocess
 import tempfile
 import time
 import zipfile
 from pathlib import Path
 
-import httpx
 import psycopg
-import pytest
 from openpyxl import load_workbook
 
-
-def as_(user: str) -> dict[str, str]:
-    return {"X-Conclave-User": user}
-
-
-def _make_pdf(pages: list[str]) -> bytes:
-    """Build a valid multi-page PDF without external writers (supports empty/scanned pages)."""
-    objs: list[bytes] = []
-    kids = []
-    # Obj 1 = Catalog, Obj 2 = Pages, Obj 3 = Font
-    objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
-    objs.append(b"")  # placeholder for Pages
-    objs.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
-    oid = 4
-    for text in pages:
-        p_id, c_id = oid, oid + 1
-        oid += 2
-        kids.append(f"{p_id} 0 R")
-        esc = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        stream = f"BT /F1 11 Tf 72 720 Td ({esc}) Tj ET".encode("latin-1") if esc else b""
-        objs.append(
-            f"{p_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {c_id} 0 R >> endobj\n".encode()
-        )
-        objs.append(
-            f"{c_id} 0 obj << /Length {len(stream)} >> stream\n".encode() + stream + b"\nendstream endobj\n"
-        )
-    objs[1] = f"2 0 obj << /Type /Pages /Kids [{' '.join(kids)}] /Count {len(pages)} >> endobj\n".encode()
-    buf = bytearray(b"%PDF-1.4\n")
-    offs = [0]
-    for o in objs:
-        offs.append(len(buf))
-        buf.extend(o)
-    xref = len(buf)
-    buf.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode())
-    for off in offs[1:]:
-        buf.extend(f"{off:010d} 00000 n \n".encode())
-    buf.extend(f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
-    return bytes(buf)
+from .browser_driver import ChromeSession
+from .conftest import Served
+from .helpers import as_user, create_room, minimal_pdf, minimal_xlsx
 
 
-def _make_xlsx(sheets: dict[str, list[tuple[int, dict[str, str]]]]) -> bytes:
-    """Build a minimal valid XLSX with explicit row numbers and cell references (e.g. B3)."""
+def _zip_bytes(entries: dict[str, bytes | str], *, compression: int = zipfile.ZIP_STORED) -> bytes:
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        s_tags = []
-        r_tags = []
-        for idx, (sname, rows) in enumerate(sheets.items(), start=1):
-            s_tags.append(f'<sheet name="{sname}" sheetId="{idx}" r:id="rId{idx}"/>')
-            r_tags.append(
-                f'<Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{idx}.xml"/>'
-            )
-            row_xml = []
-            for rnum, cells in rows:
-                c_xml = []
-                for ref, val in cells.items():
-                    c_xml.append(f'<c r="{ref}" t="inlineStr"><is><t>{val}</t></is></c>')
-                row_xml.append(f'<row r="{rnum}">{"".join(c_xml)}</row>')
-            zf.writestr(
-                f"xl/worksheets/sheet{idx}.xml",
-                (
-                    '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                    f"<sheetData>{''.join(row_xml)}</sheetData></worksheet>"
-                ).encode(),
-            )
-        zf.writestr(
-            "xl/workbook.xml",
-            (
-                '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                f"<sheets>{''.join(s_tags)}</sheets></workbook>"
-            ).encode(),
-        )
-        zf.writestr(
-            "xl/_rels/workbook.xml.rels",
-            (
-                '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                f"{''.join(r_tags)}</Relationships>"
-            ).encode(),
-        )
+    with zipfile.ZipFile(buf, "w", compression=compression) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
     return buf.getvalue()
+
+
+def _upload_file(
+    client,
+    room: str,
+    name: str,
+    data: bytes,
+    who: str = "ana",
+    *,
+    mime: str = "application/pdf",
+    endpoint: str = "files",
+    **form: str,
+):
+    return client.post(
+        f"/api/spaces/{room}/{endpoint}",
+        files={"file": (name, data, mime)},
+        data=form or None,
+        headers=as_user(who),
+    )
+
+
+def _calc_summary(raw: bytes):
+    import duke_sheets
+
+    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
+        tmp.write(raw)
+        tmp.flush()
+        wb = duke_sheets.Workbook.open(tmp.name)
+        wb.calculate()
+        return wb.get_sheet("Summary")
 
 
 def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack):
     from edge_api.file_reader import drain_pending_files
 
-    room = client.post(
-        "/api/spaces", json={"name": "Big Files Room", "members": ["ben"]}, headers=as_("ana")
-    ).json()["space_id"]
+    room = create_room(client, "ana", "Big Files Room", ["ben"])
 
     # 1. 220-page PDF (above the old 150-page limit) uploaded in background mode
     pages = [
         f"Page {i} terms." + (" Maximum leverage ratio is 4.25x." if i == 215 else "")
         for i in range(1, 221)
     ]
-    big_pdf = _make_pdf(pages)
-    up = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("Indenture220.pdf", big_pdf, "application/pdf")},
-        data={"post_message": "false", "background": "true", "skip_known": "true"},
-        headers=as_("ana"),
-    )
+    big_pdf = minimal_pdf(pages)
+    up = _upload_file(client, room, "Indenture220.pdf", big_pdf, post_message="false", background="true", skip_known="true")
     assert up.status_code == 201, up.text
     art = up.json()
     assert art["text_state"] == "waiting" and art["already_here"] is False
 
     # Uploading the exact same file with skip_known=true skips it instead of adding a duplicate
-    dup = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("Indenture220-copy.pdf", big_pdf, "application/pdf")},
-        data={"post_message": "false", "background": "true", "skip_known": "true"},
-        headers=as_("ben"),
+    dup = _upload_file(
+        client, room, "Indenture220-copy.pdf", big_pdf, "ben", post_message="false", background="true", skip_known="true"
     )
     assert dup.status_code == 201 and dup.json()["already_here"] is True
     assert dup.json()["artifact_id"] == art["artifact_id"]
 
     # 2. Scanned PDF (no text) uploaded in background mode
-    scan_pdf = _make_pdf(["", ""])
-    up_scan = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("Scanned.pdf", scan_pdf, "application/pdf")},
-        data={"post_message": "false", "background": "true"},
-        headers=as_("ana"),
-    )
+    up_scan = _upload_file(client, room, "Scanned.pdf", minimal_pdf(["", ""]), post_message="false", background="true")
     assert up_scan.status_code == 201
 
     # 3. Malicious XXE XLSX uploaded in background mode: header passes, background reader rejects and discards bytes!
-    xxe = io.BytesIO()
-    with zipfile.ZipFile(xxe, "w") as zf:
-        zf.writestr("xl/worksheets/sheet1.xml", '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><w/>')
-    up_xxe = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("evil_bg.xlsx", xxe.getvalue(), "application/octet-stream")},
-        data={"post_message": "false", "background": "true"},
-        headers=as_("ana"),
+    xxe = _zip_bytes({"xl/worksheets/sheet1.xml": '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><w/>'})
+    up_xxe = _upload_file(
+        client, room, "evil_bg.xlsx", xxe, mime="application/octet-stream", post_message="false", background="true"
     )
     assert up_xxe.status_code == 201 and up_xxe.json()["text_state"] == "waiting"
 
@@ -165,10 +98,7 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
     deadline = time.monotonic() + 45.0
     while True:
         asyncio.run(drain_pending_files(20))
-        states = [
-            client.get(f"/api/spaces/{room}/files/{aid}/text", headers=as_("ana")).json()["state"]
-            for aid in ids
-        ]
+        states = [client.get(f"/api/spaces/{room}/files/{aid}/text", headers=as_user("ana")).json()["state"] for aid in ids]
         if all(st not in ("waiting", "reading") for st in states):
             break
         assert time.monotonic() < deadline, f"Files did not finish reading: {states}"
@@ -176,9 +106,7 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
 
     # Jump straight to page 215 and search inside the 220-page PDF
     w = client.get(
-        f"/api/spaces/{room}/files/{art['artifact_id']}/text",
-        params={"page": 215, "limit": 5},
-        headers=as_("ben"),
+        f"/api/spaces/{room}/files/{art['artifact_id']}/text", params={"page": 215, "limit": 5}, headers=as_user("ben")
     )
     assert w.status_code == 200, w.text
     w_data = w.json()
@@ -187,97 +115,63 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
     assert w_data["has_before"] is True and w_data["has_after"] is True
 
     found = client.get(
-        f"/api/spaces/{room}/files/{art['artifact_id']}/text",
-        params={"find": "4.25x"},
-        headers=as_("ben"),
+        f"/api/spaces/{room}/files/{art['artifact_id']}/text", params={"find": "4.25x"}, headers=as_user("ben")
     ).json()
     assert [m["page"] for m in found["matches"]] == [215]
 
     # Scanned PDF reports no_text clearly
     scan_txt = client.get(
-        f"/api/spaces/{room}/files/{up_scan.json()['artifact_id']}/text",
-        headers=as_("ana"),
+        f"/api/spaces/{room}/files/{up_scan.json()['artifact_id']}/text", headers=as_user("ana")
     ).json()
     assert scan_txt["state"] == "no_text" and "scan" in scan_txt["notice"].lower()
 
     # Corrupt/XXE file is marked failed and cannot be read-again because its bytes were discarded
     xxe_txt = client.get(
-        f"/api/spaces/{room}/files/{up_xxe.json()['artifact_id']}/text",
-        headers=as_("ana"),
+        f"/api/spaces/{room}/files/{up_xxe.json()['artifact_id']}/text", headers=as_user("ana")
     ).json()
     assert xxe_txt["state"] == "failed" and xxe_txt["error"]
-    again = client.post(
-        f"/api/spaces/{room}/files/{up_xxe.json()['artifact_id']}/read-again",
-        headers=as_("ana"),
-    )
-    assert again.status_code == 409
+    assert client.post(
+        f"/api/spaces/{room}/files/{up_xxe.json()['artifact_id']}/read-again", headers=as_user("ana")
+    ).status_code == 409
 
     # Outsider gets 404 everywhere
-    assert client.get(f"/api/spaces/{room}/files", headers=as_("chloe")).status_code == 404
-    assert (
-        client.get(f"/api/spaces/{room}/files/{art['artifact_id']}/text", headers=as_("chloe")).status_code == 404
-    )
+    assert client.get(f"/api/spaces/{room}/files", headers=as_user("chloe")).status_code == 404
+    assert client.get(f"/api/spaces/{room}/files/{art['artifact_id']}/text", headers=as_user("chloe")).status_code == 404
 
 
 def test_zip_expansion_with_limits_and_safety(client):
     from edge_api.file_reader import drain_pending_files
 
-    room = client.post(
-        "/api/spaces", json={"name": "Zip Room", "members": ["ben"]}, headers=as_("ana")
-    ).json()["space_id"]
+    room = create_room(client, "ana", "Zip Room", ["ben"])
 
-    # Reject zip slip
-    slip = io.BytesIO()
-    with zipfile.ZipFile(slip, "w") as zf:
-        zf.writestr("../escape.txt", "nope")
-    assert (
-        client.post(
-            f"/api/spaces/{room}/files/zip",
-            files={"file": ("slip.zip", slip.getvalue(), "application/zip")},
-            headers=as_("ana"),
-        ).status_code
-        == 400
-    )
+    # Reject zip slip (including unsafe path further back before anything is added)
+    slip = _zip_bytes({"../escape.txt": "nope"})
+    assert _upload_file(client, room, "slip.zip", slip, mime="application/zip", endpoint="files/zip").status_code == 400
 
-    # An unsafe path further back refuses the archive before anything is added.
-    late = io.BytesIO()
-    with zipfile.ZipFile(late, "w") as zf:
-        zf.writestr("good.txt", "fine")
-        zf.writestr("../escape.txt", "nope")
-    post = {"files": {"file": ("late.zip", late.getvalue(), "application/zip")}, "headers": as_("ana")}
-    assert client.post(f"/api/spaces/{room}/files/zip", **post).status_code == 400
-    assert client.get(f"/api/spaces/{room}/files", headers=as_("ana")).json()["files"] == []
+    late = _zip_bytes({"good.txt": "fine", "../escape.txt": "nope"})
+    assert _upload_file(client, room, "late.zip", late, mime="application/zip", endpoint="files/zip").status_code == 400
+    assert client.get(f"/api/spaces/{room}/files", headers=as_user("ana")).json()["files"] == []
 
     # One damaged file inside doesn't stop the others.
-    hurt = io.BytesIO()
-    with zipfile.ZipFile(hurt, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("bad.txt", "words " * 400)
-        zf.writestr("fine.txt", "fine")
-    raw = bytearray(hurt.getvalue())
-    raw[45:60] = b"\xff" * 15
-    res = client.post(
-        f"/api/spaces/{room}/files/zip",
-        files={"file": ("hurt.zip", bytes(raw), "application/zip")},
-        headers=as_("ana"),
-    )
+    hurt = bytearray(_zip_bytes({"bad.txt": "words " * 400, "fine.txt": "fine"}, compression=zipfile.ZIP_DEFLATED))
+    hurt[45:60] = b"\xff" * 15
+    res = _upload_file(client, room, "hurt.zip", bytes(hurt), mime="application/zip", endpoint="files/zip")
     assert res.status_code == 201, res.text
     assert [u["name"] for u in res.json()["uploaded"]] == ["fine.txt"]
     assert res.json()["skipped"] == [{"name": "bad.txt", "reason": "Damaged in the zip."}]
 
     # Valid zip with good files + macOS junk + unsupported ext + nested zip
-    bundle = io.BytesIO()
-    with zipfile.ZipFile(bundle, "w") as zf:
-        zf.writestr("Folder/LoanA.pdf", _make_pdf(["Borrower is Meridian Holdings."]))
-        zf.writestr("Folder/Model.xlsx", _make_xlsx({"Debt": [(1, {"A1": "Tranche", "B1": "Amount", "C1": "Leverage"}), (2, {"A2": "TLB", "B2": "250", "C2": "4.5"}), (3, {"B3": "1,204"})]}))
-        zf.writestr("__MACOSX/._LoanA.pdf", b"junk")
-        zf.writestr("notes.exe", b"MZ")
-        zf.writestr("inner.zip", b"PK\x03\x04")
-
-    res = client.post(
-        f"/api/spaces/{room}/files/zip",
-        files={"file": ("deal-room.zip", bundle.getvalue(), "application/zip")},
-        data={"skip_known": "true", "post_message": "false"},
-        headers=as_("ana"),
+    bundle = _zip_bytes({
+        "Folder/LoanA.pdf": minimal_pdf(["Borrower is Meridian Holdings."]),
+        "Folder/Model.xlsx": minimal_xlsx(
+            {"Debt": [["Tranche", "Amount", "Leverage"], ["TLB", "250", "4.5"], [None, "1,204"]]}
+        ),
+        "__MACOSX/._LoanA.pdf": b"junk",
+        "notes.exe": b"MZ",
+        "inner.zip": b"PK\x03\x04",
+    })
+    res = _upload_file(
+        client, room, "deal-room.zip", bundle, mime="application/zip", endpoint="files/zip", skip_known="true", post_message="false"
     )
     assert res.status_code == 201, res.text
     out = res.json()
@@ -288,62 +182,43 @@ def test_zip_expansion_with_limits_and_safety(client):
     asyncio.run(drain_pending_files(10))
 
     # Re-uploading same zip skips both already-present files
-    res2 = client.post(
-        f"/api/spaces/{room}/files/zip",
-        files={"file": ("deal-room.zip", bundle.getvalue(), "application/zip")},
-        data={"skip_known": "true", "post_message": "false"},
-        headers=as_("ben"),
+    res2 = _upload_file(
+        client, room, "deal-room.zip", bundle, "ben", mime="application/zip", endpoint="files/zip", skip_known="true", post_message="false"
     )
     assert res2.status_code == 201
     assert len(res2.json()["uploaded"]) == 0 and len(res2.json()["already_here"]) == 2
 
     # Verify XLSX cell positions preserved (empty col A on row 3 keeps B3!)
     xlsx_id = next(u["artifact_id"] for u in out["uploaded"] if u["name"] == "Model.xlsx")
-    txt = client.get(f"/api/spaces/{room}/files/{xlsx_id}/text", headers=as_("ana")).json()
+    txt = client.get(f"/api/spaces/{room}/files/{xlsx_id}/text", headers=as_user("ana")).json()
     assert txt["chunks"][0]["heading"] == "Sheet: Debt · rows 1-3"
     assert txt["chunks"][0]["text"].splitlines()[2] == " | 1,204"
 
 
 def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stack):
     core, s = stack["core"], stack["session"]
-    # Register extractor + grid-reader roles in core if not yet present
-    core.post(
-        f"{s}/v1/agent-definitions",
-        json={"role": "extractor", "version": 1, "tools": ["room_files.search", "room_files.read"]},
-    ).raise_for_status()
-    core.post(
-        f"{s}/v1/agent-definitions",
-        json={"role": "grid_reader", "version": 1, "tools": ["grids.list", "grids.read"]},
-    ).raise_for_status()
+    for role, tools in (
+        ("extractor", ["room_files.search", "room_files.read"]),
+        ("grid_reader", ["grids.list", "grids.read"]),
+    ):
+        core.post(f"{s}/v1/agent-definitions", json={"role": role, "version": 1, "tools": tools}).raise_for_status()
 
-    room = client.post(
-        "/api/spaces", json={"name": "Falcon Credit Room", "members": ["ben"]}, headers=as_("ana")
-    ).json()["space_id"]
+    room = create_room(client, "ana", "Falcon Credit Room", ["ben"])
 
     # Upload 2 PDFs (one with formula-injection text in borrower name!)
-    pdf1 = _make_pdf([
-        "CREDIT AGREEMENT. Borrower: =HYPERLINK(\"http://evil.invalid\",\"Meridian\"). Governed by New York law.",
+    pdf1 = minimal_pdf([
+        'CREDIT AGREEMENT. Borrower: =HYPERLINK("http://evil.invalid","Meridian"). Governed by New York law.',
         "Maximum Leverage Ratio is 4.50x. Maturity Date is June 30, 2029. Mutual: Yes.",
     ])
-    pdf2 = _make_pdf([
+    pdf2 = minimal_pdf([
         "CREDIT AGREEMENT. Borrower: +Northwind Corp. Governed by Delaware law.",
         "Maximum Leverage Ratio is 6.25x. Maturity Date is December 31, 2027. Mutual: No.",
     ])
-    a1 = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("Meridian.pdf", pdf1, "application/pdf")},
-        data={"post_message": "false"},
-        headers=as_("ana"),
-    ).json()["artifact_id"]
-    a2 = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("Northwind.pdf", pdf2, "application/pdf")},
-        data={"post_message": "false"},
-        headers=as_("ana"),
-    ).json()["artifact_id"]
+    a1 = _upload_file(client, room, "Meridian.pdf", pdf1, post_message="false").json()["artifact_id"]
+    a2 = _upload_file(client, room, "Northwind.pdf", pdf2, post_message="false").json()["artifact_id"]
 
     # Starter sets are returned + user can create/update/delete a saved question set
-    sets = client.get("/api/question-sets", headers=as_("ana")).json()
+    sets = client.get("/api/question-sets", headers=as_user("ana")).json()
     assert sum(1 for x in sets if x["starter"]) == 4
 
     questions = [
@@ -361,7 +236,7 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     saved_set = client.post(
         "/api/question-sets",
         json={"name": "Quick Credit Check", "description": "Core terms", "questions": questions, "space_id": room},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     )
     assert saved_set.status_code == 201, saved_set.text
     set_id = saved_set.json()["set_id"]
@@ -370,83 +245,81 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     created = client.post(
         f"/api/spaces/{room}/grids",
         json={"title": "Falcon Loan Review", "questions": questions, "from_set_ids": [set_id], "artifact_ids": [a1, a2]},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     )
     assert created.status_code == 201, created.text
     grid_id = created.json()["grid_id"]
 
     # Outsider gets 404
-    assert client.get(f"/api/grids/{grid_id}", headers=as_("chloe")).status_code == 404
-    assert client.post(f"/api/grids/{grid_id}/export", headers=as_("chloe")).status_code == 404
+    assert client.get(f"/api/grids/{grid_id}", headers=as_user("chloe")).status_code == 404
+    assert client.post(f"/api/grids/{grid_id}/export", headers=as_user("chloe")).status_code == 404
 
     # Answer both rows via core launches API (simulating extractor worker)
+    def _ans(rows: list[tuple[str, str, str, int]]) -> list[dict]:
+        return [
+            {"question": q, "stated": True, "value": v, "confidence": "high", "sources": [{"quote": qt, "page": pg}]}
+            for q, v, qt, pg in rows
+        ]
+
     claimed = core.post(f"{s}/v1/launches/claim", json={"limit": 10}).json()
     assert len(claimed) == 2
     for launch in claimed:
-        is_meridian = "Meridian.pdf" in launch["prompt"]
-        answers = (
+        answers = _ans(
             [
-                {"question": "q1", "stated": True, "value": '=HYPERLINK("http://evil.invalid","Meridian")', "confidence": "high",
-                 "sources": [{"quote": 'Borrower: =HYPERLINK("http://evil.invalid","Meridian")', "page": 1}]},
-                {"question": "q2", "stated": True, "value": "4.50x", "confidence": "high",
-                 "sources": [{"quote": "Maximum Leverage Ratio is 4.50x", "page": 2}]},
-                {"question": "q3", "stated": True, "value": "2029-06-30", "confidence": "high",
-                 "sources": [{"quote": "Maturity Date is June 30, 2029", "page": 2}]},
-                {"question": "q4", "stated": True, "value": "Yes", "confidence": "high",
-                 "sources": [{"quote": "Mutual: Yes", "page": 2}]},
+                ("q1", '=HYPERLINK("http://evil.invalid","Meridian")', 'Borrower: =HYPERLINK("http://evil.invalid","Meridian")', 1),
+                ("q2", "4.50x", "Maximum Leverage Ratio is 4.50x", 2),
+                ("q3", "2029-06-30", "Maturity Date is June 30, 2029", 2),
+                ("q4", "Yes", "Mutual: Yes", 2),
             ]
-            if is_meridian
+            if "Meridian.pdf" in launch["prompt"]
             else [
-                {"question": "q1", "stated": True, "value": "+Northwind Corp", "confidence": "high",
-                 "sources": [{"quote": "Borrower: +Northwind Corp", "page": 1}]},
-                {"question": "q2", "stated": True, "value": "6.25x", "confidence": "high",
-                 "sources": [{"quote": "Maximum Leverage Ratio is 6.25x", "page": 2}]},
-                {"question": "q3", "stated": True, "value": "2027-12-31", "confidence": "high",
-                 "sources": [{"quote": "Maturity Date is December 31, 2027", "page": 2}]},
-                {"question": "q4", "stated": True, "value": "No", "confidence": "high",
-                 "sources": [{"quote": "Mutual: No", "page": 2}]},
+                ("q1", "+Northwind Corp", "Borrower: +Northwind Corp", 1),
+                ("q2", "6.25x", "Maximum Leverage Ratio is 6.25x", 2),
+                ("q3", "2027-12-31", "Maturity Date is December 31, 2027", 2),
+                ("q4", "No", "Mutual: No", 2),
             ]
         )
         core.post(f"{s}/v1/tasks/{launch['task_id']}/result", json={"result": {"answers": answers}}).raise_for_status()
 
     # Check grid detail, rows, cell detail, and person correction through edge
-    g = client.get(f"/api/grids/{grid_id}", headers=as_("ben")).json()
+    g = client.get(f"/api/grids/{grid_id}", headers=as_user("ben")).json()
     assert g["progress"]["files_done"] == 2 and g["progress"]["flagged"] == 1
-    rows_res = client.get(f"/api/grids/{grid_id}/rows", headers=as_("ben")).json()
+    rows_res = client.get(f"/api/grids/{grid_id}/rows", headers=as_user("ben")).json()
     assert len(rows_res["rows"]) == 2
     lev_col = next(c["column_id"] for c in g["columns"] if c["title"] == "Leverage")
     nw_row = next(r["row_id"] for r in rows_res["rows"] if r["name"] == "Northwind.pdf")
-    cell_det = client.get(f"/api/grids/{grid_id}/cells/{nw_row}/{lev_col}", headers=as_("ben")).json()
+    cell_det = client.get(f"/api/grids/{grid_id}/cells/{nw_row}/{lev_col}", headers=as_user("ben")).json()
     assert cell_det["flag"] == "rule" and "Above 5x" in cell_det["flag_reason"]
 
     # Export to Excel via edge: downloads .xlsx AND saves artifact into room!
-    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_("ben"))
+    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_user("ben"))
     assert exp.status_code == 200, exp.text
     assert "spreadsheetml" in exp.headers["content-type"]
     saved_art_id = exp.headers.get("x-conclave-artifact-id")
     assert saved_art_id and saved_art_id.startswith("art_")
 
     # Saved artifact is downloadable by room member Ben and invisible to outsider Chloe
-    assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_("ben")).status_code == 200
-    assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_("chloe")).status_code == 404
+    assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_user("ben")).status_code == 200
+    assert client.get(f"/api/artifacts/{saved_art_id}", headers=as_user("chloe")).status_code == 404
 
     # Inspect the exported Excel workbook thoroughly
     wb = load_workbook(io.BytesIO(exp.content), data_only=False)
     assert wb.sheetnames == ["Summary", "Answers", "Sources", "Flags"]
 
     ws_sum = wb["Summary"]
-    assert ws_sum["B4"].value == "=COUNTA(Answers!A2:A3)"
-    assert ws_sum["E4"].value == "=SUM(E7:E10)"
-    # Row 8 is Leverage (number): live AVERAGE, MIN, MAX, SUM, COUNTIF flags
-    assert ws_sum["C8"].value == '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")-COUNTIF(Answers!C2:C3,"Error:*")'
-    assert ws_sum["E8"].value == '=COUNTIF(Flags!C2:C3,"<>")'
-    assert ws_sum["F8"].value == '=IF(COUNT(Answers!C2:C3)>0,AVERAGE(Answers!C2:C3),"")'
-    assert ws_sum["G8"].value == '=IF(COUNT(Answers!C2:C3)>0,MIN(Answers!C2:C3),"")'
-    assert ws_sum["H8"].value == '=IF(COUNT(Answers!C2:C3)>0,MAX(Answers!C2:C3),"")'
-    assert ws_sum["I8"].value == '=IF(COUNT(Answers!C2:C3)>0,SUM(Answers!C2:C3),"")'
-    # Row 10 is Mutual (yes_no): live COUNTIF Yes / No
-    assert ws_sum["F10"].value == '=COUNTIF(Answers!E2:E3,"Yes")'
-    assert ws_sum["G10"].value == '=COUNTIF(Answers!E2:E3,"No")'
+    for ref, want in (
+        ("B4", "=COUNTA(Answers!A2:A3)"),
+        ("E4", "=SUM(E7:E10)"),
+        ("C8", '=COUNTA(Answers!C2:C3)-COUNTIF(Answers!C2:C3,"Not stated")-COUNTIF(Answers!C2:C3,"Error:*")'),
+        ("E8", '=COUNTIF(Flags!C2:C3,"<>")'),
+        ("F8", '=IF(COUNT(Answers!C2:C3)>0,AVERAGE(Answers!C2:C3),"")'),
+        ("G8", '=IF(COUNT(Answers!C2:C3)>0,MIN(Answers!C2:C3),"")'),
+        ("H8", '=IF(COUNT(Answers!C2:C3)>0,MAX(Answers!C2:C3),"")'),
+        ("I8", '=IF(COUNT(Answers!C2:C3)>0,SUM(Answers!C2:C3),"")'),
+        ("F10", '=COUNTIF(Answers!E2:E3,"Yes")'),
+        ("G10", '=COUNTIF(Answers!E2:E3,"No")'),
+    ):
+        assert ws_sum[ref].value == want
 
     ws_ans = wb["Answers"]
     # Formula injection neutralized: neither =HYPERLINK nor +Northwind is a formula!
@@ -462,39 +335,26 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     ws_flags = wb["Flags"]
     assert ws_flags["C2"].value is None
     assert ws_flags["C3"].value and "Above 5x" in str(ws_flags["C3"].value)
-
-    ws_src = wb["Sources"]
-    assert ws_src.max_row >= 9  # header + 8 cited cells
+    assert wb["Sources"].max_row >= 9  # header + 8 cited cells
 
     # Grid citations created by an agent reading this grid open cleanly through /api/citations
     t_id = core.post(
-        f"{s}/v1/tasks",
-        json={"space_id": room, "requested_by": "ana", "agent_role": "grid_reader"},
+        f"{s}/v1/tasks", json={"space_id": room, "requested_by": "ana", "agent_role": "grid_reader"}
     ).json()["task_id"]
     read_res = core.post(f"{s}/v1/tasks/{t_id}/grids/read", json={"grid_id": grid_id}).json()
-    cite = client.get(
-        "/api/citations",
-        params={"server": "grids", "object_ref": read_res["id"], "task_id": t_id},
-        headers=as_("ben"),
-    )
+    cite_params = {"server": "grids", "object_ref": read_res["id"], "task_id": t_id}
+    cite = client.get("/api/citations", params=cite_params, headers=as_user("ben"))
     assert cite.status_code == 200, cite.text
     assert "4.5x" in cite.json()["evidence"]["text"]
-    assert (
-        client.get(
-            "/api/citations",
-            params={"server": "grids", "object_ref": read_res["id"], "task_id": t_id},
-            headers=as_("chloe"),
-        ).status_code
-        == 404
-    )
+    assert client.get("/api/citations", params=cite_params, headers=as_user("chloe")).status_code == 404
 
     # Late joiner cannot see pre-join grid, and export after someone joins still downloads without saving to the room
-    client.post(f"/api/spaces/{room}/members", json={"principal_id": "chloe"}, headers=as_("ana")).raise_for_status()
-    assert client.get(f"/api/grids/{grid_id}", headers=as_("chloe")).status_code == 404
-    grid_after_join = client.get(f"/api/grids/{grid_id}", headers=as_("ana")).json()
+    client.post(f"/api/spaces/{room}/members", json={"principal_id": "chloe"}, headers=as_user("ana")).raise_for_status()
+    assert client.get(f"/api/grids/{grid_id}", headers=as_user("chloe")).status_code == 404
+    grid_after_join = client.get(f"/api/grids/{grid_id}", headers=as_user("ana")).json()
     expected_late = "Someone joined this room after this grid was created, so the Excel file can't be saved in the room."
     assert grid_after_join["can_save_export"] is False and grid_after_join["export_save_reason"] == expected_late
-    exp_after_join = client.post(f"/api/grids/{grid_id}/export", headers=as_("ana"))
+    exp_after_join = client.post(f"/api/grids/{grid_id}/export", headers=as_user("ana"))
     assert exp_after_join.status_code == 200
     assert exp_after_join.headers.get("x-conclave-saved") == "false"
     assert "x-conclave-artifact-id" not in exp_after_join.headers
@@ -502,25 +362,22 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert exp_after_join.content[:2] == b"PK"
 
     # Archived personal room: grid opens cleanly, surfaces archived export reason before click, and downloads with audit
-    client.post("/api/personal/sessions", json={"name": "Keep Active Grid"}, headers=as_("ana")).raise_for_status()
-    arch_room = client.post("/api/personal/sessions", json={"name": "Archived Grid Space"}, headers=as_("ana")).json()["space_id"]
-    arch_art = client.post(
-        f"/api/spaces/{arch_room}/files",
-        files={"file": ("Archived.pdf", pdf1, "application/pdf")},
-        data={"post_message": "false"},
-        headers=as_("ana"),
-    ).json()["artifact_id"]
+    client.post("/api/personal/sessions", json={"name": "Keep Active Grid"}, headers=as_user("ana")).raise_for_status()
+    arch_room = client.post(
+        "/api/personal/sessions", json={"name": "Archived Grid Space"}, headers=as_user("ana")
+    ).json()["space_id"]
+    arch_art = _upload_file(client, arch_room, "Archived.pdf", pdf1, post_message="false").json()["artifact_id"]
     arch_grid = client.post(
         f"/api/spaces/{arch_room}/grids",
         json={"title": "Archived Loan Review", "questions": questions[:1], "artifact_ids": [arch_art]},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).json()["grid_id"]
-    client.patch(f"/api/spaces/{arch_room}", json={"archived": True}, headers=as_("ana")).raise_for_status()
-    arch_det = client.get(f"/api/grids/{arch_grid}", headers=as_("ana")).json()
+    client.patch(f"/api/spaces/{arch_room}", json={"archived": True}, headers=as_user("ana")).raise_for_status()
+    arch_det = client.get(f"/api/grids/{arch_grid}", headers=as_user("ana")).json()
     expected_arch = "This room is archived, so the Excel file can't be saved in the room."
     assert arch_det["archived"] is True and arch_det["can_edit"] is False
     assert arch_det["can_save_export"] is False and arch_det["export_save_reason"] == expected_arch
-    arch_exp = client.post(f"/api/grids/{arch_grid}/export", headers=as_("ana"))
+    arch_exp = client.post(f"/api/grids/{arch_grid}/export", headers=as_user("ana"))
     assert arch_exp.status_code == 200
     assert arch_exp.headers.get("x-conclave-saved") == "false"
     assert "x-conclave-artifact-id" not in arch_exp.headers
@@ -534,9 +391,9 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
     assert cnt >= 1
 
     # Clean up question set and grid
-    assert client.delete(f"/api/question-sets/{set_id}", headers=as_("ana")).status_code == 200
-    assert client.delete(f"/api/grids/{grid_id}", headers=as_("ben")).status_code == 403
-    assert client.delete(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
+    assert client.delete(f"/api/question-sets/{set_id}", headers=as_user("ana")).status_code == 200
+    assert client.delete(f"/api/grids/{grid_id}", headers=as_user("ben")).status_code == 403
+    assert client.delete(f"/api/grids/{grid_id}", headers=as_user("ana")).status_code == 200
 
 
 def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
@@ -552,8 +409,7 @@ def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
         ],
         "rows": [{"name": "deal.pdf", "cells": {"c1": {"stated": True, "value": 120, "text": "$120M"}}}],
     }
-    data = build_grid_workbook(payload)
-    assert data.startswith(b"PK\x03\x04")
+    assert build_grid_workbook(payload).startswith(b"PK\x03\x04")
 
     plan = {
         "title": "Calc",
@@ -572,14 +428,9 @@ def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
 
 def test_inline_chart_csv_export_neutralizes_formulas_and_keeps_negative_numbers():
     """InlineChart.tsx CSV export neutralizes leading =/+/-/@/tab/CR formula triggers while keeping plain negative numbers numeric."""
-    import re
-    import subprocess
-
     src = Path(__file__).resolve().parents[1] / "web" / "src" / "components" / "viewers" / "InlineChart.tsx"
     text = src.read_text(encoding="utf-8")
-    start = text.index("const exportCsv = () => {")
-    end = text.index("const downloadSvg = () => {")
-    fn_body = text[start:end]
+    fn_body = text[text.index("const exportCsv = () => {") : text.index("const downloadSvg = () => {")]
     assert any(marker in fn_body for marker in ("^[=+\\-@]", "^[=+@", 'startsWith("=")', "quote", "formula"))
 
     # Execute the actual esc(v) function extracted from InlineChart.tsx in Node.
@@ -618,37 +469,10 @@ def test_inline_chart_csv_export_neutralizes_formulas_and_keeps_negative_numbers
     assert proc.returncode == 0, f"InlineChart CSV esc() mismatch: {proc.stderr or proc.stdout}"
 
 
-def _find_chrome() -> str | None:
-    for cand in (
-        os.environ.get("CHROME_BIN"),
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        shutil.which("google-chrome"),
-        shutil.which("chromium"),
-    ):
-        if cand and Path(cand).exists():
-            return cand
-    return None
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-from .conftest import Served as _Served
-
-
 def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
     """Real headless Chrome verification: Data rooms list, virtualized review grid, cell inspector,
     live correction, opening a page-900 source in ArtifactDrawer, dark mode, and 390px phone layout."""
     from edge_api.app import app as edge_app
-
-    chrome = _find_chrome()
-    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
-    if not chrome or not web_dist.exists():
-        pytest.skip("Chrome binary or built web/dist/browser not available")
 
     core, s = stack["core"], stack["session"]
     core.post(
@@ -656,9 +480,7 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
         json={"role": "extractor", "version": 1, "tools": ["room_files.search", "room_files.read"]},
     ).raise_for_status()
 
-    room = client.post(
-        "/api/spaces", json={"name": "Project Atlas Data Room", "members": ["ben"]}, headers=as_("ana")
-    ).json()["space_id"]
+    room = create_room(client, "ana", "Project Atlas Data Room", ["ben"])
 
     # Register a 950-page file directly in core with text on page 1 and page 900 to test jumping past section 250!
     big_chunks = [{"page": p, "heading": f"Page {p}", "text": f"Section {p} boilerplate."} for p in range(1, 901)]
@@ -713,175 +535,100 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
     client.post(
         f"/api/spaces/{room}/grids",
         json={"title": "Atlas Credit Diligence", "questions": questions, "artifact_ids": [art1, art2]},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).raise_for_status()
 
-    claimed = core.post(f"{s}/v1/launches/claim", json={"limit": 10}).json()
-    for c in claimed:
-        if "Atlas Senior" in c["prompt"]:
-            ans = [
-                {"question": "q1", "stated": True, "value": "Atlas Borrower Corp", "confidence": "medium",
-                 "sources": [{"quote": "Section 1 boilerplate.", "page": 1}]},
-                {"question": "q2", "stated": True, "value": "4.75x", "confidence": "high",
-                 "sources": [{"quote": "Leverage Ratio to exceed 4.75 to 1.00", "page": 900}]},
+    for c in core.post(f"{s}/v1/launches/claim", json={"limit": 10}).json():
+        ans = (
+            [
+                {"question": "q1", "stated": True, "value": "Atlas Borrower Corp", "confidence": "medium", "sources": [{"quote": "Section 1 boilerplate.", "page": 1}]},
+                {"question": "q2", "stated": True, "value": "4.75x", "confidence": "high", "sources": [{"quote": "Leverage Ratio to exceed 4.75 to 1.00", "page": 900}]},
                 {"question": "q3", "stated": False, "confidence": "high"},
             ]
-        else:
-            ans = [
-                {"question": "q1", "stated": True, "value": "Harbor Holdings LLC", "confidence": "high",
-                 "sources": [{"quote": "Borrower: Harbor Holdings LLC", "page": 1}]},
-                {"question": "q2", "stated": True, "value": "6.50x", "confidence": "high",
-                 "sources": [{"quote": "Maximum Leverage Ratio shall not exceed 6.50 to 1.00", "page": 14}]},
-                {"question": "q3", "stated": True, "value": "Delaware", "confidence": "high",
-                 "sources": [{"quote": "Governed by Delaware law", "page": 1}]},
+            if "Atlas Senior" in c["prompt"]
+            else [
+                {"question": "q1", "stated": True, "value": "Harbor Holdings LLC", "confidence": "high", "sources": [{"quote": "Borrower: Harbor Holdings LLC", "page": 1}]},
+                {"question": "q2", "stated": True, "value": "6.50x", "confidence": "high", "sources": [{"quote": "Maximum Leverage Ratio shall not exceed 6.50 to 1.00", "page": 14}]},
+                {"question": "q3", "stated": True, "value": "Delaware", "confidence": "high", "sources": [{"quote": "Governed by Delaware law", "page": 1}]},
             ]
+        )
         core.post(f"{s}/v1/tasks/{c['task_id']}/result", json={"result": {"answers": ans}}).raise_for_status()
 
-    edge_srv = _Served(edge_app, "edge-grids-chrome")
-    cdp_port = _free_port()
-    user_dir = tempfile.mkdtemp(prefix="conclave-grids-chrome-")
     shots_dir = Path(os.environ["CONCLAVE_GRIDS_SHOTS_DIR"]) if os.environ.get("CONCLAVE_GRIDS_SHOTS_DIR") else None
-    if shots_dir:
-        shots_dir.mkdir(parents=True, exist_ok=True)
 
-    proc = subprocess.Popen(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--window-size=1280,860",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            "about:blank",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        ws_url = None
-        for _ in range(40):
-            try:
-                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
-                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-            except (httpx.HTTPError, OSError, ValueError):
-                time.sleep(0.15)
-                continue
-            time.sleep(0.15)
-        assert ws_url, "Chrome CDP did not become ready"
+    with (
+        Served(edge_app, "edge-grids-chrome") as edge_srv,
+        ChromeSession(f"{edge_srv.url}/", width=1280, height=860) as browser,
+    ):
+        def shot(name: str) -> None:
+            browser.screenshot(shots_dir / f"{name}.png" if shots_dir else None)
 
-        import websockets.sync.client as ws_sync
+        browser.set_viewport(1280, 860)
+        browser.sign_in_dev("ana")
 
-        msg_id = 0
-        with ws_sync.connect(ws_url, open_timeout=5, close_timeout=2, max_size=20 * 1024 * 1024) as conn:
-            def cdp(method: str, params: dict | None = None):
-                nonlocal msg_id
-                msg_id += 1
-                want = msg_id
-                conn.send(json.dumps({"id": want, "method": method, "params": params or {}}))
-                while True:
-                    msg = json.loads(conn.recv(timeout=15))
-                    if msg.get("id") == want:
-                        return msg.get("result")
+        # Click "Data rooms" in sidebar (Whisper Rail icon button on desktop or drawer row)
+        data_rooms_js = (
+            "Array.from(document.querySelectorAll('nav.nav button'))"
+            ".find(b => (b.getAttribute('aria-label') || b.textContent || '').includes('Data rooms'))"
+        )
+        browser.wait_for(f"Boolean({data_rooms_js})", timeout=8.0)
+        browser.eval(f"{data_rooms_js}?.click()")
 
-            def js(expr: str):
-                res = cdp("Runtime.evaluate", {"expression": expr, "returnByValue": True, "awaitPromise": True})
-                return (res or {}).get("result", {}).get("value")
+        browser.wait_for("document.body.textContent.includes('Atlas Credit Diligence')", timeout=8.0)
+        shot("01-data-rooms-light")
 
-            def shot(name: str):
-                if not shots_dir:
-                    return
-                res = cdp("Page.captureScreenshot", {"format": "png"})
-                if res and res.get("data"):
-                    (shots_dir / f"{name}.png").write_bytes(base64.b64decode(res["data"]))
+        # Open the grid
+        browser.click_text(".grid-card", "Atlas Credit Diligence")
+        browser.wait_for(
+            'document.querySelector(\'[data-testid="grid-progress-summary"]\')?.textContent.includes("2 of 2 files done")',
+            timeout=8.0,
+        )
+        assert browser.eval("document.body.textContent.includes('4.75x') && document.body.textContent.includes('6.5x')")
 
-            cdp("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 860, "deviceScaleFactor": 1, "mobile": False})
-            cdp("Page.navigate", {"url": f"{edge_srv.url}/"})
+        # Click the 4.75x cell (Page 900) to open CellInspector
+        browser.click_text(".grid-data-cell", "4.75x")
+        browser.wait_for(
+            'document.querySelector(\'[data-testid="grid-cell-inspector"]\')?.textContent.includes("Page 900")',
+            timeout=8.0,
+        )
+        assert browser.eval(
+            'document.querySelector(\'[data-testid="grid-cell-inspector"]\')?.textContent.includes("Leverage Ratio to exceed 4.75")'
+        )
+        shot("02-grid-inspector-light")
 
-            # Sign in as ana
-            for _ in range(40):
-                if js("Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'ana')"):
-                    break
-                time.sleep(0.15)
-            js("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()")
+        # Click "Open source" in CellInspector -> opens ArtifactDrawer at Page 900 with quote highlighted!
+        browser.click_text('[data-testid="grid-cell-inspector"] button.evidence-link', "Open source")
+        browser.wait_for(
+            'document.querySelector(\'[data-testid="evidence-panel"]\')?.textContent.includes("Page 900") '
+            '&& document.querySelector(\'[data-testid="evidence-panel"] mark.quote-hit\') !== null',
+            timeout=10.0,
+        )
+        assert browser.eval(
+            'document.querySelector(\'[data-testid="evidence-panel"] mark.quote-hit\')?.textContent.includes("4.75")'
+        )
+        shot("03-source-page-900-light")
 
-            # Click "Data rooms" in sidebar (Whisper Rail icon button on desktop or drawer row)
-            for _ in range(40):
-                if js("Array.from(document.querySelectorAll('nav.nav button')).some(b => (b.getAttribute('aria-label') || b.textContent || '').includes('Data rooms'))"):
-                    break
-                time.sleep(0.15)
-            js("Array.from(document.querySelectorAll('nav.nav button')).find(b => (b.getAttribute('aria-label') || b.textContent || '').includes('Data rooms'))?.click()")
+        # Close evidence panel with Escape
+        browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
+        time.sleep(0.2)
 
-            for _ in range(40):
-                if js("document.body.textContent.includes('Atlas Credit Diligence')"):
-                    break
-                time.sleep(0.15)
-            assert js("document.body.textContent.includes('Atlas Credit Diligence')")
-            shot("01-data-rooms-light")
+        # Toggle dark mode and capture screenshot
+        browser.click('button[aria-label="Toggle theme"]')
+        time.sleep(0.25)
+        assert browser.eval("document.documentElement.classList.contains('dark')")
+        shot("04-grid-inspector-dark")
 
-            # Open the grid
-            js("Array.from(document.querySelectorAll('.grid-card')).find(el => el.textContent.includes('Atlas Credit Diligence'))?.click()")
-            for _ in range(40):
-                if js("document.querySelector('[data-testid=\"grid-progress-summary\"]')?.textContent.includes('2 of 2 files done')"):
-                    break
-                time.sleep(0.15)
-            assert js("document.body.textContent.includes('4.75x')") and js("document.body.textContent.includes('6.5x')")
-
-            # Click the 4.75x cell (Page 900) to open CellInspector
-            js("Array.from(document.querySelectorAll('.grid-data-cell')).find(el => el.textContent.includes('4.75x'))?.click()")
-            for _ in range(40):
-                if js("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.textContent.includes('Page 900')"):
-                    break
-                time.sleep(0.15)
-            assert js("document.querySelector('[data-testid=\"grid-cell-inspector\"]')?.textContent.includes('Leverage Ratio to exceed 4.75')")
-            shot("02-grid-inspector-light")
-
-            # Click "Open source" in CellInspector -> opens ArtifactDrawer at Page 900 with quote highlighted!
-            js("Array.from(document.querySelectorAll('[data-testid=\"grid-cell-inspector\"] button.evidence-link')).find(b => b.textContent.includes('Open source'))?.click()")
-            for _ in range(50):
-                if js("document.querySelector('[data-testid=\"evidence-panel\"]')?.textContent.includes('Page 900') && document.querySelector('[data-testid=\"evidence-panel\"] mark.quote-hit') !== null"):
-                    break
-                time.sleep(0.15)
-            assert js("document.querySelector('[data-testid=\"evidence-panel\"] mark.quote-hit')?.textContent.includes('4.75')")
-            shot("03-source-page-900-light")
-
-            # Close evidence panel with Escape
-            js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))")
-            time.sleep(0.2)
-
-            # Toggle dark mode and capture screenshot
-            js("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
-            time.sleep(0.25)
-            assert js("document.documentElement.classList.contains('dark')")
-            shot("04-grid-inspector-dark")
-
-            # Switch back to light mode and test 390px phone layout (one file at a time, zero horizontal overflow)
-            js("document.querySelector('button[aria-label=\"Toggle theme\"]')?.click()")
-            js("document.querySelector('[data-testid=\"grid-cell-inspector\"] button[aria-label=\"Close details\"]')?.click()")
-            cdp("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 2, "mobile": True})
-            time.sleep(0.3)
-            phone_visible = js("getComputedStyle(document.querySelector('[data-testid=\"grid-phone-view\"]')).display !== 'none'")
-            overflow = js("document.documentElement.scrollWidth > window.innerWidth + 2")
-            assert phone_visible is True
-            assert overflow is False, "Horizontal overflow detected at 390px phone width"
-            shot("05-grid-phone-390")
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        shutil.rmtree(user_dir, ignore_errors=True)
-        edge_srv.server.should_exit = True
+        # Switch back to light mode and test 390px phone layout (one file at a time, zero horizontal overflow)
+        browser.click('button[aria-label="Toggle theme"]')
+        browser.click('[data-testid="grid-cell-inspector"] button[aria-label="Close details"]')
+        browser.set_viewport(390, 844, mobile=True, scale=2)
+        time.sleep(0.3)
+        assert browser.eval("getComputedStyle(document.querySelector('[data-testid=\"grid-phone-view\"]')).display !== 'none'") is True
+        assert browser.overflow_px() <= 2, "Horizontal overflow detected at 390px phone width"
+        shot("05-grid-phone-390")
 
 
 def test_grid_excel_summary_excludes_error_cells_from_answered():
-    import tempfile
-
-    import duke_sheets
     from edge_api.grid_excel import build_grid_workbook
 
     payload = {
@@ -905,45 +652,23 @@ def test_grid_excel_summary_excludes_error_cells_from_answered():
                 "artifact_id": "art2",
                 "name": "doc2.pdf",
                 "page_count": 1,
-                "cells": {
-                    "col1": {"stated": False},
-                    "col2": {"error": "couldn't parse"},
-                },
+                "cells": {"col1": {"stated": False}, "col2": {"error": "couldn't parse"}},
             },
             {
                 "artifact_id": "art3",
                 "name": "doc3.pdf",
                 "page_count": 1,
-                "cells": {
-                    "col1": {"error": "timed out"},
-                    "col2": {"stated": False},
-                },
+                "cells": {"col1": {"error": "timed out"}, "col2": {"stated": False}},
             },
         ],
     }
-    raw = build_grid_workbook(payload)
-    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
-        tmp.write(raw)
-        tmp.flush()
-        wb = duke_sheets.Workbook.open(tmp.name)
-        wb.calculate()
-        summary = wb.get_sheet("Summary")
-        assert str(summary.get_calculated_value("C7")) == "1"
-        assert str(summary.get_calculated_value("D7")) == "1"
-        assert str(summary.get_calculated_value("C8")) == "1"
-        assert str(summary.get_calculated_value("D8")) == "1"
-        assert str(summary.get_calculated_value("C9")) == "2"
+    summary = _calc_summary(build_grid_workbook(payload))
+    for ref, want in (("C7", "1"), ("D7", "1"), ("C8", "1"), ("D8", "1"), ("C9", "2")):
+        assert str(summary.get_calculated_value(ref)) == want
 
 
 def test_legacy_stored_question_with_control_chars_loads_and_exports_valid_xlsx(client, stack):
-    import duke_sheets
-    import psycopg
-
-    room = client.post(
-        "/api/spaces",
-        json={"kind": "private", "name": "Control Char Export Room"},
-        headers=as_("ana"),
-    ).json()["space_id"]
+    room = create_room(client, "ana", "Control Char Export Room")
 
     # New question with Excel-illegal control char is refused through Edge too.
     bad = client.post(
@@ -952,36 +677,30 @@ def test_legacy_stored_question_with_control_chars_loads_and_exports_valid_xlsx(
             "title": "Bad Unit Grid",
             "questions": [{"title": "Size", "question": "Size?", "answer_type": "number", "unit": "$m\x07"}],
         },
-        headers=as_("ana"),
+        headers=as_user("ana"),
     )
     assert bad.status_code == 422 and "control characters" in str(bad.json()).lower()
 
     # Upload a file, build a valid grid, then simulate a legacy DB column containing control chars.
-    up = client.post(
-        f"/api/spaces/{room}/files",
-        files={"file": ("legacy.txt", b"Facility size is $125m.", "text/plain")},
-        headers=as_("ana"),
-    )
+    up = _upload_file(client, room, "legacy.txt", b"Facility size is $125m.", mime="text/plain")
     up.raise_for_status()
-    art_id = up.json()["artifact_id"]
     made = client.post(
         f"/api/spaces/{room}/grids",
         json={
             "title": "Legacy Control Grid",
             "questions": [{"title": "Size", "question": "Facility size?", "answer_type": "number", "unit": "$m"}],
-            "artifact_ids": [art_id],
+            "artifact_ids": [up.json()["artifact_id"]],
         },
-        headers=as_("ana"),
+        headers=as_user("ana"),
     )
     made.raise_for_status()
     grid_id = made.json()["grid_id"]
-    detail = client.get(f"/api/grids/{grid_id}", headers=as_("ana")).json()
-    col_id = detail["columns"][0]["column_id"]
-    row_id = client.get(f"/api/grids/{grid_id}/rows", headers=as_("ana")).json()["rows"][0]["row_id"]
+    col_id = client.get(f"/api/grids/{grid_id}", headers=as_user("ana")).json()["columns"][0]["column_id"]
+    row_id = client.get(f"/api/grids/{grid_id}/rows", headers=as_user("ana")).json()["rows"][0]["row_id"]
     client.post(
         f"/api/grids/{grid_id}/cells/{row_id}/{col_id}",
         json={"action": "correct", "stated": True, "value": "125"},
-        headers=as_("ana"),
+        headers=as_user("ana"),
     ).raise_for_status()
 
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
@@ -990,16 +709,10 @@ def test_legacy_stored_question_with_control_chars_loads_and_exports_valid_xlsx(
             ("Size\x01", "Facility\x0b size?", "$m\x07", col_id),
         )
 
-    assert client.get(f"/api/grids/{grid_id}", headers=as_("ana")).status_code == 200
-    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_("ana"))
+    assert client.get(f"/api/grids/{grid_id}", headers=as_user("ana")).status_code == 200
+    exp = client.post(f"/api/grids/{grid_id}/export", headers=as_user("ana"))
     assert exp.status_code == 200, exp.text
     wb_ox = load_workbook(io.BytesIO(exp.content), data_only=False)
     assert wb_ox["Answers"]["B2"].value == 125
     assert wb_ox["Answers"]["B2"].number_format == '"$"#,##0.0"m"'
-    with tempfile.NamedTemporaryFile(suffix=".xlsx") as tmp:
-        tmp.write(exp.content)
-        tmp.flush()
-        wb_ds = duke_sheets.Workbook.open(tmp.name)
-        wb_ds.calculate()
-        assert str(wb_ds.get_sheet("Summary").get_calculated_value("C7")) == "1"
-
+    assert str(_calc_summary(exp.content).get_calculated_value("C7")) == "1"

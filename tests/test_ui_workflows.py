@@ -3,57 +3,38 @@
 Each test exercises real user workflows in headless Chrome and cleans up its servers, browser,
 temporary directories, and test database on teardown without disturbing other pytest fixtures.
 """
+
 from __future__ import annotations
 
-import contextlib
-import io
+import hashlib
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import psycopg
 import pytest
-import uvicorn
 from fastapi import FastAPI, HTTPException
-from openpyxl import Workbook
-from websockets.sync.client import connect as ws_connect
+
+from tests.browser_driver import ChromeSession, free_port, require_chrome
+from tests.conftest import Served
+from tests.helpers import as_user, create_room, minimal_xlsx
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser"
-CHROME_BIN = os.environ.get("CONCLAVE_CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 PG_BASE = os.environ.get(
     "CONCLAVE_TEST_PG",
     f"postgresql://postgres@localhost:{os.environ.get('CONCLAVE_TEST_PG_PORT', '5432')}",
 ).rstrip("/")
 TEST_DB = "conclave_ui_workflows_test"
 TEST_DB_URL = f"{PG_BASE}/{TEST_DB}"
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _start_uvicorn(app: FastAPI, port: int) -> uvicorn.Server:
-    cfg = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
-    srv = uvicorn.Server(cfg)
-    t = threading.Thread(target=srv.run, daemon=True)
-    t.start()
-    deadline = time.time() + 15
-    while not srv.started and time.time() < deadline:
-        time.sleep(0.05)
-    assert srv.started, f"uvicorn on port {port} failed to start"
-    return srv
 
 
 def _start_service_proc(module_app: str, port: int, env_vars: dict[str, str]) -> subprocess.Popen:
@@ -77,22 +58,6 @@ def _start_service_proc(module_app: str, port: int, env_vars: dict[str, str]) ->
     proc.terminate()
     err = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
     raise RuntimeError(f"{module_app} on port {port} did not become healthy: {err}")
-
-
-def _two_sheet_xlsx() -> bytes:
-    wb = Workbook()
-    ws0 = wb.active
-    ws0.title = "Cover"
-    ws0["A1"] = "Northwind Model Cover"
-    ws0["A2"] = "Prepared for IC"
-    ws = wb.create_sheet("Summary")
-    ws["A1"] = "Metric"
-    ws["E1"] = "Q4"
-    ws["A2"] = "Revenue ($m)"
-    ws["E2"] = 125
-    buf = io.BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
 
 
 def _large_60_section_text() -> bytes:
@@ -186,63 +151,104 @@ def _make_fake_agents(session_url: str, core_hdr: dict[str, str]) -> FastAPI:
     return app
 
 
-class _CDP:
-    def __init__(self, ws_url: str):
-        self.conn = ws_connect(ws_url, max_size=50 * 1024 * 1024)
-        self.seq = 0
-        self.send("Page.enable")
-        self.send("Runtime.enable")
+def _goto(chrome: ChromeSession, url: str) -> None:
+    chrome.goto(url)
+    time.sleep(0.35)
+    path = urlsplit(url).path or "/"
+    chrome.wait_for(f"window.location.pathname === {json.dumps(path)} && document.readyState === 'complete'", timeout=12.0)
 
-    def close(self) -> None:
-        self.conn.close()
 
-    def send(self, method: str, params: dict | None = None) -> dict:
-        self.seq += 1
-        cid = self.seq
-        self.conn.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
-        while True:
-            msg = json.loads(self.conn.recv(timeout=60))  # a page showing a question never answers
-            if msg.get("id") == cid:
-                if "error" in msg:
-                    raise RuntimeError(f"CDP {method}: {msg['error']}")
-                return msg.get("result", {})
+def _wait_el(chrome: ChromeSession, selector: str, *, timeout: float = 12.0) -> None:
+    chrome.wait_for(f"Boolean(document.querySelector({json.dumps(selector)}))", timeout=timeout, desc=f"element {selector}")
 
-    def set_viewport(self, w: int, h: int, mobile: bool = False) -> None:
-        self.send(
-            "Emulation.setDeviceMetricsOverride",
-            {"width": w, "height": h, "deviceScaleFactor": 2, "mobile": mobile},
+
+def _wait_no_el(chrome: ChromeSession, selector: str, *, timeout: float = 12.0) -> None:
+    chrome.wait_for(f"!document.querySelector({json.dumps(selector)})", timeout=timeout, desc=f"absence of {selector}")
+
+
+def _wait_text(chrome: ChromeSession, text: str, container: str | None = None, *, timeout: float = 12.0) -> None:
+    root = f"document.querySelector({json.dumps(container)})?.innerText" if container else "document.body.innerText"
+    chrome.wait_for(f"Boolean({root}?.includes({json.dumps(text)}))", timeout=timeout, desc=f"text {text!r}")
+
+
+def _set_caret_value(chrome: ChromeSession, selector: str, value: str) -> None:
+    """Focus a textarea/input, set its value via React's native setter, place caret at end, and dispatch input."""
+    ok = chrome.eval(
+        f"""(() => {{
+          const el = document.querySelector({json.dumps(selector)});
+          if (!el) return false;
+          el.focus();
+          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, {json.dumps(value)});
+          el.selectionStart = el.selectionEnd = el.value.length;
+          el.dispatchEvent(new Event('input', {{bubbles: true}}));
+          return true;
+        }})()"""
+    )
+    assert ok, f"Element not found: {selector}"
+
+
+def _assert_excel_summary_active(chrome: ChromeSession, container: str, msg: str) -> None:
+    c_js = json.dumps(container)
+    chrome.wait_for(
+        f"""(() => {{
+          const p = document.querySelector({c_js});
+          const tabs = [...(p?.querySelectorAll('button, [role="tab"]') || [])].map(b => b.textContent?.trim());
+          return tabs.includes('Cover') && tabs.includes('Summary');
+        }})()""",
+        timeout=15.0,
+        desc=f"Excel sheet tabs in {container}",
+    )
+    time.sleep(0.5)
+    tab_state = chrome.eval(
+        f"""(() => {{
+          const p = document.querySelector({c_js});
+          const findTab = (name) => [...(p?.querySelectorAll('button, [role="tab"]') || [])].find(b => b.textContent?.trim() === name);
+          const info = (el) => el ? {{
+            ariaSelected: el.getAttribute('aria-selected'),
+            cls: el.className,
+            bg: getComputedStyle(el).backgroundColor,
+            fw: getComputedStyle(el).fontWeight,
+            borderBottom: getComputedStyle(el).borderBottomColor,
+          }} : null;
+          return {{ cover: info(findTab('Cover')), summary: info(findTab('Summary')) }};
+        }})()"""
+    )
+    summary, cover = tab_state["summary"], tab_state["cover"]
+    summary_active = (
+        summary is not None
+        and cover is not None
+        and (
+            summary["ariaSelected"] == "true"
+            or int(summary["fw"] or 400) > int(cover["fw"] or 400)
+            or (summary["bg"] != cover["bg"] and summary["bg"] in ("rgb(255, 255, 255)", "rgb(24, 24, 27)"))
         )
+    )
+    assert summary_active, f"{msg}: {tab_state}"
 
-    def goto(self, url: str) -> None:
-        self.send("Page.navigate", {"url": url})
-        time.sleep(0.45)
 
-    def eval(self, expr: str):
-        res = self.send("Runtime.evaluate", {"expression": expr, "awaitPromise": True, "returnByValue": True})
-        if "exceptionDetails" in res:
-            raise RuntimeError(f"JS error: {res['exceptionDetails']}")
-        return res.get("result", {}).get("value")
-
-    def wait_for(self, expr: str, timeout: float = 12.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            with contextlib.suppress(RuntimeError, OSError):
-                if self.eval(f"Boolean({expr})"):
-                    return True
-            time.sleep(0.15)
-        return False
-
-    def key(self, key_name: str) -> None:
-        self.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": key_name, "code": key_name})
-        self.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": key_name, "code": key_name})
+def _container_overflows(chrome: ChromeSession, selectors: str, *, check_doc: bool = False) -> list[dict]:
+    bad = chrome.eval(
+        f"""(() => {{
+          const bad = [];
+          for (const el of document.querySelectorAll({json.dumps(selectors)})) {{
+            if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 4) {{
+              bad.push({{cls: el.className || el.tagName, scrollW: el.scrollWidth, clientW: el.clientWidth}});
+            }}
+          }}
+          return bad;
+        }})()"""
+    )
+    if check_doc and chrome.overflow_px() > 4:
+        doc_w = chrome.eval("document.documentElement.clientWidth")
+        scroll_w = chrome.eval("document.documentElement.scrollWidth")
+        bad = [{"cls": "html", "scrollW": scroll_w, "clientW": doc_w}, *bad]
+    return bad
 
 
 @pytest.fixture(scope="module")
 def env():
-    if not WEB_DIST.is_dir():
-        pytest.skip(f"Built web dist missing at {WEB_DIST}")
-    if not Path(CHROME_BIN).exists():
-        pytest.skip(f"Chrome binary missing at {CHROME_BIN}")
+    require_chrome()
 
     with psycopg.connect(f"{PG_BASE}/postgres", autocommit=True) as conn:
         conn.execute(f"drop database if exists {TEST_DB} with (force)")
@@ -250,22 +256,17 @@ def env():
 
     art_dir = tempfile.mkdtemp(prefix="conclave-ui-wf-art-")
     broker_dir = tempfile.mkdtemp(prefix="conclave-ui-wf-broker-")
-    chrome_dir = tempfile.mkdtemp(prefix="conclave-ui-wf-chrome-")
     token = "ui-workflows-secret"
 
     from conclave_db import apply_migrations
-    from session_svc import approval_engine, config_common
-    from session_svc import verification as verif_mod
 
     apply_migrations(TEST_DB_URL)
 
-    p_port, s_port, a_port, e_port = _free_port(), _free_port(), _free_port(), _free_port()
-    p_url, s_url, a_url, e_url = (
-        f"http://127.0.0.1:{p_port}",
-        f"http://127.0.0.1:{s_port}",
-        f"http://127.0.0.1:{a_port}",
-        f"http://127.0.0.1:{e_port}",
-    )
+    p_port, s_port, e_port = free_port(), free_port(), free_port()
+    p_url, s_url, e_url = f"http://127.0.0.1:{p_port}", f"http://127.0.0.1:{s_port}", f"http://127.0.0.1:{e_port}"
+    core_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "core:conclave-core"}
+    agent_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "agents:conclave-agents-worker"}
+    agents_srv = Served(_make_fake_agents(s_url, core_hdr), "ui-wf-agents", session_scoped=True)
 
     sub_env = {
         **os.environ,
@@ -280,24 +281,19 @@ def env():
         "CONCLAVE_WEB_DIR": str(WEB_DIST),
         "CONCLAVE_POLICY_URL": p_url,
         "CONCLAVE_SESSION_URL": s_url,
-        "CONCLAVE_AGENTS_URL": a_url,
+        "CONCLAVE_AGENTS_URL": agents_srv.url,
     }
 
-    core_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "core:conclave-core"}
-    agent_hdr = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "agents:conclave-agents-worker"}
-    procs: list[subprocess.Popen] = []
-    agents_srv = _start_uvicorn(_make_fake_agents(s_url, core_hdr), a_port)
-    procs.append(_start_service_proc("policy_svc.app:app", p_port, sub_env))
-    procs.append(_start_service_proc("session_svc.app:app", s_port, sub_env))
-    procs.append(_start_service_proc("edge_api.app:app", e_port, sub_env))
-
+    procs: list[subprocess.Popen] = [
+        _start_service_proc("policy_svc.app:app", p_port, sub_env),
+        _start_service_proc("session_svc.app:app", s_port, sub_env),
+        _start_service_proc("edge_api.app:app", e_port, sub_env),
+    ]
     core = httpx.Client(headers=core_hdr, timeout=30)
     agent_client = httpx.Client(headers=agent_hdr, timeout=30)
     edge = httpx.Client(base_url=e_url, timeout=30)
-    ana = {"X-Conclave-User": "ana"}
+    ana = as_user("ana")
 
-    chrome_proc = None
-    cdp = None
     try:
         for g in ["research", "credit"]:
             core.post(f"{s_url}/v1/groups", json={"group_id": g, "display_name": g}).raise_for_status()
@@ -315,29 +311,24 @@ def env():
             json={"role": "analyst", "version": 8, "tools": ["sandbox.*", "artifacts.*", "scenarios.*"]},
         ).raise_for_status()
 
-        # Deal space (long name, verification = required)
-        deal_id = core.post(
-            f"{s_url}/v1/spaces",
-            json={
-                "kind": "private",
-                "name": "Project Falcon — Northwind Senior Secured Credit Facility Restructuring 2026",
-                "created_by": "ana",
-                "members": ["ben"],
-            },
-        ).json()["space_id"]
+        # Deal space (long name, verification = required) & off-verification room for thread tests
+        deal_id = create_room(
+            edge, "ana", "Project Falcon — Northwind Senior Secured Credit Facility Restructuring 2026", ["ben"]
+        )
         edge.put(f"/api/spaces/{deal_id}/verification-setting", headers=ana, json={"mode": "required"}).raise_for_status()
-
-        # Off-verification room for thread tests
-        off_id = core.post(
-            f"{s_url}/v1/spaces",
-            json={"kind": "private", "name": "Credit Research Desk", "created_by": "ana", "members": ["ben"]},
-        ).json()["space_id"]
+        off_id = create_room(edge, "ana", "Credit Research Desk", ["ben"])
 
         # Upload 2-sheet xlsx & 60-section text file
+        two_sheet_xlsx = minimal_xlsx(
+            {
+                "Cover": [["Northwind Model Cover"], ["Prepared for IC"]],
+                "Summary": [["Metric", None, None, None, "Q4"], ["Revenue ($m)", None, None, None, 125]],
+            }
+        )
         xlsx_id = edge.post(
             f"/api/spaces/{deal_id}/files",
             headers=ana,
-            files={"file": ("Northwind_Model_2Sheet.xlsx", _two_sheet_xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            files={"file": ("Northwind_Model_2Sheet.xlsx", two_sheet_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
             data={"post_message": "false"},
         ).json()["artifact_id"]
         bigtxt_id = edge.post(
@@ -364,8 +355,9 @@ def env():
         # Real scenario calculator & monitor in deal room (long space name)
         tmpl = edge.get("/api/scenarios/templates", headers=ana).json()[0]
         tmpl_id = tmpl.get("template_id") or tmpl["id"]
-        sc_id = edge.post(f"/api/spaces/{deal_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Northwind Rate Shock"}).json()["scenario_id"]
-
+        sc_id = edge.post(
+            f"/api/spaces/{deal_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Northwind Rate Shock"}
+        ).json()["scenario_id"]
         mon_id = edge.post(
             f"/api/spaces/{deal_id}/monitors",
             headers=ana,
@@ -380,7 +372,8 @@ def env():
 
         # Pending email approval in required deal room (requested by ben, peer stage decidable by ana)
         email_args = {"to": ["ic@client.example"], "subject": "Northwind Q4", "body": "Northwind EBITDA is $85.0m and 2027 capex is $99.5m."}
-        email_digest = approval_engine._args_digest(config_common.canonical_tool_args("actions.email_send", email_args))
+        email_canon = {"to": sorted(set(email_args["to"])), "subject": email_args["subject"], "body": email_args["body"]}
+        email_digest = "sha256:" + hashlib.sha256(json.dumps(email_canon, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         t_send = core.post(f"{s_url}/v1/tasks", json={"space_id": deal_id, "requested_by": "ben", "agent_role": "lead"}).json()["task_id"]
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.execute(
@@ -400,7 +393,6 @@ def env():
                      (check_id, n, start_at, end_at, kind, text, context, verdict, method, evidence, calculations, note)
                    values ('chk_apr_p', 1, 0, 22, 'sentence', '2027 capex is $99.5m.', '', 'unsupported', 'rule', '[]'::jsonb, '[]'::jsonb, 'Not found in sources.')"""
             )
-            # Keep t_send status='running' just like a real approval waiting on human decision!
         core.post(
             f"{s_url}/v1/spaces/{deal_id}/messages",
             json={"author": "agent:lead", "kind": "approval", "task_id": t_send, "body": {"approval_id": "apr_chk_1", "tool": "actions.email_send", "approver": "ben", "status": "pending", "summary": {"action": "Send email", "args": email_args}}},
@@ -411,15 +403,15 @@ def env():
 
         # Thread in OFF room with checked agent answer + Python task + Scenario artifact
         root_msg_id = edge.post(
-            f"/api/spaces/{off_id}/send",
-            headers=ana,
-            json={"text": "Thread root for review check", "to": "people"},
+            f"/api/spaces/{off_id}/send", headers=ana, json={"text": "Thread root for review check", "to": "people"}
         ).json()["message"]["message_id"]
         t_thr = core.post(
             f"{s_url}/v1/tasks",
             json={"space_id": off_id, "requested_by": "ana", "agent_role": "analyst", "thread_root_id": root_msg_id, "check_answer": True},
         ).json()["task_id"]
-        sc_thr = edge.post(f"/api/spaces/{off_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Thread Calc", "post_message": False}).json()["scenario_id"]
+        sc_thr = edge.post(
+            f"/api/spaces/{off_id}/scenarios", headers=ana, json={"template_id": tmpl_id, "title": "Thread Calc", "post_message": False}
+        ).json()["scenario_id"]
         core.post(
             f"{s_url}/v1/spaces/{off_id}/messages",
             json={"author": "ana", "kind": "task", "task_id": t_thr, "thread_root_id": root_msg_id, "body": {"text": "Run Python analysis in thread"}},
@@ -438,13 +430,14 @@ def env():
                 },
             },
         ).json()["message_id"]
+        thr_digest = "sha256:" + hashlib.sha256(thr_text.encode("utf-8", "surrogatepass")).hexdigest()
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.execute(
                 """insert into content_check
                      (check_id, subject_kind, subject_id, space_id, epoch, label_ids, content_sha256,
                       root_task_id, requested_by, required, status, current, claims_total, claims_passed, finished_at)
                    values ('chk_thr_p', 'message', %s, %s, 1, '{}', %s, %s, 'ana', false, 'done', true, 2, 1, now())""",
-                (thr_reply_id, off_id, verif_mod.text_digest(thr_text), t_thr),
+                (thr_reply_id, off_id, thr_digest, t_thr),
             )
             conn.execute(
                 """insert into content_claim
@@ -456,7 +449,7 @@ def env():
             conn.execute("update task set status = 'done' where task_id = %s", (t_thr,))
 
         # Review Grid with 2-sheet XLSX (Summary!E2) and 60-section TXT (section 55, no page)
-        grid = edge.post(
+        grid_id = edge.post(
             f"/api/spaces/{deal_id}/grids",
             headers=ana,
             json={
@@ -467,8 +460,7 @@ def env():
                     {"title": "Cure Clause", "question": "Equity cure limit?", "answer_type": "text"},
                 ],
             },
-        ).json()
-        grid_id = grid["grid_id"]
+        ).json()["grid_id"]
         with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
             conn.row_factory = psycopg.rows.dict_row
             r_map = {r["artifact_id"]: r["row_id"] for r in conn.execute("select row_id, artifact_id from grid_row where grid_id = %s", (grid_id,)).fetchall()}
@@ -486,68 +478,34 @@ def env():
                 )
                 conn.execute("update grid_cell set state = 'answered', answer_id = %s where row_id = %s and column_id = %s", (ans_id, rid, cid))
 
-        # Launch headless Chrome
-        chrome_port = _free_port()
-        chrome_proc = subprocess.Popen(
-            [
-                CHROME_BIN,
-                "--headless=new",
-                f"--remote-debugging-port={chrome_port}",
-                f"--user-data-dir={chrome_dir}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--disable-gpu",
-                "--window-size=1440,900",
-                "about:blank",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        ws_url = None
-        for _ in range(60):
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{chrome_port}/json") as resp:
-                    for t in json.loads(resp.read().decode()):
-                        if t.get("type") == "page":
-                            ws_url = t["webSocketDebuggerUrl"]
-                            break
-                if ws_url:
-                    break
-            except (OSError, urllib.error.URLError, json.JSONDecodeError):
-                time.sleep(0.15)
-        assert ws_url, "Chrome CDP failed to start"
-        cdp = _CDP(ws_url)
-        cdp.set_viewport(1440, 900)
-        cdp.goto(e_url)
-        cdp.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
+        with ChromeSession(
+            e_url,
+            width=1440,
+            height=900,
+            extra_args=("--no-first-run", "--no-default-browser-check"),
+        ) as chrome:
+            chrome.set_viewport(1440, 900, scale=2)
+            chrome.wait_for("window.location.origin.startsWith('http') && document.readyState === 'complete'")
+            chrome.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
 
-        yield {
-            "edge_url": e_url,
-            "s_url": s_url,
-            "core": core,
-            "edge": edge,
-            "db_url": TEST_DB_URL,
-            "cdp": cdp,
-            "deal_id": deal_id,
-            "off_id": off_id,
-            "grid_id": grid_id,
-            "xlsx_id": xlsx_id,
-            "bigtxt_id": bigtxt_id,
-            "md_v1_id": md_v1_id,
-            "sc_id": sc_id,
-            "mon_id": mon_id,
-        }
+            yield {
+                "edge_url": e_url,
+                "s_url": s_url,
+                "core": core,
+                "edge": edge,
+                "db_url": TEST_DB_URL,
+                "chrome": chrome,
+                "deal_id": deal_id,
+                "off_id": off_id,
+                "grid_id": grid_id,
+                "xlsx_id": xlsx_id,
+                "bigtxt_id": bigtxt_id,
+                "md_v1_id": md_v1_id,
+                "sc_id": sc_id,
+                "mon_id": mon_id,
+            }
     finally:
-        if cdp:
-            with contextlib.suppress(OSError, RuntimeError):
-                cdp.close()
-        if chrome_proc:
-            chrome_proc.terminate()
-            try:
-                chrome_proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                chrome_proc.kill()
-        agents_srv.should_exit = True
+        agents_srv.stop()
         for proc in procs:
             proc.terminate()
         for proc in procs:
@@ -560,7 +518,6 @@ def env():
         edge.close()
         shutil.rmtree(art_dir, ignore_errors=True)
         shutil.rmtree(broker_dir, ignore_errors=True)
-        shutil.rmtree(chrome_dir, ignore_errors=True)
         with psycopg.connect(f"{PG_BASE}/postgres", autocommit=True) as conn:
             conn.execute(f"drop database if exists {TEST_DB} with (force)")
 
@@ -568,25 +525,17 @@ def env():
 def test_p1_thread_drawer_renders_verification_monitor_scenario_and_python_reset(env):
     """P1: Thread composer offers 'Check this answer', yet thread replies drop verification, Monitor this,
     interactive ScenarioCard, and Start fresh Python / Inspect task controls."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['off_id']}")
-    assert cdp.wait_for("document.body.innerText.includes('Thread root for review check')")
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('2 replies') || b.textContent?.includes('Reply (2)'));
-          if (btn) btn.click();
-        })()"""
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['off_id']}")
+    _wait_text(chrome, "Thread root for review check")
+    chrome.eval(
+        "([...document.querySelectorAll('button')].find(b => b.textContent?.includes('2 replies') || b.textContent?.includes('Reply (2)')))?.click()"
     )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')")
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="conclave-thread-drawer"] button')].find(b => b.textContent?.includes('Ask the agent'));
-          if (btn) btn.click();
-        })()"""
-    )
+    _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
+    chrome.click_text('[data-testid="conclave-thread-drawer"] button', "Ask the agent")
     time.sleep(0.5)
-    state = cdp.eval(
+    state = chrome.eval(
         """(() => {
           const d = document.querySelector('[data-testid="conclave-thread-drawer"]');
           return {
@@ -607,127 +556,60 @@ def test_p1_thread_drawer_renders_verification_monitor_scenario_and_python_reset
 
 def test_p2a_grid_spreadsheet_source_chip_jumps_to_cited_sheet_and_cell(env):
     """P2a: Clicking 'Summary!E2' on a 2-sheet Excel workbook must switch from Cover to Summary and highlight E2."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/grids/{env['grid_id']}")
-    assert cdp.wait_for("document.body.innerText.includes('Summary!E2')")
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('Summary!E2'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"grid-review\"]')")
-    # Wait for @extend-ai/react-xlsx sheet tab bar ('Cover' & 'Summary') to mount
-    assert cdp.wait_for(
-        """(() => {
-          const p = document.querySelector('[data-testid="grid-review"]');
-          const tabs = [...(p?.querySelectorAll('button, [role="tab"]') || [])].map(b => b.textContent?.trim());
-          return tabs.includes('Cover') && tabs.includes('Summary');
-        })()""",
-        timeout=15,
-    )
-    time.sleep(0.5)
-    tab_state = cdp.eval(
-        """(() => {
-          const p = document.querySelector('[data-testid="grid-review"]');
-          const findTab = (name) => [...(p?.querySelectorAll('button, [role="tab"]') || [])].find(b => b.textContent?.trim() === name);
-          const cover = findTab('Cover');
-          const summary = findTab('Summary');
-          const info = (el) => el ? {
-            ariaSelected: el.getAttribute('aria-selected'),
-            cls: el.className,
-            bg: getComputedStyle(el).backgroundColor,
-            fw: getComputedStyle(el).fontWeight,
-            borderBottom: getComputedStyle(el).borderBottomColor,
-          } : null;
-          return { cover: info(cover), summary: info(summary) };
-        })()"""
-    )
-    cdp.key("Escape")
-    # Summary tab should be the active tab, NOT Cover!
-    summary_active = (
-        tab_state["summary"] is not None
-        and tab_state["cover"] is not None
-        and (
-            tab_state["summary"]["ariaSelected"] == "true"
-            or (
-                int(tab_state["summary"]["fw"] or 400) > int(tab_state["cover"]["fw"] or 400)
-            )
-            or (
-                tab_state["summary"]["bg"] != tab_state["cover"]["bg"]
-                and tab_state["summary"]["bg"] in ("rgb(255, 255, 255)", "rgb(24, 24, 27)")
-            )
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/grids/{env['grid_id']}")
+    _wait_text(chrome, "Summary!E2")
+    chrome.click_text("button", "Summary!E2")
+    _wait_el(chrome, '[data-testid="grid-review"]')
+    try:
+        _assert_excel_summary_active(
+            chrome,
+            '[data-testid="grid-review"]',
+            "Expected Excel viewer to switch to cited 'Summary' sheet at E2, but stayed on 'Cover'",
         )
-    )
-    assert summary_active, (
-        f"Expected Excel viewer to switch to cited 'Summary' sheet at E2, but stayed on 'Cover': {tab_state}"
-    )
+    finally:
+        chrome.key("Escape")
 
 
 def test_p2b_extracted_text_tab_finds_cited_quote_past_section_40_without_page_number(env):
     """P2b: Opening source for a cited passage in section 55 (no page number) must jump to & highlight it,
     not stay on sections 1..40."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/grids/{env['grid_id']}")
-    assert cdp.wait_for("document.body.innerText.includes('Capped at $25.0m')")
-    cdp.eval(
-        """(() => {
-          const cell = [...document.querySelectorAll('[role="gridcell"]')].find(el => el.textContent?.includes('Capped at $25.0m'));
-          if (cell) cell.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"grid-cell-inspector\"] .evidence-link')")
-    cdp.eval("document.querySelector('[data-testid=\"grid-cell-inspector\"] .evidence-link')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"]')")
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/grids/{env['grid_id']}")
+    _wait_text(chrome, "Capped at $25.0m")
+    chrome.click_text('[role="gridcell"]', "Capped at $25.0m")
+    _wait_el(chrome, '[data-testid="grid-cell-inspector"] .evidence-link')
+    chrome.click('[data-testid="grid-cell-inspector"] .evidence-link')
+    _wait_el(chrome, '[data-testid="evidence-panel"]')
     time.sleep(0.8)
-    info = cdp.eval(
+    info = chrome.eval(
         """(() => {
-          const p = document.querySelector('[data-testid="evidence-panel"]');
-          const txt = p?.innerText || '';
+          const txt = document.querySelector('[data-testid="evidence-panel"]')?.innerText || '';
           return { hasClause: txt.includes('EBITDA Covenant Cure Clause 7.14'), hasSection1: txt.includes('Section 1:') };
         })()"""
     )
-    cdp.key("Escape")
+    chrome.key("Escape")
     assert info["hasClause"], f"ExtractedTextTab failed to jump past section 40 to cited passage; info={info}"
 
 
 def test_p3_evidence_panel_artifact_drawer_preserves_me_for_own_comments_and_closes_on_route_change(env):
     """P3: ArtifactDrawer opened via EvidenceProvider runs outside SpaceContext (me=''), so users cannot
     edit/delete their own comments or @mention teammates."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/grids/{env['grid_id']}")
-    assert cdp.wait_for("document.body.innerText.includes('Northwind_Model_2Sheet.xlsx')")
-    cdp.eval(
-        """(() => {
-          const btn = document.querySelector('button[aria-label="Open Northwind_Model_2Sheet.xlsx"]');
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"artifact-comments-tab\"]')")
-    cdp.eval("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"artifact-comments-tab\"]')?.click()")
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/grids/{env['grid_id']}")
+    _wait_text(chrome, "Northwind_Model_2Sheet.xlsx")
+    chrome.click('button[aria-label="Open Northwind_Model_2Sheet.xlsx"]')
+    _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
+    chrome.click('[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
     time.sleep(0.4)
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="evidence-panel"] textarea');
-          if (ta) {
-            const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-            set.call(ta, 'Ana review comment inside evidence panel');
-            ta.dispatchEvent(new Event('input', {bubbles: true}));
-          }
-        })()"""
-    )
+    chrome.set_value('[data-testid="evidence-panel"] textarea', "Ana review comment inside evidence panel")
     time.sleep(0.2)
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] button')].find(b => b.textContent?.trim() === 'Add comment');
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"]')?.innerText?.includes('Ana review comment inside evidence panel')")
-    btns = cdp.eval(
+    chrome.click_text('[data-testid="evidence-panel"] button', "Add comment", exact=True)
+    _wait_text(chrome, "Ana review comment inside evidence panel", '[data-testid="evidence-panel"]')
+    btns = chrome.eval(
         """(() => {
           const p = document.querySelector('[data-testid="evidence-panel"]');
           return {
@@ -736,27 +618,26 @@ def test_p3_evidence_panel_artifact_drawer_preserves_me_for_own_comments_and_clo
           };
         })()"""
     )
-    cdp.key("Escape")
+    chrome.key("Escape")
     assert btns["hasEdit"] and btns["hasDelete"], f"Own comment added in EvidencePanel lacks Edit/Delete buttons (me=''): {btns}"
 
 
 def test_p4_space_aside_pending_approval_respects_send_check_gate(env):
     """P4: In a verification=required room, SpaceAside renders an enabled Approve button without SendCheckPanel
     right beside the blocked ApprovalCard in the feed."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-send-check-approval\"]')")
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}")
+    _wait_el(chrome, '[data-testid="conclave-send-check-approval"]')
     time.sleep(0.5)
-    state = cdp.eval(
+    state = chrome.eval(
         """(() => {
           const aside = document.querySelector('[data-testid="conclave-aside"]');
           const asideApprove = [...(aside?.querySelectorAll('button') || [])].find(b => b.textContent?.trim() === 'Approve');
-          const asideHasSendCheck = Boolean(aside?.querySelector('[data-testid="conclave-send-check-approval"]'));
           return {
             hasAsideApprove: Boolean(asideApprove),
             asideApproveDisabled: asideApprove ? asideApprove.disabled : null,
-            asideHasSendCheck,
+            asideHasSendCheck: Boolean(aside?.querySelector('[data-testid="conclave-send-check-approval"]')),
           };
         })()"""
     )
@@ -768,11 +649,11 @@ def test_p4_space_aside_pending_approval_respects_send_check_gate(env):
 
 def test_p5_human_chat_message_share_button_must_not_always_404(env):
     """P5: Feed renders a Share button on every human chat message, which always fails with 'unknown message'."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}")
-    assert cdp.wait_for("document.body.innerText.includes('Quick human teammate note in deal room')")
-    clicked = cdp.eval(
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}")
+    _wait_text(chrome, "Quick human teammate note in deal room")
+    clicked = chrome.eval(
         """(() => {
           const msg = [...document.querySelectorAll('.msg-chat, [id^="msg-"]')].find(el => el.innerText.includes('Quick human teammate note in deal room'));
           const shareBtn = [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.trim() === 'Share');
@@ -783,10 +664,10 @@ def test_p5_human_chat_message_share_button_must_not_always_404(env):
     )
     if not clicked:
         return  # Fixed if Share button is hidden on non-agent chat messages!
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-share-drawer\"]')")
-    cdp.eval("document.querySelector('[data-testid=\"conclave-share-drawer\"] button[type=\"submit\"]')?.click()")
+    _wait_el(chrome, '[data-testid="conclave-share-drawer"]')
+    chrome.click('[data-testid="conclave-share-drawer"] button[type="submit"]')
     time.sleep(0.6)
-    drawer_txt = cdp.eval("document.querySelector('[data-testid=\"conclave-share-drawer\"]')?.innerText || ''")
+    drawer_txt = chrome.eval("document.querySelector('[data-testid=\"conclave-share-drawer\"]')?.innerText || ''")
     assert "unknown message" not in drawer_txt.lower(), (
         f"Share button on human chat message failed with 404 'unknown message': {drawer_txt!r}"
     )
@@ -794,36 +675,20 @@ def test_p5_human_chat_message_share_button_must_not_always_404(env):
 
 def test_p6_diff_drawer_does_not_render_broken_open_link_for_unsaved_draft(env):
     """P6: DirectEditor 409 conflict 'Compare with v2' renders 'Open Your unsaved version' with artifactId=null."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{env['md_v1_id']}")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"artifact-edit-tab\"]')")
-    cdp.eval("document.querySelector('[data-testid=\"artifact-edit-tab\"]')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"direct-editor\"] textarea')")
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="direct-editor"] textarea');
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, ta.value + '\\nConflicting line');
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{env['md_v1_id']}")
+    _wait_el(chrome, '[data-testid="artifact-edit-tab"]')
+    chrome.click('[data-testid="artifact-edit-tab"]')
+    _wait_el(chrome, '[data-testid="direct-editor"] textarea')
+    cur = chrome.eval("document.querySelector('[data-testid=\"direct-editor\"] textarea').value")
+    chrome.set_value('[data-testid="direct-editor"] textarea', f"{cur}\nConflicting line")
     time.sleep(0.2)
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="direct-editor"] button')].find(b => b.textContent?.includes('Save as v2'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"direct-editor\"] [role=\"alert\"]')")
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="direct-editor"] button')].find(b => b.textContent?.includes('Compare with v2'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[aria-label=\"Side-by-side diff viewer\"]')")
-    has_broken_open = cdp.eval(
+    chrome.click_text('[data-testid="direct-editor"] button', "Save as v2")
+    _wait_el(chrome, '[data-testid="direct-editor"] [role="alert"]')
+    chrome.click_text('[data-testid="direct-editor"] button', "Compare with v2")
+    _wait_el(chrome, '[aria-label="Side-by-side diff viewer"]')
+    has_broken_open = chrome.eval(
         """Boolean([...document.querySelectorAll('[aria-label="Side-by-side diff viewer"] button')].find(b => b.textContent?.includes('Open Your unsaved version')))"""
     )
     assert not has_broken_open, "DiffDrawer rendered 'Open Your unsaved version' button backed by artifactId=null"
@@ -831,24 +696,14 @@ def test_p6_diff_drawer_does_not_render_broken_open_link_for_unsaved_draft(env):
 
 def test_p7_mobile_390px_long_room_name_breadcrumb_must_not_overflow_monitors_or_scenarios(env):
     """P7: Long room names in Monitor Detail and Scenario Calculator breadcrumbs overflow a 390px phone container."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(390, 844, mobile=True)
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(390, 844, mobile=True, scale=2)
     overflows = {}
     for label, path in [("monitor", f"/monitors/{env['mon_id']}"), ("scenario", f"/scenarios/{env['sc_id']}")]:
-        cdp.goto(f"{env['edge_url']}{path}")
-        assert cdp.wait_for("document.body.innerText.includes('Project Falcon')")
+        _goto(chrome, f"{env['edge_url']}{path}")
+        _wait_text(chrome, "Project Falcon")
         time.sleep(0.4)
-        ov = cdp.eval(
-            """(() => {
-              const bad = [];
-              for (const el of document.querySelectorAll('.sc-page, .page-view, main')) {
-                if (el.scrollWidth > el.clientWidth + 4) {
-                  bad.push({cls: el.className || el.tagName, scrollW: el.scrollWidth, clientW: el.clientWidth});
-                }
-              }
-              return bad;
-            })()"""
-        )
+        ov = _container_overflows(chrome, ".sc-page, .page-view, main")
         if ov:
             overflows[label] = ov
     assert not overflows, f"Horizontal overflow on 390px phone with long room name: {overflows}"
@@ -857,18 +712,15 @@ def test_p7_mobile_390px_long_room_name_breadcrumb_must_not_overflow_monitors_or
 def test_p2c_search_hit_and_cross_feature_source_jumps(env):
     """P2 extended: file search link (?q=... past section 40 with no page) lands on the passage,
     and Excel cell links from monitors, calculators, and send-check jump straight to the cited sheet."""
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
 
     # 1. File search jump with ?q= and no page number past section 40
-    cdp.goto(
-        f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{env['bigtxt_id']}"
-        "?q=EBITDA%20Covenant%20Cure%20Clause%207.14"
+    _goto(
+        chrome,
+        f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{env['bigtxt_id']}?q=EBITDA%20Covenant%20Cure%20Clause%207.14",
     )
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"conclave-artifact-drawer\"]')?.innerText?.includes('EBITDA Covenant Cure Clause 7.14')",
-        timeout=12,
-    ), "Search hit ?q= past section 40 failed to jump to cited passage"
+    _wait_text(chrome, "EBITDA Covenant Cure Clause 7.14", '[data-testid="conclave-artifact-drawer"]')
 
     # 2. Send-check panel Excel cell link (Summary!E2) jumps to Summary tab
     with psycopg.connect(env["db_url"], autocommit=True) as conn:
@@ -876,44 +728,27 @@ def test_p2c_search_hit_and_cross_feature_source_jumps(env):
             [{"server": "room_files", "object_ref": env["xlsx_id"], "artifact_id": env["xlsx_id"], "sheet": "Summary", "cell": "E2", "quote": "125"}]
         )
         conn.execute("update content_claim set evidence = %s::jsonb where check_id = 'chk_apr_p' and n = 1", (ev_json,))
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-send-check-approval\"] .evidence-link')")
-    cdp.eval("document.querySelector('[data-testid=\"conclave-send-check-approval\"] .evidence-link')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"]')")
-    assert cdp.wait_for(
-        """(() => {
-          const p = document.querySelector('[data-testid="evidence-panel"]');
-          const tabs = [...(p?.querySelectorAll('button, [role="tab"]') || [])].map(b => b.textContent?.trim());
-          return tabs.includes('Cover') && tabs.includes('Summary');
-        })()""",
-        timeout=15,
-    )
-    time.sleep(0.5)
-    summary_selected = cdp.eval(
-        """(() => {
-          const p = document.querySelector('[data-testid="evidence-panel"]');
-          const findTab = (name) => [...(p?.querySelectorAll('button, [role="tab"]') || [])].find(b => b.textContent?.trim() === name);
-          const cover = findTab('Cover');
-          const summary = findTab('Summary');
-          if (!cover || !summary) return false;
-          return summary.getAttribute('aria-selected') === 'true'
-            || Number(getComputedStyle(summary).fontWeight || 400) > Number(getComputedStyle(cover).fontWeight || 400)
-            || (getComputedStyle(summary).backgroundColor !== getComputedStyle(cover).backgroundColor
-                && ['rgb(255, 255, 255)', 'rgb(24, 24, 27)'].includes(getComputedStyle(summary).backgroundColor));
-        })()"""
-    )
-    cdp.key("Escape")
-    assert summary_selected, "Send-check EvidenceLink for Summary!E2 did not switch Excel viewer to Summary"
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}")
+    _wait_el(chrome, '[data-testid="conclave-send-check-approval"] .evidence-link')
+    chrome.click('[data-testid="conclave-send-check-approval"] .evidence-link')
+    _wait_el(chrome, '[data-testid="evidence-panel"]')
+    try:
+        _assert_excel_summary_active(
+            chrome,
+            '[data-testid="evidence-panel"]',
+            "Send-check EvidenceLink for Summary!E2 did not switch Excel viewer to Summary",
+        )
+    finally:
+        chrome.key("Escape")
 
 
 def test_p8_space_aside_dedupes_calculators_and_shows_file_reading_state(env):
     """P8: SpaceAside lists calculators only under Calculators (not duplicated under Files & artifacts)
     and surfaces non-ready text_state badges on uploaded room files."""
     edge: httpx.Client = env["edge"]
-    ana = {"X-Conclave-User": "ana"}
     scan_id = edge.post(
         f"/api/spaces/{env['deal_id']}/files",
-        headers=ana,
+        headers=as_user("ana"),
         files={"file": ("Scanned_Packet.txt", b"placeholder text", "text/plain")},
         data={"post_message": "false"},
     ).json()["artifact_id"]
@@ -923,12 +758,12 @@ def test_p8_space_aside_dedupes_calculators_and_shows_file_reading_state(env):
             (scan_id,),
         )
 
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-aside-files\"]')?.innerText?.includes('Scanned_Packet.txt')")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-aside-files\"]')?.innerText?.includes('No text found')")
-    state = cdp.eval(
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}")
+    _wait_text(chrome, "Scanned_Packet.txt", '[data-testid="conclave-aside-files"]')
+    _wait_text(chrome, "No text found", '[data-testid="conclave-aside-files"]')
+    state = chrome.eval(
         """(() => {
           const aside = document.querySelector('[data-testid="conclave-aside"]');
           const filesSec = document.querySelector('[data-testid="conclave-aside-files"]');
@@ -946,77 +781,42 @@ def test_p8_space_aside_dedupes_calculators_and_shows_file_reading_state(env):
 
 def test_p9_workbook_check_cell_ref_jumps_to_preview_sheet(env):
     """P9: Clicking a formula-check cell tag (Summary!D4) in WorkbookCheckPanel switches to Preview and jumps to Summary."""
-    wb = Workbook()
-    ws0 = wb.active
-    ws0.title = "Cover"
-    ws0["A1"] = "Workbook Cover"
-    ws = wb.create_sheet("Summary")
-    ws["A1"] = "Line item"
-    ws["D4"] = "#REF!"
-    buf = io.BytesIO()
-    wb.save(buf)
-
-    edge: httpx.Client = env["edge"]
-    ana = {"X-Conclave-User": "ana"}
-    err_xlsx_id = edge.post(
+    err_xlsx = minimal_xlsx(
+        {
+            "Cover": [["Workbook Cover"]],
+            "Summary": [["Line item"], [None], [None], [None, None, None, "#REF!"]],
+        }
+    )
+    err_xlsx_id = env["edge"].post(
         f"/api/spaces/{env['deal_id']}/files",
-        headers=ana,
-        files={"file": ("Northwind_Formula_Errors.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers=as_user("ana"),
+        files={"file": ("Northwind_Formula_Errors.xlsx", err_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         data={"post_message": "false"},
     ).json()["artifact_id"]
 
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{err_xlsx_id}")
-    assert cdp.wait_for(
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/spaces/{env['deal_id']}/artifacts/{err_xlsx_id}")
+    chrome.wait_for(
         "Boolean([...document.querySelectorAll('[data-testid=\"conclave-artifact-drawer\"] button')].find(b => b.textContent?.includes('Formula check')))"
     )
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="conclave-artifact-drawer"] button')].find(b => b.textContent?.includes('Formula check'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for(
-        "Boolean(document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag'))",
-        timeout=15,
-    )
-    tag_text = cdp.eval("document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag')?.textContent?.trim()")
+    chrome.click_text('[data-testid="conclave-artifact-drawer"] button', "Formula check")
+    _wait_el(chrome, '[data-testid="conclave-workbook-check"] button.verif-cell-tag', timeout=15.0)
+    tag_text = chrome.eval("document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag')?.textContent?.trim()")
     assert tag_text == "Summary!D4", f"Expected clickable Summary!D4 cell tag, got {tag_text!r}"
-    cdp.eval("document.querySelector('[data-testid=\"conclave-workbook-check\"] button.verif-cell-tag')?.click()")
-    assert cdp.wait_for(
-        """(() => {
-          const d = document.querySelector('[data-testid="conclave-artifact-drawer"]');
-          const tabs = [...(d?.querySelectorAll('button, [role="tab"]') || [])].map(b => b.textContent?.trim());
-          return tabs.includes('Cover') && tabs.includes('Summary');
-        })()""",
-        timeout=15,
+    chrome.click('[data-testid="conclave-workbook-check"] button.verif-cell-tag')
+    _assert_excel_summary_active(
+        chrome,
+        '[data-testid="conclave-artifact-drawer"]',
+        "Clicking Summary!D4 in Formula check did not switch Excel Preview to Summary sheet",
     )
-    time.sleep(0.5)
-    summary_active = cdp.eval(
-        """(() => {
-          const d = document.querySelector('[data-testid="conclave-artifact-drawer"]');
-          const findTab = (name) => [...(d?.querySelectorAll('button, [role="tab"]') || [])].find(b => b.textContent?.trim() === name);
-          const cover = findTab('Cover');
-          const summary = findTab('Summary');
-          if (!cover || !summary) return false;
-          return summary.getAttribute('aria-selected') === 'true'
-            || Number(getComputedStyle(summary).fontWeight || 400) > Number(getComputedStyle(cover).fontWeight || 400)
-            || (getComputedStyle(summary).backgroundColor !== getComputedStyle(cover).backgroundColor
-                && ['rgb(255, 255, 255)', 'rgb(24, 24, 27)'].includes(getComputedStyle(summary).backgroundColor));
-        })()"""
-    )
-    assert summary_active, "Clicking Summary!D4 in Formula check did not switch Excel Preview to Summary sheet"
 
 
 def test_p7_all_new_pages_at_390px_with_long_names(env):
     """P7 extended: check every new page at 390px with very long room, file, monitor, and person names."""
-    core: httpx.Client = env["core"]
-    edge: httpx.Client = env["edge"]
-    s_url: str = env["s_url"]
-    ana = {"X-Conclave-User": "ana"}
+    core, edge, s_url = env["core"], env["edge"], env["s_url"]
+    ana = as_user("ana")
 
-    # Add a principal with a very long display name, a very long room name, file name, monitor, calculator, grid, and notification
     long_person = "Alexandria Bartholomew-Montgomery-Fitzwilliam-Smythe Senior Managing Director III"
     long_room = "Project Falcon — Northwind Senior Secured Syndicated Term Loan B Refinancing & Restructuring Committee 2026"
     long_file = "Northwind_Logistics_Holdings_Consolidated_Amended_and_Restated_Credit_Agreement_2026_Final_v12.txt"
@@ -1026,10 +826,7 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
         f"{s_url}/v1/principals",
         json={"principal_id": "alexlong", "display_name": long_person, "barrier": "public", "groups": ["research", "credit"]},
     ).raise_for_status()
-    long_room_id = core.post(
-        f"{s_url}/v1/spaces",
-        json={"kind": "private", "name": long_room, "created_by": "ana", "members": ["alexlong"]},
-    ).json()["space_id"]
+    long_room_id = create_room(edge, "ana", long_room, ["alexlong"])
     long_file_id = edge.post(
         f"/api/spaces/{long_room_id}/files",
         headers=ana,
@@ -1063,15 +860,14 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
             "questions": [{"title": "Covenant Headroom", "question": "What is covenant headroom?", "answer_type": "text"}],
         },
     ).json()["grid_id"]
-    # Mention ana from the long-named colleague so Notifications and Morning Brief have long-named content too
     edge.post(
         f"/api/spaces/{long_room_id}/send",
-        headers={"X-Conclave-User": "alexlong"},
+        headers=as_user("alexlong"),
         json={"text": f"@ana please review {long_file} before committee", "to": "people"},
     ).raise_for_status()
 
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(390, 844, mobile=True)
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(390, 844, mobile=True, scale=2)
     pages = [
         ("monitors_list", "/monitors", "Northwind"),
         ("monitor_detail", f"/monitors/{long_mon_id}", "First-Lien Net Leverage"),
@@ -1086,40 +882,23 @@ def test_p7_all_new_pages_at_390px_with_long_names(env):
         ("space_view", f"/spaces/{long_room_id}", "please review"),
     ]
     overflows: dict[str, list[dict]] = {}
-    for label, path, marker in pages:
-        cdp.goto(f"{env['edge_url']}{path}")
-        assert cdp.wait_for(f"document.body.innerText.includes({json.dumps(marker)})", timeout=12), f"Page {label} did not render marker {marker!r}"
-        if label == "search_page":
-            cdp.eval(
-                """(() => {
-                  const inp = document.querySelector('input[aria-label="Search query"]');
-                  if (inp) {
-                    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-                    set.call(inp, 'Northwind');
-                    inp.dispatchEvent(new Event('input', {bubbles: true}));
-                  }
-                })()"""
+    try:
+        for label, path, marker in pages:
+            _goto(chrome, f"{env['edge_url']}{path}")
+            _wait_text(chrome, marker)
+            if label == "search_page":
+                chrome.set_value('input[aria-label="Search query"]', "Northwind")
+                _wait_el(chrome, '[data-testid^="search-hit-"]', timeout=8.0)
+            time.sleep(0.35)
+            ov = _container_overflows(
+                chrome,
+                ".sc-page, .page-view, .grids-page, .grids-scroll, .grid-workspace, .page, main",
+                check_doc=True,
             )
-            cdp.wait_for("document.querySelector('[data-testid^=\"search-hit-\"]')", timeout=8)
-        time.sleep(0.35)
-        ov = cdp.eval(
-            """(() => {
-              const bad = [];
-              const docW = document.documentElement.clientWidth;
-              if (document.documentElement.scrollWidth > docW + 4) {
-                bad.push({cls: 'html', scrollW: document.documentElement.scrollWidth, clientW: docW});
-              }
-              for (const el of document.querySelectorAll('.sc-page, .page-view, .grids-page, .grids-scroll, .grid-workspace, .page, main')) {
-                if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 4) {
-                  bad.push({cls: el.className || el.tagName, scrollW: el.scrollWidth, clientW: el.clientWidth});
-                }
-              }
-              return bad;
-            })()"""
-        )
-        if ov:
-            overflows[label] = ov
-    cdp.set_viewport(1440, 900)
+            if ov:
+                overflows[label] = ov
+    finally:
+        chrome.set_viewport(1440, 900, scale=2)
     assert not overflows, f"Horizontal overflow on 390px phone with long names: {overflows}"
 
 
@@ -1127,10 +906,8 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     """P3 extended: a file opened outside a room offers room-scoped @mentions (excluding outsiders),
     lets the requester Stop their own running review, opens DiffDrawer on 409 conflict above the panel,
     and closes when navigating to another page or selecting another grid cell."""
-    core: httpx.Client = env["core"]
-    edge: httpx.Client = env["edge"]
-    s_url: str = env["s_url"]
-    ana = {"X-Conclave-User": "ana"}
+    core, edge, s_url = env["core"], env["edge"], env["s_url"]
+    ana = as_user("ana")
 
     # Principal outside deal_id — must NOT appear in @mention suggestions for deal_id files
     core.post(
@@ -1153,7 +930,6 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
         json={"content": "# Covenant Notes v2\n\nLeverage 3.9x.\n", "note": "v2 edit"},
     ).raise_for_status()
 
-    # Create a small review grid in deal_id containing md_up_v1_id (v1) and xlsx_id
     md_grid_resp = edge.post(
         f"/api/spaces/{env['deal_id']}/grids",
         headers=ana,
@@ -1166,116 +942,69 @@ def test_p3b_evidence_panel_mentions_stop_review_conflict_diff_and_route_close(e
     md_grid_resp.raise_for_status()
     md_grid = md_grid_resp.json()
 
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.goto(f"{env['edge_url']}/grids/{md_grid['grid_id']}")
-    assert cdp.wait_for("document.querySelector('button[aria-label=\"Open covenant_notes.md\"]')")
-    cdp.eval("document.querySelector('button[aria-label=\"Open covenant_notes.md\"]')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"artifact-comments-tab\"]')")
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    _goto(chrome, f"{env['edge_url']}/grids/{md_grid['grid_id']}")
+    _wait_el(chrome, 'button[aria-label="Open covenant_notes.md"]')
+    chrome.click('button[aria-label="Open covenant_notes.md"]')
+    _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
 
     # 1. Room-scoped @mentions: ben IS suggested, outsider is NOT
-    cdp.eval("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"artifact-comments-tab\"]')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] textarea')")
+    chrome.click('[data-testid="evidence-panel"] [data-testid="artifact-comments-tab"]')
+    _wait_el(chrome, '[data-testid="evidence-panel"] textarea')
     time.sleep(0.35)
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="evidence-panel"] textarea');
-          ta.focus();
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, '@');
-          ta.selectionStart = ta.selectionEnd = 1;
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] [role=\"listbox\"]')")
-    mentions = cdp.eval(
+    _set_caret_value(chrome, '[data-testid="evidence-panel"] textarea', "@")
+    _wait_el(chrome, '[data-testid="evidence-panel"] [role="listbox"]')
+    mentions = chrome.eval(
         """[...document.querySelectorAll('[data-testid="evidence-panel"] [role="listbox"] [role="option"]')].map(el => el.textContent?.trim() || '')"""
     )
     assert any("@ben" in m for m in mentions), f"Expected room member @ben in mention suggestions: {mentions}"
     assert not any("outsider" in m.lower() for m in mentions), f"Non-member outsider leaked into room mentions: {mentions}"
 
     # 2. Add own comment and start Apply comments -> Stop button must appear for requester (me = ana)
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="evidence-panel"] textarea');
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, '@ben Please tighten leverage wording');
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
+    chrome.set_value('[data-testid="evidence-panel"] textarea', "@ben Please tighten leverage wording")
     time.sleep(0.2)
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] button')].find(b => b.textContent?.trim() === 'Add comment');
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"]')?.innerText?.includes('Please tighten leverage wording')")
-    # Open Apply comments modal/drawer and submit
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] button')].find(b => b.textContent?.includes('Apply comments'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for(
+    chrome.click_text('[data-testid="evidence-panel"] button', "Add comment", exact=True)
+    _wait_text(chrome, "Please tighten leverage wording", '[data-testid="evidence-panel"]')
+    chrome.click_text('[data-testid="evidence-panel"] button', "Apply comments")
+    chrome.wait_for(
         "Boolean([...document.querySelectorAll('[data-testid=\"evidence-panel\"] button')].find(b => b.textContent?.includes('Run review') || b.textContent?.includes('Apply now') || b.textContent?.includes('Start')))",
-        timeout=8,
+        timeout=8.0,
     )
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] button')].find(b => b.textContent?.includes('Run review') || b.textContent?.includes('Apply now') || b.textContent?.includes('Start'));
-          if (btn) btn.click();
-        })()"""
+    chrome.eval(
+        "([...document.querySelectorAll('[data-testid=\"evidence-panel\"] button')].find(b => b.textContent?.includes('Run review') || b.textContent?.includes('Apply now') || b.textContent?.includes('Start')))?.click()"
     )
-    assert cdp.wait_for(
+    chrome.wait_for(
         "Boolean([...document.querySelectorAll('[data-testid=\"evidence-panel\"] button')].find(b => b.textContent?.trim() === 'Stop'))",
-        timeout=10,
-    ), "Stop button missing for own running review inside EvidenceProvider"
+        timeout=10.0,
+        desc="Stop button for own running review inside EvidenceProvider",
+    )
 
     # 3. DirectEditor 409 conflict 'Compare with v2' opens DiffDrawer above evidence-panel
-    cdp.eval("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"artifact-edit-tab\"]')?.click()")
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"direct-editor\"] textarea')")
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea');
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, ta.value + '\\nEvidence panel conflict line');
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
+    chrome.click('[data-testid="evidence-panel"] [data-testid="artifact-edit-tab"]')
+    _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea')
+    cur = chrome.eval("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"direct-editor\"] textarea').value")
+    chrome.set_value('[data-testid="evidence-panel"] [data-testid="direct-editor"] textarea', f"{cur}\nEvidence panel conflict line")
     time.sleep(0.2)
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] [data-testid="direct-editor"] button')].find(b => b.textContent?.includes('Save as v2'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"evidence-panel\"] [data-testid=\"direct-editor\"] [role=\"alert\"]')")
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="evidence-panel"] [data-testid="direct-editor"] button')].find(b => b.textContent?.includes('Compare with v2'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('.evidence-modal-layer [aria-label=\"Side-by-side diff viewer\"]')")
+    chrome.click_text('[data-testid="evidence-panel"] [data-testid="direct-editor"] button', "Save as v2")
+    _wait_el(chrome, '[data-testid="evidence-panel"] [data-testid="direct-editor"] [role="alert"]')
+    chrome.click_text('[data-testid="evidence-panel"] [data-testid="direct-editor"] button', "Compare with v2")
+    _wait_el(chrome, '.evidence-modal-layer [aria-label="Side-by-side diff viewer"]')
+
     # Escape closes DiffDrawer first while keeping evidence-panel open
-    cdp.key("Escape")
-    assert cdp.wait_for("!document.querySelector('[aria-label=\"Side-by-side diff viewer\"]')")
-    assert cdp.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), "Evidence panel should stay open after closing DiffDrawer with Escape"
+    chrome.key("Escape")
+    _wait_no_el(chrome, '[aria-label="Side-by-side diff viewer"]')
+    assert chrome.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), (
+        "Evidence panel should stay open after closing DiffDrawer with Escape"
+    )
 
     # 4. Navigating to another page asks about the text that isn't saved, then closes evidence-panel
-    cdp.eval(
-        """(() => {
-          const nav = [...document.querySelectorAll('nav button, aside button, a')].find(el => el.textContent?.trim() === 'Automations');
-          if (nav) nav.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-confirm\"]')"), "Leaving with unsaved text must ask"
-    assert cdp.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), "The document closed before the answer"
-    cdp.eval("[...document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')].find(b => b.textContent === 'Discard').click()")
-    assert cdp.wait_for("!document.querySelector('[data-testid=\"evidence-panel\"]')"), "Evidence panel stayed open after navigating to Monitors"
-    assert not cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "It must ask only once"
+    chrome.click_text("nav button, aside button, a", "Automations", exact=True)
+    _wait_el(chrome, '[data-testid="conclave-confirm"]')
+    assert chrome.eval("Boolean(document.querySelector('[data-testid=\"evidence-panel\"]'))"), "The document closed before the answer"
+    chrome.click_text('[data-testid="conclave-confirm"] button', "Discard", exact=True)
+    _wait_no_el(chrome, '[data-testid="evidence-panel"]')
+    assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "It must ask only once"
 
 
 def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env):
@@ -1286,212 +1015,171 @@ def test_pre_join_thread_and_file_visibility_notices_live_and_newcomer_view(env)
     - Notices appear, change ("Chloe and Dana", "Chloe, Dana and 2 others"), and disappear automatically
       when people join/leave live, when files are added/removed, and when switching audience in room & thread.
     - Newcomer Chloe sees no pre-join thread/file and gets no warnings on post-join threads."""
-    core: httpx.Client = env["core"]
-    edge: httpx.Client = env["edge"]
-    s_url: str = env["s_url"]
-    ana = {"X-Conclave-User": "ana"}
+    core, edge, s_url = env["core"], env["edge"], env["s_url"]
+    ana = as_user("ana")
 
-    for pid, name in [
-        ("chloe", "Chloe"),
-        ("dana", "Dana"),
-        ("eli", "Eli"),
-        ("finn", "Finn"),
-    ]:
+    for pid, name in [("chloe", "Chloe"), ("dana", "Dana"), ("eli", "Eli"), ("finn", "Finn")]:
         core.post(
             f"{s_url}/v1/principals",
             json={"principal_id": pid, "display_name": name, "barrier": "public", "groups": ["research"]},
         ).raise_for_status()
 
     # Private room starts at epoch 1 with Ana and Ben
-    room_id = core.post(
-        f"{s_url}/v1/spaces",
-        json={"kind": "private", "name": "Project Cedar Private Room", "created_by": "ana", "members": ["ben"]},
-    ).json()["space_id"]
-    prejoin_file_resp = edge.post(
+    room_id = create_room(edge, "ana", "Project Cedar Private Room", ["ben"])
+    edge.post(
         f"/api/spaces/{room_id}/files",
         headers=ana,
         files={"file": ("Cedar_Epoch1_Terms.txt", b"Epoch 1 term sheet leverage 4.1x.", "text/plain")},
         data={"post_message": "false"},
-    )
-    prejoin_file_resp.raise_for_status()
+    ).raise_for_status()
     edge.post(
         f"/api/spaces/{room_id}/send",
         headers=ana,
         json={"text": "Epoch 1 thread root on Cedar leverage", "to": "people"},
     ).raise_for_status()
 
-    cdp: _CDP = env["cdp"]
-    cdp.set_viewport(1440, 900)
-    cdp.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
-    cdp.goto(f"{env['edge_url']}/spaces/{room_id}")
-    assert cdp.wait_for("document.body.innerText.includes('Epoch 1 thread root on Cedar leverage')")
+    chrome: ChromeSession = env["chrome"]
+    chrome.set_viewport(1440, 900, scale=2)
+    chrome.eval("localStorage.setItem('conclave.user', 'ana'); localStorage.setItem('conclave-theme', 'light');")
+    _goto(chrome, f"{env['edge_url']}/spaces/{room_id}")
+    _wait_text(chrome, "Epoch 1 thread root on Cedar leverage")
 
     # 1. Room composer: stage pre-join file before anyone joins -> NO notice yet
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('#msg');
-          ta.focus();
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, '#Cedar');
-          ta.selectionStart = ta.selectionEnd = 6;
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[role=\"listbox\"] [role=\"option\"]')")
-    cdp.eval("document.querySelector('[role=\"listbox\"] [role=\"option\"]')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
-    assert cdp.wait_for("document.querySelector('.staged-pill.is-artifact')")
+    _set_caret_value(chrome, "#msg", "#Cedar")
+    _wait_el(chrome, '[role="listbox"] [role="option"]')
+    chrome.eval("document.querySelector('[role=\"listbox\"] [role=\"option\"]')?.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}))")
+    _wait_el(chrome, ".staged-pill.is-artifact")
     time.sleep(0.35)
-    assert not cdp.eval("Boolean(document.querySelector('[data-testid=\"composer-attachment-notice\"]'))")
+    assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"composer-attachment-notice\"]'))")
 
     # 2. Chloe joins LIVE while pre-join file is staged -> room composer notice appears by itself!
     core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"composer-attachment-notice\"]')?.innerText?.includes(\"Chloe won't see this message, because the file is from before they joined.\")",
-        timeout=10,
-    ), "Room composer pre-join file notice did not appear automatically when Chloe joined live"
+    _wait_text(
+        chrome,
+        "Chloe won't see this message, because the file is from before they joined.",
+        '[data-testid="composer-attachment-notice"]',
+        timeout=10.0,
+    )
 
     # Switch room composer to Ask the agent -> notice switches automatically
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('.composer button[role="radio"]')].find(b => b.textContent?.includes('Ask the agent'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"composer-attachment-notice\"]')?.innerText?.includes(\"The agent can't open this here, because the file is from before Chloe joined.\")",
-        timeout=8,
+    chrome.click_text('.composer button[role="radio"]', "Ask the agent")
+    _wait_text(
+        chrome,
+        "The agent can't open this here, because the file is from before Chloe joined.",
+        '[data-testid="composer-attachment-notice"]',
+        timeout=8.0,
     )
 
     # Detach the staged file -> notice disappears by itself!
-    cdp.eval("document.querySelector('.staged-pill.is-artifact button')?.click()")
-    assert cdp.wait_for("!document.querySelector('[data-testid=\"composer-attachment-notice\"]')", timeout=8)
+    chrome.click(".staged-pill.is-artifact button")
+    _wait_no_el(chrome, '[data-testid="composer-attachment-notice"]', timeout=8.0)
 
     # Switch room composer back to people mode for clean default
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('.composer button[role="radio"]')].find(b => b.textContent?.includes('Message people'));
-          if (btn) btn.click();
-        })()"""
-    )
+    chrome.click_text('.composer button[role="radio"]', "Message people")
 
     # 3. Open the epoch-1 thread drawer as Ana -> people notice appears immediately
-    cdp.eval(
+    chrome.eval(
         """(() => {
           const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Epoch 1 thread root on Cedar leverage'));
-          const btn = [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'));
-          if (btn) btn.click();
+          [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'))?.click();
         })()"""
     )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')")
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
-        timeout=8,
+    _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
+    _wait_text(
+        chrome,
+        "Chloe won't see this reply, because this thread started before they joined.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=8.0,
     )
 
     # 4. @mention suggestions inside pre-join thread offer Ben, NEVER Chloe
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="conclave-thread-drawer"] textarea');
-          ta.focus();
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, '@');
-          ta.selectionStart = ta.selectionEnd = 1;
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"] [role=\"listbox\"]')")
-    suggestions = cdp.eval(
+    _set_caret_value(chrome, '[data-testid="conclave-thread-drawer"] textarea', "@")
+    _wait_el(chrome, '[data-testid="conclave-thread-drawer"] [role="listbox"]')
+    suggestions = chrome.eval(
         """[...document.querySelectorAll('[data-testid="conclave-thread-drawer"] [role="listbox"] [role="option"]')].map(el => el.textContent?.trim() || '')"""
     )
     assert any("@ben" in s for s in suggestions), f"Expected @ben in pre-join thread suggestions: {suggestions}"
     assert not any("chloe" in s.lower() for s in suggestions), f"Newcomer Chloe leaked into thread @mentions: {suggestions}"
 
     # 5. Typing @chloe manually keeps the text intact AND keeps showing the notice
-    cdp.eval(
-        """(() => {
-          const ta = document.querySelector('[data-testid="conclave-thread-drawer"] textarea');
-          const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-          set.call(ta, '@chloe please take a look');
-          ta.selectionStart = ta.selectionEnd = ta.value.length;
-          ta.dispatchEvent(new Event('input', {bubbles: true}));
-        })()"""
-    )
+    _set_caret_value(chrome, '[data-testid="conclave-thread-drawer"] textarea', "@chloe please take a look")
     time.sleep(0.25)
-    assert cdp.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] textarea')?.value") == "@chloe please take a look"
+    assert chrome.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] textarea')?.value") == "@chloe please take a look"
     assert "Chloe won't see this reply, because this thread started before they joined." in (
-        cdp.eval("document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText || ''")
+        chrome.eval("document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText || ''")
     )
 
     # 6. Switching to Ask the agent in the thread switches notice wording AND still allows sending
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="conclave-thread-drawer"] button[role="radio"]')].find(b => b.textContent?.includes('Ask the agent'));
-          if (btn) btn.click();
-        })()"""
+    chrome.click_text('[data-testid="conclave-thread-drawer"] button[role="radio"]', "Ask the agent")
+    _wait_text(
+        chrome,
+        "The agent can't read the start of this thread, because it's from before Chloe joined. Include what it needs in your question.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=8.0,
     )
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"The agent can't read the start of this thread, because it's from before Chloe joined. Include what it needs in your question.\")",
-        timeout=8,
+    assert chrome.eval('document.querySelector(\'[data-testid="conclave-thread-drawer"] button[type="submit"]\')?.disabled') is False, (
+        "Ask agent submit button must stay enabled in pre-join thread"
     )
-    submit_disabled = cdp.eval("document.querySelector('[data-testid=\"conclave-thread-drawer\"] button[type=\"submit\"]')?.disabled")
-    assert submit_disabled is False, "Ask agent submit button must stay enabled in pre-join thread"
 
     # Switch back to Message people -> notice switches back
-    cdp.eval(
-        """(() => {
-          const btn = [...document.querySelectorAll('[data-testid="conclave-thread-drawer"] button[role="radio"]')].find(b => b.textContent?.includes('Message people'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
-        timeout=8,
+    chrome.click_text('[data-testid="conclave-thread-drawer"] button[role="radio"]', "Message people")
+    _wait_text(
+        chrome,
+        "Chloe won't see this reply, because this thread started before they joined.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=8.0,
     )
 
     # 7. More newcomers join live -> natural multi-name formatting updates automatically
     core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "dana", "added_by": "ana"}).raise_for_status()
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe and Dana won't see this reply, because this thread started before they joined.\")",
-        timeout=10,
+    _wait_text(
+        chrome,
+        "Chloe and Dana won't see this reply, because this thread started before they joined.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=10.0,
     )
-    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "eli", "added_by": "ana"}).raise_for_status()
-    core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "finn", "added_by": "ana"}).raise_for_status()
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe, Dana and 2 others won't see this reply, because this thread started before they joined.\")",
-        timeout=10,
+    for pid in ("eli", "finn"):
+        core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": pid, "added_by": "ana"}).raise_for_status()
+    _wait_text(
+        chrome,
+        "Chloe, Dana and 2 others won't see this reply, because this thread started before they joined.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=10.0,
     )
 
     # 8. Dana, Eli, Finn leave live -> notice narrows back to Chloe; then Chloe leaves -> people notice disappears!
     for pid in ("dana", "eli", "finn"):
         core.delete(f"{s_url}/v1/spaces/{room_id}/members/{pid}").raise_for_status()
-    assert cdp.wait_for(
-        "document.querySelector('[data-testid=\"thread-visibility-notice\"]')?.innerText?.includes(\"Chloe won't see this reply, because this thread started before they joined.\")",
-        timeout=10,
+    _wait_text(
+        chrome,
+        "Chloe won't see this reply, because this thread started before they joined.",
+        '[data-testid="thread-visibility-notice"]',
+        timeout=10.0,
     )
     core.delete(f"{s_url}/v1/spaces/{room_id}/members/chloe").raise_for_status()
-    assert cdp.wait_for("!document.querySelector('[data-testid=\"thread-visibility-notice\"]')", timeout=10)
+    _wait_no_el(chrome, '[data-testid="thread-visibility-notice"]', timeout=10.0)
 
     # 9. Re-add Chloe and check newcomer Chloe's own browser view: sees NO pre-join thread, NO warnings on new threads
     core.post(f"{s_url}/v1/spaces/{room_id}/members", json={"principal_id": "chloe", "added_by": "ana"}).raise_for_status()
     edge.post(
         f"/api/spaces/{room_id}/send",
-        headers={"X-Conclave-User": "chloe"},
+        headers=as_user("chloe"),
         json={"text": "Chloe post-join question", "to": "people"},
     ).raise_for_status()
 
-    cdp.eval("localStorage.setItem('conclave.user', 'chloe');")
-    cdp.goto(f"{env['edge_url']}/spaces/{room_id}")
-    assert cdp.wait_for("document.body.innerText.includes('Chloe post-join question')")
-    assert not cdp.eval("document.body.innerText.includes('Epoch 1 thread root on Cedar leverage')")
-    cdp.eval(
-        """(() => {
-          const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Chloe post-join question'));
-          const btn = [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'));
-          if (btn) btn.click();
-        })()"""
-    )
-    assert cdp.wait_for("document.querySelector('[data-testid=\"conclave-thread-drawer\"]')")
-    time.sleep(0.4)
-    assert not cdp.eval("Boolean(document.querySelector('[data-testid=\"thread-visibility-notice\"]'))")
-    # Restore Ana user for any subsequent tests
-    cdp.eval("localStorage.setItem('conclave.user', 'ana');")
+    try:
+        chrome.eval("localStorage.setItem('conclave.user', 'chloe');")
+        _goto(chrome, f"{env['edge_url']}/spaces/{room_id}")
+        _wait_text(chrome, "Chloe post-join question")
+        assert not chrome.eval("document.body.innerText.includes('Epoch 1 thread root on Cedar leverage')")
+        chrome.eval(
+            """(() => {
+              const msg = [...document.querySelectorAll('[id^="msg-"]')].find(el => el.innerText.includes('Chloe post-join question'));
+              [...(msg?.querySelectorAll('button') || [])].find(b => b.textContent?.includes('Reply'))?.click();
+            })()"""
+        )
+        _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
+        time.sleep(0.4)
+        assert not chrome.eval("Boolean(document.querySelector('[data-testid=\"thread-visibility-notice\"]'))")
+    finally:
+        chrome.eval("localStorage.setItem('conclave.user', 'ana');")

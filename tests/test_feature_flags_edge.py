@@ -2,22 +2,46 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 
 import psycopg
 import pytest
 
+from .browser_driver import ChromeSession
+from .conftest import Served
+from .helpers import as_user, create_room
 
-def _sql(q, *args):
+_DEFAULT_POLICY_SQL = (
+    """update feature_flag
+       set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,
+           private_room_policy = null,
+           owners = '[{"kind":"role","id":"platform_admin"}]'::jsonb,
+           approval_policy = '{"enable_stages":[{"kind":"owner","label":"Feature owner"}],"disable_requires_approval":false,"allow_owner_self_approve":true,"reminder_hours":24,"ttl_hours":168}'::jsonb"""
+)
+
+
+def _sql(q: str, *args) -> None:
     with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], autocommit=True) as conn:
         conn.execute(q, args)
 
 
+def _reset_flags(*, full: bool = False) -> None:
+    from edge_api.routes.features import invalidate_feature_cache
+
+    _sql("delete from feature_change_request")
+    _sql("delete from feature_flag_rule")
+    _sql(_DEFAULT_POLICY_SQL)
+    if full:
+        _sql("update feature_flag_settings set private_room_policy = 'acting_user'")
+        _sql("delete from principal_role where principal_id = 'ff_super'")
+    invalidate_feature_cache()
+
+
 @pytest.fixture(scope="module")
 def ff_users(stack):
-    core = stack["core"]
-    base = stack["session"]
+    core, base = stack["core"], stack["session"]
     for g in ("ff_g1", "ff_g2"):
         core.post(f"{base}/v1/groups", json={"group_id": g, "display_name": g}).raise_for_status()
     for pid, groups in (
@@ -27,32 +51,18 @@ def ff_users(stack):
         ("ff_user", ["ff_g1"]),
         ("ff_other", ["ff_g2"]),
     ):
-        core.post(f"{base}/v1/principals", json={"principal_id": pid, "display_name": pid, "groups": groups}).raise_for_status()
-    core.post(f"{base}/v1/roles", json={"principal_id": "ff_super", "role": "super_admin", "scope_id": "*"}).raise_for_status()
-    core.post(f"{base}/v1/roles", json={"principal_id": "ff_plat", "role": "platform_admin", "scope_id": "*"}).raise_for_status()
+        core.post(
+            f"{base}/v1/principals", json={"principal_id": pid, "display_name": pid, "groups": groups}
+        ).raise_for_status()
+    for pid, role in (("ff_super", "super_admin"), ("ff_plat", "platform_admin")):
+        core.post(f"{base}/v1/roles", json={"principal_id": pid, "role": role, "scope_id": "*"}).raise_for_status()
     yield stack
-    _sql("delete from feature_change_request")
-    _sql("delete from feature_flag_rule")
-    _sql(
-        """update feature_flag
-           set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,
-               private_room_policy = null,
-               owners = '[{"kind":"role","id":"platform_admin"}]'::jsonb,
-               approval_policy = '{"enable_stages":[{"kind":"owner","label":"Feature owner"}],"disable_requires_approval":false,"allow_owner_self_approve":true,"reminder_hours":24,"ttl_hours":168}'::jsonb"""
-    )
-    _sql("update feature_flag_settings set private_room_policy = 'acting_user'")
-    _sql("delete from principal_role where principal_id = 'ff_super'")
-    from edge_api.routes.features import invalidate_feature_cache
-
-    invalidate_feature_cache()
+    _reset_flags(full=True)
 
 
 def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, client):
-    h_user = {"X-Conclave-User": "ff_user"}
-    h_other = {"X-Conclave-User": "ff_other"}
-    h_plat = {"X-Conclave-User": "ff_plat"}
-    h_super = {"X-Conclave-User": "ff_super"}
-    h_owner = {"X-Conclave-User": "ff_owner"}
+    h_user, h_other = as_user("ff_user"), as_user("ff_other")
+    h_plat, h_super, h_owner = as_user("ff_plat"), as_user("ff_super"), as_user("ff_owner")
 
     # 1. /api/me carries resolved features (all ON by default) and scenarios route works
     me = client.get("/api/me", headers=h_user).json()
@@ -82,9 +92,7 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     # 3. Open live /api/me/live WebSocket for ff_user and disable calculators
     received: list[dict] = []
     with client.websocket_connect("/api/me/live?as=ff_user") as ws:
-        initial = ws.receive_json()
-        assert initial["type"] == "changed"
-
+        assert ws.receive_json()["type"] == "changed"
         dis = client.post(
             "/api/feature-requests",
             headers=h_plat,
@@ -127,22 +135,17 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     assert client.get("/api/scenarios", headers=h_user).status_code == 200
 
     # 5. C1 & H1 regression check: disabling document_review and data_rooms must NEVER break baseline chat or room files!
-    room = client.post("/api/spaces", headers=h_user, json={"name": "Baseline Safety", "members": []}).json()
-    sid = room["space_id"]
+    sid = create_room(client, "ff_user", "Baseline Safety")
 
     # M2: Non-member cannot query GET /api/features?space_id=<private room>
     assert client.get(f"/api/features?space_id={sid}", headers=h_other).status_code == 404
 
-    client.post(
-        "/api/feature-requests",
-        headers=h_plat,
-        json={"feature_key": "document_review", "action": "disable", "reason": "Test C1"},
-    ).raise_for_status()
-    client.post(
-        "/api/feature-requests",
-        headers=h_plat,
-        json={"feature_key": "data_rooms", "action": "disable", "reason": "Test H1"},
-    ).raise_for_status()
+    for key, reason in (("document_review", "Test C1"), ("data_rooms", "Test H1")):
+        client.post(
+            "/api/feature-requests",
+            headers=h_plat,
+            json={"feature_key": key, "action": "disable", "reason": reason},
+        ).raise_for_status()
 
     # Baseline chat /send, /address, and room /files MUST continue returning 200/201!
     addr = client.post(f"/api/spaces/{sid}/address", headers=h_user, json={"text": "hello", "to": "people"})
@@ -160,184 +163,77 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
 def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, client):
     """Browser E2E: Admin -> Platform -> Features renders, kill modal Cancel does NOT kill (H5),
     confirming kill hides Calculators from sidebar instantaneously without reload, and Lift kill restores it."""
-    import json
-    import shutil
-    import socket
-    import subprocess
-    import tempfile
-    from pathlib import Path
-
-    import httpx
     from edge_api.app import app as edge_app
-    from edge_api.routes.features import invalidate_feature_cache
-    from websockets.sync.client import connect as ws_connect
 
-    from tests.conftest import Served
+    _reset_flags()
+    has_calc_js = "Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')"
+    kill_dialog_js = 'Boolean(document.querySelector(\'[role="dialog"][aria-label*="Emergency kill switch"]\'))'
 
-    chrome = next(
-        (
-            p
-            for p in (
-                os.environ.get("CHROME_BIN"),
-                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                shutil.which("google-chrome"),
-                shutil.which("chromium"),
-            )
-            if p and Path(p).exists()
-        ),
-        None,
-    )
-    web_dist = Path(__file__).resolve().parents[1] / "web" / "dist" / "browser" / "index.html"
-    if not chrome or not web_dist.exists():
-        pytest.skip("Chrome binary or built web/dist/browser not available")
+    def card_btn_js(label: str) -> str:
+        return (
+            "(() => {"
+            "const card = [...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('calculators'));"
+            f"return [...(card?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === {json.dumps(label)});"
+            "})()"
+        )
 
-    # Reset flags cleanly before launching Chrome
-    _sql("delete from feature_change_request")
-    _sql("delete from feature_flag_rule")
-    _sql(
-        """update feature_flag
-           set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,
-               private_room_policy = null,
-               owners = '[{"kind":"role","id":"platform_admin"}]'::jsonb,
-               approval_policy = '{"enable_stages":[{"kind":"owner","label":"Feature owner"}],"disable_requires_approval":false,"allow_owner_self_approve":true,"reminder_hours":24,"ttl_hours":168}'::jsonb"""
-    )
-    invalidate_feature_cache()
-
-    edge_srv = Served(edge_app, "edge-ff-chrome")
-    with socket.socket() as s_port:
-        s_port.bind(("127.0.0.1", 0))
-        cdp_port = s_port.getsockname()[1]
-    user_dir = tempfile.mkdtemp(prefix="conclave-ff-chrome-")
-    proc = subprocess.Popen(
-        [
-            chrome,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--window-size=1280,860",
-            f"--remote-debugging-port={cdp_port}",
-            f"--user-data-dir={user_dir}",
-            edge_srv.url,
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
     try:
-        ws_url = None
-        for _ in range(50):
-            try:
-                tabs = httpx.get(f"http://127.0.0.1:{cdp_port}/json/list", timeout=1).json()
-                page = next((t for t in tabs if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
-                if page:
-                    ws_url = page["webSocketDebuggerUrl"]
-                    break
-            except (httpx.HTTPError, OSError, ValueError):
-                time.sleep(0.15)
-        assert ws_url, "Chrome CDP did not become ready"
-
-        with ws_connect(ws_url, max_size=8_000_000) as cdp:
-            seq = [0]
-
-            def ev(expr: str):
-                seq[0] += 1
-                cid = seq[0]
-                cdp.send(json.dumps({"id": cid, "method": "Runtime.evaluate", "params": {"expression": expr, "returnByValue": True}}))
-                while True:
-                    msg = json.loads(cdp.recv())
-                    if msg.get("id") == cid:
-                        return msg.get("result", {}).get("result", {}).get("value")
-
-            def wait(expr: str, secs: float = 8.0) -> bool:
-                end = time.monotonic() + secs
-                while time.monotonic() < end:
-                    if ev(expr):
-                        return True
-                    time.sleep(0.15)
-                return False
-
+        with (
+            Served(edge_app, "edge-ff-chrome") as edge_srv,
+            ChromeSession(edge_srv.url, width=1280, height=860) as browser,
+        ):
             # 1. Sign in as frank (platform_admin)
-            assert wait("Array.from(document.querySelectorAll('button.chip')).some(b => b.textContent.trim() === 'frank')")
-            ev("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'frank')?.click()")
+            browser.sign_in_dev("frank")
 
             # 2. Verify Calculators is initially shown in sidebar, then open Admin -> Platform -> Features
-            assert wait("Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')")
-            assert wait("Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.includes('Admin config'))")
-            ev("Array.from(document.querySelectorAll('nav.nav button')).find(b => b.textContent.includes('Admin config'))?.click()")
-            assert wait("Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')")
-            ev("Array.from(document.querySelectorAll('.page-tab')).find(b => b.textContent.trim() === 'Platform')?.click()")
-            assert wait("Array.from(document.querySelectorAll('.admin-parts button')).some(b => b.textContent.trim() === 'Features')")
-            ev("Array.from(document.querySelectorAll('.admin-parts button')).find(b => b.textContent.trim() === 'Features')?.click()")
-
-            # Wait for Calculators card to render
-            assert wait("Boolean([...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('Calculators')))")
+            browser.wait_for(has_calc_js, timeout=8.0)
+            browser.wait_for(
+                "Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.includes('Admin config'))",
+                timeout=8.0,
+            )
+            browser.click_text("nav.nav button", "Admin config")
+            browser.wait_for(
+                "Array.from(document.querySelectorAll('.page-tab')).some(b => b.textContent.trim() === 'Platform')",
+                timeout=8.0,
+            )
+            browser.click_text(".page-tab", "Platform", exact=True)
+            browser.wait_for(
+                "Array.from(document.querySelectorAll('.admin-parts button')).some(b => b.textContent.trim() === 'Features')",
+                timeout=8.0,
+            )
+            browser.click_text(".admin-parts button", "Features", exact=True)
+            browser.wait_for(
+                "Boolean([...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('Calculators')))",
+                timeout=8.0,
+            )
 
             # 3. H5: Click Kill -> in-app modal opens -> Cancel -> Calculators MUST stay visible & NOT killed!
-            ev(
-                """(() => {
-                  const card = [...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('calculators'));
-                  const btn = [...(card?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === 'Kill');
-                  btn?.click();
-                })()"""
-            )
-            assert wait("Boolean(document.querySelector('[role=\"dialog\"][aria-label*=\"Emergency kill switch\"]'))")
-            ev("Array.from(document.querySelectorAll('[role=\"dialog\"] button')).find(b => b.textContent.trim() === 'Cancel')?.click()")
-            assert wait("!document.querySelector('[role=\"dialog\"][aria-label*=\"Emergency kill switch\"]')")
+            browser.eval(f"{card_btn_js('Kill')}?.click()")
+            browser.wait_for(kill_dialog_js, timeout=8.0)
+            browser.click_text('[role="dialog"] button', "Cancel", exact=True)
+            browser.wait_for(f"!({kill_dialog_js})", timeout=8.0)
             time.sleep(0.3)
-            assert ev("Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')"), (
-                "H5 regression: cancelling kill modal still killed Calculators!"
-            )
+            assert browser.eval(has_calc_js), "H5 regression: cancelling kill modal still killed Calculators!"
 
             # 4. Click Kill again -> submit in-app modal -> Calculators disappears from sidebar INSTANTLY (no reload)!
-            ev(
-                """(() => {
-                  const card = [...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('calculators'));
-                  const btn = [...(card?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === 'Kill');
-                  btn?.click();
-                })()"""
-            )
-            assert wait("Boolean(document.querySelector('[role=\"dialog\"][aria-label*=\"Emergency kill switch\"]'))")
-            ev(
-                """(() => {
-                  const btn = Array.from(document.querySelectorAll('[role="dialog"] button')).find(b => b.textContent.includes('Activate kill switch'));
-                  btn?.click();
-                })()"""
-            )
-            assert wait("!Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')"), (
-                "Calculators should vanish from sidebar instantaneously after kill switch"
+            browser.eval(f"{card_btn_js('Kill')}?.click()")
+            browser.wait_for(kill_dialog_js, timeout=8.0)
+            browser.click_text('[role="dialog"] button', "Activate kill switch")
+            browser.wait_for(
+                f"!({has_calc_js})",
+                timeout=8.0,
+                desc="Calculators should vanish from sidebar instantaneously after kill switch",
             )
 
             # 5. Click Lift kill -> confirm in-app dialog -> Calculators reappears INSTANTLY!
-            assert wait(
-                """Boolean((() => {
-                  const card = [...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('calculators'));
-                  return [...(card?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === 'Lift kill');
-                })())"""
-            )
-            ev(
-                """(() => {
-                  const card = [...document.querySelectorAll('.policy-card')].find(c => c.innerText.includes('calculators'));
-                  const btn = [...(card?.querySelectorAll('button') || [])].find(b => b.textContent.trim() === 'Lift kill');
-                  btn?.click();
-                })()"""
-            )
-            assert wait("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))")
-            ev("Array.from(document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')).find(b => b.textContent.includes('Lift kill switch'))?.click()")
-            assert wait("Array.from(document.querySelectorAll('nav.nav button')).some(b => b.textContent.trim() === 'Calculators')"), (
-                "Calculators should reappear in sidebar instantaneously after lifting kill switch"
+            browser.wait_for(f"Boolean({card_btn_js('Lift kill')})", timeout=8.0)
+            browser.eval(f"{card_btn_js('Lift kill')}?.click()")
+            browser.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-confirm"]\'))', timeout=8.0)
+            browser.click_text('[data-testid="conclave-confirm"] button', "Lift kill switch")
+            browser.wait_for(
+                has_calc_js,
+                timeout=8.0,
+                desc="Calculators should reappear in sidebar instantaneously after lifting kill switch",
             )
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        edge_srv.stop()
-        shutil.rmtree(user_dir, ignore_errors=True)
-        _sql("delete from feature_change_request")
-        _sql("delete from feature_flag_rule")
-        _sql(
-            """update feature_flag
-               set default_enabled = true, kill_switched = false, kill_reason = '', killed_by = null, killed_at = null,
-                   private_room_policy = null"""
-        )
-        invalidate_feature_cache()
+        _reset_flags()

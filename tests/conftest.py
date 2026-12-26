@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -284,6 +285,9 @@ def stack(tmp_path_factory):
     agents_app, seen = fake_agents(session.url)
     agents = Served(agents_app, "agents", session_scoped=True)
     os.environ.update(CONCLAVE_SESSION_URL=session.url, CONCLAVE_POLICY_URL=policy.url, CONCLAVE_AGENTS_URL=agents.url)
+    if "edge_api.deps" in sys.modules:
+        svc = sys.modules["edge_api.deps"].svc
+        svc.session, svc.policy, svc.agents = session.url, policy.url, agents.url
 
     core = httpx.Client(headers={"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "tests"}, timeout=30)
     for g in ["research", "credit", "deal-falcon", "wealth-clients", "equities"]:
