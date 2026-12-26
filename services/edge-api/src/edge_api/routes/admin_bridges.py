@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -10,26 +11,10 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _require_any_admin, _require_platform_reader, _space_for, holds, post_run_card, svc
+from ..deps import _require_any_admin, _space_for, holds, post_run_card, svc
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
-
-
-@router.get("/api/config/platform")
-async def get_platform_config(user: str = Depends(current_user)) -> dict:
-    await _require_platform_reader(user)
-    return await svc.core("GET", "/v1/config/platform")
-
-
-@router.get("/api/config/platform/history")
-async def get_platform_config_history(user: str = Depends(current_user)) -> list[dict]:
-    await _require_platform_reader(user)
-    return await svc.core("GET", "/v1/config/platform/history")
-
-
-@router.post("/api/config/platform")
-async def update_platform_config(body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/config/platform", json={**body, "actor": user})
 
 
 class ProviderSecretBody(BaseModel):
@@ -37,10 +22,105 @@ class ProviderSecretBody(BaseModel):
     reason: str = Field(default="Updated provider API key", min_length=3, max_length=500)
 
 
-@router.get("/api/admin/provider-secrets")
-async def get_provider_secrets(user: str = Depends(current_user)) -> dict:
-    """Return masked status of configured LLM provider API keys (never plaintext)."""
-    return await svc.core("GET", "/v1/config/provider-secrets", params={"actor": user})
+class ConnectorSecretBody(BaseModel):
+    token: str = Field(min_length=4, max_length=2048)
+    reason: str = Field(default="Updated connector bearer secret", min_length=3, max_length=500)
+
+
+class PlaybookRunBody(BaseModel):
+    space_id: str | None = None
+    input: str = Field(default="", max_length=4000)
+
+
+def _schedule_id_for(pb: dict) -> str:
+    div = pb.get("division_id")
+    return f"conclave-playbook:div:{div}:{pb['slug']}" if div else f"conclave-playbook:global:{pb['slug']}"
+
+
+async def _sync_schedule_best_effort(pb: dict) -> dict | None:
+    try:
+        return await svc.agents_call("POST", "/v1/schedules/sync", json=pb)
+    except Upstream:
+        return None
+
+
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/config/platform", guard="platform_reader"),
+        ProxySpec("GET", "/api/config/platform/history", guard="platform_reader", response_model=list[dict]),
+        ProxySpec("POST", "/api/config/platform", body=dict, user_key="actor"),
+        ProxySpec("GET", "/api/admin/provider-secrets", core_path="/v1/config/provider-secrets", user_key="actor"),
+        ProxySpec("GET", "/api/connectors", guard="platform_reader", response_model=list[dict]),
+        ProxySpec("POST", "/api/connectors", body=dict, user_key="actor"),
+        ProxySpec("DELETE", "/api/connectors/{server_id}", user_key="actor"),
+        ProxySpec("PUT", "/api/connectors/{server_id}/secret", body=ConnectorSecretBody, user_key="actor"),
+        ProxySpec("DELETE", "/api/connectors/{server_id}/secret", user_key="actor"),
+        ProxySpec("POST", "/api/connectors/{server_id}/refresh", user_key="actor"),
+        ProxySpec("GET", "/api/divisions", guard="any_admin", user_key="viewer", response_model=list[dict]),
+        ProxySpec("PATCH", "/api/divisions/{division_id}", body=dict, user_key="actor"),
+        ProxySpec("POST", "/api/divisions/{division_id}/spaces", status_code=201, body=dict, user_key="actor"),
+        ProxySpec("POST", "/api/spaces/{space_id}/admission/preview", body=dict, user_key="actor"),
+        ProxySpec("PATCH", "/api/spaces/{space_id}/admission", body=dict, user_key="actor"),
+        ProxySpec("GET", "/api/approval-policies", guard="any_admin", user_key="viewer", response_model=list[dict]),
+        ProxySpec("POST", "/api/approval-policies", status_code=201, body=dict, user_key="actor"),
+        ProxySpec("PATCH", "/api/approval-policies/{policy_id}", body=dict, user_key="actor"),
+        ProxySpec("DELETE", "/api/approval-policies/{policy_id}", user_key="actor"),
+        ProxySpec("POST", "/api/policies/simulate-approval", guard="any_admin", body=dict, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/playbooks",
+            user_key="viewer",
+            query={"division_id": (str | None, None), "space_id": (str | None, None)},
+            omit_falsy=("division_id", "space_id"),
+            response_model=list[dict],
+        ),
+        ProxySpec(
+            "POST",
+            "/api/playbooks",
+            status_code=201,
+            body=dict,
+            user_key="actor",
+            after=_sync_schedule_best_effort,
+        ),
+        ProxySpec(
+            "PATCH",
+            "/api/playbooks/{playbook_id}/schedule",
+            body=dict,
+            user_key="actor",
+            after=_sync_schedule_best_effort,
+        ),
+        ProxySpec(
+            "GET",
+            "/api/playbooks/{playbook_id}/runs",
+            user_key="viewer",
+            query={"limit": (int, 20)},
+            str_query=True,
+            response_model=list[dict],
+        ),
+        ProxySpec("GET", "/api/admin/division-spaces", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET",
+            "/api/channel-bindings",
+            user_key="viewer",
+            query={"space_id": (str | None, None)},
+            omit_falsy=("space_id",),
+            response_model=list[dict],
+        ),
+        ProxySpec("POST", "/api/channel-bindings", status_code=201, body=dict, user_key="actor"),
+        ProxySpec("PATCH", "/api/channel-bindings/{binding_id}", body=dict, user_key="actor"),
+        ProxySpec("DELETE", "/api/channel-bindings/{binding_id}", user_key="actor"),
+        ProxySpec("POST", "/api/channel-bindings/{binding_id}/rotate-secret", user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/channel-bindings/{binding_id}/deliveries",
+            user_key="viewer",
+            query={"limit": (int, 25)},
+            str_query=True,
+            response_model=list[dict],
+        ),
+    ],
+)
 
 
 @router.put("/api/admin/provider-secrets/{provider}")
@@ -63,138 +143,13 @@ async def clear_provider_secret(provider: str, user: str = Depends(current_user)
     return await svc.core("DELETE", f"/v1/config/provider-secrets/{provider}", params={"actor": user})
 
 
-class ConnectorSecretBody(BaseModel):
-    token: str = Field(min_length=4, max_length=2048)
-    reason: str = Field(default="Updated connector bearer secret", min_length=3, max_length=500)
-
-
-@router.get("/api/connectors")
-async def list_connectors(user: str = Depends(current_user)) -> list[dict]:
-    await _require_platform_reader(user)
-    return await svc.core("GET", "/v1/connectors")
-
-
-@router.post("/api/connectors")
-async def upsert_connector(body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/connectors", json={**body, "actor": user})
-
-
-@router.delete("/api/connectors/{server_id}")
-async def delete_connector(server_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/connectors/{quote(server_id, safe='')}", params={"actor": user})
-
-
-@router.put("/api/connectors/{server_id}/secret")
-async def set_connector_secret(
-    server_id: str, body: ConnectorSecretBody, user: str = Depends(current_user)
-) -> dict:
+@router.post("/api/channel-bindings/{binding_id}/confirm-link")
+async def confirm_channel_link(binding_id: str, body: dict, user: str = Depends(current_user)) -> dict:
     return await svc.core(
-        "PUT",
-        f"/v1/connectors/{quote(server_id, safe='')}/secret",
-        json={"actor": user, "token": body.token, "reason": body.reason},
+        "POST",
+        f"/v1/channel-bindings/{quote(binding_id, safe='')}/confirm-link",
+        json={"actor": user, "external_user_id": str(body.get("external_user_id") or "")},
     )
-
-
-@router.delete("/api/connectors/{server_id}/secret")
-async def clear_connector_secret(server_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/connectors/{quote(server_id, safe='')}/secret", params={"actor": user})
-
-
-@router.post("/api/connectors/{server_id}/refresh")
-async def refresh_connector(server_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", f"/v1/connectors/{quote(server_id, safe='')}/refresh", json={"actor": user})
-
-
-@router.get("/api/divisions")
-async def list_divisions(user: str = Depends(current_user)) -> list[dict]:
-    await _require_any_admin(user)
-    return await svc.core("GET", "/v1/divisions", params={"viewer": user})
-
-
-@router.patch("/api/divisions/{division_id}")
-async def patch_division(division_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PATCH", f"/v1/divisions/{division_id}", json={**body, "actor": user})
-
-
-@router.post("/api/divisions/{division_id}/spaces", status_code=201)
-async def create_division_space(division_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", f"/v1/divisions/{division_id}/spaces", json={**body, "actor": user})
-
-
-@router.post("/api/spaces/{space_id}/admission/preview")
-async def preview_admission(space_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", f"/v1/spaces/{space_id}/admission/preview", json={**body, "actor": user})
-
-
-@router.patch("/api/spaces/{space_id}/admission")
-async def update_admission(space_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PATCH", f"/v1/spaces/{space_id}/admission", json={**body, "actor": user})
-
-
-@router.get("/api/approval-policies")
-async def list_approval_policies(user: str = Depends(current_user)) -> list[dict]:
-    await _require_any_admin(user)
-    return await svc.core("GET", "/v1/approval-policies", params={"viewer": user})
-
-
-@router.post("/api/approval-policies", status_code=201)
-async def upsert_approval_policy(body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/approval-policies", json={**body, "actor": user})
-
-
-@router.patch("/api/approval-policies/{policy_id}")
-async def toggle_approval_policy(policy_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PATCH", f"/v1/approval-policies/{policy_id}", json={**body, "actor": user})
-
-
-@router.delete("/api/approval-policies/{policy_id}")
-async def delete_approval_policy(policy_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/approval-policies/{policy_id}", params={"actor": user})
-
-
-@router.post("/api/policies/simulate-approval")
-async def simulate_approval(body: dict, user: str = Depends(current_user)) -> dict:
-    await _require_any_admin(user)
-    return await svc.core("POST", "/v1/policies/simulate-approval", json={**body, "actor": user})
-
-
-@router.get("/api/playbooks")
-async def list_playbooks(
-    division_id: str | None = None, space_id: str | None = None, user: str = Depends(current_user)
-) -> list[dict]:
-    params: dict[str, str] = {"viewer": user}
-    if division_id:
-        params["division_id"] = division_id
-    if space_id:
-        params["space_id"] = space_id
-    return await svc.core("GET", "/v1/playbooks", params=params)
-
-
-def _schedule_id_for(pb: dict) -> str:
-    div = pb.get("division_id")
-    return f"conclave-playbook:div:{div}:{pb['slug']}" if div else f"conclave-playbook:global:{pb['slug']}"
-
-
-async def _sync_schedule_best_effort(pb: dict) -> dict | None:
-    try:
-        return await svc.agents_call("POST", "/v1/schedules/sync", json=pb)
-    except Upstream:
-        return None
-
-
-@router.post("/api/playbooks", status_code=201)
-async def create_playbook(body: dict, user: str = Depends(current_user)) -> dict:
-    created = await svc.core("POST", "/v1/playbooks", json={**body, "actor": user})
-    # Always sync (including when schedule_cron was cleared on a new version, deleting any prior schedule — H5).
-    await _sync_schedule_best_effort(created)
-    return created
-
-
-@router.patch("/api/playbooks/{playbook_id}/schedule")
-async def toggle_playbook_schedule(playbook_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    updated = await svc.core("PATCH", f"/v1/playbooks/{playbook_id}/schedule", json={**body, "actor": user})
-    await _sync_schedule_best_effort(updated)
-    return updated
 
 
 @router.get("/api/schedules")
@@ -226,36 +181,15 @@ async def trigger_playbook_schedule_now(playbook_id: str, user: str = Depends(cu
         raise HTTPException(400, "playbook has no target space_id")
     if not pb.get("schedule_enabled"):
         raise HTTPException(409, "playbook schedule is paused")
-    # Ensure playbook_id is the latest version for (division_id, slug) so stale versions never overwrite live schedules (H4).
     latest_list = await svc.core("GET", "/v1/playbooks", params={"viewer": user})
     latest = next(
-        (
-            x
-            for x in latest_list
-            if x.get("division_id") == pb.get("division_id") and x.get("slug") == pb.get("slug")
-        ),
+        (x for x in latest_list if x.get("division_id") == pb.get("division_id") and x.get("slug") == pb.get("slug")),
         None,
     )
     if latest and latest["playbook_id"] != pb["playbook_id"]:
         raise HTTPException(409, "cannot trigger schedule for a superseded playbook version")
-    # Ensure the schedule exists in Temporal before triggering.
     await svc.agents_call("POST", "/v1/schedules/sync", json=pb)
-    sched_id = _schedule_id_for(pb)
-    return await svc.agents_call("POST", f"/v1/schedules/{quote(sched_id, safe='')}/trigger")
-
-
-@router.get("/api/playbooks/{playbook_id}/runs")
-async def list_playbook_runs(
-    playbook_id: str, limit: int = 20, user: str = Depends(current_user)
-) -> list[dict]:
-    return await svc.core(
-        "GET", f"/v1/playbooks/{playbook_id}/runs", params={"viewer": user, "limit": str(limit)}
-    )
-
-
-class PlaybookRunBody(BaseModel):
-    space_id: str | None = None
-    input: str = Field(default="", max_length=4000)
+    return await svc.agents_call("POST", f"/v1/schedules/{quote(_schedule_id_for(pb), safe='')}/trigger")
 
 
 @router.post("/api/playbooks/{playbook_id}/run", status_code=201)
@@ -275,64 +209,22 @@ async def run_playbook(playbook_id: str, body: PlaybookRunBody, user: str = Depe
     )
 
 
-# ---------------------------------------------------------------- Teams / Slack channel bridges & Adaptive Cards
-
-
-@router.get("/api/admin/division-spaces")
-async def list_admin_division_spaces(user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/admin/division-spaces", params={"viewer": user})
-
-
-@router.get("/api/channel-bindings")
-async def list_channel_bindings(
-    space_id: str | None = None, user: str = Depends(current_user)
-) -> list[dict]:
-    params: dict[str, str] = {"viewer": user}
-    if space_id:
-        params["space_id"] = space_id
-    return await svc.core("GET", "/v1/channel-bindings", params=params)
-
-
-@router.post("/api/channel-bindings", status_code=201)
-async def create_channel_binding(body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/channel-bindings", json={**body, "actor": user})
-
-
-@router.patch("/api/channel-bindings/{binding_id}")
-async def patch_channel_binding(binding_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PATCH", f"/v1/channel-bindings/{binding_id}", json={**body, "actor": user})
-
-
-@router.delete("/api/channel-bindings/{binding_id}")
-async def delete_channel_binding(binding_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/channel-bindings/{binding_id}", params={"actor": user})
-
-
-@router.post("/api/channel-bindings/{binding_id}/confirm-link")
-async def confirm_channel_link(binding_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "POST",
-        f"/v1/channel-bindings/{binding_id}/confirm-link",
-        json={"actor": user, "external_user_id": str(body.get("external_user_id") or "")},
-    )
-
-
-@router.post("/api/channel-bindings/{binding_id}/rotate-secret")
-async def rotate_channel_secret(binding_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "POST",
-        f"/v1/channel-bindings/{binding_id}/rotate-secret",
-        json={"actor": user},
-    )
-
-
-@router.get("/api/channel-bindings/{binding_id}/deliveries")
-async def list_channel_deliveries(
-    binding_id: str, limit: int = 25, user: str = Depends(current_user)
-) -> list[dict]:
-    return await svc.core(
-        "GET", f"/v1/channel-bindings/{binding_id}/deliveries", params={"viewer": user, "limit": str(limit)}
-    )
+async def _read_capped_body(request: Request, max_bytes: int, err_msg: str) -> bytes:
+    cl = request.headers.get("content-length")
+    if cl:
+        try:
+            if int(cl) > max_bytes:
+                raise HTTPException(413, err_msg)
+        except ValueError:
+            pass
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(413, err_msg)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.post("/api/bridges/{provider}/webhook")
@@ -341,32 +233,13 @@ async def bridge_webhook(
     request: Request,
     x_conclave_bridge_signature: str | None = Header(default=None),
     x_conclave_bridge_timestamp: str | None = Header(default=None),
-) -> dict:
-    """Inbound HMAC-verified Teams / Slack interactive Adaptive Card & channel webhook.
-
-    Authenticates via HMAC-SHA256 signature + replay window (never trusts caller headers or display names),
-    enforces conclave-core membership, epoch, barrier, and multi-stage SoD rules, and wakes Temporal on approvals.
-    """
+) -> dict[str, Any]:
+    """Inbound HMAC-verified Teams / Slack interactive Adaptive Card & channel webhook."""
     if provider not in ("teams", "slack"):
         raise HTTPException(404, "unknown bridge provider")
     if not x_conclave_bridge_signature or not x_conclave_bridge_timestamp:
         raise HTTPException(401, "missing bridge webhook signature or timestamp")
-    max_bridge_bytes = 262_144
-    cl = request.headers.get("content-length")
-    if cl:
-        try:
-            if int(cl) > max_bridge_bytes:
-                raise HTTPException(413, "webhook payload exceeds 256 KB limit")
-        except ValueError:
-            pass
-    chunks: list[bytes] = []
-    total = 0
-    async for chunk in request.stream():
-        total += len(chunk)
-        if total > max_bridge_bytes:
-            raise HTTPException(413, "webhook payload exceeds 256 KB limit")
-        chunks.append(chunk)
-    raw_bytes = b"".join(chunks)
+    raw_bytes = await _read_capped_body(request, 262_144, "webhook payload exceeds 256 KB limit")
     try:
         raw_text = raw_bytes.decode("utf-8")
         payload = json.loads(raw_text)

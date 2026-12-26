@@ -4,30 +4,18 @@ from __future__ import annotations
 
 import re
 from typing import Literal
-from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..deps import _space_for, svc
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
 _MON_ID_RE = re.compile(r"^mon_[a-z0-9]+$")
 _DRAFT_ID_RE = re.compile(r"^mdr_[a-z0-9]+$")
-
-
-def _check_monitor_id(monitor_id: str) -> str:
-    if not _MON_ID_RE.fullmatch(monitor_id):
-        raise HTTPException(404, "unknown monitor")
-    return monitor_id
-
-
-def _check_draft_id(draft_id: str) -> str:
-    if not _DRAFT_ID_RE.fullmatch(draft_id):
-        raise HTTPException(404, "unknown draft")
-    return draft_id
+_MON_CHECK = {"monitor_id": (_MON_ID_RE, 404, "unknown monitor")}
+_DRAFT_CHECK = {"draft_id": (_DRAFT_ID_RE, 404, "unknown draft")}
 
 
 class FigurePayload(BaseModel):
@@ -82,90 +70,52 @@ class MonitorDraftIn(BaseModel):
     message_id: str | None = Field(default=None, max_length=80)
 
 
-@router.get("/api/monitors")
-async def list_monitors(
-    space_id: str | None = Query(default=None, max_length=120),
-    limit: int = Query(default=100, ge=1, le=200),
-    user: str = Depends(current_user),
-) -> dict:
-    params: dict[str, object] = {"viewer": user, "limit": limit}
-    if space_id:
-        await _space_for(space_id, user)
-        params["space_id"] = space_id
-    return await svc.core("GET", "/v1/monitors", params=params)
-
-
-@router.post("/api/spaces/{space_id}/monitors", status_code=201)
-async def create_monitor(
-    space_id: str,
-    body: MonitorCreateIn,
-    user: str = Depends(current_user),
-) -> dict:
-    await _space_for(space_id, user)
-    payload = {**body.model_dump(), "created_by": user}
-    return await svc.core("POST", f"/v1/spaces/{quote(space_id, safe='')}/monitors", json=payload)
-
-
-@router.get("/api/monitors/{monitor_id}")
-async def get_monitor(
-    monitor_id: str,
-    user: str = Depends(current_user),
-) -> dict:
-    mid = _check_monitor_id(monitor_id)
-    return await svc.core("GET", f"/v1/monitors/{mid}", params={"viewer": user})
-
-
-@router.put("/api/monitors/{monitor_id}")
-async def edit_monitor(
-    monitor_id: str,
-    body: MonitorEditIn,
-    user: str = Depends(current_user),
-) -> dict:
-    mid = _check_monitor_id(monitor_id)
-    payload = {**body.model_dump(), "actor": user}
-    return await svc.core("PUT", f"/v1/monitors/{mid}", json=payload)
-
-
-@router.delete("/api/monitors/{monitor_id}")
-async def delete_monitor(
-    monitor_id: str,
-    user: str = Depends(current_user),
-) -> dict:
-    mid = _check_monitor_id(monitor_id)
-    return await svc.core("DELETE", f"/v1/monitors/{mid}", params={"actor": user})
-
-
-@router.post("/api/monitors/{monitor_id}/{action}")
-async def act_on_monitor(
-    monitor_id: str,
-    action: Literal["pause", "resume", "confirm", "check", "share", "follow", "unfollow"],
-    user: str = Depends(current_user),
-) -> dict:
-    mid = _check_monitor_id(monitor_id)
-    return await svc.core("POST", f"/v1/monitors/{mid}/{action}", json={"actor": user})
-
-
-@router.post("/api/spaces/{space_id}/monitor-drafts", status_code=201)
-async def create_monitor_draft(
-    space_id: str,
-    body: MonitorDraftIn,
-    user: str = Depends(current_user),
-) -> dict:
-    await _space_for(space_id, user)
-    payload = {"requested_by": user, "request": body.request, "message_id": body.message_id}
-    return await svc.core("POST", f"/v1/spaces/{quote(space_id, safe='')}/monitor-drafts", json=payload)
-
-
-@router.get("/api/spaces/{space_id}/monitor-drafts/{draft_id}")
-async def get_monitor_draft(
-    space_id: str,
-    draft_id: str,
-    user: str = Depends(current_user),
-) -> dict:
-    await _space_for(space_id, user)
-    did = _check_draft_id(draft_id)
-    return await svc.core(
-        "GET",
-        f"/v1/spaces/{quote(space_id, safe='')}/monitor-drafts/{did}",
-        params={"viewer": user},
-    )
+register_proxy_routes(
+    router,
+    [
+        ProxySpec(
+            "GET",
+            "/api/monitors",
+            user_key="viewer",
+            space_in_query=True,
+            query={
+                "space_id": (str | None, Query(default=None, max_length=120)),
+                "limit": (int, Query(default=100, ge=1, le=200)),
+            },
+            omit_falsy=("space_id",),
+        ),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/monitors",
+            status_code=201,
+            guard="space",
+            body=MonitorCreateIn,
+            user_key="created_by",
+        ),
+        ProxySpec("GET", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, user_key="viewer"),
+        ProxySpec("PUT", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, body=MonitorEditIn, user_key="actor"),
+        ProxySpec("DELETE", "/api/monitors/{monitor_id}", id_checks=_MON_CHECK, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/monitors/{monitor_id}/{action}",
+            id_checks=_MON_CHECK,
+            path_types={"action": Literal["pause", "resume", "confirm", "check", "share", "follow", "unfollow"]},
+            user_key="actor",
+        ),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/monitor-drafts",
+            status_code=201,
+            guard="space",
+            body=MonitorDraftIn,
+            user_key="requested_by",
+        ),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/monitor-drafts/{draft_id}",
+            guard="space",
+            id_checks=_DRAFT_CHECK,
+            user_key="viewer",
+        ),
+    ],
+)

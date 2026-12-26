@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,8 +11,90 @@ from pydantic import BaseModel, Field
 from ..auth import auth, current_user
 from ..clients import Upstream
 from ..deps import _require_active_user, _space_for, svc
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
+
+
+class UserPreferencesPatch(BaseModel):
+    theme: str | None = None
+    density: str | None = None
+    enter_to_send: bool | None = None
+    default_model: str | None = Field(default=None, max_length=200)
+    default_thinking: str | None = None
+    extras: dict[str, Any] | None = None
+
+
+class PersonalSessionIn(BaseModel):
+    name: str = Field(default="New session", min_length=1, max_length=120)
+
+
+class SpacePatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    archived: bool | None = None
+
+
+class ForkSpaceIn(BaseModel):
+    up_to_message_id: str = Field(min_length=1, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class CheckInvite(BaseModel):
+    candidate: str
+    existing_members: list[str] = Field(default_factory=list)
+    space_id: str | None = None
+
+
+class NewRoom(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    members: list[str] = Field(default_factory=list)
+
+
+class Invite(BaseModel):
+    principal_id: str
+
+
+class ResetPythonIn(BaseModel):
+    thread_root_id: str | None = Field(default=None, max_length=200)
+
+
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/preferences", core_path="/v1/principals/{user}/preferences"),
+        ProxySpec(
+            "PATCH",
+            "/api/preferences",
+            core_path="/v1/principals/{user}/preferences",
+            body=UserPreferencesPatch,
+            exclude_unset=True,
+        ),
+        ProxySpec("GET", "/api/inbox", user_key="principal_id"),
+        ProxySpec(
+            "GET",
+            "/api/spaces",
+            user_key="principal_id",
+            query={"include_archived": (bool, False)},
+            omit_falsy=("include_archived",),
+            bool_as_str=True,
+            response_model=list[dict],
+        ),
+        ProxySpec(
+            "PATCH",
+            "/api/spaces/{space_id}",
+            guard="space",
+            body=SpacePatchIn,
+            exclude_none=True,
+            user_key="actor",
+        ),
+        ProxySpec(
+            "DELETE",
+            "/api/spaces/{space_id}/members/me",
+            core_path="/v1/spaces/{space_id}/members/{user}",
+            guard="space",
+        ),
+    ],
+)
 
 
 @router.get("/api/me")
@@ -36,75 +117,19 @@ async def me(user: str = Depends(current_user)) -> dict:
     }
 
 
-class UserPreferencesPatch(BaseModel):
-    theme: str | None = None
-    density: str | None = None
-    enter_to_send: bool | None = None
-    default_model: str | None = Field(default=None, max_length=200)
-    default_thinking: str | None = None
-    extras: dict[str, Any] | None = None
-
-
-@router.get("/api/preferences")
-async def get_preferences(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", f"/v1/principals/{quote(user, safe='')}/preferences")
-
-
-@router.patch("/api/preferences")
-async def patch_preferences(body: UserPreferencesPatch, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "PATCH",
-        f"/v1/principals/{quote(user, safe='')}/preferences",
-        json=body.model_dump(exclude_unset=True),
-    )
-
-
 @router.get("/api/people")
 async def people(q: str = "", user: str = Depends(current_user)) -> list[dict]:
     return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20, "viewer": user})
 
 
-@router.get("/api/inbox")
-async def inbox(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/inbox", params={"principal_id": user})
-
-
-@router.get("/api/spaces")
-async def spaces(include_archived: bool = False, user: str = Depends(current_user)) -> list[dict]:
-    params: dict[str, Any] = {"principal_id": user}
-    if include_archived:
-        params["include_archived"] = "true"
-    return await svc.core("GET", "/v1/spaces", params=params)
-
-
-class PersonalSessionIn(BaseModel):
-    name: str = Field(default="New session", min_length=1, max_length=120)
-
-
 @router.post("/api/personal/sessions", status_code=201)
 async def new_personal_session(body: PersonalSessionIn, user: str = Depends(current_user)) -> dict:
     """Create a new owner-only personal workspace session (appears under Working/Idle in sidebar)."""
-    title = body.name.strip() or "New session"
     return await svc.core(
         "POST",
         "/v1/spaces",
-        json={
-            "kind": "personal",
-            "name": title,
-            "created_by": user,
-            "members": [],
-        },
+        json={"kind": "personal", "name": body.name.strip() or "New session", "created_by": user, "members": []},
     )
-
-
-class SpacePatchIn(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
-    archived: bool | None = None
-
-
-class ForkSpaceIn(BaseModel):
-    up_to_message_id: str = Field(min_length=1, max_length=120)
-    name: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/api/spaces/{space_id}/fork", status_code=201)
@@ -117,24 +142,6 @@ async def fork_space(space_id: str, body: ForkSpaceIn, user: str = Depends(curre
     return await svc.core("POST", f"/v1/spaces/{space_id}/fork", json=payload)
 
 
-@router.patch("/api/spaces/{space_id}")
-async def patch_space(space_id: str, body: SpacePatchIn, user: str = Depends(current_user)) -> dict:
-    """Rename or archive a personal workspace session (owner-only in core)."""
-    await _space_for(space_id, user)
-    payload: dict[str, Any] = {"actor": user}
-    if body.name is not None:
-        payload["name"] = body.name
-    if body.archived is not None:
-        payload["archived"] = body.archived
-    return await svc.core("PATCH", f"/v1/spaces/{space_id}", json=payload)
-
-
-class CheckInvite(BaseModel):
-    candidate: str
-    existing_members: list[str] = Field(default_factory=list)
-    space_id: str | None = None
-
-
 @router.post("/api/spaces/check-invite")
 async def check_invite(body: CheckInvite, user: str = Depends(current_user)) -> dict:
     """Checks ONLY Cedar barrier rules for a specific invite (never accepts arbitrary colleague lists — M3)."""
@@ -145,11 +152,6 @@ async def check_invite(body: CheckInvite, user: str = Depends(current_user)) -> 
         "/v1/spaces/check-invite",
         json={"inviter": user, "candidate": body.candidate, "space_id": body.space_id},
     )
-
-
-class NewRoom(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    members: list[str] = Field(default_factory=list)
 
 
 @router.post("/api/spaces", status_code=201)
@@ -181,13 +183,7 @@ async def join(space_id: str, user: str = Depends(current_user)) -> dict:
     listed = {s["space_id"]: s for s in await svc.core("GET", "/v1/spaces", params={"principal_id": user})}
     if space_id not in listed or listed[space_id]["kind"] != "division":
         raise HTTPException(404, "no such space")
-    return await svc.core(
-        "POST", f"/v1/spaces/{space_id}/members", json={"principal_id": user, "added_by": user}
-    )
-
-
-class Invite(BaseModel):
-    principal_id: str
+    return await svc.core("POST", f"/v1/spaces/{space_id}/members", json={"principal_id": user, "added_by": user})
 
 
 @router.post("/api/spaces/{space_id}/members")
@@ -198,16 +194,6 @@ async def invite(space_id: str, body: Invite, user: str = Depends(current_user))
     return await svc.core(
         "POST", f"/v1/spaces/{space_id}/members", json={"principal_id": body.principal_id, "added_by": user}
     )
-
-
-@router.delete("/api/spaces/{space_id}/members/me")
-async def leave(space_id: str, user: str = Depends(current_user)) -> dict:
-    await _space_for(space_id, user)
-    return await svc.core("DELETE", f"/v1/spaces/{space_id}/members/{quote(user, safe='')}")
-
-
-class ResetPythonIn(BaseModel):
-    thread_root_id: str | None = Field(default=None, max_length=200)
 
 
 @router.post("/api/spaces/{space_id}/python-session/reset")
@@ -222,7 +208,5 @@ async def reset_python_session(
     if thread is not None and "\x00" in thread:
         raise HTTPException(422, "invalid thread id")
     return await svc.core(
-        "POST",
-        f"/v1/spaces/{space_id}/python-session/reset",
-        json={"actor": user, "thread_root_id": thread},
+        "POST", f"/v1/spaces/{space_id}/python-session/reset", json={"actor": user, "thread_root_id": thread}
     )

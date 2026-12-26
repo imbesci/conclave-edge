@@ -168,7 +168,7 @@ def _preflight_ooxml(data: bytes) -> None:
                 raw = _read_zip_member_bounded(zf, name, budget, "XLSX")
                 if name.lower().endswith((".xml", ".rels")) and _DTD_RE.search(raw):
                     raise ValueError("unsafe XML in XLSX archive: DTD/entity declarations are forbidden")
-    except ValueError:
+    except (ValueError, MemoryError):
         raise
     except Exception as exc:
         raise ValueError(f"corrupt or unsupported XLSX archive: {exc}") from exc
@@ -616,6 +616,8 @@ def analyze_workbook(data: bytes) -> WorkbookReport:
         try:
             wb_f = load_workbook(io.BytesIO(data), data_only=False, keep_links=True)
             wb_v = load_workbook(io.BytesIO(data), data_only=True)
+        except MemoryError:
+            raise
         except Exception as exc:
             raise ValueError(f"could not read Excel workbook: {exc}") from exc
 

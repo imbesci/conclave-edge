@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..deps import svc
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
@@ -33,23 +32,17 @@ class PeopleIn(BaseModel):
     limit: int = Field(default=8, ge=1, le=20)
 
 
-@router.post("/api/search")
-async def search(body: SearchIn, user: str = Depends(current_user)) -> dict:
-    """Search everything the signed-in person may see across their spaces."""
-    return await svc.core(
-        "POST",
-        "/v1/search",
-        params={"viewer": user},
-        json=body.model_dump(exclude_none=True),
-    )
-
-
-@router.post("/api/search/people")
-async def suggest_people(body: PeopleIn, user: str = Depends(current_user)) -> list[dict]:
-    """People who share a space with the signed-in user, for ``from:`` suggestions."""
-    return await svc.core(
-        "POST",
-        "/v1/search/people",
-        params={"viewer": user},
-        json=body.model_dump(),
-    )
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("POST", "/api/search", body=SearchIn, exclude_none=True, user_key="viewer", user_in="params"),
+        ProxySpec(
+            "POST",
+            "/api/search/people",
+            body=PeopleIn,
+            user_key="viewer",
+            user_in="params",
+            response_model=list[dict],
+        ),
+    ],
+)

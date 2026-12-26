@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -16,7 +17,8 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 
 BASE = os.environ.get("CONCLAVE_TEST_PG", "postgresql://postgres@localhost:5432")
-DB = "conclave_edge_test_core"
+DB = os.environ.get("CONCLAVE_TEST_DB", "conclave_edge_test_core")
+assert re.fullmatch(r"conclave_edge_test[a-z0-9_]*", DB), f"CONCLAVE_TEST_DB must start with conclave_edge_test: {DB!r}"
 TOKEN = "test-token"
 
 

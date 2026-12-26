@@ -886,12 +886,12 @@ def test_one_broken_review_is_reported_and_the_next_one_still_runs(client, monke
     async def _read(_uri):
         return b"x"
 
-    def _boom(*_a, **_kw):
+    async def _boom(*_a, **_kw):
         raise ZeroDivisionError("odd file")
 
     monkeypatch.setattr(rw, "svc", _Core())
     monkeypatch.setattr(rw, "read_artifact", _read)
-    monkeypatch.setattr(rw.docx_review, "apply_edits", _boom)
+    monkeypatch.setattr(rw, "review_apply_edits_isolated", _boom)
     assert asyncio.run(rw.drain_reviews_once()) == 2
     assert [p for p, _ in told] == ["/v1/reviews/one/applied", "/v1/reviews/two/applied"]
     assert all("couldn't be written" in e and "odd file" not in e for _, e in told)

@@ -16,48 +16,35 @@ from ..auth import current_user
 from ..clients import Upstream
 from ..deps import _ART_ID_RE, _require_active_user, _space_for, svc
 from ..generated import export_workbook_response
+from ..proxy import ProxySpec, register_proxy_routes
 from ..scenario_workbook import render
+from .diagrams import list_my_space_resources
 from .features import effective_features_for
 
 router = APIRouter()
 
 _CALC_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{3,80}$")
 _PROMO_ID_RE = re.compile(r"^cpr_[a-zA-Z0-9_-]{4,64}$")
+_SCEN_CHK = {"scenario_id": (_ART_ID_RE, 404, "calculator not found")}
+_CALC_CHK = {"calc_id": (_CALC_ID_RE, 404, "calculator not found")}
+_PROMO_CHK = {"request_id": (_PROMO_ID_RE, 404, "promotion request not found")}
 
 
 async def _require_user_authoring(user: str, space_id: str | None = None) -> None:
-    feats = await effective_features_for(user, space_id=space_id)
-    if not feats.get("calculators.user_authoring", True):
+    if not (await effective_features_for(user, space_id=space_id)).get("calculators.user_authoring", True):
         raise HTTPException(403, "User-created calculators are disabled by feature flag policy.")
 
 
-async def _start_promotion_workflow(request_id: str) -> tuple[str | None, str | None]:
+async def _agents_wf(action: str, request_id: str, json_body: dict | None = None) -> tuple[dict | None, str | None]:
     try:
-        res = await svc.agents_call("POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/start")
-        return (str(res.get("workflow_id") or "") or None), None
+        res = await svc.agents_call(
+            "POST",
+            f"/v1/calculator-promotions/{quote(request_id, safe='')}/{action}",
+            **({"json": json_body} if json_body is not None else {}),
+        )
+        return res, None
     except (Upstream, httpx.HTTPError, OSError) as exc:
         return None, str(exc)
-
-
-async def _signal_promotion_workflow(request_id: str, decided_by: str) -> None:
-    try:
-        await svc.agents_call(
-            "POST",
-            f"/v1/calculator-promotions/{quote(request_id, safe='')}/signal",
-            json={"decided_by": decided_by},
-        )
-    except (Upstream, httpx.HTTPError, OSError):
-        pass
-
-
-async def _cancel_promotion_workflow(request_id: str) -> None:
-    try:
-        await svc.agents_call("POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/cancel")
-    except (Upstream, httpx.HTTPError, OSError):
-        pass
-
-
-# ---------------------------------------------------------------- room scenario models
 
 
 class CreateScenarioBody(BaseModel):
@@ -83,9 +70,6 @@ class ExportExcelBody(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
     note: str = Field(default="", max_length=500)
     post_message: bool = True
-
-
-# ---------------------------------------------------------------- library & promotion models
 
 
 class CreateLibraryCalculatorBody(BaseModel):
@@ -175,13 +159,93 @@ class UpdateApprovalPolicyBody(BaseModel):
     ttl_hours: int = Field(default=168, ge=1, le=2160)
 
 
-# ---------------------------------------------------------------- room scenario routes
-
-
-@router.get("/api/scenarios/templates")
-async def list_templates(user: str = Depends(current_user)) -> list[dict[str, Any]]:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/scenarios/templates")
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/scenarios/templates", guard="active", response_model=list[dict[str, Any]]),
+        ProxySpec(
+            "GET",
+            "/api/spaces/{space_id}/scenarios",
+            guard="space",
+            user_key="viewer",
+            query={"q": (str | None, None), "limit": (int, 50)},
+            query_clamp={"limit": (1, 100)},
+            omit_falsy=("q",),
+            response_model=list[dict[str, Any]],
+        ),
+        ProxySpec("GET", "/api/scenarios/{scenario_id}", id_checks=_SCEN_CHK, user_key="viewer"),
+        ProxySpec(
+            "GET",
+            "/api/calculators",
+            guard="active",
+            user_key="viewer",
+            query={
+                "scope": (str | None, None),
+                "q": (str | None, None),
+                "agent_discoverable": (bool | None, None),
+                "include_archived": (bool, False),
+            },
+            omit_falsy=("scope", "q", "include_archived"),
+            bool_as_str=True,
+        ),
+        ProxySpec("GET", "/api/calculators/targets", guard="active", user_key="viewer"),
+        ProxySpec("POST", "/api/calculators/validate", guard="active", body=ValidateCalculatorBody, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/calculators/approval-policies",
+            guard="active",
+            user_key="viewer",
+            response_model=list[dict[str, Any]],
+        ),
+        ProxySpec(
+            "PUT",
+            "/api/calculators/approval-policies/{target_scope}",
+            guard="active",
+            path_types={"target_scope": Literal["space", "group", "division", "global"]},
+            body=UpdateApprovalPolicyBody,
+            user_key="actor",
+        ),
+        ProxySpec("GET", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="viewer"),
+        ProxySpec(
+            "PATCH",
+            "/api/calculators/{calc_id}",
+            guard="active",
+            id_checks=_CALC_CHK,
+            body=PatchLibraryCalculatorBody,
+            exclude_none=True,
+            user_key="actor",
+        ),
+        ProxySpec("DELETE", "/api/calculators/{calc_id}", guard="active", id_checks=_CALC_CHK, user_key="actor"),
+        ProxySpec(
+            "POST",
+            "/api/calculators/{calc_id}/instantiate",
+            status_code=201,
+            id_checks=_CALC_CHK,
+            body=InstantiateCalculatorBody,
+            exclude_none=True,
+            space_in_body="space_id",
+            user_key="actor",
+        ),
+        ProxySpec(
+            "GET",
+            "/api/calculator-promotions/count",
+            core_path="/v1/calculator-promotions/pending-count",
+            guard="active",
+            user_key="viewer",
+            response_model=dict[str, int],
+        ),
+        ProxySpec(
+            "GET",
+            "/api/calculator-promotions",
+            guard="active",
+            user_key="viewer",
+            query={"status": (str | None, None)},
+            omit_falsy=("status",),
+            response_model=list[dict[str, Any]],
+        ),
+        ProxySpec("GET", "/api/calculator-promotions/{request_id}", guard="active", id_checks=_PROMO_CHK, user_key="viewer"),
+    ],
+)
 
 
 @router.get("/api/scenarios")
@@ -191,37 +255,7 @@ async def list_my_scenarios(
     user: str = Depends(current_user),
 ) -> list[dict[str, Any]]:
     """List calculators across every active room the signed-in person belongs to."""
-    bounded = max(1, min(limit, 200))
-    spaces = await svc.core("GET", "/v1/spaces", params={"principal_id": user})
-    member_spaces = [s for s in spaces if s.get("member") and not s.get("archived_at")]
-
-    async def _fetch(space_id: str) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {"viewer": user, "limit": 50}
-        if q:
-            params["q"] = q
-        try:
-            return await svc.core("GET", f"/v1/spaces/{space_id}/scenarios", params=params)
-        except Upstream:
-            return []
-
-    batches = await asyncio.gather(*(_fetch(s["space_id"]) for s in member_spaces))
-    merged = [item for batch in batches for item in batch]
-    merged.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
-    return merged[:bounded]
-
-
-@router.get("/api/spaces/{space_id}/scenarios")
-async def list_space_scenarios(
-    space_id: str,
-    q: str | None = None,
-    limit: int = 50,
-    user: str = Depends(current_user),
-) -> list[dict[str, Any]]:
-    await _space_for(space_id, user)
-    params: dict[str, Any] = {"viewer": user, "limit": max(1, min(limit, 100))}
-    if q:
-        params["q"] = q
-    return await svc.core("GET", f"/v1/spaces/{space_id}/scenarios", params=params)
+    return await list_my_space_resources("scenarios", user, q=q, limit=limit)
 
 
 @router.post("/api/spaces/{space_id}/scenarios", status_code=201)
@@ -233,21 +267,11 @@ async def create_scenario(
     await _space_for(space_id, user)
     if body.document is not None:
         await _require_user_authoring(user, space_id=space_id)
-    payload: dict[str, Any] = {"created_by": user, "post_message": body.post_message}
-    if body.template_id is not None:
-        payload["template_id"] = body.template_id
-    if body.title is not None:
-        payload["title"] = body.title
-    if body.document is not None:
-        payload["document"] = body.document
-    return await svc.core("POST", f"/v1/spaces/{space_id}/scenarios", json=payload)
-
-
-@router.get("/api/scenarios/{scenario_id}")
-async def get_scenario(scenario_id: str, user: str = Depends(current_user)) -> dict[str, Any]:
-    if not _ART_ID_RE.match(scenario_id):
-        raise HTTPException(404, "calculator not found")
-    return await svc.core("GET", f"/v1/scenarios/{scenario_id}", params={"viewer": user})
+    return await svc.core(
+        "POST",
+        f"/v1/spaces/{space_id}/scenarios",
+        json={**body.model_dump(exclude_none=True), "created_by": user},
+    )
 
 
 @router.post("/api/scenarios/{scenario_id}/versions", status_code=201)
@@ -256,15 +280,15 @@ async def save_scenario_version(
     body: SaveScenarioVersionBody,
     user: str = Depends(current_user),
 ) -> dict[str, Any]:
-    if not _ART_ID_RE.match(scenario_id):
+    if not _ART_ID_RE.fullmatch(scenario_id):
         raise HTTPException(404, "calculator not found")
     if body.document is not None:
         await _require_user_authoring(user)
-    payload = {
-        **body.model_dump(exclude_none=True),
-        "saved_by": user,
-    }
-    return await svc.core("POST", f"/v1/scenarios/{scenario_id}/versions", json=payload)
+    return await svc.core(
+        "POST",
+        f"/v1/scenarios/{scenario_id}/versions",
+        json={**body.model_dump(exclude_none=True), "saved_by": user},
+    )
 
 
 @router.post("/api/scenarios/{scenario_id}/export-excel")
@@ -275,7 +299,7 @@ async def export_scenario_excel(
     user: str = Depends(current_user),
 ) -> Response:
     """Build a live-formula .xlsx workbook, save it to the room when permitted, and always return it as a download."""
-    if not _ART_ID_RE.match(scenario_id):
+    if not _ART_ID_RE.fullmatch(scenario_id):
         raise HTTPException(404, "calculator not found")
     req_body = body or ExportExcelBody()
     planned = await svc.core(
@@ -302,49 +326,6 @@ async def export_scenario_excel(
     )
 
 
-# ---------------------------------------------------------------- governed calculator library routes
-
-
-@router.get("/api/calculators")
-async def list_library_calculators(
-    scope: str | None = None,
-    q: str | None = None,
-    agent_discoverable: bool | None = None,
-    include_archived: bool = False,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    await _require_active_user(user)
-    params: dict[str, Any] = {"viewer": user}
-    if scope:
-        params["scope"] = scope
-    if q:
-        params["q"] = q
-    if agent_discoverable is not None:
-        params["agent_discoverable"] = "true" if agent_discoverable else "false"
-    if include_archived:
-        params["include_archived"] = "true"
-    return await svc.core("GET", "/v1/calculators", params=params)
-
-
-@router.get("/api/calculators/targets")
-async def list_calculator_targets(user: str = Depends(current_user)) -> dict[str, Any]:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/calculators/targets", params={"viewer": user})
-
-
-@router.post("/api/calculators/validate")
-async def validate_library_calculator(
-    body: ValidateCalculatorBody,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    await _require_active_user(user)
-    return await svc.core(
-        "POST",
-        "/v1/calculators/validate",
-        json={"document": body.document, "test_cases": body.test_cases, "actor": user},
-    )
-
-
 @router.post("/api/calculators", status_code=201)
 async def create_library_calculator(
     body: CreateLibraryCalculatorBody,
@@ -352,55 +333,7 @@ async def create_library_calculator(
 ) -> dict[str, Any]:
     await _require_active_user(user)
     await _require_user_authoring(user)
-    return await svc.core(
-        "POST",
-        "/v1/calculators",
-        json={**body.model_dump(exclude_none=True), "actor": user},
-    )
-
-
-@router.get("/api/calculators/approval-policies")
-async def list_calculator_approval_policies(user: str = Depends(current_user)) -> list[dict[str, Any]]:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/calculators/approval-policies", params={"viewer": user})
-
-
-@router.put("/api/calculators/approval-policies/{target_scope}")
-async def update_calculator_approval_policy(
-    target_scope: Literal["space", "group", "division", "global"],
-    body: UpdateApprovalPolicyBody,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    await _require_active_user(user)
-    return await svc.core(
-        "PUT",
-        f"/v1/calculators/approval-policies/{quote(target_scope, safe='')}",
-        json={**body.model_dump(), "actor": user},
-    )
-
-
-@router.get("/api/calculators/{calc_id}")
-async def get_library_calculator(calc_id: str, user: str = Depends(current_user)) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
-        raise HTTPException(404, "calculator not found")
-    await _require_active_user(user)
-    return await svc.core("GET", f"/v1/calculators/{quote(calc_id, safe='')}", params={"viewer": user})
-
-
-@router.patch("/api/calculators/{calc_id}")
-async def patch_library_calculator(
-    calc_id: str,
-    body: PatchLibraryCalculatorBody,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
-        raise HTTPException(404, "calculator not found")
-    await _require_active_user(user)
-    return await svc.core(
-        "PATCH",
-        f"/v1/calculators/{quote(calc_id, safe='')}",
-        json={**body.model_dump(exclude_none=True), "actor": user},
-    )
+    return await svc.core("POST", "/v1/calculators", json={**body.model_dump(exclude_none=True), "actor": user})
 
 
 @router.post("/api/calculators/{calc_id}/versions", status_code=201)
@@ -409,7 +342,7 @@ async def save_library_calculator_version(
     body: SaveLibraryVersionBody,
     user: str = Depends(current_user),
 ) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
+    if not _CALC_ID_RE.fullmatch(calc_id):
         raise HTTPException(404, "calculator not found")
     await _require_active_user(user)
     await _require_user_authoring(user)
@@ -420,37 +353,13 @@ async def save_library_calculator_version(
     )
 
 
-@router.delete("/api/calculators/{calc_id}")
-async def archive_library_calculator(calc_id: str, user: str = Depends(current_user)) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
-        raise HTTPException(404, "calculator not found")
-    await _require_active_user(user)
-    return await svc.core("DELETE", f"/v1/calculators/{quote(calc_id, safe='')}", params={"actor": user})
-
-
-@router.post("/api/calculators/{calc_id}/instantiate", status_code=201)
-async def instantiate_library_calculator(
-    calc_id: str,
-    body: InstantiateCalculatorBody,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
-        raise HTTPException(404, "calculator not found")
-    await _space_for(body.space_id, user)
-    return await svc.core(
-        "POST",
-        f"/v1/calculators/{quote(calc_id, safe='')}/instantiate",
-        json={**body.model_dump(exclude_none=True), "actor": user},
-    )
-
-
 @router.post("/api/calculators/{calc_id}/promotions", status_code=201)
 async def create_calculator_promotion(
     calc_id: str,
     body: CreatePromotionBody,
     user: str = Depends(current_user),
 ) -> dict[str, Any]:
-    if not _CALC_ID_RE.match(calc_id):
+    if not _CALC_ID_RE.fullmatch(calc_id):
         raise HTTPException(404, "calculator not found")
     await _require_active_user(user)
     if body.target_scope == "space" and body.target_space_id:
@@ -462,8 +371,8 @@ async def create_calculator_promotion(
         json={**body.model_dump(exclude_none=True), "actor": user},
     )
     if res.get("needs_workflow") and res.get("request", {}).get("request_id"):
-        req_id = res["request"]["request_id"]
-        wf_id, wf_err = await _start_promotion_workflow(req_id)
+        wf_res, wf_err = await _agents_wf("start", res["request"]["request_id"])
+        wf_id = str((wf_res or {}).get("workflow_id") or "") or None
         if wf_id:
             res["workflow_id"] = wf_id
             res["request"]["workflow_id"] = wf_id
@@ -472,55 +381,18 @@ async def create_calculator_promotion(
     return res
 
 
-@router.get("/api/calculator-promotions/count")
-async def pending_calculator_promotions_count(user: str = Depends(current_user)) -> dict[str, int]:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/calculator-promotions/pending-count", params={"viewer": user})
-
-
-@router.get("/api/calculator-promotions")
-async def list_calculator_promotions(
-    status: str | None = None,
-    user: str = Depends(current_user),
-) -> list[dict[str, Any]]:
-    await _require_active_user(user)
-    params: dict[str, Any] = {"viewer": user}
-    if status:
-        params["status"] = status
-    return await svc.core("GET", "/v1/calculator-promotions", params=params)
-
-
-@router.get("/api/calculator-promotions/{request_id}")
-async def get_calculator_promotion(
-    request_id: str,
-    user: str = Depends(current_user),
-) -> dict[str, Any]:
-    if not _PROMO_ID_RE.match(request_id):
-        raise HTTPException(404, "promotion request not found")
-    await _require_active_user(user)
-    return await svc.core(
-        "GET", f"/v1/calculator-promotions/{quote(request_id, safe='')}", params={"viewer": user}
-    )
-
-
 @router.post("/api/calculator-promotions/{request_id}/decide")
 async def decide_calculator_promotion(
     request_id: str,
     body: PromotionDecisionBody,
     user: str = Depends(current_user),
 ) -> dict[str, Any]:
-    if not _PROMO_ID_RE.match(request_id):
+    if not _PROMO_ID_RE.fullmatch(request_id):
         raise HTTPException(404, "promotion request not found")
     await _require_active_user(user)
-    payload: dict[str, Any] = {"allow": body.allow, "reason": body.reason, "principal_id": user}
-    if body.reviewed_sha256 is not None:
-        payload["reviewed_sha256"] = body.reviewed_sha256
-    res = await svc.core(
-        "POST",
-        f"/v1/calculator-promotions/{quote(request_id, safe='')}/decide",
-        json=payload,
-    )
-    await _signal_promotion_workflow(request_id, user)
+    payload: dict[str, Any] = {**body.model_dump(exclude_none=True), "principal_id": user}
+    res = await svc.core("POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/decide", json=payload)
+    await _agents_wf("signal", request_id, {"decided_by": user})
     return res
 
 
@@ -530,7 +402,7 @@ async def cancel_calculator_promotion(
     body: PromotionCancelBody | None = None,
     user: str = Depends(current_user),
 ) -> dict[str, Any]:
-    if not _PROMO_ID_RE.match(request_id):
+    if not _PROMO_ID_RE.fullmatch(request_id):
         raise HTTPException(404, "promotion request not found")
     await _require_active_user(user)
     req_body = body or PromotionCancelBody()
@@ -539,5 +411,5 @@ async def cancel_calculator_promotion(
         f"/v1/calculator-promotions/{quote(request_id, safe='')}/cancel",
         json={"actor": user, "reason": req_body.reason},
     )
-    await _cancel_promotion_workflow(request_id)
+    await _agents_wf("cancel", request_id)
     return res

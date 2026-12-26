@@ -11,13 +11,13 @@ from pydantic import BaseModel, Field
 
 from ..auth import current_user
 from ..deps import _space_for, svc
+from ..proxy import ProxySpec, register_proxy_routes
 from ..room_record import room_record
 from ..uploads import content_disposition, sanitize_filename
 
 router = APIRouter()
 
 
-# ------------------------------------------------------------------ roles
 class RoleIn(BaseModel):
     name: str = Field(max_length=60)
     description: str = Field(default="", max_length=200)
@@ -29,31 +29,43 @@ class MemberIn(BaseModel):
     scope_id: str = Field(default="*", max_length=120)
 
 
-@router.get("/api/access/roles")
-async def roles(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/access/roles", params={"viewer": user})
+class CapIn(BaseModel):
+    scope_id: str = Field(min_length=1, max_length=120)
+    monthly_usd: float | None = Field(default=None, ge=0, le=100_000_000)
 
 
-@router.post("/api/access/roles", status_code=201)
-async def add_role(body: RoleIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/access/roles", json={**body.model_dump(), "actor": user})
+class KeepingIn(BaseModel):
+    keep_days: int | None = Field(default=None, ge=1, le=36_500)
 
 
-@router.put("/api/access/roles/{role_id}")
-async def change_role(role_id: str, body: RoleIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PUT", f"/v1/access/roles/{quote(role_id, safe='')}", json={**body.model_dump(), "actor": user})
+class HoldIn(BaseModel):
+    held: bool
+    reason: str = Field(default="", max_length=300)
 
 
-@router.delete("/api/access/roles/{role_id}")
-async def remove_role(role_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/access/roles/{quote(role_id, safe='')}", params={"actor": user})
-
-
-@router.post("/api/access/roles/{role_id}/members")
-async def give_role(role_id: str, body: MemberIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "POST", f"/v1/access/roles/{quote(role_id, safe='')}/members", json={**body.model_dump(), "actor": user}
-    )
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/access/roles", user_key="viewer"),
+        ProxySpec("POST", "/api/access/roles", status_code=201, body=RoleIn, user_key="actor"),
+        ProxySpec("PUT", "/api/access/roles/{role_id}", body=RoleIn, user_key="actor"),
+        ProxySpec("DELETE", "/api/access/roles/{role_id}", user_key="actor"),
+        ProxySpec("POST", "/api/access/roles/{role_id}/members", body=MemberIn, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/spend",
+            user_key="viewer",
+            query={"month": (Annotated[str | None, Query(max_length=7)], None)},
+            omit_falsy=("month",),
+        ),
+        ProxySpec("PUT", "/api/spend/caps", body=CapIn, user_key="actor"),
+        ProxySpec("POST", "/api/spaces/{space_id}/close", user_key="actor"),
+        ProxySpec("POST", "/api/spaces/{space_id}/reopen", user_key="actor"),
+        ProxySpec("GET", "/api/closed-rooms", user_key="viewer"),
+        ProxySpec("PUT", "/api/closed-rooms/keeping", body=KeepingIn, user_key="actor"),
+        ProxySpec("PUT", "/api/closed-rooms/{space_id}/hold", body=HoldIn, user_key="actor"),
+    ],
+)
 
 
 @router.delete("/api/access/roles/{role_id}/members")
@@ -70,33 +82,6 @@ async def take_role(
     )
 
 
-# ------------------------------------------------------------------ spend
-class CapIn(BaseModel):
-    scope_id: str = Field(min_length=1, max_length=120)
-    monthly_usd: float | None = Field(default=None, ge=0, le=100_000_000)
-
-
-@router.get("/api/spend")
-async def spend(month: Annotated[str | None, Query(max_length=7)] = None, user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/spend", params={"viewer": user, **({"month": month} if month else {})})
-
-
-@router.put("/api/spend/caps")
-async def set_cap(body: CapIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PUT", "/v1/spend/caps", json={**body.model_dump(), "actor": user})
-
-
-# ------------------------------------------------------------------ closing a room
-@router.post("/api/spaces/{space_id}/close")
-async def close_room(space_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", f"/v1/spaces/{quote(space_id, safe='')}/close", json={"actor": user})
-
-
-@router.post("/api/spaces/{space_id}/reopen")
-async def reopen_room(space_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", f"/v1/spaces/{quote(space_id, safe='')}/reopen", json={"actor": user})
-
-
 @router.get("/api/spaces/{space_id}/record.zip")
 async def export_record(space_id: str, user: str = Depends(current_user)) -> StreamingResponse:
     """Everything in the room that this person may read, as a zip."""
@@ -111,30 +96,4 @@ async def export_record(space_id: str, user: str = Depends(current_user)) -> Str
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
-    )
-
-
-class KeepingIn(BaseModel):
-    keep_days: int | None = Field(default=None, ge=1, le=36_500)
-
-
-class HoldIn(BaseModel):
-    held: bool
-    reason: str = Field(default="", max_length=300)
-
-
-@router.get("/api/closed-rooms")
-async def closed_rooms(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/closed-rooms", params={"viewer": user})
-
-
-@router.put("/api/closed-rooms/keeping")
-async def set_keeping(body: KeepingIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PUT", "/v1/closed-rooms/keeping", json={**body.model_dump(), "actor": user})
-
-
-@router.put("/api/closed-rooms/{space_id}/hold")
-async def set_hold(space_id: str, body: HoldIn, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "PUT", f"/v1/closed-rooms/{quote(space_id, safe='')}/hold", json={**body.model_dump(), "actor": user}
     )

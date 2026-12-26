@@ -17,9 +17,9 @@ from typing import Any
 
 import httpx
 
-from . import docx_review, pptx_review, xlsx_review
 from .clients import Upstream, delete_artifact, read_artifact
 from .deps import svc
+from .doc_worker import DocWorkerError, review_apply_edits_isolated
 from .file_reader import wake_reader
 from .generated import store_file_payload
 from .office_xml import CannotEdit
@@ -69,29 +69,13 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
 
     try:
         data = await read_artifact(str(job["uri"]))
-        if mode == "docx":
-            new_bytes, outcomes = await asyncio.to_thread(
-                docx_review.apply_edits,
+        if mode in ("docx", "xlsx", "pptx"):
+            new_bytes, outcomes = await review_apply_edits_isolated(
+                mode,
                 data,
                 edits,
                 comments,
                 asked_by=str(job.get("requested_by_name") or job.get("requested_by") or "Someone"),
-            )
-            all_changes = outcomes + refused
-        elif mode == "xlsx":
-            new_bytes, outcomes = await asyncio.to_thread(
-                xlsx_review.apply_edits,
-                data,
-                edits,
-                comments,
-            )
-            all_changes = outcomes + refused
-        elif mode == "pptx":
-            new_bytes, outcomes = await asyncio.to_thread(
-                pptx_review.apply_edits,
-                data,
-                edits,
-                comments,
             )
             all_changes = outcomes + refused
         else:
@@ -111,8 +95,10 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             )
             new_bytes = str(applied_res["content"]).encode("utf-8")
             all_changes = list(applied_res.get("changes") or [])
-    except (CannotEdit, ValueError, OSError) as exc:
+    except (CannotEdit, ValueError) as exc:
         return await _report_applied(review_id, {"attempt": attempt, "changes": refused, "error": str(exc)[:600]})
+    except DocWorkerError:
+        raise  # transient worker busy/timeout/crash: let core's lease + retry cap re-issue the job
     except Upstream as exc:
         if exc.status == 409:
             return {"status": "cancelled", "artifact_id": None}
@@ -141,6 +127,8 @@ async def process_review_job(job: dict[str, Any]) -> dict[str, Any]:
             file_payload["kind"] = "chart"
     except ValueError as exc:
         return await _report_applied(review_id, {"attempt": attempt, "changes": all_changes, "error": str(exc)[:600]})
+    except DocWorkerError:
+        raise
 
     try:
         res = await svc.core(

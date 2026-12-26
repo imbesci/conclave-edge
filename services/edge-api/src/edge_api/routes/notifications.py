@@ -6,18 +6,19 @@ import asyncio
 import json
 import time
 from html import escape
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import parse_qs
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from ..auth import auth, current_user, ws_user_session
+from ..auth import auth
 from ..clients import Upstream
-from ..deps import _require_platform_reader, _space_for, svc
-from .messages_live import _ws_origin_ok
+from ..deps import svc
+from ..proxy import ProxySpec, register_proxy_routes
+from ..ws_relay import open_ws_relay
 
 router = APIRouter()
 
@@ -81,309 +82,137 @@ class PolicyOutsideBody(BaseModel):
     allowed: bool
 
 
-# ------------------------------------------------------------------ notifications & read state
-
-
-@router.get("/api/notifications")
-async def list_notifications(
-    unread: bool = False,
-    category: str = "",
-    before: str = "",
-    limit: int = 50,
-    user: str = Depends(current_user),
-) -> dict:
-    params: dict[str, str] = {
-        "principal_id": user,
-        "unread": "true" if unread else "false",
-        "limit": str(max(1, min(limit, 100))),
-    }
-    if category:
-        params["category"] = category
-    if before:
-        params["before"] = before
-    return await svc.core("GET", "/v1/notifications", params=params)
-
-
-@router.post("/api/notifications/mark")
-async def mark_notifications(body: MarkBody, user: str = Depends(current_user)) -> dict:
-    payload = body.model_dump(exclude_none=True)
-    payload["principal_id"] = user
-    return await svc.core("POST", "/v1/notifications/mark", json=payload)
-
-
-@router.get("/api/unread")
-async def unread_summary(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/unread", params={"principal_id": user})
-
-
-@router.post("/api/spaces/{space_id}/read-state")
-async def set_room_read_state(
-    space_id: str, body: RoomReadStateBody, user: str = Depends(current_user)
-) -> dict:
-    await _space_for(space_id, user)
-    payload = body.model_dump(exclude_none=True)
-    payload["principal_id"] = user
-    return await svc.core("POST", f"/v1/spaces/{space_id}/read-state", json=payload)
-
-
-# ------------------------------------------------------------------ live per-person stream
+register_proxy_routes(
+    router,
+    [
+        ProxySpec(
+            "GET",
+            "/api/notifications",
+            user_key="principal_id",
+            query={"unread": (bool, False), "category": (str, ""), "before": (str, ""), "limit": (int, 50)},
+            query_clamp={"limit": (1, 100)},
+            omit_falsy=("category", "before"),
+            str_query=True,
+        ),
+        ProxySpec("POST", "/api/notifications/mark", body=MarkBody, exclude_none=True, user_key="principal_id"),
+        ProxySpec("GET", "/api/unread", user_key="principal_id"),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/read-state",
+            guard="space",
+            body=RoomReadStateBody,
+            exclude_none=True,
+            user_key="principal_id",
+        ),
+        ProxySpec("GET", "/api/notification-settings", user_key="principal_id"),
+        ProxySpec("PUT", "/api/notification-settings", body=PreferencesBody, exclude_none=True, user_key="principal_id"),
+        ProxySpec("POST", "/api/push-subscriptions", status_code=201, body=PushBody, user_key="principal_id"),
+        ProxySpec("POST", "/api/push-subscriptions/remove", body=PushBody, user_key="principal_id"),
+        ProxySpec("GET", "/api/morning-brief", user_key="principal_id"),
+        ProxySpec("POST", "/api/chat-accounts/link", body=ChatLinkBody, user_key="principal_id"),
+        ProxySpec("POST", "/api/chat-accounts/confirm", body=ChatLinkBody, user_key="principal_id"),
+        ProxySpec(
+            "POST",
+            "/api/chat-accounts/{provider}/unlink",
+            path_types={"provider": Literal["slack", "teams"]},
+            user_key="principal_id",
+        ),
+        ProxySpec("GET", "/api/notification-channels", guard="platform_reader", user_key="viewer"),
+        ProxySpec(
+            "PATCH",
+            "/api/notification-channels/{channel}",
+            path_types={"channel": Literal["push", "email", "slack", "teams"]},
+            body=ChannelPatchBody,
+            exclude_none=True,
+            user_key="actor",
+        ),
+        ProxySpec("PUT", "/api/approval-policies/{policy_id}/outside", body=PolicyOutsideBody, user_key="actor"),
+    ],
+)
 
 
 @router.websocket("/api/me/live")
 async def me_live(ws: WebSocket) -> None:
-    """Authenticated per-person stream for badges, notifications and room read state.
-
-    Follows the same origin, subprotocol auth, Entra token expiry, revocation and reconnection
-    contract as ``/api/spaces/{space_id}/live``.
-    """
-    if not _ws_origin_ok(ws):
-        await ws.close(code=4403)
+    """Authenticated per-person stream for badges, notifications and room read state."""
+    relay, initial_unread = await open_ws_relay(
+        ws,
+        authorize=lambda s: svc.core("GET", "/v1/unread", params={"principal_id": s.principal_id}),
+        allow_upstream_5xx=True,
+    )
+    if relay is None:
         return
-    try:
-        ws_sess = await ws_user_session(ws)
-        user, ws_subproto, ws_token_exp = ws_sess.principal_id, ws_sess.subprotocol, ws_sess.token_exp
-        initial_unread = await svc.core("GET", "/v1/unread", params={"principal_id": user})
-    except HTTPException as exc:
-        raw_proto = ws.headers.get("sec-websocket-protocol") or ""
-        parts = [p.strip() for p in raw_proto.split(",") if p.strip()]
-        chosen = "conclave-v1" if "conclave-v1" in parts else None
-        await ws.accept(subprotocol=chosen)
-        code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
-        await ws.close(code=code)
-        return
-    except Upstream as exc:
-        if exc.status in (401, 403, 404):
-            raw_proto = ws.headers.get("sec-websocket-protocol") or ""
-            parts = [p.strip() for p in raw_proto.split(",") if p.strip()]
-            chosen = "conclave-v1" if "conclave-v1" in parts else None
-            await ws.accept(subprotocol=chosen)
-            code = {401: 4401, 403: 4403, 404: 4404}[exc.status]
-            await ws.close(code=code)
-            return
-        initial_unread = None
+    await ws.accept(subprotocol=relay.subprotocol)
+    user = relay.user
+    relay.register_live()
 
-    await ws.accept(subprotocol=ws_subproto)
-    send_lock = asyncio.Lock()
-    stop_flag = asyncio.Event()
-    close_tasks: set[asyncio.Task] = set()
-
-    def _close_async(code: int) -> None:
-        if stop_flag.is_set():
-            return
-        stop_flag.set()
-
-        async def _do_close() -> None:
-            try:
-                await ws.close(code=code)
-            except RuntimeError:
-                pass
-
-        t = asyncio.create_task(_do_close())
-        close_tasks.add(t)
-        t.add_done_callback(close_tasks.discard)
-
-    unreg_live = auth().register_live_session(user, ws_sess.external_oid, lambda: _close_async(4403))
-
-    async def send_safe(payload: dict) -> bool:
-        async with send_lock:
-            try:
-                await ws.send_json(payload)
-                return True
-            except (WebSocketDisconnect, RuntimeError):
-                stop_flag.set()
-                return False
-
-    def token_expired() -> bool:
-        return ws_token_exp is not None and time.time() >= ws_token_exp + auth().entra_clock_skew
-
-    if initial_unread is not None and not await send_safe(
+    if initial_unread is not None and not await relay.send_safe(
         {"type": "changed", "what": ["all"], "unread": initial_unread}
     ):
+        await relay.cleanup()
         return
 
-    async def sse_relay() -> None:
-        first_all_skipped = initial_unread is not None
-        try:
-            while not stop_flag.is_set():
-                try:
-                    async for ev in svc.core_sse("/v1/me/live-stream", params={"viewer": user}):
-                        if stop_flag.is_set():
-                            return
-                        if token_expired():
-                            stop_flag.set()
-                            try:
-                                await ws.close(code=4401)
-                            except RuntimeError:
-                                pass
-                            return
-                        etype = ev.get("type")
-                        if etype == "revoked":
-                            stop_flag.set()
-                            try:
-                                await ws.close(code=4403)
-                            except RuntimeError:
-                                pass
-                            return
-                        if etype == "changed":
-                            what = ev.get("what") or ["all"]
-                            if first_all_skipped and what == ["all"]:
-                                first_all_skipped = False
-                                continue
-                            first_all_skipped = False
-                            try:
-                                unread = await svc.core("GET", "/v1/unread", params={"principal_id": user})
-                            except Upstream as exc:
-                                if exc.status in (403, 404):
-                                    stop_flag.set()
-                                    try:
-                                        await ws.close(code=4403)
-                                    except RuntimeError:
-                                        pass
-                                    return
-                                unread = None
-                            except (httpx.HTTPError, OSError):
-                                unread = None
-                            msg: dict = {"type": "changed", "what": what}
-                            if unread is not None:
-                                msg["unread"] = unread
-                            if "features" in what:
-                                from .features import effective_features_for, invalidate_feature_cache
+    first_all_skipped = initial_unread is not None
 
-                                invalidate_feature_cache()
-                                try:
-                                    msg["features"] = await effective_features_for(user)
-                                except (Upstream, httpx.HTTPError, OSError):
-                                    pass
-                            if not await send_safe(msg):
-                                return
-                except Upstream as exc:
-                    if exc.status in (403, 404):
-                        stop_flag.set()
-                        try:
-                            await ws.close(code=4403)
-                        except RuntimeError:
-                            pass
-                        return
-                    await asyncio.sleep(0.5)
-                except (httpx.HTTPError, OSError, RuntimeError):
-                    if stop_flag.is_set():
-                        return
-                    await asyncio.sleep(0.5)
-        except asyncio.CancelledError:
-            return
+    async def on_sse_event(ev: dict[str, Any]) -> bool:
+        nonlocal first_all_skipped
+        if ev.get("type") != "changed":
+            return True
+        what = ev.get("what") or ["all"]
+        if first_all_skipped and what == ["all"]:
+            first_all_skipped = False
+            return True
+        first_all_skipped = False
+        try:
+            unread = await svc.core("GET", "/v1/unread", params={"principal_id": user})
+        except Upstream as exc:
+            if exc.status in (403, 404):
+                await relay.close_now(4403)
+                return False
+            unread = None
+        except (httpx.HTTPError, OSError):
+            unread = None
+        msg: dict[str, Any] = {"type": "changed", "what": what}
+        if unread is not None:
+            msg["unread"] = unread
+        if "features" in what:
+            from .features import effective_features_for, invalidate_feature_cache
+
+            invalidate_feature_cache()
+            try:
+                msg["features"] = await effective_features_for(user)
+            except (Upstream, httpx.HTTPError, OSError):
+                pass
+        return await relay.send_safe(msg)
 
     async def expiry_watcher() -> None:
-        if ws_token_exp is None and ws_sess.verified is None:
+        if relay.token_exp is None and relay.session.verified is None:
             return
         recheck_every = max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 30.0))
         last_recheck = time.monotonic()
         try:
-            while not stop_flag.is_set():
-                if ws_token_exp is not None:
-                    remaining = (ws_token_exp + auth().entra_clock_skew) - time.time()
+            while not relay.stop_flag.is_set():
+                if relay.token_exp is not None:
+                    remaining = (relay.token_exp + auth().entra_clock_skew) - time.time()
                     if remaining <= 0:
-                        stop_flag.set()
-                        try:
-                            await ws.close(code=4401)
-                        except RuntimeError:
-                            pass
+                        await relay.close_now(4401)
                         return
                 else:
                     remaining = recheck_every
-                # H-1: Periodically re-check Entra group cache/entry gate on open /api/me/live sockets.
                 now_m = time.monotonic()
-                if ws_sess.verified is not None and now_m - last_recheck >= recheck_every:
+                if relay.session.verified is not None and now_m - last_recheck >= recheck_every:
                     last_recheck = now_m
-                    try:
-                        await auth().recheck_ws(ws_sess, svc.core)
-                    except HTTPException as exc:
-                        code = {401: 4401, 403: 4403, 404: 4404}.get(exc.status_code, 1013)
-                        stop_flag.set()
-                        try:
-                            await ws.close(code=code)
-                        except RuntimeError:
-                            pass
+                    if not await relay.recheck_auth():
                         return
                 await asyncio.sleep(min(remaining, 2.0, recheck_every))
         except asyncio.CancelledError:
             return
 
-    relay_task = asyncio.create_task(sse_relay())
+    relay_task = asyncio.create_task(relay.run_sse(lambda: "/v1/me/live-stream", on_sse_event))
     exp_task = asyncio.create_task(expiry_watcher())
-    stop_waiter = asyncio.create_task(stop_flag.wait())
-    recv_task: asyncio.Task | None = None
     try:
-        while not stop_flag.is_set():
-            recv_task = asyncio.create_task(ws.receive())
-            done, _ = await asyncio.wait({recv_task, stop_waiter}, return_when=asyncio.FIRST_COMPLETED)
-            if recv_task in done:
-                if recv_task.cancelled():
-                    break
-                exc = recv_task.exception()
-                if exc is not None:
-                    if isinstance(exc, (WebSocketDisconnect, asyncio.CancelledError, RuntimeError)):
-                        break
-                    raise exc
-                msg = recv_task.result()
-                recv_task = None
-                if msg.get("type") == "websocket.disconnect":
-                    break
-            else:
-                recv_task.cancel()
-                await asyncio.gather(recv_task, return_exceptions=True)
-                recv_task = None
-                break
-    except (WebSocketDisconnect, asyncio.CancelledError):
-        pass
+        await relay.run_recv_loop()
     finally:
-        unreg_live()
-        stop_flag.set()
-        tasks: list[asyncio.Task] = [relay_task, exp_task, stop_waiter, *close_tasks]
-        if recv_task is not None and not recv_task.done():
-            tasks.append(recv_task)
-        for t in tasks:
-            t.cancel()
-        try:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        except asyncio.CancelledError:
-            pass
-
-
-# ------------------------------------------------------------------ preferences, push & brief
-
-
-@router.get("/api/notification-settings")
-async def get_notification_settings(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/notification-settings", params={"principal_id": user})
-
-
-@router.put("/api/notification-settings")
-async def put_notification_settings(body: PreferencesBody, user: str = Depends(current_user)) -> dict:
-    payload = body.model_dump(exclude_none=True)
-    payload["principal_id"] = user
-    return await svc.core("PUT", "/v1/notification-settings", json=payload)
-
-
-@router.post("/api/push-subscriptions", status_code=201)
-async def add_push_subscription(body: PushBody, user: str = Depends(current_user)) -> dict:
-    payload = body.model_dump()
-    payload["principal_id"] = user
-    return await svc.core("POST", "/v1/push-subscriptions", json=payload)
-
-
-@router.post("/api/push-subscriptions/remove")
-async def remove_push_subscription(body: PushBody, user: str = Depends(current_user)) -> dict:
-    payload = body.model_dump()
-    payload["principal_id"] = user
-    return await svc.core("POST", "/v1/push-subscriptions/remove", json=payload)
-
-
-@router.get("/api/morning-brief")
-async def morning_brief(user: str = Depends(current_user)) -> dict:
-    return await svc.core("GET", "/v1/morning-brief", params={"principal_id": user})
-
-
-# ------------------------------------------------------------------ one-click email unsubscribe (no sign-in)
+        await relay.cleanup(relay_task, exp_task)
 
 
 def _unsub_page(title: str, body_html: str, status_code: int = 200) -> HTMLResponse:
@@ -453,54 +282,3 @@ async def unsubscribe_post(request: Request, t: str = ""):
             f"<p>{escape(msg)}</p><p><a href='/notifications/settings'>Manage notification settings</a></p>",
         )
     return JSONResponse(res, headers=_UNSUB_HEADERS)
-
-
-# ------------------------------------------------------------------ chat account linking
-
-
-@router.post("/api/chat-accounts/link")
-async def open_chat_link(body: ChatLinkBody, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/chat-accounts/link", json={"principal_id": user, "token": body.token})
-
-
-@router.post("/api/chat-accounts/confirm")
-async def confirm_chat_link(body: ChatLinkBody, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/chat-accounts/confirm", json={"principal_id": user, "token": body.token})
-
-
-@router.post("/api/chat-accounts/{provider}/unlink")
-async def unlink_chat_account(
-    provider: Literal["slack", "teams"], user: str = Depends(current_user)
-) -> dict:
-    return await svc.core("POST", f"/v1/chat-accounts/{provider}/unlink", json={"principal_id": user})
-
-
-# ------------------------------------------------------------------ admin channel settings
-
-
-@router.get("/api/notification-channels")
-async def list_notification_channels(user: str = Depends(current_user)) -> dict:
-    await _require_platform_reader(user)
-    return await svc.core("GET", "/v1/notification-channels", params={"viewer": user})
-
-
-@router.patch("/api/notification-channels/{channel}")
-async def patch_notification_channel(
-    channel: Literal["push", "email", "slack", "teams"],
-    body: ChannelPatchBody,
-    user: str = Depends(current_user),
-) -> dict:
-    payload = body.model_dump(exclude_none=True)
-    payload["actor"] = user
-    return await svc.core("PATCH", f"/v1/notification-channels/{channel}", json=payload)
-
-
-@router.put("/api/approval-policies/{policy_id}/outside")
-async def set_policy_outside(
-    policy_id: str, body: PolicyOutsideBody, user: str = Depends(current_user)
-) -> dict:
-    return await svc.core(
-        "PUT",
-        f"/v1/approval-policies/{policy_id}/outside",
-        json={"actor": user, "allowed": body.allowed},
-    )

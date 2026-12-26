@@ -15,13 +15,13 @@ from fastapi import Response
 
 from .clients import Upstream, artifact_file_path, delete_artifact, write_artifact
 from .deps import svc
+from .doc_worker import DocWorkerError, parse_upload_path_isolated
 from .file_reader import wake_reader
 from .uploads import (
     ALLOWED_EXTENSIONS,
     INLINE_PARSE_BYTES,
     MAX_INLINE_SECTIONS,
     content_disposition,
-    parse_upload_path,
     sanitize_filename,
 )
 
@@ -57,8 +57,7 @@ async def store_file_payload(
                 text_pending = True
             else:
                 async with artifact_file_path(uri) as path:
-                    parsed, overflowed = await asyncio.to_thread(
-                        parse_upload_path,
+                    parsed, overflowed = await parse_upload_path_isolated(
                         path,
                         clean_name,
                         raw_sha256=raw_sha256,
@@ -161,6 +160,8 @@ async def export_workbook_response(
                 raise
             detail = (str(exc.detail) if isinstance(exc.detail, str) else "").removesuffix(" Download it instead.")
             reason = detail or save_reason or "The Excel file couldn't be saved in the room."
+        except DocWorkerError:
+            reason = "The Excel file couldn't be saved in the room right now."
 
     headers = {
         "Content-Disposition": content_disposition("attachment", clean_name),

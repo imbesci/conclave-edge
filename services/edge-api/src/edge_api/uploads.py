@@ -532,7 +532,7 @@ def _stream_pdf(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dic
             if not unlocked:
                 raise ValueError("This PDF is password-protected and cannot be read.")
         total_pages = len(reader.pages)
-    except ValueError:
+    except (ValueError, MemoryError):
         raise
     except Exception as exc:
         raise ValueError(f"could not parse PDF: {exc}") from exc

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 from typing import Annotated
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -14,6 +14,7 @@ from .. import file_sources
 from ..auth import current_user
 from ..deps import _space_for, svc
 from ..middleware import same_host
+from ..proxy import ProxySpec, register_proxy_routes
 from .artifacts_files import store_room_file
 
 router = APIRouter()
@@ -31,14 +32,34 @@ def _redirect_uri(request: Request) -> str:
     return base + SIGNED_IN_PATH
 
 
-@router.get("/api/file-sources")
-async def my_sources(user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/file-sources", params={"viewer": user})
-
-
 class FinishIn(BaseModel):
     state: str = Field(min_length=20, max_length=200)
     code: str = Field(min_length=1, max_length=8000)
+
+
+class BringIn(BaseModel):
+    source_id: str = Field(min_length=1, max_length=80)
+    at: str = Field(min_length=1, max_length=2000)
+    post_message: bool = True
+    skip_known: bool = False
+    background: bool = False
+
+
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/file-sources", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "DELETE",
+            "/api/file-sources/{source_id}/connection",
+            core_path="/v1/file-sources/{source_id}/sign-in",
+            user_key="viewer",
+        ),
+        ProxySpec("POST", "/api/admin/file-sources", status_code=201, body=dict, user_key="actor"),
+        ProxySpec("PUT", "/api/admin/file-sources/{source_id}", body=dict, user_key="actor"),
+        ProxySpec("DELETE", "/api/admin/file-sources/{source_id}", user_key="actor"),
+    ],
+)
 
 
 @router.post("/api/file-sources/finish")
@@ -51,11 +72,6 @@ async def connect(source_id: str, request: Request, user: str = Depends(current_
     return {"url": await file_sources.start_sign_in(source_id, user, _redirect_uri(request))}
 
 
-@router.delete("/api/file-sources/{source_id}/connection")
-async def disconnect(source_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/file-sources/{quote(source_id, safe='')}/sign-in", params={"viewer": user})
-
-
 @router.get("/api/file-sources/{source_id}/items")
 async def items(
     source_id: str,
@@ -65,14 +81,6 @@ async def items(
     user: str = Depends(current_user),
 ) -> dict:
     return await file_sources.browse(source_id, user, at, q, more)
-
-
-class BringIn(BaseModel):
-    source_id: str = Field(min_length=1, max_length=80)
-    at: str = Field(min_length=1, max_length=2000)
-    post_message: bool = True
-    skip_known: bool = False
-    background: bool = False
 
 
 @router.post("/api/spaces/{space_id}/files/from-source", status_code=201)
@@ -92,9 +100,6 @@ async def bring_in(space_id: str, body: BringIn, user: str = Depends(current_use
         )
 
 
-# ------------------------------------------------------------------ for admins
-
-
 @router.get("/api/admin/file-sources")
 async def all_sources(request: Request, user: str = Depends(current_user)) -> dict:
     rows = await svc.core("GET", "/v1/admin/file-sources", params={"viewer": user})
@@ -106,18 +111,3 @@ async def all_sources(request: Request, user: str = Depends(current_user)) -> di
         "redirect_uri": _redirect_uri(request),
         "folders_allowed": bool(file_sources.share_roots()),
     }
-
-
-@router.post("/api/admin/file-sources", status_code=201)
-async def add_source(body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/admin/file-sources", json={**body, "actor": user})
-
-
-@router.put("/api/admin/file-sources/{source_id}")
-async def change_source(source_id: str, body: dict, user: str = Depends(current_user)) -> dict:
-    return await svc.core("PUT", f"/v1/admin/file-sources/{quote(source_id, safe='')}", json={**body, "actor": user})
-
-
-@router.delete("/api/admin/file-sources/{source_id}")
-async def remove_source(source_id: str, user: str = Depends(current_user)) -> dict:
-    return await svc.core("DELETE", f"/v1/admin/file-sources/{quote(source_id, safe='')}", params={"actor": user})

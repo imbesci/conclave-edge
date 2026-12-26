@@ -14,7 +14,8 @@ from typing import Any
 
 from .clients import Upstream, artifact_file_path, delete_artifact
 from .deps import svc
-from .uploads import MAX_SECTIONS, extract_file_streaming
+from .doc_worker import extract_file_streaming_isolated
+from .uploads import MAX_SECTIONS
 
 log = logging.getLogger("conclave.edge.file_reader")
 
@@ -63,13 +64,11 @@ async def process_one_file() -> bool:
         await _safe_fail(artifact_id, claim, "This file's bytes are missing from storage.", retry=False, discard=False)
         return True
 
-    loop = asyncio.get_running_loop()
-
-    def _send_batch(
+    async def _send_batch(
         from_ord: int, sections: list[dict[str, Any]], pages_read: int, layouts: list[dict[str, Any]]
     ) -> None:
-        fut = asyncio.run_coroutine_threadsafe(
-            svc.core(
+        try:
+            await svc.core(
                 "POST",
                 f"/v1/file-text/{artifact_id}/sections",
                 json={
@@ -79,11 +78,7 @@ async def process_one_file() -> bool:
                     "pages_read": pages_read,
                     "layouts": layouts,
                 },
-            ),
-            loop,
-        )
-        try:
-            fut.result(timeout=60)
+            )
         except Upstream as exc:
             if exc.status == 409:
                 raise _ClaimLostError() from exc
@@ -100,8 +95,7 @@ async def process_one_file() -> bool:
 
     try:
         async with artifact_file_path(uri) as path:
-            summary = await asyncio.to_thread(
-                extract_file_streaming,
+            summary = await extract_file_streaming_isolated(
                 path,
                 name,
                 kind=kind or None,

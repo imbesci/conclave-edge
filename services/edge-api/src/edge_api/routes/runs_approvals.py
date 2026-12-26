@@ -16,13 +16,34 @@ from ..deps import (
     RunIn,
     _launch_room_run,
     _require_active_user,
-    _space_for,
     _task_for,
     holds,
     svc,
 )
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
+
+
+class SteerIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    mode: Literal["steer", "follow_up"] | None = None
+
+
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/spaces/{space_id}/tasks", guard="space", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "GET",
+            "/api/approvals",
+            user_key="principal_id",
+            query={"status": (str, "pending")},
+            response_model=list[dict],
+        ),
+        ProxySpec("GET", "/api/approvals/{approval_id}", user_key="viewer"),
+    ],
+)
 
 
 @router.get("/api/models")
@@ -75,19 +96,11 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
     )
 
 
-@router.get("/api/spaces/{space_id}/tasks")
-async def space_tasks(space_id: str, user: str = Depends(current_user)) -> list[dict]:
-    await _space_for(space_id, user)
-    return await svc.core("GET", f"/v1/spaces/{space_id}/tasks", params={"viewer": user})
-
-
 async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | None:
-    """The agents' account of a run. Its steps and notes quote what the run read, so they go only to people who may read
-    all of that, as core decides for the run's sources."""
+    """The agents' account of a run, visible only to people who may read all of its recorded sources."""
     if not isinstance(state, dict):
         return None
     try:
-        # Asked after the steps were fetched: whatever a step shows was recorded as read before it.
         read = await svc.core("GET", f"/v1/tasks/{task_id}/label-set")
         check = await svc.policy_call(
             "POST", "/v1/flow-check", json={"label_ids": read["label_ids"], "readers": [user]}
@@ -103,13 +116,10 @@ async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | N
 @router.get("/api/runs/{task_id}")
 async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
     task = await _task_for(task_id, user)
-    # Skip slow Temporal workflow queries when core already knows the task reached a terminal status.
     terminal = task["status"] in ("done", "failed", "cancelled")
     try:
         state = await svc.agents_call(
-            "GET",
-            f"/v1/runs/{task_id}",
-            params={"workflow": "0"} if terminal else None,
+            "GET", f"/v1/runs/{task_id}", params={"workflow": "0"} if terminal else None
         )
     except Upstream:
         state = None
@@ -134,11 +144,6 @@ async def run_details(task_id: str, user: str = Depends(current_user)) -> dict:
     return {**details, "workflow": await _progress_for(task_id, user, wf)}
 
 
-class SteerIn(BaseModel):
-    text: str = Field(min_length=1, max_length=2000)
-    mode: Literal["steer", "follow_up"] | None = None
-
-
 @router.post("/api/runs/{task_id}/steer", status_code=202)
 async def steer_run(task_id: str, body: SteerIn, user: str = Depends(current_user)) -> dict:
     """Any member of the room can steer or queue a follow-up on a running task in that room."""
@@ -146,11 +151,7 @@ async def steer_run(task_id: str, body: SteerIn, user: str = Depends(current_use
     payload: dict[str, str] = {"author": user, "text": body.text}
     if body.mode is not None:
         payload["mode"] = body.mode
-    return await svc.agents_call(
-        "POST",
-        f"/v1/runs/{task_id}/steer",
-        json=payload,
-    )
+    return await svc.agents_call("POST", f"/v1/runs/{task_id}/steer", json=payload)
 
 
 @router.post("/api/runs/{task_id}/cancel", status_code=202)
@@ -169,17 +170,6 @@ async def cancel_run(task_id: str, user: str = Depends(current_user)) -> dict:
     return await svc.agents_call("POST", f"/v1/runs/{task_id}/cancel")
 
 
-@router.get("/api/approvals")
-async def my_approvals(status: str = "pending", user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/approvals", params={"principal_id": user, "status": status})
-
-
-@router.get("/api/approvals/{approval_id}")
-async def get_approval(approval_id: str, user: str = Depends(current_user)) -> dict:
-    """Full approval payload (including full email draft body) — readable ONLY by the approver or Compliance (C1)."""
-    return await svc.core("GET", f"/v1/approvals/{approval_id}", params={"viewer": user})
-
-
 @router.post("/api/approvals/{approval_id}")
 async def decide(approval_id: str, body: DecisionIn, user: str = Depends(current_user)) -> dict:
     """Core records the decision (enforcing stage role & separation of duties); wake agent only once final stage settles."""
@@ -191,5 +181,5 @@ async def decide(approval_id: str, body: DecisionIn, user: str = Depends(current
         try:
             await svc.agents_call("POST", f"/v1/approvals/{approval_id}/decided")
         except Upstream:
-            pass  # nothing waiting yet; the agent reads the decision when it next asks
+            pass
     return decided

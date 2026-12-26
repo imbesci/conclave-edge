@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,8 +19,12 @@ from ..deps import (
     _space_for,
     svc,
 )
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
+
+_MEM_CHK = {"memory_id": (_MEM_ID_RE, 400, "invalid memory id")}
+_SKL_CHK = {"skill_id": (_SKILL_ID_RE, 400, "invalid skill id")}
 
 
 class MemoryCreateIn(BaseModel):
@@ -27,46 +32,6 @@ class MemoryCreateIn(BaseModel):
     body: str = Field(default="", max_length=4000)
     source_message_id: str | None = Field(default=None, pattern=r"^msg_[a-z0-9]+$")
     task_id: str | None = Field(default=None, pattern=r"^t_[a-z0-9]+$")
-
-
-@router.get("/api/spaces/{space_id}/memories")
-async def space_memories(space_id: str, user: str = Depends(current_user)) -> list[dict]:
-    await _space_for(space_id, user)
-    return await svc.core("GET", f"/v1/spaces/{space_id}/memories", params={"viewer": user})
-
-
-@router.post("/api/spaces/{space_id}/memories", status_code=201)
-async def create_space_memory(
-    space_id: str, body: MemoryCreateIn, user: str = Depends(current_user)
-) -> dict:
-    await _space_for(space_id, user)
-    return await svc.core(
-        "POST",
-        f"/v1/spaces/{space_id}/memories",
-        json={
-            "created_by": user,
-            "title": body.title,
-            "body": body.body,
-            "source_message_id": body.source_message_id,
-            "task_id": body.task_id,
-            "pinned": True,
-        },
-    )
-
-
-@router.delete("/api/spaces/{space_id}/memories/{memory_id}")
-async def delete_space_memory(
-    space_id: str, memory_id: str, user: str = Depends(current_user)
-) -> dict:
-    if not _MEM_ID_RE.match(memory_id):
-        raise HTTPException(400, "invalid memory id")
-    await _space_for(space_id, user)
-    return await svc.core(
-        "DELETE", f"/v1/spaces/{space_id}/memories/{memory_id}", params={"actor": user}
-    )
-
-
-# ---------------------------------------------------------------- skills & prompt templates
 
 
 class SkillParamBody(BaseModel):
@@ -114,64 +79,46 @@ class SkillRunBody(BaseModel):
     thinking_level: ThinkingLevel | None = None
 
 
-@router.get("/api/skills")
-async def list_skills(
-    space_id: str | None = None,
-    include_disabled: bool = False,
-    user: str = Depends(current_user),
-) -> list[dict]:
-    params: dict[str, str] = {"viewer": user}
-    if space_id:
-        await _space_for(space_id, user)
-        params["space_id"] = space_id
-    if include_disabled:
-        params["include_disabled"] = "true"
-    return await svc.core("GET", "/v1/skills", params=params)
-
-
-@router.post("/api/skills", status_code=201)
-async def create_skill(body: SkillCreateBody, user: str = Depends(current_user)) -> dict:
-    return await svc.core("POST", "/v1/skills", json={"actor": user, **body.model_dump()})
-
-
-@router.patch("/api/skills/{skill_id}")
-async def update_skill(
-    skill_id: str, body: SkillPatchBody, user: str = Depends(current_user)
-) -> dict:
-    if not _SKILL_ID_RE.match(skill_id):
-        raise HTTPException(400, "invalid skill id")
-    payload = {k: v for k, v in body.model_dump().items() if v is not None}
-    return await svc.core("PATCH", f"/v1/skills/{skill_id}", json={"actor": user, **payload})
-
-
-@router.delete("/api/skills/{skill_id}")
-async def delete_skill(skill_id: str, user: str = Depends(current_user)) -> dict:
-    if not _SKILL_ID_RE.match(skill_id):
-        raise HTTPException(400, "invalid skill id")
-    return await svc.core("DELETE", f"/v1/skills/{skill_id}", params={"actor": user})
-
-
 class SkillResolveBody(BaseModel):
     slug: str = Field(min_length=1, max_length=64)
 
 
-@router.post("/api/spaces/{space_id}/skills/resolve")
-async def resolve_space_skill(
-    space_id: str, body: SkillResolveBody, user: str = Depends(current_user)
-) -> dict:
-    """Resolve a /slug in core using canonical space priority so composer and agent always agree (M17)."""
-    await _space_for(space_id, user)
-    return await svc.core(
-        "POST", f"/v1/spaces/{space_id}/skills/resolve", json={"viewer": user, "slug": body.slug}
-    )
+register_proxy_routes(
+    router,
+    [
+        ProxySpec("GET", "/api/spaces/{space_id}/memories", guard="space", user_key="viewer", response_model=list[dict]),
+        ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/memories",
+            status_code=201,
+            guard="space",
+            body=MemoryCreateIn,
+            user_key="created_by",
+            extra_json={"pinned": True},
+        ),
+        ProxySpec("DELETE", "/api/spaces/{space_id}/memories/{memory_id}", guard="space", id_checks=_MEM_CHK, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/skills",
+            user_key="viewer",
+            space_in_query=True,
+            query={"space_id": (str | None, None), "include_disabled": (bool, False)},
+            omit_falsy=("space_id", "include_disabled"),
+            bool_as_str=True,
+            response_model=list[dict],
+        ),
+        ProxySpec("POST", "/api/skills", status_code=201, body=SkillCreateBody, user_key="actor"),
+        ProxySpec("PATCH", "/api/skills/{skill_id}", id_checks=_SKL_CHK, body=SkillPatchBody, exclude_none=True, user_key="actor"),
+        ProxySpec("DELETE", "/api/skills/{skill_id}", id_checks=_SKL_CHK, user_key="actor"),
+        ProxySpec("POST", "/api/spaces/{space_id}/skills/resolve", guard="space", body=SkillResolveBody, user_key="viewer"),
+    ],
+)
 
 
 @router.post("/api/skills/{skill_id}/run", status_code=201)
 async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(current_user)) -> dict:
     """Render a reusable skill/template with typed parameters and run it directly in the target room."""
-    import hashlib
-
-    if not _SKILL_ID_RE.match(skill_id):
+    if not _SKILL_ID_RE.fullmatch(skill_id):
         raise HTTPException(400, "invalid skill id")
     if len(body.values) > 20:
         raise HTTPException(400, "at most 20 parameter values are allowed")
@@ -182,12 +129,7 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
     rendered = await svc.core(
         "POST",
         f"/v1/skills/{skill_id}/render",
-        json={
-            "viewer": user,
-            "space_id": body.space_id,
-            "values": body.values,
-            "extra_note": body.extra_note,
-        },
+        json={"viewer": user, "space_id": body.space_id, "values": body.values, "extra_note": body.extra_note},
     )
     role = rendered.get("preferred_role") or "lead"
     param_summary = ", ".join(
@@ -198,8 +140,6 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         display_prompt = f"{display_prompt} — {body.extra_note.strip()[:240]}"
     rendered_text = rendered["rendered_prompt"]
     rendered_sha = "sha256:" + hashlib.sha256(rendered_text.encode("utf-8")).hexdigest()
-    # H6 & M18: Store full rendered_prompt + skill snapshot in the WORM-audited task message so
-    # compliance can always prove what the agent was told and "Ask in room instead" uses the real prompt!
     run = await _launch_room_run(
         body.space_id,
         user,

@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .auth import auth, bind_core_call
 from .clients import Upstream
 from .deps import svc
+from .doc_worker import disable_process_dumpable
 from .file_reader import start_file_reader, stop_file_reader
 from .middleware import (
     _JsonSafetyMiddleware,
@@ -100,6 +101,8 @@ async def _auth_eviction_loop() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    # Prevent same-UID child parser processes from inspecting /proc/<ppid>/environ on Linux (H3).
+    disable_process_dumpable()
     # Validate auth configuration eagerly at startup rather than failing lazily on ready pods (H4).
     auth()
     async with svc.connected():

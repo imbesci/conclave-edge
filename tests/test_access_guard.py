@@ -52,8 +52,11 @@ EDGE_ACCESS_HELPERS = frozenset(
         "_launch_room_run",
         "_authorized_artifact",
         "_load_authorized_artifact_bytes",
+        "list_my_space_resources",
     }
 )
+
+WS_AUTH_HELPERS = frozenset({"ws_user", "ws_user_session", "open_ws_relay"})
 
 
 def _collect_routes(obj: Any, prefix: str = "") -> list[tuple[str, Any]]:
@@ -116,14 +119,33 @@ def test_every_edge_route_authenticates_and_checks_space_access(client):
             for p in sig.parameters.values()
             if hasattr(p.default, "dependency") and p.default.dependency is not None
         ]
+        proxy_spec = getattr(ep, "_conclave_proxy_spec", None)
         calls = func_calls.get((mod, fn), set())
-        has_auth = ("current_user" in dep_names) or ("ws_user" in calls) or ("_current_user" in calls)
+        has_auth = ("current_user" in dep_names) or bool(calls & WS_AUTH_HELPERS) or ("_current_user" in calls)
 
         for method in methods:
             if (method, full_path) in PUBLIC_ROUTES:
                 continue
             if not has_auth:
                 unauthenticated.append(f"{method} {full_path} ({mod}.{fn})")
+                continue
+
+            if proxy_spec is not None:
+                # Declarative proxy routes always invoke svc.core(...) with authenticated user;
+                # verify space routes declare guard="space" unless explicitly core-delegated,
+                # and verify non-space specs forward user identity via user_key, guard, or {user} in core_path.
+                if (
+                    full_path.startswith("/api/spaces/{space_id}")
+                    and (method, full_path) not in SPACE_ROUTE_CORE_DELEGATED
+                    and proxy_spec.guard != "space"
+                ):
+                    unchecked_space_routes.append(f"{method} {full_path} (ProxySpec guard={proxy_spec.guard!r})")
+                elif not (
+                    proxy_spec.user_key
+                    or proxy_spec.guard
+                    or (proxy_spec.core_path and "{user}" in proxy_spec.core_path)
+                ):
+                    unverified_api_routes.append(f"{method} {full_path} (ProxySpec without user_key/guard/{{user}})")
                 continue
 
             if full_path.startswith("/api/spaces/{space_id}"):

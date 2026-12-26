@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
@@ -14,11 +14,11 @@ from starlette.requests import HTTPConnection
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _require_active_user, _space_for, svc
+from ..deps import _space_for, svc
+from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
-# Short-TTL cache for edge route-guard lookups; immediately invalidated on any local write or WS feature event.
 _CACHE_TTL_SECONDS = 2.0
 _CACHE: dict[tuple[str, str], tuple[float, dict[str, bool]]] = {}
 
@@ -62,8 +62,7 @@ def require_feature(feature_key: str):
             return
         user = await current_user(conn)  # type: ignore[arg-type]
         space_id = await _verified_space_id(conn, user)
-        feats = await effective_features_for(user, space_id=space_id)
-        if not feats.get(feature_key, True):
+        if not (await effective_features_for(user, space_id=space_id)).get(feature_key, True):
             raise HTTPException(403, f"Feature {feature_key!r} is disabled")
 
     return _guard
@@ -71,56 +70,36 @@ def require_feature(feature_key: str):
 
 def _feature_for_mixed_path(path: str) -> str | None:
     """Precise path-to-feature mapping that NEVER gates baseline chat or baseline room-file routes (C1, H1)."""
-    # Unauthenticated external webhooks:
     if path.startswith(("/api/events/ingest/", "/api/bridges/")):
         return None
-    # Diff viewer (check before baseline `/files` shortcut so `/diff/files` is properly gated):
     if "/diff/files" in path or "/diff/artifacts" in path or path.endswith("/diff"):
         return "diff_viewer"
-    # Always-on baseline chat & room-file endpoints:
     if path.endswith(("/send", "/address")) or ("/messages/" in path and not path.endswith("/verification")):
         return None
     if "/files" in path and not path.endswith("/from-source"):
         return None
-
-    # Data rooms (grids & question sets — NOT room files!)
     if path.startswith(("/api/grids", "/api/question-sets")) or path.endswith("/grids"):
         return "data_rooms"
-
-    # Document co-review (comments, blocks, tracked changes, reviews, edits, compare — NOT chat /send!)
     if (
         "/comments" in path
         or "/reviews" in path
         or path.endswith(("/blocks", "/tracked-changes", "/tracked-changes/settle", "/source-documents", "/edits", "/compare"))
     ):
         return "document_review"
-
-    # Desk sign-off
     if path.startswith("/api/desk-approvals"):
         return "desk_signoff"
-
-    # Verification & answer checking (including room verification-setting & model-quality)
     if path.startswith(("/api/send-checks", "/api/model-quality")) or path.endswith(
         ("/verification", "/verification-setting", "/workbook-check")
     ):
         return "verification"
-
-    # Autonomous workflows & event bus
     if path.startswith(("/api/workflows", "/api/event-sources", "/api/bus-events")):
         return "automations.workflows"
-
-    # Scheduled playbooks
     if path.startswith(("/api/playbooks", "/api/schedules")) and not path.endswith("/diff"):
         return "automations.playbooks"
-
-    # Daily digest & morning brief
     if path.startswith(("/api/digest", "/api/morning-brief")):
         return "digest"
-
-    # Slack & Teams bridges
     if path.startswith(("/api/channel-bindings", "/api/chat-accounts")):
         return "chat_bridges"
-
     return None
 
 
@@ -136,12 +115,8 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
     except HTTPException:
         return
     space_id = await _verified_space_id(conn, user)
-    feats = await effective_features_for(user, space_id=space_id)
-    if not feats.get(fkey, True):
+    if not (await effective_features_for(user, space_id=space_id)).get(fkey, True):
         raise HTTPException(403, f"Feature {fkey!r} is disabled")
-
-
-# ---------------------------------------------------------------- request models
 
 
 class FeatureSettingsIn(BaseModel):
@@ -201,122 +176,89 @@ async def _start_temporal_workflow(request_id: str) -> tuple[str | None, str | N
         return None, f"Temporal workflow could not be started ({exc}); core backstop sweeper remains active."
 
 
-# ---------------------------------------------------------------- endpoints
-
-
-@router.get("/api/features")
-async def get_my_features(space_id: str | None = None, user: str = Depends(current_user)) -> dict:
-    await _require_active_user(user)
-    if space_id:
-        # M2: Verify space membership before exposing private-room intersection results.
-        await _space_for(space_id, user)
-    params: dict[str, str] = {"principal_id": user}
-    if space_id:
-        params["space_id"] = space_id
-    return await svc.core("GET", "/v1/features/effective", params=params)
-
-
-@router.get("/api/features/catalog")
-async def get_catalog(user: str = Depends(current_user)) -> dict:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/features/catalog", params={"viewer": user})
-
-
-@router.put("/api/features/settings")
-async def update_settings(body: FeatureSettingsIn, user: str = Depends(current_user)) -> dict:
-    res = await svc.core(
-        "PUT",
-        "/v1/features/settings",
-        json={"actor": user, "private_room_policy": body.private_room_policy},
-    )
-    invalidate_feature_cache()
+async def _maybe_start_workflow(res: dict) -> dict:
+    if res.get("needs_workflow") and isinstance(res.get("request"), dict):
+        rid = res["request"].get("request_id")
+        if rid:
+            wf_id, warn = await _start_temporal_workflow(str(rid))
+            if wf_id:
+                res["request"]["workflow_id"] = wf_id
+            elif warn:
+                res["workflow_warning"] = warn
     return res
 
 
-@router.put("/api/features/{feature_key}/governance")
-async def update_governance(
-    feature_key: str,
-    body: FeatureGovernanceIn,
-    user: str = Depends(current_user),
-) -> dict:
-    payload: dict[str, Any] = {"actor": user, **body.model_dump(exclude_none=True)}
-    res = await svc.core(
-        "PUT",
-        f"/v1/features/{quote(feature_key, safe='')}/governance",
-        json=payload,
-    )
-    invalidate_feature_cache()
-    return res
+register_proxy_routes(
+    router,
+    [
+        ProxySpec(
+            "GET",
+            "/api/features",
+            core_path="/v1/features/effective",
+            guard="active",
+            space_in_query=True,
+            user_key="principal_id",
+            query={"space_id": (str | None, None)},
+            omit_falsy=("space_id",),
+        ),
+        ProxySpec("GET", "/api/features/catalog", guard="active", user_key="viewer"),
+        ProxySpec(
+            "PUT",
+            "/api/features/settings",
+            body=FeatureSettingsIn,
+            user_key="actor",
+            after=lambda _res: invalidate_feature_cache(),
+        ),
+        ProxySpec(
+            "PUT",
+            "/api/features/{feature_key}/governance",
+            body=FeatureGovernanceIn,
+            exclude_none=True,
+            user_key="actor",
+            after=lambda _res: invalidate_feature_cache(),
+        ),
+        ProxySpec("GET", "/api/feature-requests/count", guard="active", user_key="viewer"),
+        ProxySpec(
+            "GET",
+            "/api/feature-requests",
+            guard="active",
+            user_key="viewer",
+            query={"status": (str | None, None), "actionable_only": (bool, False)},
+            omit_falsy=("status", "actionable_only"),
+            bool_as_str=True,
+            response_model=list[dict],
+        ),
+    ],
+)
 
 
 @router.post("/api/features/{feature_key}/kill")
-async def kill_feature(
-    feature_key: str,
-    body: FeatureKillIn,
-    user: str = Depends(current_user),
-) -> dict:
+async def kill_feature(feature_key: str, body: FeatureKillIn, user: str = Depends(current_user)) -> dict:
     res = await svc.core(
         "POST",
         f"/v1/features/{quote(feature_key, safe='')}/kill",
         json={"actor": user, "killed": body.killed, "reason": body.reason},
     )
     invalidate_feature_cache()
-    if res.get("needs_workflow") and isinstance(res.get("request"), dict):
-        rid = res["request"].get("request_id")
-        if rid:
-            wf_id, warn = await _start_temporal_workflow(str(rid))
-            if wf_id:
-                res["request"]["workflow_id"] = wf_id
-            elif warn:
-                res["workflow_warning"] = warn
-    return res
-
-
-@router.get("/api/feature-requests/count")
-async def pending_request_count(user: str = Depends(current_user)) -> dict:
-    await _require_active_user(user)
-    return await svc.core("GET", "/v1/feature-requests/count", params={"viewer": user})
-
-
-@router.get("/api/feature-requests")
-async def list_requests(
-    status: str | None = None,
-    actionable_only: bool = False,
-    user: str = Depends(current_user),
-) -> list[dict]:
-    await _require_active_user(user)
-    params: dict[str, Any] = {"viewer": user}
-    if status:
-        params["status"] = status
-    if actionable_only:
-        params["actionable_only"] = "true"
-    return await svc.core("GET", "/v1/feature-requests", params=params)
+    return await _maybe_start_workflow(res)
 
 
 @router.post("/api/feature-requests", status_code=201)
 async def create_request(body: FeatureRequestIn, user: str = Depends(current_user)) -> dict:
-    payload: dict[str, Any] = {"actor": user, **body.model_dump(mode="json", exclude_none=True)}
-    res = await svc.core("POST", "/v1/feature-requests", json=payload)
+    res = await svc.core(
+        "POST",
+        "/v1/feature-requests",
+        json={"actor": user, **body.model_dump(mode="json", exclude_none=True)},
+    )
     if res.get("applied"):
         invalidate_feature_cache()
-    if res.get("needs_workflow") and isinstance(res.get("request"), dict):
-        rid = res["request"].get("request_id")
-        if rid:
-            wf_id, warn = await _start_temporal_workflow(str(rid))
-            if wf_id:
-                res["request"]["workflow_id"] = wf_id
-            elif warn:
-                res["workflow_warning"] = warn
-    return res
+    return await _maybe_start_workflow(res)
 
 
 @router.post("/api/feature-requests/{request_id}/decide")
 async def decide_request(
-    request_id: str,
-    body: FeatureDecisionIn,
-    user: str = Depends(current_user),
+    request_id: str, body: FeatureDecisionIn, user: str = Depends(current_user)
 ) -> dict:
-    # M7: Core already applies synchronously inside /decide when nothing is scheduled for the future.
     res = await svc.core(
         "POST",
         f"/v1/feature-requests/{quote(request_id, safe='')}/decide",
@@ -339,9 +281,7 @@ async def decide_request(
 
 @router.post("/api/feature-requests/{request_id}/cancel")
 async def cancel_request(
-    request_id: str,
-    body: FeatureCancelIn,
-    user: str = Depends(current_user),
+    request_id: str, body: FeatureCancelIn, user: str = Depends(current_user)
 ) -> dict:
     res = await svc.core(
         "POST",
