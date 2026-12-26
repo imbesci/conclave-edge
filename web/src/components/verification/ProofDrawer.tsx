@@ -17,25 +17,35 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime, type GroupedCitation } from "@/lib/utils";
-import {
-  useAnswerVerification,
-  verificationApi,
-  VERDICT_LABELS,
-  type ClaimVerdict,
-  type VerifiedClaim,
-} from "@/lib/verification";
+import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 import type { ProofTab, ProofTarget } from "./ProofContext";
-import "./proof.css";
+import {
+  ClaimCalculations,
+  ClaimReportsList,
+  cleanClaimText,
+  DeskApprovalsList,
+  DeskApproveForm,
+  DeskSignoffPill,
+  methodBadge,
+  ReportCitationForm,
+  scoreLabel,
+  useVerificationActions,
+  verdictVariant,
+} from "./verification-shared";
+import "./verification.css";
 
 const PROOF_WIDTH_KEY = "conclave.proofWidth";
+const EMPTY_CARD_CLS =
+  "flex flex-col items-start gap-2 rounded-xl border border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] px-3.5 py-4 text-[13px] [&_p]:m-0 [&_p]:leading-[1.5]";
+const BLOCK_LBL_CLS = "text-[10.5px] font-[620] uppercase tracking-[0.03em] text-[var(--muted-text)]";
+const COLLAPSE_LBL_CLS =
+  "inline-flex min-h-6 items-center gap-[5px] border-0 bg-transparent py-0.5 font-[inherit] text-[11.5px] font-semibold text-[var(--muted-text)]";
 
 function readProofWidth(): number {
   try {
@@ -47,56 +57,69 @@ function readProofWidth(): number {
   return 396;
 }
 
-function cleanClaimText(raw: string): string {
-  const cleaned = raw
-    // Remove parenthetical or bracketed internal citation slugs like (art_abc#0, art_def#2)
-    .replace(/\s*[([](?:[a-z]+_[a-z0-9_-]+#\d+|doc-[a-z0-9_-]+#\d+)(?:\s*,\s*(?:[a-z]+_[a-z0-9_-]+#\d+|doc-[a-z0-9_-]+#\d+))*[)\]]/gi, "")
-    // Remove bare inline code backticks and markdown bold/italic markers
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned || raw.trim();
-}
-
-function verdictVariant(
-  verdict: ClaimVerdict,
-): "success" | "warning" | "destructive" | "secondary" {
-  if (verdict === "supported" || verdict === "calculated") return "success";
-  if (verdict === "partial") return "warning";
-  if (verdict === "unsupported") return "destructive";
-  return "secondary";
-}
-
-function methodBadge(claim: VerifiedClaim): string | null {
-  if (claim.verdict === "calculated" || claim.calculations.length > 0) return "Formula verified";
-  if (claim.method === "rule" && claim.passes) return "Direct match";
-  if (claim.method === "agent" && claim.passes) return "Verified against source";
-  if (claim.verdict === "unchecked") return "Not machine-checked";
-  return null;
-}
-
-function scoreLabel(passed: number, total: number): string {
-  const flagged = total - passed;
-  if (flagged <= 0) {
-    return `${passed} of ${total} claim${total === 1 ? "" : "s"} verified`;
-  }
-  return `${passed} of ${total} verified, ${flagged} need${flagged === 1 ? "s" : ""} a look`;
-}
-
-/** Smoothly scroll the clicked/stepped claim inside the chat answer into view. */
 function scrollAnswerToClaim(messageId: string, claimN: number) {
-  const article = document.getElementById(`msg-${messageId}`);
-  const el = article?.querySelector<HTMLElement>(`[data-claim-n="${claimN}"]`);
-  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  document
+    .getElementById(`msg-${messageId}`)
+    ?.querySelector<HTMLElement>(`[data-claim-n="${claimN}"]`)
+    ?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-/** Highlight sentences in the answer that cite source number `n`. */
 function highlightCitedInAnswer(messageId: string, n: number, on: boolean) {
-  const article = document.getElementById(`msg-${messageId}`);
-  article?.querySelectorAll(`[data-cite="${n}"]`).forEach((el) => {
-    el.closest("li, p, td, h2, h3, h4")?.classList.toggle("is-cited", on);
-  });
+  document
+    .getElementById(`msg-${messageId}`)
+    ?.querySelectorAll(`[data-cite="${n}"]`)
+    .forEach((el) => el.closest("li, p, td, h2, h3, h4")?.classList.toggle("is-cited", on));
+}
+
+function ClaimListRow({
+  claim,
+  selected,
+  meta,
+  tone,
+  onSelect,
+}: {
+  claim: VerifiedClaim;
+  selected: boolean;
+  meta: string;
+  tone: "unsupported" | "flagged" | "unchecked" | "waiting" | "pass";
+  onSelect: () => void;
+}) {
+  const rowTone =
+    tone === "unsupported"
+      ? "border-[color-mix(in_srgb,var(--alert-line)_75%,var(--line))] bg-[color-mix(in_srgb,var(--alert-bg)_42%,var(--card))]"
+      : tone === "flagged"
+        ? "border-[color-mix(in_srgb,var(--warn-line)_75%,var(--line))] bg-[color-mix(in_srgb,var(--warn-bg)_42%,var(--card))]"
+        : tone === "unchecked"
+          ? "border-dashed border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
+          : "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,transparent)]";
+  const dotTone =
+    tone === "unsupported"
+      ? "bg-[var(--destructive)]"
+      : tone === "flagged"
+        ? "bg-[var(--warn-line)]"
+        : tone === "pass"
+          ? "bg-[var(--ok)]"
+          : "bg-[var(--muted-text)]";
+  return (
+    <button
+      type="button"
+      className={cn(
+        "proof-claim-item verif-claim-row flex w-full cursor-pointer items-start gap-2 rounded-[10px] border px-2.5 py-2 text-left font-[inherit] text-[var(--text)] transition-colors duration-150 hover:border-[var(--line-strong)] hover:bg-[var(--surface-subtle)]",
+        tone === "pass" && "is-pass",
+        rowTone,
+        selected && "is-focused !border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
+      )}
+      onClick={onSelect}
+    >
+      <span className={cn("mt-[5px] size-[7px] flex-none rounded-full", dotTone)} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="line-clamp-2 text-[12.5px] leading-[1.4] text-[var(--text)]">
+          {cleanClaimText(claim.text)}
+        </span>
+        <span className="text-[11px] text-[var(--muted-text)]">{meta}</span>
+      </span>
+    </button>
+  );
 }
 
 type ProofDrawerProps = {
@@ -134,48 +157,31 @@ export function ProofDrawer({
   const [width, setWidth] = useState<number>(readProofWidth);
   const [resizing, setResizing] = useState(false);
   const [loadingClaims, setLoadingClaims] = useState(false);
-  const [startingCheck, setStartingCheck] = useState(false);
   const [showVerified, setShowVerified] = useState(false);
   const [showUncited, setShowUncited] = useState(false);
 
-  // Desk approval & bad citation report state
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [approveNote, setApproveNote] = useState("");
-  const [approving, setApproving] = useState(false);
-  const [approvalsExpanded, setApprovalsExpanded] = useState(false);
-  const [reportingClaim, setReportingClaim] = useState<number | null>(null);
-  const [reportReason, setReportReason] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
-
-  const tabRefs = useRef<Record<ProofTab, HTMLButtonElement | null>>({
-    proof: null,
-    sources: null,
+  const actions = useVerificationActions({
+    messageId: message.message_id,
+    state,
+    startCheck,
+    updateLocal,
   });
 
-  // Always hydrate full claims (with quotes, notes, calculations) when viewing the Proof tab.
+  const tabRefs = useRef<Record<ProofTab, HTMLButtonElement | null>>({ proof: null, sources: null });
+
   useEffect(() => {
-    if (tab !== "proof" || !message.message_id) return;
-    if (state?.claims !== undefined) return;
-    if (state && state.status === "none") return;
+    if (tab !== "proof" || !message.message_id || state?.claims !== undefined || state?.status === "none") return;
     let alive = true;
     setLoadingClaims(true);
     void refreshFull()
       .catch(() => undefined)
-      .finally(() => {
-        if (alive) setLoadingClaims(false);
-      });
+      .finally(() => alive && setLoadingClaims(false));
     return () => {
       alive = false;
     };
   }, [tab, message.message_id, state?.claims, state?.status, refreshFull]);
 
-  // Reset per-message ephemeral forms when switching to a different message.
   useEffect(() => {
-    setApproveOpen(false);
-    setApproveNote("");
-    setApprovalsExpanded(false);
-    setReportingClaim(null);
-    setReportReason("");
     setShowVerified(false);
     setShowUncited(Boolean(target.expandUncited));
   }, [message.message_id, target.expandUncited]);
@@ -208,30 +214,11 @@ export function ProofDrawer({
   };
 
   const claims: VerifiedClaim[] = state?.claims ?? [];
-  // Document order keeps stepping smooth top-to-bottom through the answer.
-  const flaggedClaims = useMemo(
-    () =>
-      claims
-        .filter((c) => !c.passes && !c.waiting)
-        .sort((a, b) => a.start - b.start || a.n - b.n),
-    [claims],
-  );
-  const passingClaims = useMemo(
-    () =>
-      claims
-        .filter((c) => c.passes && !c.waiting)
-        .sort((a, b) => a.start - b.start || a.n - b.n),
-    [claims],
-  );
-  const waitingClaims = useMemo(
-    () =>
-      claims
-        .filter((c) => c.waiting)
-        .sort((a, b) => a.start - b.start || a.n - b.n),
-    [claims],
-  );
+  const byOrder = (a: VerifiedClaim, b: VerifiedClaim) => a.start - b.start || a.n - b.n;
+  const flaggedClaims = useMemo(() => claims.filter((c) => !c.passes && !c.waiting).sort(byOrder), [claims]);
+  const passingClaims = useMemo(() => claims.filter((c) => c.passes && !c.waiting).sort(byOrder), [claims]);
+  const waitingClaims = useMemo(() => claims.filter((c) => c.waiting).sort(byOrder), [claims]);
 
-  // Determine which claim is currently spotlighted: explicit click > first flagged issue > first claim
   const activeClaim: VerifiedClaim | null = useMemo(() => {
     if (claims.length === 0) return null;
     if (focusedClaim != null) {
@@ -241,101 +228,17 @@ export function ProofDrawer({
     return flaggedClaims[0] ?? passingClaims[0] ?? claims[0] ?? null;
   }, [claims, focusedClaim, flaggedClaims, passingClaims]);
 
-  const flaggedIdx = activeClaim
-    ? flaggedClaims.findIndex((c) => c.n === activeClaim.n)
-    : -1;
-
-  const stepIssue = (delta: number) => {
-    if (flaggedClaims.length === 0) return;
-    const base = flaggedIdx >= 0 ? flaggedIdx : delta > 0 ? -1 : 0;
-    const next = flaggedClaims[(base + delta + flaggedClaims.length) % flaggedClaims.length]!;
-    onSelectClaim(next.n);
-    scrollAnswerToClaim(message.message_id, next.n);
-  };
+  const flaggedIdx = activeClaim ? flaggedClaims.findIndex((c) => c.n === activeClaim.n) : -1;
 
   const selectClaim = (n: number) => {
     onSelectClaim(n);
     scrollAnswerToClaim(message.message_id, n);
   };
 
-  const handleCheckNow = async () => {
-    if (startingCheck) return;
-    setStartingCheck(true);
-    try {
-      await startCheck();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start answer check");
-    } finally {
-      setStartingCheck(false);
-    }
-  };
-
-  const handleDeskApprove = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (approving || !state) return;
-    setApproving(true);
-    try {
-      const res = await verificationApi.deskApprove(
-        "message",
-        message.message_id,
-        approveNote.trim(),
-      );
-      updateLocal({ ...state, approvals: res.approvals });
-      setApproveNote("");
-      setApproveOpen(false);
-      toast.success("Marked as desk-approved");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not mark as desk-approved");
-    } finally {
-      setApproving(false);
-    }
-  };
-
-  const handleWithdraw = async (deskApprovalId: string) => {
-    if (
-      !state ||
-      !(await confirmDialog({
-        title: "Withdraw your desk approval?",
-        body: "This answer will no longer show your approval.",
-        confirm: "Withdraw",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
-    try {
-      await verificationApi.withdrawDeskApproval(deskApprovalId);
-      updateLocal({
-        ...state,
-        approvals: (state.approvals ?? []).filter((a) => a.desk_approval_id !== deskApprovalId),
-      });
-      toast.success("Desk approval withdrawn");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not withdraw desk approval");
-    }
-  };
-
-  const handleReportSubmit = async (e: React.FormEvent, claim: VerifiedClaim) => {
-    e.preventDefault();
-    const cleanReason = reportReason.trim();
-    if (!state || cleanReason.length < 3 || submittingReport) return;
-    setSubmittingReport(true);
-    try {
-      const res = await verificationApi.reportCitation({
-        message_id: message.message_id,
-        claim_n: claim.n,
-        reason: cleanReason,
-        evidence: claim.evidence[0],
-      });
-      updateLocal({ ...state, reports: res.reports });
-      setReportingClaim(null);
-      setReportReason("");
-      toast.success("Bad citation reported");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not submit report");
-    } finally {
-      setSubmittingReport(false);
-    }
+  const stepIssue = (delta: number) => {
+    if (flaggedClaims.length === 0) return;
+    const base = flaggedIdx >= 0 ? flaggedIdx : delta > 0 ? -1 : 0;
+    selectClaim(flaggedClaims[(base + delta + flaggedClaims.length) % flaggedClaims.length]!.n);
   };
 
   const citedGroups = citations?.cited ?? [];
@@ -356,7 +259,11 @@ export function ProofDrawer({
     };
   }, [citation, citedGroups, otherGroups, message.message_id, message.task_id]);
 
-  const openGroup = (g: GroupedCitation) => {
+  const isSelectedGroup = (g: GroupedCitation) =>
+    activeCitationTarget?.source.object_ref === g.items[0]?.object_ref ||
+    Boolean(activeCitationTarget?.allSources?.some((s) => s.object_ref === g.items[0]?.object_ref));
+
+  const openGroup = (g: GroupedCitation) =>
     onSelectCitation({
       source: g.items[0]!,
       allSources: g.items,
@@ -365,7 +272,6 @@ export function ProofDrawer({
       messageId: message.message_id,
       taskId: message.task_id,
     });
-  };
 
   const isWorking = state?.status === "queued" || state?.status === "checking";
   const hasCheckedClaims = state?.status === "done" && state.total > 0;
@@ -385,12 +291,21 @@ export function ProofDrawer({
     tabRefs.current[next]?.focus();
   };
 
+  const spotlightTone = activeClaim
+    ? activeClaim.passes
+      ? "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
+      : activeClaim.waiting
+        ? "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)]"
+        : activeClaim.verdict === "unsupported"
+          ? "border-[var(--alert-line)] bg-[color-mix(in_srgb,var(--alert-bg)_55%,var(--card))]"
+          : activeClaim.verdict === "partial"
+            ? "border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_55%,var(--card))]"
+            : "border-dashed border-[var(--line-strong)] bg-[var(--surface-subtle)]"
+    : "";
+
   return (
     <aside
-      className={cn(
-        "aside is-sidecard proof-drawer mobile-open",
-        resizing && "sidebar-resizing",
-      )}
+      className={cn("aside is-sidecard proof-drawer mobile-open", resizing && "sidebar-resizing")}
       data-testid="conclave-proof-drawer"
       style={{ "--aside-w": `${width}px`, width } as React.CSSProperties}
       aria-label="Answer proof and sources"
@@ -406,38 +321,34 @@ export function ProofDrawer({
         aria-valuenow={width}
         onPointerDown={startResize}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") {
+          if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             e.preventDefault();
-            persistWidth(width + 24);
-          } else if (e.key === "ArrowRight") {
-            e.preventDefault();
-            persistWidth(width - 24);
+            persistWidth(width + (e.key === "ArrowLeft" ? 24 : -24));
           }
         }}
       />
 
       <div className="aside-card-shell">
-        {/* Clean compact header */}
-        <div className="proof-head">
-          <div className="proof-head-lead">
+        <div className="flex flex-none items-center justify-between gap-2 px-3.5 pt-[13px] pb-1">
+          <div className="flex min-w-0 items-center gap-2">
             <ShieldCheck
               size={15}
               className={cn(
                 "shrink-0",
-                allPassed
-                  ? "text-emerald-500"
-                  : flaggedClaims.length > 0
-                    ? "text-amber-500"
-                    : "text-muted-foreground",
+                allPassed ? "text-emerald-500" : flaggedClaims.length > 0 ? "text-amber-500" : "text-muted-foreground",
               )}
             />
-            <div className="proof-head-titles">
-              <h2 className="proof-head-title">Proof &amp; Sources</h2>
+            <div className="flex min-w-0 flex-col gap-px">
+              <h2 className="m-0 text-[13.5px] font-[620] tracking-[-0.01em] text-[var(--text)]">
+                Proof &amp; Sources
+              </h2>
               {hasCheckedClaims && (
-                <span className="proof-head-sub">{scoreLabel(state.passed, state.total)}</span>
+                <span className="truncate text-[11.5px] text-[var(--muted-text)]">
+                  {scoreLabel(state.passed, state.total)}
+                </span>
               )}
               {isWorking && (
-                <span className="proof-head-sub">
+                <span className="truncate text-[11.5px] text-[var(--muted-text)]">
                   {state.total > 0 && pendingCount > 0
                     ? `${state.passed} verified · checking ${pendingCount} more…`
                     : "Checking claims against sources…"}
@@ -445,63 +356,43 @@ export function ProofDrawer({
               )}
             </div>
           </div>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7 shrink-0"
-            aria-label="Close proof panel"
-            onClick={onClose}
-          >
+          <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label="Close proof panel" onClick={onClose}>
             <X size={14} />
           </Button>
         </div>
 
-        {/* Segmented tabs matching Option B sidecard */}
         <div className="aside-tabs" role="tablist" aria-label="Proof sections">
-          <button
-            ref={(el) => {
-              tabRefs.current.proof = el;
-            }}
-            id="proof-tab-proof"
-            type="button"
-            role="tab"
-            tabIndex={tab === "proof" ? 0 : -1}
-            aria-selected={tab === "proof"}
-            aria-controls="proof-panel-proof"
-            className={cn("aside-tab", tab === "proof" && "is-on")}
-            onKeyDown={(e) => handleTabKeyDown(e, "proof")}
-            onClick={() => onTabChange("proof")}
-          >
-            {isWorking ? (
-              <span className="dot running aside-tab-dot" aria-hidden="true" />
-            ) : flaggedClaims.length > 0 ? (
-              <span className="aside-tab-dot is-warn" aria-hidden="true" />
-            ) : allPassed ? (
-              <span className="dot done aside-tab-dot" aria-hidden="true" />
-            ) : null}
-            <span>Proof</span>
-            {state && state.total > 0 && <span className="aside-tab-ct">· {state.total}</span>}
-          </button>
-          <button
-            ref={(el) => {
-              tabRefs.current.sources = el;
-            }}
-            id="proof-tab-sources"
-            type="button"
-            role="tab"
-            tabIndex={tab === "sources" ? 0 : -1}
-            aria-selected={tab === "sources"}
-            aria-controls="proof-panel-sources"
-            className={cn("aside-tab", tab === "sources" && "is-on")}
-            onKeyDown={(e) => handleTabKeyDown(e, "sources")}
-            onClick={() => onTabChange("sources")}
-          >
-            <span>Sources</span>
-            {totalSourcesCount > 0 && <span className="aside-tab-ct">· {totalSourcesCount}</span>}
-          </button>
+          {(["proof", "sources"] as const).map((t) => (
+            <button
+              key={t}
+              ref={(el) => {
+                tabRefs.current[t] = el;
+              }}
+              id={`proof-tab-${t}`}
+              type="button"
+              role="tab"
+              tabIndex={tab === t ? 0 : -1}
+              aria-selected={tab === t}
+              aria-controls={`proof-panel-${t}`}
+              className={cn("aside-tab", tab === t && "is-on")}
+              onKeyDown={(e) => handleTabKeyDown(e, t)}
+              onClick={() => onTabChange(t)}
+            >
+              {t === "proof" &&
+                (isWorking ? (
+                  <span className="dot running aside-tab-dot" aria-hidden="true" />
+                ) : flaggedClaims.length > 0 ? (
+                  <span className="aside-tab-dot is-warn" aria-hidden="true" />
+                ) : allPassed ? (
+                  <span className="dot done aside-tab-dot" aria-hidden="true" />
+                ) : null)}
+              <span>{t === "proof" ? "Proof" : "Sources"}</span>
+              {t === "proof" && state && state.total > 0 && <span className="aside-tab-ct">· {state.total}</span>}
+              {t === "sources" && totalSourcesCount > 0 && <span className="aside-tab-ct">· {totalSourcesCount}</span>}
+            </button>
+          ))}
         </div>
 
-        {/* Hidden inactive panel so both aria-controls targets always exist */}
         <div
           id={tab === "proof" ? "proof-panel-sources" : "proof-panel-proof"}
           role="tabpanel"
@@ -509,7 +400,6 @@ export function ProofDrawer({
           hidden
         />
 
-        {/* Scrollable panel body */}
         <div
           id={`proof-panel-${tab}`}
           className={cn("aside-scroll", tab === "proof" && "verif-panel proof-panel")}
@@ -519,17 +409,17 @@ export function ProofDrawer({
         >
           {tab === "proof" ? (
             <>
-              {/* Version drift banner when newer room file versions exist */}
               {outdatedFiles && outdatedFiles.length > 0 && (
-                <div className="proof-drift-banner" role="status">
-                  <AlertTriangle size={13} className="shrink-0" style={{ marginTop: 2 }} />
-                  <div className="proof-drift-body">
+                <div
+                  className="flex items-start gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[var(--warn-bg)] px-[11px] py-[9px] text-[12px] leading-[1.45] text-[var(--warn-ink)]"
+                  role="status"
+                >
+                  <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                  <div className="flex min-w-0 flex-col items-start gap-1.5">
                     {outdatedFiles.map((drift) => (
-                      <div key={drift.artifactId} className="proof-drift-row">
+                      <div key={drift.artifactId} className="flex flex-col items-start gap-0.5">
                         <span>
-                          {drift.uploadedAfterAnswer
-                            ? "Newer version uploaded since this answer: "
-                            : "Newer version available: "}
+                          {drift.uploadedAfterAnswer ? "Newer version uploaded since this answer: " : "Newer version available: "}
                           <strong>
                             {drift.name} v{drift.latestVersion}
                           </strong>{" "}
@@ -537,7 +427,7 @@ export function ProofDrawer({
                         </span>
                         <button
                           type="button"
-                          className="link-btn proof-drift-link"
+                          className="link-btn inline-flex min-h-6 items-center"
                           onClick={() => onOpenArtifact(drift.latestArtifactId)}
                         >
                           Open v{drift.latestVersion} →
@@ -548,23 +438,20 @@ export function ProofDrawer({
                 </div>
               )}
 
-              {/* Progressive checking status */}
               {isWorking && (
-                <div className="proof-progress-card">
-                  <div className="proof-progress-top">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Loader2 size={12} className="animate-spin text-blue-500" />
-                      <strong>
-                        {state.total > 0 && pendingCount > 0
-                          ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
-                          : "Checking figures and quotes against sources…"}
-                      </strong>
-                    </span>
-                  </div>
+                <div className="flex flex-col gap-2 rounded-[11px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5 text-[12px] text-[var(--text)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 size={12} className="animate-spin text-blue-500" />
+                    <strong>
+                      {state.total > 0 && pendingCount > 0
+                        ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
+                        : "Checking figures and quotes against sources…"}
+                    </strong>
+                  </span>
                   {state.total > 0 && (
-                    <div className="proof-progress-bar">
+                    <div className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
                       <div
-                        className="proof-progress-fill"
+                        className="h-full rounded-full bg-[var(--brand-accent)] transition-[width] duration-[260ms]"
                         style={{
                           width: `${Math.max(8, Math.round(((state.total - pendingCount) / state.total) * 100))}%`,
                         }}
@@ -574,62 +461,37 @@ export function ProofDrawer({
                 </div>
               )}
 
-              {/* Failed or stale banner */}
-              {state?.status === "failed" && (
-                <div className="proof-status-card is-err" role="status">
+              {(state?.status === "failed" || state?.status === "stale") && (
+                <div
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 rounded-[10px] border px-[11px] py-[9px] text-[12px]",
+                    state.status === "failed"
+                      ? "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]"
+                      : "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]",
+                  )}
+                  role="status"
+                >
                   <div className="inline-flex items-center gap-1.5">
-                    <AlertCircle size={13} />
-                    <span>{state.error || "Couldn't finish checking"}</span>
+                    {state.status === "failed" ? <AlertCircle size={13} /> : <AlertTriangle size={13} />}
+                    <span>{state.status === "failed" ? state.error || "Couldn't finish checking" : "Answer changed since last check"}</span>
                   </div>
                   {state.can_check && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={startingCheck}
-                      onClick={() => void handleCheckNow()}
-                    >
+                    <Button size="sm" variant="outline" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
                       <RotateCcw size={11} />
-                      Try again
+                      {state.status === "failed" ? "Try again" : "Check again"}
                     </Button>
                   )}
                 </div>
               )}
 
-              {state?.status === "stale" && (
-                <div className="proof-status-card is-warn" role="status">
-                  <div className="inline-flex items-center gap-1.5">
-                    <AlertTriangle size={13} />
-                    <span>Answer changed since last check</span>
-                  </div>
-                  {state.can_check && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={startingCheck}
-                      onClick={() => void handleCheckNow()}
-                    >
-                      <RotateCcw size={11} />
-                      Check again
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              {/* Accurate empty / loading states */}
               {!state ? (
-                <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="lbl flex items-center gap-1.5">
                   <Loader2 size={12} className="animate-spin" /> Loading verification…
                 </div>
               ) : state.status === "none" ? (
-                <div className="proof-empty-card">
+                <div className={EMPTY_CARD_CLS}>
                   <ShieldCheck size={18} className="text-muted-foreground" />
-                  <strong>
-                    {state.can_check
-                      ? "Not verified yet"
-                      : closed
-                        ? "Archived room"
-                        : "No check recorded"}
-                  </strong>
+                  <strong>{state.can_check ? "Not verified yet" : closed ? "Archived room" : "No check recorded"}</strong>
                   <p className="lbl">
                     {state.can_check
                       ? "Check every figure, date, and quote in this answer against the exact passages and spreadsheets read for it."
@@ -638,19 +500,14 @@ export function ProofDrawer({
                         : "No verification record is available for this reply."}
                   </p>
                   {state.can_check && (
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      disabled={startingCheck}
-                      onClick={() => void handleCheckNow()}
-                    >
+                    <Button size="sm" variant="accent" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
                       <ShieldCheck size={13} />
-                      {startingCheck ? "Starting check…" : "Verify this answer"}
+                      {actions.startingCheck ? "Starting check…" : "Verify this answer"}
                     </Button>
                   )}
                 </div>
               ) : state.status === "done" && state.total === 0 ? (
-                <div className="proof-empty-card">
+                <div className={EMPTY_CARD_CLS}>
                   <CheckCircle2 size={18} className="text-emerald-500" />
                   <strong>Checked — no checkable claims</strong>
                   <p className="lbl">
@@ -659,17 +516,15 @@ export function ProofDrawer({
                 </div>
               ) : null}
 
-              {/* Loading claims spinner */}
               {loadingClaims && claims.length === 0 && (
-                <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <div className="lbl flex items-center gap-1.5">
                   <Loader2 size={12} className="animate-spin" /> Loading claim proof…
                 </div>
               )}
 
-              {/* Exceptions-first Issue Stepper */}
               {flaggedClaims.length > 0 && (
-                <div className="proof-stepper">
-                  <span className="proof-stepper-lbl">
+                <div className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[color-mix(in_srgb,var(--warn-bg)_70%,transparent)] py-[5px] pr-2 pl-2.5 text-[12px] font-[560] text-[var(--warn-ink)]">
+                  <span className="inline-flex items-center gap-1.5">
                     <AlertTriangle size={12} className="text-amber-500 shrink-0" />
                     <span>
                       {flaggedIdx >= 0
@@ -678,23 +533,11 @@ export function ProofDrawer({
                     </span>
                   </span>
                   {flaggedClaims.length > 1 && (
-                    <div className="proof-stepper-acts">
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Previous issue"
-                        aria-label="Previous issue"
-                        onClick={() => stepIssue(-1)}
-                      >
+                    <div className="inline-flex items-center gap-0.5">
+                      <button type="button" className="icon-tiny" title="Previous issue" aria-label="Previous issue" onClick={() => stepIssue(-1)}>
                         <ChevronLeft size={14} />
                       </button>
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Next issue"
-                        aria-label="Next issue"
-                        onClick={() => stepIssue(1)}
-                      >
+                      <button type="button" className="icon-tiny" title="Next issue" aria-label="Next issue" onClick={() => stepIssue(1)}>
                         <ChevronRight size={14} />
                       </button>
                     </div>
@@ -702,29 +545,20 @@ export function ProofDrawer({
                 </div>
               )}
 
-              {/* Focused Claim Spotlight: Claimed vs. Source + Math Trail */}
               {activeClaim && (
                 <div
-                  className={cn(
-                    "proof-spotlight verif-claim-row",
-                    !activeClaim.passes &&
-                      !activeClaim.waiting &&
-                      (activeClaim.verdict === "unsupported"
-                        ? "is-unsupported"
-                        : activeClaim.verdict === "partial"
-                          ? "is-flagged"
-                          : "is-unchecked"),
-                    activeClaim.passes && "is-verified",
-                  )}
+                  className={cn("flex flex-col gap-[11px] rounded-xl border p-3", spotlightTone)}
                   data-testid="conclave-proof-spotlight"
                 >
-                  <div className="proof-spot-head">
-                    <div className="proof-spot-badges">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Badge variant={activeClaim.waiting ? "outline" : verdictVariant(activeClaim.verdict)}>
                         {activeClaim.waiting ? "Checking…" : VERDICT_LABELS[activeClaim.verdict]}
                       </Badge>
                       {methodBadge(activeClaim) && (
-                        <span className="proof-method-tag">{methodBadge(activeClaim)}</span>
+                        <span className="text-[11px] font-medium text-[var(--muted-text)]">
+                          {methodBadge(activeClaim)}
+                        </span>
                       )}
                     </div>
                     {!closed && !activeClaim.waiting && (
@@ -733,8 +567,8 @@ export function ProofDrawer({
                         className="verif-quiet-btn"
                         title="Report bad citation"
                         onClick={() => {
-                          setReportingClaim(reportingClaim === activeClaim.n ? null : activeClaim.n);
-                          setReportReason("");
+                          actions.setReportingClaim(actions.reportingClaim === activeClaim.n ? null : activeClaim.n);
+                          actions.setReportReason("");
                         }}
                       >
                         <Flag size={11} />
@@ -743,176 +577,99 @@ export function ProofDrawer({
                     )}
                   </div>
 
-                  {/* What the answer said */}
-                  <div className="proof-block">
-                    <div className="proof-block-lbl">
+                  <div className="flex flex-col gap-[5px]">
+                    <div className={BLOCK_LBL_CLS}>
                       In this answer{activeClaim.context ? ` · ${activeClaim.context}` : ""}
                     </div>
-                    <div className="proof-claim-quote">{cleanClaimText(activeClaim.text)}</div>
+                    <div className="text-[13px] font-medium leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">
+                      {cleanClaimText(activeClaim.text)}
+                    </div>
                   </div>
 
-                  {/* Plain-English finding */}
                   {activeClaim.note && (
-                    <div className="proof-finding">{activeClaim.note}</div>
+                    <div className="rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 py-[7px] text-[12.5px] leading-[1.5] text-[var(--soft)]">
+                      {activeClaim.note}
+                    </div>
                   )}
 
-                  {/* Deterministic math trail */}
                   {activeClaim.calculations && activeClaim.calculations.length > 0 && (
-                    <div className="proof-block">
-                      <div className="proof-block-lbl inline-flex items-center gap-1">
+                    <div className="flex flex-col gap-[5px]">
+                      <div className={cn(BLOCK_LBL_CLS, "inline-flex items-center gap-1")}>
                         <Calculator size={11} />
                         Math check
                       </div>
-                      <div className="verif-calc-box">
-                        {activeClaim.calculations.map((calc, idx) => (
-                          <div key={idx} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                            <div className="verif-calc-expr">
-                              {calc.expression}
-                              {calc.result !== undefined ? ` = ${calc.result}` : ""}
-                            </div>
-                            <div className="verif-calc-inputs">
-                              {calc.inputs.map((inp, iIdx) => (
-                                <div key={iIdx} className="proof-calc-inp">
-                                  <span>
-                                    <span className="lbl">{inp.name}:</span>{" "}
-                                    <strong>{inp.value}</strong>
-                                  </span>
-                                  {inp.evidence && (
-                                    <EvidenceLink
-                                      evidence={inp.evidence}
-                                      context={{ spaceId, messageId: message.message_id }}
-                                    />
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <ClaimCalculations
+                        calculations={activeClaim.calculations}
+                        spaceId={spaceId}
+                        messageId={message.message_id}
+                        detailed
+                      />
                     </div>
                   )}
 
-                  {/* Verbatim source quotes + direct open link */}
                   {activeClaim.evidence && activeClaim.evidence.length > 0 ? (
-                    <div className="proof-block">
-                      <div className="proof-block-lbl">What the source says</div>
-                      <div className="proof-ev-list">
+                    <div className="flex flex-col gap-[5px]">
+                      <div className={BLOCK_LBL_CLS}>What the source says</div>
+                      <div className="flex flex-col gap-[7px]">
                         {activeClaim.evidence.map((ev, idx) => (
-                          <div key={`${ev.server}:${ev.object_ref}:${idx}`} className="proof-ev-card">
+                          <div
+                            key={`${ev.server}:${ev.object_ref}:${idx}`}
+                            className="flex flex-col gap-[7px] rounded-[10px] border border-[var(--line)] border-l-2 border-l-[var(--brand-accent)] bg-[var(--card)] px-[11px] py-[9px]"
+                          >
                             {ev.quote && (
-                              <blockquote className="proof-ev-quote">“{ev.quote}”</blockquote>
+                              <blockquote className="m-0 text-[12.5px] leading-[1.52] text-[var(--text)] [overflow-wrap:anywhere]">
+                                “{ev.quote}”
+                              </blockquote>
                             )}
-                            <div className="proof-ev-foot">
-                              <EvidenceLink
-                                evidence={ev}
-                                context={{ spaceId, messageId: message.message_id }}
-                              />
+                            <div className="flex items-center justify-end">
+                              <EvidenceLink evidence={ev} context={{ spaceId, messageId: message.message_id }} />
                             </div>
                           </div>
                         ))}
                       </div>
                     </div>
                   ) : !activeClaim.waiting && activeClaim.calculations.length === 0 ? (
-                    <div className="proof-no-source">
+                    <div className="flex items-center gap-[7px] rounded-lg border border-dashed border-[var(--line-strong)] bg-[var(--card)] px-2 py-1.5 text-[12px] text-[var(--muted-text)]">
                       <HelpCircle size={12} className="shrink-0" />
                       <span>No matching source passage was found for this statement.</span>
                     </div>
                   ) : null}
 
-                  {/* Existing bad-citation reports for this claim */}
-                  {reports.some((r) => r.claim_n === activeClaim.n) && (
-                    <div className="lbl" style={{ color: "var(--warn-ink)" }}>
-                      {reports
-                        .filter((r) => r.claim_n === activeClaim.n)
-                        .map((r) => (
-                          <div key={r.report_id}>
-                            Reported by {r.reported_by_name}: “{r.reason}”
-                          </div>
-                        ))}
-                    </div>
-                  )}
+                  <ClaimReportsList reports={reports} claimN={activeClaim.n} />
 
-                  {/* Inline bad-citation report form */}
-                  {reportingClaim === activeClaim.n && (
-                    <form
-                      className="verif-inline-form"
-                      onSubmit={(e) => void handleReportSubmit(e, activeClaim)}
-                    >
-                      <input
-                        className="verif-inline-input"
-                        required
-                        minLength={3}
-                        maxLength={1000}
-                        value={reportReason}
-                        onChange={(e) => setReportReason(e.target.value)}
-                        placeholder="Say what is wrong with this citation…"
-                        aria-label={`Reason citation on claim ${activeClaim.n} is wrong`}
-                      />
-                      <div className="verif-inline-actions">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setReportingClaim(null)}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          size="sm"
-                          variant="accent"
-                          disabled={reportReason.trim().length < 3 || submittingReport}
-                        >
-                          {submittingReport ? "Submitting…" : "Submit report"}
-                        </Button>
-                      </div>
-                    </form>
+                  {actions.reportingClaim === activeClaim.n && (
+                    <ReportCitationForm
+                      claimN={activeClaim.n}
+                      reason={actions.reportReason}
+                      submitting={actions.submittingReport}
+                      onReasonChange={actions.setReportReason}
+                      onCancel={() => actions.setReportingClaim(null)}
+                      onSubmit={(e) => void actions.handleReportSubmit(e, activeClaim)}
+                    />
                   )}
                 </div>
               )}
 
-              {/* Exceptions-first compact claim list */}
               {flaggedClaims.length > 0 && (
                 <section className="sidecard-sec" aria-label="Needs a look">
                   <div className="sidecard-head">
-                    <span className="sidecard-title sidecard-title-warn">
-                      Needs a look · {flaggedClaims.length}
-                    </span>
+                    <span className="sidecard-title sidecard-title-warn">Needs a look · {flaggedClaims.length}</span>
                   </div>
                   <div className="sidecard-list">
-                    {flaggedClaims.map((c) => {
-                      const selected = activeClaim?.n === c.n;
-                      return (
-                        <button
-                          key={c.n}
-                          type="button"
-                          className={cn(
-                            "proof-claim-item verif-claim-row",
-                            c.verdict === "unsupported"
-                              ? "is-unsupported"
-                              : c.verdict === "partial"
-                                ? "is-flagged"
-                                : "is-unchecked",
-                            selected && "is-focused",
-                          )}
-                          onClick={() => selectClaim(c.n)}
-                        >
-                          <span className="proof-item-dot" />
-                          <span className="proof-item-body">
-                            <span className="proof-item-text">{cleanClaimText(c.text)}</span>
-                            <span className="proof-item-meta">
-                              {VERDICT_LABELS[c.verdict]}
-                              {c.context ? ` · ${c.context}` : ""}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {flaggedClaims.map((c) => (
+                      <ClaimListRow
+                        key={c.n}
+                        claim={c}
+                        selected={activeClaim?.n === c.n}
+                        tone={c.verdict === "unsupported" ? "unsupported" : c.verdict === "partial" ? "flagged" : "unchecked"}
+                        meta={`${VERDICT_LABELS[c.verdict]}${c.context ? ` · ${c.context}` : ""}`}
+                        onSelect={() => selectClaim(c.n)}
+                      />
+                    ))}
                   </div>
                 </section>
               )}
 
-              {/* Claims currently being verified by the checker agent */}
               {waitingClaims.length > 0 && (
                 <section className="sidecard-sec" aria-label="Still checking">
                   <div className="sidecard-head">
@@ -922,35 +679,27 @@ export function ProofDrawer({
                     </span>
                   </div>
                   <div className="sidecard-list">
-                    {waitingClaims.map((c) => {
-                      const selected = activeClaim?.n === c.n;
-                      return (
-                        <button
-                          key={c.n}
-                          type="button"
-                          className={cn("proof-claim-item verif-claim-row", selected && "is-focused")}
-                          onClick={() => selectClaim(c.n)}
-                        >
-                          <span className="proof-item-dot" />
-                          <span className="proof-item-body">
-                            <span className="proof-item-text">{cleanClaimText(c.text)}</span>
-                            <span className="proof-item-meta">Checking against sources…</span>
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {waitingClaims.map((c) => (
+                      <ClaimListRow
+                        key={c.n}
+                        claim={c}
+                        selected={activeClaim?.n === c.n}
+                        tone="waiting"
+                        meta="Checking against sources…"
+                        onSelect={() => selectClaim(c.n)}
+                      />
+                    ))}
                   </div>
                 </section>
               )}
 
-              {/* Passing claims: collapsed behind quiet toggle when flagged items exist; open cleanly when all pass */}
               {passingClaims.length > 0 && (
                 <section className="sidecard-sec" aria-label="Verified claims">
                   <div className="sidecard-head">
                     {flaggedClaims.length > 0 ? (
                       <button
                         type="button"
-                        className="proof-collapse-btn"
+                        className={cn(COLLAPSE_LBL_CLS, "cursor-pointer hover:text-[var(--text)]")}
                         aria-expanded={showVerified}
                         onClick={() => setShowVerified((v) => !v)}
                       >
@@ -959,18 +708,13 @@ export function ProofDrawer({
                         {showVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                       </button>
                     ) : (
-                      <span className="proof-collapse-static">
+                      <span className={COLLAPSE_LBL_CLS}>
                         <CheckCircle2 size={12} className="text-emerald-500 shrink-0" />
                         <span>Verified · {passingClaims.length}</span>
                       </span>
                     )}
                     {state?.can_check && !isWorking && (
-                      <button
-                        type="button"
-                        className="verif-quiet-btn"
-                        disabled={startingCheck}
-                        onClick={() => void handleCheckNow()}
-                      >
+                      <button type="button" className="verif-quiet-btn" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
                         <RotateCcw size={11} />
                         Re-check
                       </button>
@@ -978,47 +722,26 @@ export function ProofDrawer({
                   </div>
                   {(flaggedClaims.length === 0 || showVerified) && (
                     <div className="sidecard-list">
-                      {passingClaims.map((c) => {
-                        const selected = activeClaim?.n === c.n;
-                        return (
-                          <button
-                            key={c.n}
-                            type="button"
-                            className={cn(
-                              "proof-claim-item verif-claim-row is-pass",
-                              selected && "is-focused",
-                            )}
-                            onClick={() => selectClaim(c.n)}
-                          >
-                            <span className="proof-item-dot is-ok" />
-                            <span className="proof-item-body">
-                              <span className="proof-item-text">{cleanClaimText(c.text)}</span>
-                              <span className="proof-item-meta">
-                                {c.verdict === "calculated" || c.calculations.length > 0
-                                  ? "Calculated"
-                                  : "Direct match"}
-                                {c.context ? ` · ${c.context}` : ""}
-                              </span>
-                            </span>
-                          </button>
-                        );
-                      })}
+                      {passingClaims.map((c) => (
+                        <ClaimListRow
+                          key={c.n}
+                          claim={c}
+                          selected={activeClaim?.n === c.n}
+                          tone="pass"
+                          meta={`${c.verdict === "calculated" || c.calculations.length > 0 ? "Calculated" : "Direct match"}${c.context ? ` · ${c.context}` : ""}`}
+                          onSelect={() => selectClaim(c.n)}
+                        />
+                      ))}
                     </div>
                   )}
                 </section>
               )}
 
-              {/* Footer metadata / re-check if only flagged claims existed */}
               {state?.finished_at && passingClaims.length === 0 && (
-                <div className="proof-meta-row">
+                <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="lbl">Checked {dateTime(state.finished_at)}</span>
                   {state.can_check && (
-                    <button
-                      type="button"
-                      className="verif-quiet-btn"
-                      disabled={startingCheck}
-                      onClick={() => void handleCheckNow()}
-                    >
+                    <button type="button" className="verif-quiet-btn" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
                       <RotateCcw size={11} />
                       Re-check
                     </button>
@@ -1027,27 +750,37 @@ export function ProofDrawer({
               )}
             </>
           ) : (
-            /* Sources tab: compact clickable source selector + embedded passage viewer */
-            <div className="proof-sources-tab">
+            <div className="flex flex-col gap-3">
               {totalSourcesCount > 0 ? (
                 <>
                   {citedGroups.length > 0 && (
-                    <div className="proof-src-picker" aria-label="Cited sources">
+                    <div className="flex flex-wrap gap-[5px]" aria-label="Cited sources">
                       {citedGroups.map((g, i) => {
-                        const isSelected =
-                          activeCitationTarget?.source.object_ref === g.items[0]?.object_ref ||
-                          (activeCitationTarget?.allSources &&
-                            activeCitationTarget.allSources.some((s) => s.object_ref === g.items[0]?.object_ref));
+                        const on = isSelectedGroup(g);
                         return (
                           <button
                             key={g.key}
                             type="button"
-                            className={cn("proof-src-pill", isSelected && "is-on")}
+                            className={cn(
+                              "inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border pr-[9px] pl-1.5 font-[inherit] text-[12px] font-medium transition-colors duration-150",
+                              on
+                                ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
+                                : "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] text-[var(--soft)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]",
+                            )}
                             onMouseEnter={() => highlightCitedInAnswer(message.message_id, i + 1, true)}
                             onMouseLeave={() => highlightCitedInAnswer(message.message_id, i + 1, false)}
                             onClick={() => openGroup(g)}
                           >
-                            <span className="proof-src-num">{i + 1}</span>
+                            <span
+                              className={cn(
+                                "inline-flex size-4 flex-none items-center justify-center rounded-full border text-[10px] font-[650]",
+                                on
+                                  ? "border-transparent bg-[var(--brand-accent)] text-white"
+                                  : "border-[var(--line)] bg-[var(--card)] text-[var(--muted-text)]",
+                              )}
+                            >
+                              {i + 1}
+                            </span>
                             <span className="truncate">{g.label}</span>
                             {g.items.length > 1 && <span className="lbl shrink-0">{g.badge}</span>}
                           </button>
@@ -1057,11 +790,11 @@ export function ProofDrawer({
                   )}
 
                   {otherGroups.length > 0 && (
-                    <div className="proof-uncited-wrap">
+                    <div className="flex flex-col">
                       {citedGroups.length > 0 ? (
                         <button
                           type="button"
-                          className="proof-collapse-btn"
+                          className={cn(COLLAPSE_LBL_CLS, "cursor-pointer hover:text-[var(--text)]")}
                           aria-expanded={showUncited}
                           onClick={() => setShowUncited((o) => !o)}
                         >
@@ -1070,26 +803,25 @@ export function ProofDrawer({
                           {showUncited ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         </button>
                       ) : (
-                        <span className="proof-collapse-static">
+                        <span className={COLLAPSE_LBL_CLS}>
                           <BookOpen size={12} className="shrink-0 opacity-70" />
                           <span>Read for this answer ({otherGroups.length})</span>
                         </span>
                       )}
                       {(showUncited || citedGroups.length === 0) && (
-                        <div className="proof-src-picker" style={{ marginTop: 6 }}>
+                        <div className="mt-1.5 flex flex-wrap gap-[5px]">
                           {otherGroups.map((g) => {
-                            const isSelected =
-                              activeCitationTarget?.source.object_ref === g.items[0]?.object_ref ||
-                              Boolean(
-                                activeCitationTarget?.allSources?.some(
-                                  (s) => s.object_ref === g.items[0]?.object_ref,
-                                ),
-                              );
+                            const on = isSelectedGroup(g);
                             return (
                               <button
                                 key={g.key}
                                 type="button"
-                                className={cn("proof-src-pill is-other", isSelected && "is-on")}
+                                className={cn(
+                                  "inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border pr-[9px] pl-2 font-[inherit] text-[12px] font-medium transition-colors duration-150",
+                                  on
+                                    ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
+                                    : "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] text-[var(--muted-text)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]",
+                                )}
                                 onClick={() => openGroup(g)}
                               >
                                 <FileText size={11} className="shrink-0 opacity-70" />
@@ -1114,7 +846,7 @@ export function ProofDrawer({
                   )}
                 </>
               ) : (
-                <div className="proof-empty-card">
+                <div className={EMPTY_CARD_CLS}>
                   <BookOpen size={18} className="text-muted-foreground" />
                   <strong>No sources read for this answer</strong>
                   <p className="lbl">
@@ -1126,84 +858,43 @@ export function ProofDrawer({
           )}
         </div>
 
-        {/* Bottom-docked Desk Sign-Off strip */}
         {(approvals.length > 0 || canSignOff) && (
           <div className="aside-foot">
-            {approvalsExpanded && approvals.length > 0 && (
-              <div className="verif-inline-form" style={{ marginBottom: 8 }}>
-                {approvals.map((a) => (
-                  <div
-                    key={a.desk_approval_id}
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ fontSize: 12 }}>
-                      <strong>{a.approved_by_name}</strong>{" "}
-                      <span className="lbl">{dateTime(a.created_at)}</span>
-                      {a.note && <div style={{ color: "var(--soft)", marginTop: 2 }}>{a.note}</div>}
-                    </div>
-                    {a.mine && !closed && (
-                      <Button size="sm" variant="ghost" onClick={() => void handleWithdraw(a.desk_approval_id)}>
-                        Withdraw
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
+            {actions.approvalsExpanded && approvals.length > 0 && (
+              <DeskApprovalsList
+                approvals={approvals}
+                closed={closed}
+                className="mb-2"
+                onWithdraw={(id) => void actions.handleWithdraw(id)}
+              />
             )}
 
-            {approveOpen && canSignOff && (
-              <form
-                className="verif-inline-form"
-                style={{ marginBottom: 8 }}
-                onSubmit={(e) => void handleDeskApprove(e)}
-              >
-                <label className="lbl" htmlFor={`proof-desk-note-${message.message_id}`}>
-                  Desk approval note (optional)
-                </label>
-                <input
-                  id={`proof-desk-note-${message.message_id}`}
-                  className="verif-inline-input"
-                  value={approveNote}
-                  maxLength={500}
-                  onChange={(e) => setApproveNote(e.target.value)}
-                  placeholder="e.g. Checked covenant math against Q4 filing…"
-                />
-                <div className="verif-inline-actions">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setApproveOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" size="sm" variant="accent" disabled={approving}>
-                    <Stamp size={12} />
-                    {approving ? "Saving…" : "Desk-approve"}
-                  </Button>
-                </div>
-              </form>
+            {actions.approveOpen && canSignOff && (
+              <DeskApproveForm
+                inputId={`proof-desk-note-${message.message_id}`}
+                label="Desk approval note (optional)"
+                placeholder="e.g. Checked covenant math against Q4 filing…"
+                note={actions.approveNote}
+                approving={actions.approving}
+                className="mb-2"
+                onNoteChange={actions.setApproveNote}
+                onCancel={() => actions.setApproveOpen(false)}
+                onSubmit={(e) => void actions.handleDeskApprove(e)}
+              />
             )}
 
-            <div className="proof-signoff-foot">
+            <div className="flex items-center justify-between gap-2">
               {approvals.length > 0 ? (
-                <button
-                  type="button"
-                  className="verif-signoff-pill"
-                  aria-expanded={approvalsExpanded}
-                  onClick={() => setApprovalsExpanded((o) => !o)}
-                >
-                  <Stamp size={11} />
-                  <span>
-                    Desk-approved by {approvals[0]!.approved_by_name}
-                    {approvals.length > 1 ? ` +${approvals.length - 1}` : ""}
-                  </span>
-                </button>
+                <DeskSignoffPill
+                  approvals={approvals}
+                  expanded={actions.approvalsExpanded}
+                  onClick={() => actions.setApprovalsExpanded((o) => !o)}
+                />
               ) : (
                 <span className="lbl">Human sign-off</span>
               )}
-              {canSignOff && !approveOpen && (
-                <Button size="sm" variant="outline" onClick={() => setApproveOpen(true)}>
+              {canSignOff && !actions.approveOpen && (
+                <Button size="sm" variant="outline" onClick={() => actions.setApproveOpen(true)}>
                   <Stamp size={12} />
                   Desk-approve
                 </Button>

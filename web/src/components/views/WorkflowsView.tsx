@@ -12,7 +12,6 @@ import {
   Trash2,
   Webhook,
   Workflow,
-  X,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -31,9 +30,9 @@ import {
 } from "@/lib/api";
 import { can, divisionsWith } from "@/lib/access";
 import { confirmDialog } from "@/lib/confirm";
+import { Modal } from "../ui/Modal";
 import { Badge, Button } from "../ui/primitives";
 import { Page } from "../ui/Page";
-import "../admin/admin.css";
 
 type WorkflowsViewProps = {
   me: Person;
@@ -409,7 +408,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
               activeAgents.map((wf) => {
                 const sp = spaces.find((s) => s.space_id === wf.space_id);
                 return (
-                  <div key={wf.workflow_id} className="policy-card" style={{ gap: 10 }}>
+                  <div key={wf.workflow_id} className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -533,7 +532,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
               </div>
             ) : (
               templates.map((tpl) => (
-                <div key={tpl.workflow_id} className="policy-card" style={{ gap: 8 }}>
+                <div key={tpl.workflow_id} className="policy-card relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                     <div>
                       <strong style={{ fontSize: 15 }}>{tpl.name}</strong>
@@ -559,9 +558,9 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
         {/* Tab 3: Source-Agnostic Event Sources & Bus Stream */}
         {tab === "events" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <section className="policy-card" style={{ gap: 10 }}>
-              <div className="admin-section-head">
-                <h2 className="admin-section-title">
+            <section className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="m-0 flex items-center gap-[7px] text-[15px] font-semibold tracking-[-0.01em]">
                   <Webhook size={15} /> Webhook &amp; Event Sources
                 </h2>
               </div>
@@ -635,9 +634,9 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
               )}
             </section>
 
-            <section className="policy-card" style={{ gap: 8 }}>
-              <div className="admin-section-head">
-                <h2 className="admin-section-title">
+            <section className="policy-card relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="m-0 flex items-center gap-[7px] text-[15px] font-semibold tracking-[-0.01em]">
                   <Zap size={15} /> Recent Bus Events
                 </h2>
               </div>
@@ -679,16 +678,18 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
         )}
 
       {/* Runs & Persistent Memory Modal */}
-      {inspectWf && (
-        <div className="overlay" role="dialog" aria-modal="true" onClick={() => setInspectWf(null)}>
-          <div className="admin-modal" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
-            <div className="admin-modal-head">
-              <h2>{inspectWf.name} · Runs &amp; Persistent Memory</h2>
-              <Button size="icon" variant="ghost" onClick={() => setInspectWf(null)}>
-                <X size={15} />
-              </Button>
-            </div>
-            <div className="admin-modal-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <Modal
+        open={Boolean(inspectWf)}
+        onOpenChange={(v) => !v && setInspectWf(null)}
+        size="xl"
+        title={inspectWf ? `${inspectWf.name} · Runs & Persistent Memory` : ""}
+        bodyClassName="gap-3.5"
+        footer={
+          <Button variant="outline" onClick={() => setInspectWf(null)}>
+            Close
+          </Button>
+        }
+      >
               <div>
                 <h3 style={{ fontSize: 13.5, fontWeight: 650, margin: "0 0 8px", display: "flex", alignItems: "center", gap: 6 }}>
                   <Database size={14} /> Persistent Workflow Memory ({inspectState.length})
@@ -755,27 +756,26 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                   </div>
                 )}
               </div>
-            </div>
-            <div className="admin-modal-foot">
-              <Button variant="outline" onClick={() => setInspectWf(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Create Workflow Agent Modal */}
-      {wfModalOpen && (
-        <div className="overlay" role="dialog" aria-modal="true" onClick={() => setWfModalOpen(false)}>
-          <div className="admin-modal" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
-            <div className="admin-modal-head">
-              <h2>New workflow</h2>
-              <Button size="icon" variant="ghost" onClick={() => setWfModalOpen(false)}>
-                <X size={15} />
-              </Button>
-            </div>
-            <form id="wf-create-form" className="admin-modal-body" onSubmit={(e) => void handleCreateWorkflow(e)}>
+      <Modal
+        open={wfModalOpen}
+        onOpenChange={setWfModalOpen}
+        title="New workflow"
+        formId="wf-create-form"
+        onSubmit={(e) => void handleCreateWorkflow(e)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setWfModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={wfSaving}>
+              {wfSaving ? "Creating…" : "Create workflow"}
+            </Button>
+          </>
+        }
+      >
               <div className="form-row-2">
                 <label className="form-field">
                   <span className="lbl">Name</span>
@@ -959,30 +959,26 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                   </label>
                 </div>
               )}
-            </form>
-            <div className="admin-modal-foot">
-              <Button variant="outline" onClick={() => setWfModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" form="wf-create-form" variant="accent" disabled={wfSaving}>
-                {wfSaving ? "Creating…" : "Create workflow"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Create Event Source Modal */}
-      {srcModalOpen && (
-        <div className="overlay" role="dialog" aria-modal="true" onClick={() => setSrcModalOpen(false)}>
-          <div className="admin-modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
-            <div className="admin-modal-head">
-              <h2>New event source</h2>
-              <Button size="icon" variant="ghost" onClick={() => setSrcModalOpen(false)}>
-                <X size={15} />
-              </Button>
-            </div>
-            <form id="src-create-form" className="admin-modal-body" onSubmit={(e) => void handleCreateSource(e)}>
+      <Modal
+        open={srcModalOpen}
+        onOpenChange={setSrcModalOpen}
+        title="New event source"
+        formId="src-create-form"
+        onSubmit={(e) => void handleCreateSource(e)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setSrcModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={srcSaving}>
+              {srcSaving ? "Saving…" : "Save Event Source"}
+            </Button>
+          </>
+        }
+      >
               <div className="form-row-2">
                 <label className="form-field">
                   <span className="lbl">Source ID (optional slug)</span>
@@ -1141,18 +1137,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                   />
                 </label>
               </div>
-            </form>
-            <div className="admin-modal-foot">
-              <Button variant="outline" onClick={() => setSrcModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" form="src-create-form" variant="accent" disabled={srcSaving}>
-                {srcSaving ? "Saving…" : "Save Event Source"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </Page>
   );
 }

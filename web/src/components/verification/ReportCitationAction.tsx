@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { refreshAnswerVerification, verificationApi } from "@/lib/verification";
 import { Button } from "../ui/primitives";
-import "./verification.css";
+import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_FORM_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
 
 /** Compact button & inline form to report a bad citation from the CitationDrawer. */
 export function ReportCitationAction({
@@ -62,17 +62,13 @@ export function ReportCitationAction({
   }
 
   return (
-    <form
-      className="verif-inline-form"
-      style={{ width: "100%" }}
-      onSubmit={(e) => void submit(e)}
-    >
+    <form className={`${VERIF_INLINE_FORM_CLS} w-full`} onSubmit={(e) => void submit(e)}>
       <label className="lbl" htmlFor="cite-report-reason">
         What is wrong with this citation?
       </label>
       <input
         id="cite-report-reason"
-        className="verif-inline-input"
+        className={VERIF_INLINE_INPUT_CLS}
         required
         minLength={3}
         maxLength={1000}
@@ -80,16 +76,11 @@ export function ReportCitationAction({
         onChange={(e) => setReason(e.target.value)}
         placeholder="e.g. Wrong period, different entity, or misquoted number…"
       />
-      <div className="verif-inline-actions">
+      <div className={VERIF_INLINE_ACTIONS_CLS}>
         <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          size="sm"
-          variant="accent"
-          disabled={reason.trim().length < 3 || busy}
-        >
+        <Button type="submit" size="sm" variant="accent" disabled={reason.trim().length < 3 || busy}>
           {busy ? "Submitting…" : "Submit report"}
         </Button>
       </div>

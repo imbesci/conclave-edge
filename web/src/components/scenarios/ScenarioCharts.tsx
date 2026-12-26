@@ -128,8 +128,8 @@ function SingleScenarioChart({
   };
 
   return (
-    <div className="sc-chart-box">
-      <h4 className="sc-chart-title">{chart.title}</h4>
+    <div className="border border-[var(--line)] rounded-[10px] p-3 bg-[var(--card)] min-w-0">
+      <h4 className="m-0 mb-2 text-[13px] font-semibold text-[var(--text)]">{chart.title}</h4>
       <ResponsiveContainer width="100%" height={230}>
         {chart.type === "bar" ? (
           <BarChart data={data} margin={{ top: 8, right: 14, left: 4, bottom: 4 }}>
@@ -226,7 +226,7 @@ export function ScenarioCharts({
   const charts = doc.charts ?? [];
   if (charts.length === 0) return null;
   return (
-    <div className="sc-chart-grid">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] max-sm:grid-cols-1 gap-3.5">
       {charts.map((chart, idx) => (
         <SingleScenarioChart
           key={`${chart.title}-${idx}`}

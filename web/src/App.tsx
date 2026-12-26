@@ -1,3 +1,4 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, Command as CommandIcon, Loader2, Menu } from "lucide-react";
 import {
   lazy,
@@ -1375,22 +1376,44 @@ export function App() {
         onAuthExpired={handleAuthExpired}
       />
 
-      {/* In-place Re-Authentication Overlay (preserves workspace drafts & Office edits!) */}
+      {/* In-place Re-Authentication Overlay (Radix layer above any open dialog; preserves drafts & Office edits!) */}
       {reauthOverlay && (
-        <div
-          className="overlay"
-          style={{ zIndex: 120 }}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Session expired — sign in again"
-        >
-          <SignIn
-            authMode={authMode}
-            error={authError}
-            isReauth
-            onSignedIn={() => void bootstrapSession(true)}
-          />
-        </div>
+        <Dialog.Root open>
+          <Dialog.Portal>
+            <Dialog.Overlay
+              className="overlay"
+              style={{ zIndex: 120 }}
+              data-testid="conclave-reauth-overlay"
+            >
+              <Dialog.Content
+                aria-label="Session expired — sign in again"
+                aria-describedby={undefined}
+                className="outline-none"
+                onOpenAutoFocus={(e) => {
+                  const root = e.currentTarget instanceof Element ? e.currentTarget : e.target instanceof Element ? e.target : null;
+                  const target = root?.querySelector<HTMLElement>(
+                    'input:not([type="hidden"]):not(:disabled), button.signin-user-btn',
+                  );
+                  if (target) {
+                    e.preventDefault();
+                    target.focus();
+                  }
+                }}
+                onEscapeKeyDown={(e) => e.preventDefault()}
+                onPointerDownOutside={(e) => e.preventDefault()}
+                onInteractOutside={(e) => e.preventDefault()}
+              >
+                <Dialog.Title className="sr-only">Session expired — sign in again</Dialog.Title>
+                <SignIn
+                  authMode={authMode}
+                  error={authError}
+                  isReauth
+                  onSignedIn={() => void bootstrapSession(true)}
+                />
+              </Dialog.Content>
+            </Dialog.Overlay>
+          </Dialog.Portal>
+        </Dialog.Root>
       )}
 
       <Toaster

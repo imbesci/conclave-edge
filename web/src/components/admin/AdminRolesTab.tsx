@@ -15,7 +15,6 @@ import { confirmDialog } from "@/lib/confirm";
 import { registerUnsavedSource } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Avatar, Button } from "../ui/primitives";
-import "./roles.css";
 
 const NEW = "new";
 const EMPTY: RoleDraft = { name: "", description: "", permissions: [] };
@@ -31,6 +30,11 @@ const sameDraft = (a: RoleDraft, b: RoleDraft) =>
   a.description.trim() === b.description.trim() &&
   [...a.permissions].sort().join() === [...b.permissions].sort().join();
 
+const ROLE_ITEM_CLS =
+  "flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-lg border-0 bg-transparent px-2.5 text-left text-[13px] text-[var(--soft)] hover:bg-[var(--hover)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ring)] max-[820px]:border max-[820px]:border-[var(--line)] max-[820px]:bg-[var(--card)]";
+const ROLE_INPUT_CLS =
+  "block w-[calc(100%+20px)] -ml-2.5 rounded-lg border border-transparent bg-transparent px-[9px] text-[var(--text)] hover:border-[var(--line)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none";
+
 type Props = { me: string; divisions: Division[] };
 
 /** Who may do what: a list of roles, and what the open one allows and who has it. */
@@ -40,7 +44,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
   const [openId, setOpenId] = useState<string>("");
   const [draft, setDraft] = useState<RoleDraft>(EMPTY);
   const [saving, setSaving] = useState(false);
-
   const loaded = useRef(false);
 
   const load = useCallback(async () => {
@@ -62,7 +65,6 @@ export function AdminRolesTab({ me, divisions }: Props) {
   const isNew = openId === NEW;
   useEffect(() => {
     if (!isNew && role) setDraft(draftOf(role));
-    // A role that was saved comes back the same; only opening another one starts over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role?.role_id, isNew]);
 
@@ -147,31 +149,45 @@ export function AdminRolesTab({ me, divisions }: Props) {
   const toggle = (p: Permission, on: boolean) =>
     setDraft((d) => ({ ...d, permissions: on ? [...d.permissions, p] : d.permissions.filter((x) => x !== p) }));
 
-  const listItem = (r: AccessRole) => (
-    <button
-      key={r.role_id}
-      type="button"
-      className={cn("role-item", !isNew && r.role_id === role?.role_id && "on")}
-      aria-current={!isNew && r.role_id === role?.role_id ? "true" : undefined}
-      onClick={() => void open(r.role_id)}
-    >
-      <span className="truncate">{r.name}</span>
-      <span className="role-count" title={`${r.members.length} with this role`}>
-        {r.members.length || ""}
-      </span>
-    </button>
-  );
+  const listItem = (r: AccessRole) => {
+    const active = !isNew && r.role_id === role?.role_id;
+    return (
+      <button
+        key={r.role_id}
+        type="button"
+        className={cn(ROLE_ITEM_CLS, active && "!bg-[var(--selected)] font-medium !text-[var(--text)]")}
+        aria-current={active ? "true" : undefined}
+        onClick={() => void open(r.role_id)}
+      >
+        <span className="truncate">{r.name}</span>
+        <span className="text-[12px] font-normal tabular-nums text-[var(--muted-text)]" title={`${r.members.length} with this role`}>
+          {r.members.length || ""}
+        </span>
+      </button>
+    );
+  };
   const own = data.roles.filter((r) => !r.built_in);
 
   return (
-    <div className="roles" data-testid="conclave-admin-roles-tab">
-      <nav className="role-list" aria-label="Roles">
-        <div className="role-list-head">
+    <div
+      className="grid grid-cols-[208px_minmax(0,1fr)] items-start gap-8 max-[820px]:grid-cols-1 max-[820px]:gap-5"
+      data-testid="conclave-admin-roles-tab"
+    >
+      <nav
+        className="sticky top-4 flex flex-col gap-px max-[820px]:static max-[820px]:flex-row max-[820px]:flex-wrap max-[820px]:gap-1.5"
+        aria-label="Roles"
+      >
+        <div className="flex min-h-7 items-center justify-between pl-2.5 pr-1 text-[12px] font-medium text-[var(--muted-text)] max-[820px]:hidden">
           <span>Built in</span>
         </div>
         {data.roles.filter((r) => r.built_in).map(listItem)}
-        <div className="role-list-head">
-          <span>Your roles</span>
+        <div
+          className={cn(
+            "mt-3.5 flex min-h-7 items-center justify-between pl-2.5 pr-1 text-[12px] font-medium text-[var(--muted-text)] max-[820px]:order-1 max-[820px]:m-0 max-[820px]:min-h-0 max-[820px]:px-1",
+            !data.can_create && "max-[820px]:hidden",
+          )}
+        >
+          <span className="max-[820px]:hidden">Your roles</span>
           {data.can_create && (
             <button type="button" className="icon-tiny" title="New role" aria-label="New role" onClick={() => void open(NEW)}>
               <Plus size={14} />
@@ -180,12 +196,12 @@ export function AdminRolesTab({ me, divisions }: Props) {
         </div>
         {own.map(listItem)}
         {isNew && (
-          <div className="role-item on">
+          <div className={cn(ROLE_ITEM_CLS, "!bg-[var(--selected)] font-medium !text-[var(--text)]")}>
             <span className="truncate">{draft.name.trim() || "New role"}</span>
           </div>
         )}
         {!own.length && !isNew && (
-          <p className="role-none">
+          <p className="m-0 px-2.5 py-1 text-[12.5px] text-[var(--muted-text)] max-[820px]:hidden">
             None yet.{" "}
             {data.can_create && (
               <button type="button" className="link-btn" onClick={() => void open(NEW)}>
@@ -197,12 +213,12 @@ export function AdminRolesTab({ me, divisions }: Props) {
       </nav>
 
       {(role || isNew) && (
-        <div className="role-detail">
-          <header className="role-head">
+        <div className="flex min-w-0 flex-col gap-6 [&_.page-sec+.page-sec]:mt-0">
+          <header className="flex items-start justify-between gap-4">
             {editable ? (
-              <div className="role-name">
+              <div className="min-w-0 flex-1">
                 <input
-                  className="role-title-input"
+                  className={cn(ROLE_INPUT_CLS, "h-8 text-[17px] font-semibold tracking-[-0.015em]")}
                   aria-label="Role name"
                   placeholder="Role name"
                   maxLength={60}
@@ -211,7 +227,7 @@ export function AdminRolesTab({ me, divisions }: Props) {
                   onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
                 />
                 <input
-                  className="role-desc-input"
+                  className={cn(ROLE_INPUT_CLS, "h-7 text-[13px] text-[var(--soft)]")}
                   aria-label="What it is for"
                   placeholder="What it is for"
                   maxLength={200}
@@ -220,13 +236,13 @@ export function AdminRolesTab({ me, divisions }: Props) {
                 />
               </div>
             ) : (
-              <div className="role-name">
-                <h2>{role!.name}</h2>
-                <p>{role!.description}</p>
+              <div className="min-w-0 flex-1">
+                <h2 className="m-0 text-[17px] font-semibold leading-7 tracking-[-0.015em]">{role!.name}</h2>
+                <p className="m-0 text-[13px] leading-normal text-[var(--muted-text)]">{role!.description}</p>
               </div>
             )}
             {!isNew && (
-              <div className="role-acts">
+              <div className="flex flex-none gap-1">
                 {data.can_create && (
                   <Button
                     variant="ghost"
@@ -256,7 +272,7 @@ export function AdminRolesTab({ me, divisions }: Props) {
             <div className="page-sec-head">
               <h3 className="page-sec-title">What it allows</h3>
               {!editable && (
-                <span className="lbl role-locked">
+                <span className="lbl inline-flex items-center gap-1.5">
                   <Lock size={12} />
                   {role!.built_in
                     ? data.can_create ? "Built in. Copy it to change it." : "Built in"
@@ -266,18 +282,18 @@ export function AdminRolesTab({ me, divisions }: Props) {
                 </span>
               )}
             </div>
-            <div className="perm-groups">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--card)] divide-y divide-[var(--line)]">
               {groups.map(([name, items]) => {
                 const may = items.filter((p) => data.held.includes(p.id));
                 const on = may.filter((p) => draft.permissions.includes(p.id));
                 return (
-                  <fieldset key={name} className="perm-group">
-                    <legend>
+                  <fieldset key={name} className="m-0 block min-w-0 border-0 px-2 pb-2 pt-2.5">
+                    <legend className="float-left flex w-full items-center justify-between px-2 pb-1 text-[12px] font-medium text-[var(--muted-text)]">
                       <span>{name}</span>
                       {editable && may.length > 1 && (
                         <button
                           type="button"
-                          className="link-btn"
+                          className="link-btn text-[12px]"
                           onClick={() =>
                             setDraft((d) => {
                               const rest = d.permissions.filter((x) => !may.some((p) => p.id === x));
@@ -291,23 +307,32 @@ export function AdminRolesTab({ me, divisions }: Props) {
                     </legend>
                     {items.map((p) => {
                       const held = data.held.includes(p.id);
+                      const locked = !editable || !held;
                       return (
                         <label
                           key={p.id}
-                          className={cn("perm", (!editable || !held) && "is-locked")}
+                          className={cn(
+                            "clear-both grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 rounded-lg px-2 py-[7px]",
+                            locked ? "cursor-default" : "cursor-pointer hover:bg-[var(--hover)]",
+                          )}
                           title={editable && !held ? "You can only give what you may do yourself" : undefined}
                         >
                           <input
                             type="checkbox"
+                            className="mt-0.5 h-[15px] w-[15px]"
                             checked={draft.permissions.includes(p.id)}
-                            disabled={!editable || !held}
+                            disabled={locked}
                             onChange={(e) => toggle(p.id, e.target.checked)}
                           />
                           <span>
-                            <strong>{p.name}</strong>
-                            <small>{p.detail}</small>
+                            <strong className="block text-[13px] font-medium">{p.name}</strong>
+                            <small className="block text-[12.5px] leading-[1.45] text-[var(--muted-text)]">{p.detail}</small>
                           </span>
-                          {p.per_division && <em title="Can be given for one division">Per division</em>}
+                          {p.per_division && (
+                            <em className="self-center whitespace-nowrap text-[12px] not-italic text-[var(--muted-text)] max-[520px]:hidden" title="Can be given for one division">
+                              Per division
+                            </em>
+                          )}
                         </label>
                       );
                     })}
@@ -318,8 +343,8 @@ export function AdminRolesTab({ me, divisions }: Props) {
           </section>
 
           {editable && (changed || isNew) && (
-            <div className="role-save">
-              <span className="lbl">
+            <div className="sticky bottom-4 flex items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-[var(--popover)] py-2 pl-4 pr-2 shadow-[var(--shadow-float)]">
+              <span className="lbl mr-auto">
                 {draft.permissions.length === 1 ? "1 permission" : `${draft.permissions.length} permissions`}
               </span>
               <Button
@@ -369,6 +394,7 @@ function RolePeople({
     setQuery("");
     setScope(FIRM);
   }, [role.role_id]);
+
   useEffect(() => {
     const q = query.trim();
     if (!q) return setFound([]);
@@ -423,9 +449,12 @@ function RolePeople({
       <div className="page-sec-head">
         <h3 className="page-sec-title">People</h3>
       </div>
-      <div className="row-list role-people">
+      <div className="row-list">
         {role.members.map((m) => (
-          <div key={`${m.principal_id} ${m.scope_id}`} className="list-row role-person">
+          <div
+            key={`${m.principal_id} ${m.scope_id}`}
+            className="list-row grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2.5 !py-1.5 text-[13px]"
+          >
             <Avatar pid={m.principal_id} name={m.display_name} />
             <span className="truncate">
               {m.display_name}
@@ -448,9 +477,9 @@ function RolePeople({
         ))}
         {!role.members.length && !role.can_give && <div className="list-row lbl">Nobody has this role.</div>}
         {role.can_give && (
-          <div className="list-row role-add">
+          <div className="list-row flex items-center gap-2 !py-2 max-[520px]:flex-wrap">
             <div
-              className="page-search"
+              className="page-search flex-1 max-[520px]:max-w-none max-[520px]:flex-[1_0_100%]"
               onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setQuery("")}
             >
               <Search size={14} />
@@ -472,7 +501,11 @@ function RolePeople({
                 }}
               />
               {found.length > 0 && (
-                <div className="role-found" id="role-found" role="listbox">
+                <div
+                  className="absolute left-0 right-0 top-[calc(100%+4px)] z-20 rounded-[10px] border border-[var(--line)] bg-[var(--popover)] p-1 shadow-[var(--shadow-float)]"
+                  id="role-found"
+                  role="listbox"
+                >
                   {found.map((p, i) => {
                     const has = role.members.some((m) => m.principal_id === p.principal_id && m.scope_id === chosen);
                     return (
@@ -481,15 +514,18 @@ function RolePeople({
                         type="button"
                         role="option"
                         aria-selected={i === at}
-                        className={cn(i === at && "on")}
+                        className={cn(
+                          "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-[7px] border-0 bg-transparent px-2 text-left text-[13px] text-[var(--text)] disabled:cursor-default disabled:opacity-55",
+                          i === at && "bg-[var(--hover)]",
+                        )}
                         disabled={has || busy}
-                        onMouseDown={(e) => e.preventDefault()} // the field keeps the focus, so the list stays for the click
+                        onMouseDown={(e) => e.preventDefault()}
                         onMouseEnter={() => setAt(i)}
                         onClick={() => give(p)}
                       >
                         <Avatar pid={p.principal_id} name={p.display_name} />
                         <span className="truncate">{p.display_name}</span>
-                        {has && <span className="lbl">Has it</span>}
+                        {has && <span className="lbl ml-auto">Has it</span>}
                       </button>
                     );
                   })}

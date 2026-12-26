@@ -16,7 +16,6 @@ import {
   type WorkbookFinding,
 } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
-import "./verification.css";
 
 const KIND_LABELS: Record<string, string> = {
   error_value: "Error value",
@@ -108,7 +107,7 @@ export function WorkbookCheckPanel({
 
   if (loading || running) {
     return (
-      <div className="verif-wb-panel" data-testid="conclave-workbook-check">
+      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
         <div className="office-loading">
           <Loader2 size={15} className="animate-spin" />
           <span>
@@ -123,14 +122,14 @@ export function WorkbookCheckPanel({
 
   if (error) {
     return (
-      <div className="verif-wb-panel" data-testid="conclave-workbook-check">
+      <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
         <div className="alert-box" role="alert">
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+          <div className="mb-1.5 flex items-center gap-1.5">
             <AlertCircle size={14} />
             <strong>Could not check this workbook</strong>
           </div>
-          <div style={{ fontSize: 12.5 }}>{error}</div>
-          <div style={{ marginTop: 10 }}>
+          <div className="text-[12.5px]">{error}</div>
+          <div className="mt-2.5">
             <Button size="sm" variant="outline" onClick={() => void runCheck()}>
               <RotateCcw size={12} /> Try again
             </Button>
@@ -141,12 +140,12 @@ export function WorkbookCheckPanel({
   }
 
   return (
-    <div className="verif-wb-panel" data-testid="conclave-workbook-check">
-      <div className="verif-wb-summary">
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+    <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[9px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
+        <div className="flex flex-col gap-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Sheet size={14} />
-            <strong style={{ fontSize: 13 }}>
+            <strong className="text-[13px]">
               {findings.length === 0
                 ? "No formula issues found"
                 : `${findings.length} formula issue${findings.length === 1 ? "" : "s"} found`}
@@ -167,14 +166,14 @@ export function WorkbookCheckPanel({
       </div>
 
       {data?.truncated && (
-        <div className="safe-note" style={{ margin: 0 }}>
+        <div className="safe-note m-0">
           Large workbook: inspection stopped at safety limits, so only the first set of sheets and findings is shown.
         </div>
       )}
 
       {findings.length === 0 ? (
         <div className="empty-card">
-          <CheckCircle2 size={22} style={{ color: "var(--ok)" }} />
+          <CheckCircle2 size={22} className="text-[var(--ok)]" />
           <strong>Workbook formulas look consistent</strong>
           <span className="lbl">
             No error values, typed-over cells, broken formula patterns, incomplete totals, circular references, external links, hidden total inputs, or stale cached values were found.
@@ -182,7 +181,7 @@ export function WorkbookCheckPanel({
         </div>
       ) : (
         <>
-          <div className="verif-wb-filters" role="tablist" aria-label="Filter formula findings by severity">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter formula findings by severity">
             {(
               [
                 ["all", `All (${findings.length})`],
@@ -204,50 +203,42 @@ export function WorkbookCheckPanel({
             ))}
           </div>
 
-          <div className="verif-claim-list">
+          <div className="flex flex-col gap-2">
             {visible.map((f, idx) => {
               const loc = f.cell ? (f.sheet ? `${f.sheet}!${f.cell}` : f.cell) : f.sheet || "Workbook";
               return (
                 <div
                   key={`${f.kind}:${f.sheet}:${f.cell}:${idx}`}
-                  className={cn("verif-wb-finding", `sev-${f.severity}`)}
+                  className="flex flex-col gap-[5px] rounded-lg border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
                 >
-                  <div className="verif-claim-top">
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Badge
-                        variant={
-                          f.severity === "high"
-                            ? "destructive"
-                            : f.severity === "medium"
-                              ? "warning"
-                              : "secondary"
-                        }
+                        variant={f.severity === "high" ? "destructive" : f.severity === "medium" ? "warning" : "secondary"}
                       >
-                        {f.severity === "high" ? (
-                          <AlertCircle size={10} />
-                        ) : (
-                          <AlertTriangle size={10} />
-                        )}
+                        {f.severity === "high" ? <AlertCircle size={10} /> : <AlertTriangle size={10} />}
                         {f.severity}
                       </Badge>
                       {onJumpToCell && (f.cell || f.sheet) ? (
                         <button
                           type="button"
-                          className="verif-cell-tag is-clickable"
+                          className="verif-cell-tag cursor-pointer rounded-[5px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--accent-ink)] transition-colors duration-150 hover:border-[var(--brand-accent)] focus-visible:border-[var(--brand-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ring)]"
                           title={f.cell ? `Jump to ${loc} in Preview` : `Open sheet ${loc} in Preview`}
                           onClick={() => onJumpToCell(f.sheet || "", f.cell || "")}
                         >
                           {loc}
                         </button>
                       ) : (
-                        <span className="verif-cell-tag">{loc}</span>
+                        <span className="rounded-[5px] border border-[var(--line)] bg-[var(--bg)] px-1.5 py-px font-mono text-[11.5px] font-semibold text-[var(--text)]">
+                          {loc}
+                        </span>
                       )}
-                      <span className="lbl" style={{ fontWeight: 600 }}>
+                      <span className="lbl font-semibold">
                         {KIND_LABELS[f.kind] ?? f.kind.replace(/_/g, " ")}
                       </span>
                     </div>
                   </div>
-                  <div className="verif-claim-text">{f.message}</div>
+                  <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{f.message}</div>
                 </div>
               );
             })}

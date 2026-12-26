@@ -2,7 +2,6 @@ import { CornerUpLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { formulaParts, type SelectionSum } from "@/lib/formula-refs";
-import "./sheet.css";
 
 export type SheetCell = { sheet: string; address: string; formula: string; value: string };
 

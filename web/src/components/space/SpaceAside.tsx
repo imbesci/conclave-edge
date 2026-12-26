@@ -13,7 +13,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import "./aside.css";
 
 import { modeLabel } from "@/lib/agent-modes";
 import {

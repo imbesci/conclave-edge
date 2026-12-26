@@ -18,6 +18,7 @@ import {
   User,
   Wand2,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -41,9 +42,9 @@ import {
   type SearchResponse,
 } from "@/lib/search";
 import { cn } from "@/lib/utils";
+import { Page } from "../ui/Page";
 import { Badge, Button } from "../ui/primitives";
 import "./search.css";
-import { Page } from "../ui/Page";
 
 type SearchViewProps = {
   me: Person;
@@ -58,17 +59,38 @@ type SearchViewProps = {
   onAuthExpired?: () => void;
 };
 
-function HighlightText({
-  text,
-  ranges,
-}: {
-  text: string;
-  ranges?: [number, number][] | null;
-}) {
-  const parts = splitHighlight(text, ranges);
+const KIND_ICONS: Record<string, LucideIcon> = {
+  file: FileText,
+  grid: Table2,
+  monitor: Radar,
+  scenario: Calculator,
+  diagram: Shapes,
+  answer: Bot,
+  message: MessageSquare,
+  note: Pin,
+  skill: Wand2,
+  person: User,
+  room: Lock,
+};
+
+const EXAMPLE_QUERIES = [
+  { label: "Agent answers", q: "from:agent" },
+  { label: "Uploaded files", q: "type:file" },
+  { label: "Pinned notes", q: "type:note" },
+  { label: "Recent week", q: "after:7d" },
+];
+
+const FIELD_CLS =
+  "inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-[var(--muted-text)] max-sm:flex max-sm:flex-col max-sm:items-stretch max-sm:gap-[3px] max-sm:min-w-0";
+const CTRL_CLS =
+  "h-8 max-w-[195px] rounded-lg border border-[var(--line-strong)] bg-[var(--card)] px-[9px] text-[13px] text-[var(--text)] focus:border-[var(--brand-accent)] focus:shadow-[0_0_0_2px_var(--accent-bg)] focus:outline-none max-sm:w-full max-sm:max-w-full max-sm:min-w-0";
+const WARN_BANNER_CLS =
+  "flex items-center justify-between gap-2 rounded-[10px] border border-[var(--warn-line)] bg-[var(--warn-bg)] px-3.5 py-2 text-[12.5px] text-[var(--warn-ink)]";
+
+function HighlightText({ text, ranges }: { text: string; ranges?: [number, number][] | null }) {
   return (
     <>
-      {parts.map((p, i) =>
+      {splitHighlight(text, ranges).map((p, i) =>
         p.hit ? (
           <mark key={i} className="search-hit">
             {p.text}
@@ -82,30 +104,11 @@ function HighlightText({
 }
 
 function KindIcon({ kind }: { kind: string }) {
-  if (kind === "file") return <FileText size={14} />;
-  if (kind === "grid") return <Table2 size={14} />;
-  if (kind === "monitor") return <Radar size={14} />;
-  if (kind === "scenario") return <Calculator size={14} />;
-  if (kind === "diagram") return <Shapes size={14} />;
-  if (kind === "answer") return <Bot size={14} />;
-  if (kind === "message") return <MessageSquare size={14} />;
-  if (kind === "note") return <Pin size={14} />;
-  if (kind === "skill") return <Wand2 size={14} />;
-  if (kind === "person") return <User size={14} />;
-  if (kind === "room") return <Lock size={14} />;
-  return <Search size={14} />;
+  const Icon = KIND_ICONS[kind] ?? Search;
+  return <Icon size={14} />;
 }
 
-const EXAMPLE_QUERIES = [
-  { label: "Agent answers", q: "from:agent" },
-  { label: "Uploaded files", q: "type:file" },
-  { label: "Pinned notes", q: "type:note" },
-  { label: "Recent week", q: "after:7d" },
-];
-
-type SearchMemory = {
-  key: string;
-  owner: string;
+type SearchFilters = {
   query: string;
   kind: string;
   spaceId: string;
@@ -113,6 +116,11 @@ type SearchMemory = {
   after: string;
   before: string;
   sort: "best" | "newest";
+};
+
+type SearchMemory = SearchFilters & {
+  key: string;
+  owner: string;
   groups: SearchGroup[];
 };
 
@@ -138,13 +146,17 @@ export function SearchView({
   const [saved] = useState<SearchMemory | null>(() =>
     lastSearch && lastSearch.key === openedAs && lastSearch.owner === me.principal_id ? lastSearch : null,
   );
-  const [query, setQuery] = useState(saved?.query ?? initialQuery);
-  const [selectedKind, setSelectedKind] = useState<string>(saved?.kind ?? "");
-  const [spaceId, setSpaceId] = useState<string>(saved?.spaceId ?? initialSpaceId);
-  const [personId, setPersonId] = useState<string>(saved?.personId ?? initialPersonId);
-  const [afterDate, setAfterDate] = useState<string>(saved?.after ?? "");
-  const [beforeDate, setBeforeDate] = useState<string>(saved?.before ?? "");
-  const [sort, setSort] = useState<"best" | "newest">(saved?.sort ?? "best");
+  const [filters, setFilters] = useState<SearchFilters>(() => ({
+    query: saved?.query ?? initialQuery,
+    kind: saved?.kind ?? "",
+    spaceId: saved?.spaceId ?? initialSpaceId,
+    personId: saved?.personId ?? initialPersonId,
+    after: saved?.after ?? "",
+    before: saved?.before ?? "",
+    sort: saved?.sort ?? "best",
+  }));
+  const setFilter = <K extends keyof SearchFilters>(key: K, value: SearchFilters[K]) =>
+    setFilters((prev) => ({ ...prev, [key]: value }));
 
   const [allSpaces, setAllSpaces] = useState<Space[]>(spaces);
   const [peopleOptions, setPeopleOptions] = useState<SearchPersonSuggestion[]>([]);
@@ -159,59 +171,31 @@ export function SearchView({
   const [loading, setLoading] = useState(false);
   const [loadingMoreKind, setLoadingMoreKind] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(
-    null,
-  );
+  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
-  // A different search opened from elsewhere mounts this page again (see its key in App).
+  const { query, kind: selectedKind, spaceId, personId, after: afterDate, before: beforeDate, sort } = filters;
+
   useEffect(() => {
-    lastSearch = {
-      key: openedAs,
-      owner: me.principal_id,
-      query,
-      kind: selectedKind,
-      spaceId,
-      personId,
-      after: afterDate,
-      before: beforeDate,
-      sort,
-      groups,
-    };
-  }, [openedAs, me.principal_id, query, selectedKind, spaceId, personId, afterDate, beforeDate, sort, groups]);
+    lastSearch = { key: openedAs, owner: me.principal_id, ...filters, groups };
+  }, [openedAs, me.principal_id, filters, groups]);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
-  // Load full space list (including archived) & shared-room people for filter dropdowns
   useEffect(() => {
     setAllSpaces(spaces);
     let alive = true;
-    void api
-      .spaces(true)
-      .then((list) => {
-        if (alive) setAllSpaces(list);
-      })
-      .catch(() => undefined);
-    void searchApi
-      .suggestPeople("", 20)
-      .then((list) => {
-        if (alive) setPeopleOptions(list);
-      })
-      .catch(() => undefined);
+    void api.spaces(true).then((list) => alive && setAllSpaces(list)).catch(() => undefined);
+    void searchApi.suggestPeople("", 20).then((list) => alive && setPeopleOptions(list)).catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [spaces]);
 
-  const memberSpaces = useMemo(
-    () => allSpaces.filter((s) => s.member),
-    [allSpaces],
-  );
-
-  // Filter-token autocomplete in the search input
+  const memberSpaces = useMemo(() => allSpaces.filter((s) => s.member), [allSpaces]);
   const activeFilter = useMemo(() => detectFilterToken(query), [query]);
 
   useEffect(() => {
@@ -224,9 +208,7 @@ export function SearchView({
     const timer = window.setTimeout(() => {
       void searchApi
         .suggestPeople(activeFilter.prefix, 6, ctrl.signal)
-        .then((rows) => {
-          if (peopleSuggestSeqRef.current === seq) setInlinePeople(rows);
-        })
+        .then((rows) => peopleSuggestSeqRef.current === seq && setInlinePeople(rows))
         .catch(() => undefined);
     }, 80);
     return () => {
@@ -235,23 +217,32 @@ export function SearchView({
     };
   }, [activeFilter?.op, activeFilter?.prefix]);
 
-  const suggestions: FilterSuggestion[] = useMemo(() => {
-    if (!activeFilter || !suggestOpen) return [];
-    return buildLocalFilterSuggestions(activeFilter, memberSpaces, inlinePeople);
-  }, [activeFilter, suggestOpen, memberSpaces, inlinePeople]);
+  const suggestions: FilterSuggestion[] = useMemo(
+    () => (activeFilter && suggestOpen ? buildLocalFilterSuggestions(activeFilter, memberSpaces, inlinePeople) : []),
+    [activeFilter, suggestOpen, memberSpaces, inlinePeople],
+  );
 
-  useEffect(() => {
-    setSuggestIdx(0);
-  }, [suggestions.length, activeFilter?.op, activeFilter?.prefix]);
+  useEffect(() => setSuggestIdx(0), [suggestions.length, activeFilter?.op, activeFilter?.prefix]);
 
   const trimmed = query.trim();
-  const hasAnyCriteria = Boolean(
-    trimmed || selectedKind || spaceId || personId || afterDate || beforeDate,
+  const hasAnyCriteria = Boolean(trimmed || selectedKind || spaceId || personId || afterDate || beforeDate);
+
+  const buildPayload = useCallback(
+    (overrides: { kinds?: string[]; limit: number; cursor?: string }) => ({
+      q: trimmed,
+      space_id: spaceId || null,
+      person_id: personId || null,
+      after: afterDate || null,
+      before: beforeDate || null,
+      sort,
+      ...overrides,
+    }),
+    [trimmed, spaceId, personId, afterDate, beforeDate, sort],
   );
 
   // Debounced, abortable search whenever query or filters change
   useEffect(() => {
-    const seq = ++seqRef.current; // answers to an earlier search, or to its "Load more", no longer count
+    const seq = ++seqRef.current;
     setLoadingMoreKind(null);
     if (!hasAnyCriteria) {
       setGroups([]);
@@ -277,19 +268,7 @@ export function SearchView({
 
     const timer = window.setTimeout(() => {
       void searchApi
-        .search(
-          {
-            q: trimmed,
-            kinds: selectedKind ? [selectedKind] : undefined,
-            space_id: spaceId || null,
-            person_id: personId || null,
-            after: afterDate || null,
-            before: beforeDate || null,
-            sort,
-            limit: selectedKind ? 20 : 8,
-          },
-          ctrl.signal,
-        )
+        .search(buildPayload({ kinds: selectedKind ? [selectedKind] : undefined, limit: selectedKind ? 20 : 8 }), ctrl.signal)
         .then((res) => {
           if (seqRef.current !== seq) return;
           setGroups(res.groups);
@@ -323,18 +302,7 @@ export function SearchView({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [
-    hasAnyCriteria,
-    trimmed,
-    selectedKind,
-    spaceId,
-    personId,
-    afterDate,
-    beforeDate,
-    sort,
-    retryTick,
-    onAuthExpired,
-  ]);
+  }, [hasAnyCriteria, trimmed, selectedKind, spaceId, personId, afterDate, beforeDate, buildPayload, retryTick, onAuthExpired]);
 
   const loadMore = useCallback(
     async (group: SearchGroup) => {
@@ -343,17 +311,7 @@ export function SearchView({
       setLoadingMoreKind(group.kind);
       setError(null);
       try {
-        const res = await searchApi.search({
-          q: trimmed,
-          kinds: [group.kind],
-          space_id: spaceId || null,
-          person_id: personId || null,
-          after: afterDate || null,
-          before: beforeDate || null,
-          sort,
-          limit: 20,
-          cursor: group.next,
-        });
+        const res = await searchApi.search(buildPayload({ kinds: [group.kind], limit: 20, cursor: group.next }));
         if (seqRef.current !== seq) return;
         const nextGroup = res.groups.find((g) => g.kind === group.kind);
         setGroups((prev) =>
@@ -361,10 +319,9 @@ export function SearchView({
             if (g.kind !== group.kind) return g;
             if (!nextGroup) return { ...g, next: null };
             const seen = new Set(g.items.map((i) => i.id));
-            const added = nextGroup.items.filter((i) => !seen.has(i.id));
             return {
               ...g,
-              items: [...g.items, ...added],
+              items: [...g.items, ...nextGroup.items.filter((i) => !seen.has(i.id))],
               next: nextGroup.next,
               more_by_date: nextGroup.more_by_date,
             };
@@ -384,30 +341,22 @@ export function SearchView({
         if (seqRef.current === seq) setLoadingMoreKind(null);
       }
     },
-    [trimmed, spaceId, personId, afterDate, beforeDate, sort, loadingMoreKind, onAuthExpired],
+    [buildPayload, loadingMoreKind, onAuthExpired],
   );
 
   const clearAllFilters = () => {
-    setSelectedKind("");
-    setSpaceId("");
-    setPersonId("");
-    setAfterDate("");
-    setBeforeDate("");
-    setSort("best");
+    setFilters((prev) => ({ query: prev.query, kind: "", spaceId: "", personId: "", after: "", before: "", sort: "best" }));
     setPermissionLost(null);
     setError(null);
   };
 
-  const hasActiveFilters = Boolean(
-    selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best",
-  );
+  const hasActiveFilters = Boolean(selectedKind || spaceId || personId || afterDate || beforeDate || sort !== "best");
 
   const openHit = (e: React.MouseEvent, hit: SearchHit) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
     e.preventDefault();
     if (hit.kind === "person") {
-      setPersonId(hit.id);
-      setSelectedKind("");
+      setFilters((prev) => ({ ...prev, personId: hit.id, kind: "" }));
       return;
     }
     navigate(hrefToRoute(hitHref(hit)));
@@ -415,33 +364,22 @@ export function SearchView({
 
   const pickSuggestion = (sug: FilterSuggestion) => {
     if (!activeFilter) return;
-    setQuery((prev) => applyFilterSuggestion(prev, activeFilter, sug.insertValue));
+    setFilters((prev) => ({ ...prev, query: applyFilterSuggestion(prev.query, activeFilter, sug.insertValue) }));
     setSuggestOpen(false);
     inputRef.current?.focus();
   };
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    if (suggestions.length > 0) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSuggestIdx((i) => (i + 1) % suggestions.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSuggestIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
-        return;
-      }
-      if (e.key === "Tab" || e.key === "Enter") {
-        e.preventDefault();
-        pickSuggestion(suggestions[suggestIdx] ?? suggestions[0]!);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSuggestOpen(false);
-      }
+    if (e.nativeEvent.isComposing || suggestions.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setSuggestIdx((i) => (e.key === "ArrowDown" ? (i + 1) % suggestions.length : i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (e.key === "Tab" || e.key === "Enter") {
+      e.preventDefault();
+      pickSuggestion(suggestions[suggestIdx] ?? suggestions[0]!);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setSuggestOpen(false);
     }
   };
 
@@ -452,471 +390,440 @@ export function SearchView({
       title="Search"
       testId="conclave-search-view"
       actions={
-        plainQuery && onAskAgent && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-w-full min-w-0"
-              onClick={() => onAskAgent(plainQuery)}
-            >
-              <Sparkles size={13} className="shrink-0" />
-              <span className="truncate">
-                Ask agent about “{plainQuery.slice(0, 32)}
-                {plainQuery.length > 32 ? "…" : ""}”
-              </span>
-            </Button>
-          )
+        plainQuery &&
+        onAskAgent && (
+          <Button size="sm" variant="outline" className="max-w-full min-w-0" onClick={() => onAskAgent(plainQuery)}>
+            <Sparkles size={13} className="shrink-0" />
+            <span className="truncate">
+              Ask agent about “{plainQuery.slice(0, 32)}
+              {plainQuery.length > 32 ? "…" : ""}”
+            </span>
+          </Button>
+        )
       }
     >
-
-        {/* Search input with filter autocomplete */}
-        <div className="search-box-wrap">
-          <form
-            className="search-box-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSuggestOpen(false);
-              setRetryTick((t) => t + 1);
+      {/* Search input with filter autocomplete */}
+      <div className="relative">
+        <form
+          className="flex items-center gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--card)] px-3.5 py-2.5 shadow-[var(--shadow-card)] focus-within:border-[var(--brand-accent)] focus-within:shadow-[0_0_0_3px_var(--accent-bg)]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSuggestOpen(false);
+            setRetryTick((t) => t + 1);
+          }}
+        >
+          <Search size={17} className="text-muted-foreground shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setFilter("query", e.target.value);
+              setSuggestOpen(true);
             }}
-          >
-            <Search size={17} className="text-muted-foreground shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSuggestOpen(true);
-              }}
-              onFocus={() => setSuggestOpen(true)}
-              onBlur={() => window.setTimeout(() => setSuggestOpen(false), 140)}
-              onKeyDown={handleInputKeyDown}
-              placeholder="Search messages, files, answers and people"
-              aria-label="Search query"
-              className="search-box-input"
-              maxLength={300}
-            />
-            {loading && (
-              <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />
-            )}
-            {query && (
-              <button
-                type="button"
-                className="cmdk-clear-btn"
-                aria-label="Clear search query"
-                onClick={() => {
-                  setQuery("");
-                  inputRef.current?.focus();
-                }}
-              >
-                <X size={14} />
-              </button>
-            )}
-            <button type="submit" className="sr-only">
-              Search
-            </button>
-          </form>
-
-          {suggestions.length > 0 && activeFilter && (
-            <div className="search-suggest-pop" role="listbox" aria-label="Filter suggestions">
-              <div className="cmdk-group-head">Filter by {activeFilter.op}</div>
-              {suggestions.map((sug, idx) => (
-                <button
-                  key={sug.key}
-                  type="button"
-                  role="option"
-                  aria-selected={idx === suggestIdx}
-                  className="cmdk-row"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    pickSuggestion(sug);
-                  }}
-                >
-                  <span className="cmdk-row-body">
-                    <span className="cmdk-row-top">
-                      <span className="cmdk-row-title">{sug.label}</span>
-                      {sug.detail && <span className="cmdk-row-right">{sug.detail}</span>}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Filters */}
-        <div className="search-controls">
-          <div className="search-kind-tabs" role="tablist" aria-label="Filter by content type">
+            onFocus={() => setSuggestOpen(true)}
+            onBlur={() => window.setTimeout(() => setSuggestOpen(false), 140)}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search messages, files, answers and people"
+            aria-label="Search query"
+            className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-[var(--text)] outline-none"
+            maxLength={300}
+          />
+          {loading && <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />}
+          {query && (
             <button
               type="button"
-              role="tab"
-              aria-selected={selectedKind === ""}
-              className={cn("search-kind-pill", selectedKind === "" && "on")}
-              onClick={() => setSelectedKind("")}
+              className="cmdk-clear-btn"
+              aria-label="Clear search query"
+              onClick={() => {
+                setFilter("query", "");
+                inputRef.current?.focus();
+              }}
             >
-              All
+              <X size={14} />
             </button>
-            {SEARCH_KIND_OPTIONS.map((opt) => (
+          )}
+          <button type="submit" className="sr-only">
+            Search
+          </button>
+        </form>
+
+        {suggestions.length > 0 && activeFilter && (
+          <div
+            className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-[260px] overflow-y-auto rounded-[10px] border border-[var(--line-strong)] bg-[var(--popover)] p-1.5 shadow-[var(--shadow-float)]"
+            role="listbox"
+            aria-label="Filter suggestions"
+          >
+            <div className="cmdk-group-head">Filter by {activeFilter.op}</div>
+            {suggestions.map((sug, idx) => (
               <button
-                key={opt.kind}
+                key={sug.key}
                 type="button"
-                role="tab"
-                aria-selected={selectedKind === opt.kind}
-                className={cn("search-kind-pill", selectedKind === opt.kind && "on")}
-                onClick={() => setSelectedKind(selectedKind === opt.kind ? "" : opt.kind)}
+                role="option"
+                aria-selected={idx === suggestIdx}
+                className="cmdk-row"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pickSuggestion(sug);
+                }}
               >
-                {opt.label}
+                <span className="cmdk-row-body">
+                  <span className="cmdk-row-top">
+                    <span className="cmdk-row-title">{sug.label}</span>
+                    {sug.detail && <span className="cmdk-row-right">{sug.detail}</span>}
+                  </span>
+                </span>
               </button>
             ))}
           </div>
+        )}
+      </div>
 
-          <div className="search-filter-row">
-            <label className="srch-filter-field">
-              <select
-                aria-label="Filter by space"
-                className="srch-select"
-                value={spaceId}
-                onChange={(e) => setSpaceId(e.target.value)}
+      {/* Filters */}
+      <div className="flex flex-col gap-2.5">
+        <div className="-ml-0.5 flex flex-wrap items-center gap-0.5" role="tablist" aria-label="Filter by content type">
+          {[{ kind: "", label: "All" }, ...SEARCH_KIND_OPTIONS].map((opt) => {
+            const on = selectedKind === opt.kind;
+            return (
+              <button
+                key={opt.kind || "all"}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                className={cn(
+                  "h-7 cursor-pointer rounded-[7px] border-0 px-2.5 text-[13px] font-medium transition-colors duration-150",
+                  on
+                    ? "bg-[var(--seg)] text-[var(--text)]"
+                    : "bg-transparent text-[var(--muted-text)] hover:text-[var(--text)]",
+                )}
+                onClick={() => setFilter("kind", opt.kind && on ? "" : opt.kind)}
               >
-                <option value="">All spaces</option>
-                {memberSpaces.map((s) => (
-                  <option key={s.space_id} value={s.space_id}>
-                    {s.name}
-                    {s.archived_at ? (s.closed ? " (Closed)" : " (Archived)") : ""}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2">
+          <label className={FIELD_CLS}>
+            <select
+              aria-label="Filter by space"
+              className={CTRL_CLS}
+              value={spaceId}
+              onChange={(e) => setFilter("spaceId", e.target.value)}
+            >
+              <option value="">All spaces</option>
+              {memberSpaces.map((s) => (
+                <option key={s.space_id} value={s.space_id}>
+                  {s.name}
+                  {s.archived_at ? (s.closed ? " (Closed)" : " (Archived)") : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className={FIELD_CLS}>
+            <select
+              aria-label="Filter by author"
+              className={CTRL_CLS}
+              value={personId}
+              onChange={(e) => setFilter("personId", e.target.value)}
+            >
+              <option value="">Anyone</option>
+              <option value="agent">Agents</option>
+              <option value={me.principal_id}>You ({me.display_name})</option>
+              {peopleOptions
+                .filter((p) => p.principal_id !== me.principal_id)
+                .map((p) => (
+                  <option key={p.principal_id} value={p.principal_id}>
+                    {p.display_name}
                   </option>
                 ))}
-              </select>
-            </label>
+              {personId &&
+                personId !== "agent" &&
+                personId !== me.principal_id &&
+                !peopleOptions.some((p) => p.principal_id === personId) && (
+                  <option value={personId}>{personId}</option>
+                )}
+            </select>
+          </label>
 
-            <label className="srch-filter-field">
-              <select
-                aria-label="Filter by author"
-                className="srch-select"
-                value={personId}
-                onChange={(e) => setPersonId(e.target.value)}
-              >
-                <option value="">Anyone</option>
-                <option value="agent">Agents</option>
-                <option value={me.principal_id}>You ({me.display_name})</option>
-                {peopleOptions
-                  .filter((p) => p.principal_id !== me.principal_id)
-                  .map((p) => (
-                    <option key={p.principal_id} value={p.principal_id}>
-                      {p.display_name}
-                    </option>
-                  ))}
-                {personId &&
-                  personId !== "agent" &&
-                  personId !== me.principal_id &&
-                  !peopleOptions.some((p) => p.principal_id === personId) && (
-                    <option value={personId}>{personId}</option>
-                  )}
-              </select>
-            </label>
+          <label className={FIELD_CLS}>
+            <span>After</span>
+            <input
+              type="date"
+              aria-label="After date"
+              className={CTRL_CLS}
+              value={afterDate}
+              onChange={(e) => setFilter("after", e.target.value)}
+            />
+          </label>
 
-            <label className="srch-filter-field">
-              <span>After</span>
-              <input
-                type="date"
-                aria-label="After date"
-                className="srch-date"
-                value={afterDate}
-                onChange={(e) => setAfterDate(e.target.value)}
-              />
-            </label>
+          <label className={FIELD_CLS}>
+            <span>Before</span>
+            <input
+              type="date"
+              aria-label="Before date"
+              className={CTRL_CLS}
+              value={beforeDate}
+              onChange={(e) => setFilter("before", e.target.value)}
+            />
+          </label>
 
-            <label className="srch-filter-field">
-              <span>Before</span>
-              <input
-                type="date"
-                aria-label="Before date"
-                className="srch-date"
-                value={beforeDate}
-                onChange={(e) => setBeforeDate(e.target.value)}
-              />
-            </label>
+          <label className={FIELD_CLS}>
+            <select
+              aria-label="Sort results"
+              className={CTRL_CLS}
+              value={sort}
+              onChange={(e) => setFilter("sort", e.target.value as "best" | "newest")}
+            >
+              <option value="best">Best match</option>
+              <option value="newest">Newest first</option>
+            </select>
+          </label>
 
-            <label className="srch-filter-field">
-              <select
-                aria-label="Sort results"
-                className="srch-select"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as "best" | "newest")}
-              >
-                <option value="best">Best match</option>
-                <option value="newest">Newest first</option>
-              </select>
-            </label>
-
-            {hasActiveFilters && (
-              <Button size="sm" variant="ghost" onClick={clearAllFilters}>
-                <RotateCcw size={12} />
-                Clear filters
-              </Button>
-            )}
-          </div>
-
-          {appliedFilters.length > 0 && (
-            <div className="search-applied-row">
-              <span className="lbl" style={{ fontSize: 11.5 }}>
-                Active query filters:
-              </span>
-              {appliedFilters.map((f, idx) => (
-                <Badge key={`${f.op}-${f.value}-${idx}`} variant="accent">
-                  {f.op}: {f.label}
-                </Badge>
-              ))}
-            </div>
+          {hasActiveFilters && (
+            <Button size="sm" variant="ghost" onClick={clearAllFilters}>
+              <RotateCcw size={12} />
+              Clear filters
+            </Button>
           )}
         </div>
 
-        {/* Permission-lost / error / warning banners */}
-        {error && (
-          <div className="alert-box" role="alert" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-              <AlertTriangle size={15} />
-              {error}
-            </span>
-            <div style={{ display: "flex", gap: 8 }}>
-              {permissionLost === "space" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setSpaceId("");
-                    setPermissionLost(null);
-                    setError(null);
-                  }}
-                >
-                  Search all spaces
-                </Button>
-              )}
-              {permissionLost !== "denied" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setRetryTick((t) => t + 1)}
-                >
-                  Retry
-                </Button>
-              )}
-            </div>
+        {appliedFilters.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="lbl text-[11.5px]">Active query filters:</span>
+            {appliedFilters.map((f, idx) => (
+              <Badge key={`${f.op}-${f.value}-${idx}`} variant="accent">
+                {f.op}: {f.label}
+              </Badge>
+            ))}
           </div>
         )}
+      </div>
 
-        {!error && problems.length > 0 && (
-          <div
-            className="cmdk-banner"
-            style={{ borderRadius: 10, border: "1px solid var(--warn-line)" }}
-            role="status"
-          >
-            <span>{problems.join(" ")}</span>
+      {/* Permission-lost / error / warning banners */}
+      {error && (
+        <div className="alert-box flex flex-wrap items-center justify-between gap-2.5" role="alert">
+          <span className="inline-flex items-center gap-[7px]">
+            <AlertTriangle size={15} />
+            {error}
+          </span>
+          <div className="flex gap-2">
+            {permissionLost === "space" && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFilter("spaceId", "");
+                  setPermissionLost(null);
+                  setError(null);
+                }}
+              >
+                Search all spaces
+              </Button>
+            )}
+            {permissionLost !== "denied" && (
+              <Button size="sm" variant="outline" onClick={() => setRetryTick((t) => t + 1)}>
+                Retry
+              </Button>
+            )}
           </div>
-        )}
-
-        {!error && incomplete && (
-          <div
-            className="cmdk-banner"
-            style={{ borderRadius: 10, border: "1px solid var(--warn-line)" }}
-            role="status"
-          >
-            <span>
-              Some sources took too long to finish. Narrow your search by space, type, or date for complete results.
-            </span>
-          </div>
-        )}
-
-        {/* Initial empty state */}
-        {!hasAnyCriteria && !loading && (
-          <div className="page-empty">
-            <Search size={22} />
-            <h2>Search everything you can open</h2>
-            <p>
-              Messages, answers, files, notes, skills and people. Put exact phrases in quotes, or start with one of these.
-            </p>
-            <div className="search-examples">
-              {EXAMPLE_QUERIES.map((ex) => (
-                <button
-                  key={ex.q}
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    setQuery(ex.q);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  <span>{ex.label}</span>
-                  <span className="lbl">{ex.q}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Loading skeleton when first searching */}
-        {loading && groups.length === 0 && (
-          <div className="page-empty">
-            <Loader2 size={18} className="animate-spin text-muted-foreground" />
-            <span className="lbl">Searching…</span>
-          </div>
-        )}
-
-        {/* Zero results state */}
-        {hasAnyCriteria && hasSearched && !loading && !error && groups.length === 0 && (
-          <div className="page-empty" data-testid="search-no-results">
-            <h2>No matching results</h2>
-            <p>Nothing matched in the spaces you can access. Try broader terms or fewer filters.</p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-              {hasActiveFilters && (
-                <Button size="sm" variant="outline" onClick={clearAllFilters}>
-                  Clear filters
-                </Button>
-              )}
-              {plainQuery && onAskAgent && (
-                <Button size="sm" variant="accent" onClick={() => onAskAgent(plainQuery)}>
-                  <Sparkles size={13} />
-                  Ask the agent instead
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Result groups */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 20,
-            opacity: loading ? 0.65 : 1,
-            transition: "opacity 120ms ease",
-          }}
-        >
-          {groups.map((group) => (
-            <section key={group.kind} className="search-section" aria-label={group.label}>
-              <div className="search-section-head">
-                <div className="search-section-title">
-                  <KindIcon kind={group.kind} />
-                  <span>{group.label}</span>
-                </div>
-                {!selectedKind && group.next && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    style={{ fontSize: 12 }}
-                    onClick={() => setSelectedKind(group.kind)}
-                  >
-                    Only {group.label.toLowerCase()} →
-                  </button>
-                )}
-              </div>
-
-              {group.items.map((hit) => {
-                const href = hitHref(hit);
-                const authorLabel = hit.author
-                  ? hit.author.agent
-                    ? "Agent"
-                    : hit.author.name || hit.author.id
-                  : null;
-                const dateLabel = searchDate(hit.created_at);
-                const titleNode = hit.title ? (
-                  <HighlightText text={hit.title} ranges={hit.title_ranges} />
-                ) : hit.kind === "answer" ? (
-                  "Agent answer"
-                ) : hit.kind === "message" ? (
-                  authorLabel || "Message"
-                ) : (
-                  group.label
-                );
-
-                return (
-                  <a
-                    key={`${hit.kind}:${hit.id}`}
-                    href={href}
-                    className="search-card"
-                    data-testid={`search-hit-${hit.kind}`}
-                    onClick={(e) => openHit(e, hit)}
-                  >
-                    <div className="search-card-head">
-                      <span className="text-muted-foreground shrink-0">
-                        <KindIcon kind={hit.kind} />
-                      </span>
-                      <span className="search-card-title">{titleNode}</span>
-                      {hit.page != null && (
-                        <Badge variant="accent">Page {hit.page}</Badge>
-                      )}
-                      {hit.pages && hit.pages.length > 0 && (
-                        <Badge variant="outline">
-                          +{hit.pages.length} more page{hit.pages.length === 1 ? "" : "s"}
-                        </Badge>
-                      )}
-                      {hit.older_version && (
-                        <Badge variant="warning">Older version</Badge>
-                      )}
-                      {hit.reply && <Badge variant="outline">Thread reply</Badge>}
-                      {hit.slug && <Badge variant="outline">/{hit.slug}</Badge>}
-                    </div>
-
-                    {hit.snippet && (
-                      <div className="search-card-snippet">
-                        <HighlightText text={hit.snippet} ranges={hit.ranges} />
-                      </div>
-                    )}
-
-                    <div className="search-card-meta">
-                      {hit.space && (
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
-                          {hit.space.archived ? (
-                            <Archive size={11} className="shrink-0" />
-                          ) : hit.space.kind === "personal" ? (
-                            <User size={11} className="shrink-0" />
-                          ) : hit.space.kind === "division" ? (
-                            <Hash size={11} className="shrink-0" />
-                          ) : (
-                            <Lock size={11} className="shrink-0" />
-                          )}
-                          <span className="truncate" title={hit.space.name}>{hit.space.name}</span>
-                          {hit.space.archived && <Badge variant="outline" className="shrink-0">Archived</Badge>}
-                        </span>
-                      )}
-                      {authorLabel && <span style={{ overflowWrap: "anywhere" }}>By {authorLabel}</span>}
-                      {dateLabel && <span>{dateLabel}</span>}
-                    </div>
-                  </a>
-                );
-              })}
-
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 2 }}>
-                {group.next && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={loadingMoreKind === group.kind}
-                    onClick={() => void loadMore(group)}
-                  >
-                    {loadingMoreKind === group.kind ? (
-                      <>
-                        <Loader2 size={12} className="animate-spin" /> Loading more…
-                      </>
-                    ) : (
-                      `Load more ${group.label.toLowerCase()}`
-                    )}
-                  </Button>
-                )}
-                {!group.next && group.more_by_date && sort === "best" && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    style={{ fontSize: 12 }}
-                    onClick={() => setSort("newest")}
-                  >
-                    Older matches exist — sort by Newest first to browse all
-                  </button>
-                )}
-              </div>
-            </section>
-          ))}
         </div>
+      )}
+
+      {!error && problems.length > 0 && (
+        <div className={WARN_BANNER_CLS} role="status">
+          <span>{problems.join(" ")}</span>
+        </div>
+      )}
+
+      {!error && incomplete && (
+        <div className={WARN_BANNER_CLS} role="status">
+          <span>
+            Some sources took too long to finish. Narrow your search by space, type, or date for complete results.
+          </span>
+        </div>
+      )}
+
+      {/* Initial empty state */}
+      {!hasAnyCriteria && !loading && (
+        <div className="page-empty">
+          <Search size={22} />
+          <h2>Search everything you can open</h2>
+          <p>
+            Messages, answers, files, notes, skills and people. Put exact phrases in quotes, or start with one of these.
+          </p>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            {EXAMPLE_QUERIES.map((ex) => (
+              <button
+                key={ex.q}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setFilter("query", ex.q);
+                  inputRef.current?.focus();
+                }}
+              >
+                <span>{ex.label}</span>
+                <span className="lbl">{ex.q}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {loading && groups.length === 0 && (
+        <div className="page-empty">
+          <Loader2 size={18} className="animate-spin text-muted-foreground" />
+          <span className="lbl">Searching…</span>
+        </div>
+      )}
+
+      {hasAnyCriteria && hasSearched && !loading && !error && groups.length === 0 && (
+        <div className="page-empty" data-testid="search-no-results">
+          <h2>No matching results</h2>
+          <p>Nothing matched in the spaces you can access. Try broader terms or fewer filters.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            {hasActiveFilters && (
+              <Button size="sm" variant="outline" onClick={clearAllFilters}>
+                Clear filters
+              </Button>
+            )}
+            {plainQuery && onAskAgent && (
+              <Button size="sm" variant="accent" onClick={() => onAskAgent(plainQuery)}>
+                <Sparkles size={13} />
+                Ask the agent instead
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Result groups */}
+      <div className={cn("flex flex-col gap-5 transition-opacity duration-150", loading && "opacity-65")}>
+        {groups.map((group) => (
+          <section key={group.kind} className="flex flex-col gap-2" aria-label={group.label}>
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] pb-1">
+              <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text)]">
+                <KindIcon kind={group.kind} />
+                <span>{group.label}</span>
+              </div>
+              {!selectedKind && group.next && (
+                <button
+                  type="button"
+                  className="link-btn text-[12px]"
+                  onClick={() => setFilter("kind", group.kind)}
+                >
+                  Only {group.label.toLowerCase()} →
+                </button>
+              )}
+            </div>
+
+            {group.items.map((hit) => {
+              const authorLabel = hit.author ? (hit.author.agent ? "Agent" : hit.author.name || hit.author.id) : null;
+              const dateLabel = searchDate(hit.created_at);
+              const titleNode = hit.title ? (
+                <HighlightText text={hit.title} ranges={hit.title_ranges} />
+              ) : hit.kind === "answer" ? (
+                "Agent answer"
+              ) : hit.kind === "message" ? (
+                authorLabel || "Message"
+              ) : (
+                group.label
+              );
+
+              return (
+                <a
+                  key={`${hit.kind}:${hit.id}`}
+                  href={hitHref(hit)}
+                  className="flex min-w-0 max-w-full flex-col gap-[5px] rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3.5 py-3 text-[var(--text)] no-underline shadow-[var(--shadow-card)] transition-colors duration-150 hover:border-[var(--brand-accent)] hover:bg-[var(--hover)]"
+                  data-testid={`search-hit-${hit.kind}`}
+                  onClick={(e) => openHit(e, hit)}
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-[7px]">
+                    <span className="text-muted-foreground shrink-0">
+                      <KindIcon kind={hit.kind} />
+                    </span>
+                    <span className="text-[14px] font-semibold text-[var(--text)] [overflow-wrap:anywhere]">
+                      {titleNode}
+                    </span>
+                    {hit.page != null && <Badge variant="accent">Page {hit.page}</Badge>}
+                    {hit.pages && hit.pages.length > 0 && (
+                      <Badge variant="outline">
+                        +{hit.pages.length} more page{hit.pages.length === 1 ? "" : "s"}
+                      </Badge>
+                    )}
+                    {hit.older_version && <Badge variant="warning">Older version</Badge>}
+                    {hit.reply && <Badge variant="outline">Thread reply</Badge>}
+                    {hit.slug && <Badge variant="outline">/{hit.slug}</Badge>}
+                  </div>
+
+                  {hit.snippet && (
+                    <div className="text-[13px] leading-[1.55] text-[var(--soft)] [overflow-wrap:anywhere]">
+                      <HighlightText text={hit.snippet} ranges={hit.ranges} />
+                    </div>
+                  )}
+
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted-text)]">
+                    {hit.space && (
+                      <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                        {hit.space.archived ? (
+                          <Archive size={11} className="shrink-0" />
+                        ) : hit.space.kind === "personal" ? (
+                          <User size={11} className="shrink-0" />
+                        ) : hit.space.kind === "division" ? (
+                          <Hash size={11} className="shrink-0" />
+                        ) : (
+                          <Lock size={11} className="shrink-0" />
+                        )}
+                        <span className="truncate" title={hit.space.name}>
+                          {hit.space.name}
+                        </span>
+                        {hit.space.archived && (
+                          <Badge variant="outline" className="shrink-0">
+                            Archived
+                          </Badge>
+                        )}
+                      </span>
+                    )}
+                    {authorLabel && <span className="[overflow-wrap:anywhere]">By {authorLabel}</span>}
+                    {dateLabel && <span>{dateLabel}</span>}
+                  </div>
+                </a>
+              );
+            })}
+
+            <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
+              {group.next && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingMoreKind === group.kind}
+                  onClick={() => void loadMore(group)}
+                >
+                  {loadingMoreKind === group.kind ? (
+                    <>
+                      <Loader2 size={12} className="animate-spin" /> Loading more…
+                    </>
+                  ) : (
+                    `Load more ${group.label.toLowerCase()}`
+                  )}
+                </Button>
+              )}
+              {!group.next && group.more_by_date && sort === "best" && (
+                <button
+                  type="button"
+                  className="link-btn text-[12px]"
+                  onClick={() => setFilter("sort", "newest")}
+                >
+                  Older matches exist — sort by Newest first to browse all
+                </button>
+              )}
+            </div>
+          </section>
+        ))}
+      </div>
     </Page>
   );
 }

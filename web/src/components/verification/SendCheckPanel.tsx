@@ -21,7 +21,7 @@ import {
 } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
-import "./verification.css";
+import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_FORM_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
 
 const sendCheckListeners = new Map<string, Set<(next: SendCheckView) => void>>();
 
@@ -117,9 +117,9 @@ export function SendCheckPanel({
 
   if (error) {
     return (
-      <div className="verif-gate-box is-failed" role="alert">
-        <div className="verif-gate-head">
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+      <div className="mt-2 flex flex-col gap-2 rounded-lg border border-[var(--alert-line)] bg-[var(--alert-bg)] px-3 py-2.5" role="alert">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[12.5px]">
             <AlertCircle size={13} />
             <strong>Source check unavailable</strong>
           </span>
@@ -176,26 +176,26 @@ export function SendCheckPanel({
 
   const boxTone =
     data.state === "passed"
-      ? "is-passed"
+      ? "border-[var(--ok-line)] bg-[var(--ok-bg)]"
       : data.state === "needs_look"
-        ? "is-needs-look"
+        ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
         : data.state === "failed"
-          ? "is-failed"
-          : "";
+          ? "border-[var(--alert-line)] bg-[var(--alert-bg)]"
+          : "border-[var(--line)] bg-[var(--bg)]";
 
   return (
     <div
-      className={cn("verif-gate-box", boxTone)}
+      className={cn("mt-2 flex flex-col gap-2 rounded-lg border px-3 py-2.5", boxTone)}
       data-testid={`conclave-send-check-${kind}`}
       role="region"
       aria-label="Pre-send source verification"
     >
-      <div className="verif-gate-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12.5 }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
           {data.state === "waiting" && <Loader2 size={13} className="animate-spin" />}
-          {data.state === "passed" && <CheckCircle2 size={13} style={{ color: "var(--ok)" }} />}
-          {data.state === "needs_look" && <AlertTriangle size={13} style={{ color: "var(--warn-ink)" }} />}
-          {data.state === "failed" && <AlertCircle size={13} style={{ color: "var(--alert-ink)" }} />}
+          {data.state === "passed" && <CheckCircle2 size={13} className="text-[var(--ok)]" />}
+          {data.state === "needs_look" && <AlertTriangle size={13} className="text-[var(--warn-ink)]" />}
+          {data.state === "failed" && <AlertCircle size={13} className="text-[var(--alert-ink)]" />}
 
           <strong>
             {data.state === "waiting"
@@ -212,14 +212,9 @@ export function SendCheckPanel({
           </strong>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="flex items-center gap-1.5">
           {data.state === "failed" && isPending && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={retrying}
-              onClick={() => void handleRetry()}
-            >
+            <Button size="sm" variant="outline" disabled={retrying} onClick={() => void handleRetry()}>
               <RotateCcw size={11} />
               {retrying ? "Starting…" : "Try again"}
             </Button>
@@ -227,8 +222,7 @@ export function SendCheckPanel({
           {claims.length > 0 && (
             <button
               type="button"
-              className="link-btn"
-              style={{ display: "inline-flex", alignItems: "center", gap: 3, whiteSpace: "nowrap" }}
+              className="link-btn inline-flex items-center gap-[3px] whitespace-nowrap"
               onClick={() => setExpanded((o) => !o)}
             >
               {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -238,21 +232,17 @@ export function SendCheckPanel({
         </div>
       </div>
 
-      {data.message && (
-        <div style={{ fontSize: 12.5, color: "var(--soft)" }}>{data.message}</div>
-      )}
+      {data.message && <div className="text-[12.5px] text-[var(--soft)]">{data.message}</div>}
 
       {expanded && claims.length > 0 && (
-        <div className="verif-claim-list">
+        <div className="flex flex-col gap-2">
           {claims.map((c) => {
             const needsDecision = !c.passes && !c.accepted_reason;
             return (
-              <div key={c.n} className="verif-gate-claim">
-                <div className="verif-claim-top">
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span className="lbl" style={{ fontWeight: 600 }}>
-                      #{c.n}
-                    </span>
+              <div key={c.n} className="flex flex-col gap-1.5 rounded-[7px] border border-[var(--line)] bg-[var(--card)] px-2.5 py-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="lbl font-semibold">#{c.n}</span>
                     <Badge
                       variant={
                         c.passes
@@ -283,11 +273,11 @@ export function SendCheckPanel({
                   )}
                 </div>
 
-                <div className="verif-claim-text">{c.text}</div>
-                {c.note && <div className="verif-claim-note">{c.note}</div>}
+                <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
+                {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
 
                 {c.evidence && c.evidence.length > 0 && effectiveSpaceId && (
-                  <div className="verif-evidence-row">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                     {c.evidence.map((ev, idx) => (
                       <EvidenceLink
                         key={`${ev.server}:${ev.object_ref}:${idx}`}
@@ -299,19 +289,16 @@ export function SendCheckPanel({
                 )}
 
                 {c.accepted_reason && (
-                  <div className="lbl" style={{ color: "var(--ok-ink)" }}>
+                  <div className="lbl text-[var(--ok-ink)]">
                     Accepted by <strong>{c.accepted_by_name || c.accepted_by}</strong>
                     {c.accepted_at ? ` (${dateTime(c.accepted_at)})` : ""}: “{c.accepted_reason}”
                   </div>
                 )}
 
                 {acceptingN === c.n && (
-                  <form
-                    className="verif-inline-form"
-                    onSubmit={(e) => void handleAccept(e, c.n)}
-                  >
+                  <form className={VERIF_INLINE_FORM_CLS} onSubmit={(e) => void handleAccept(e, c.n)}>
                     <input
-                      className="verif-inline-input"
+                      className={VERIF_INLINE_INPUT_CLS}
                       required
                       minLength={3}
                       maxLength={1000}
@@ -320,13 +307,8 @@ export function SendCheckPanel({
                       placeholder="Written reason for letting this claim through (recorded in audit log)…"
                       aria-label={`Written reason to accept claim ${c.n}`}
                     />
-                    <div className="verif-inline-actions">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setAcceptingN(null)}
-                      >
+                    <div className={VERIF_INLINE_ACTIONS_CLS}>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setAcceptingN(null)}>
                         Cancel
                       </Button>
                       <Button

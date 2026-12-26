@@ -1,12 +1,12 @@
+import * as Dialog from "@radix-ui/react-dialog";
 import { ChevronRight, FileText, Folder, Loader2, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
 import { SIGN_IN_WINDOW, onSignIn, sourcesApi, type BroughtIn, type FileSource, type SourceItem } from "@/lib/file-sources";
 import { cn, formatBytes } from "@/lib/utils";
+import { useDialogLayerProps } from "../ui/Modal";
 import { Button } from "../ui/primitives";
-import "./sources.css";
 
 type Props = {
   spaceId: string;
@@ -38,7 +38,10 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   const [signingIn, setSigningIn] = useState(false);
   const open = useRef(true);
   const loading = useRef<AbortController | null>(null);
-  const dialog = useRef<HTMLDivElement>(null);
+  const { modal, contentProps } = useDialogLayerProps({
+    dismissOnOutside: !bringing,
+    onEscapeKeyDown: (e) => { if (bringing) e.preventDefault(); },
+  });
 
   const load = useCallback(
     async (next = "") => {
@@ -72,10 +75,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
 
   // Noted before the search field takes the focus, so it goes back to the button that opened this.
   const [before] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(() => {
-    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus();
-    return () => before?.focus?.();
-  }, [before]);
+  useEffect(() => () => before?.focus?.(), [before]);
   useEffect(() => {
     open.current = true;
     return () => {
@@ -90,16 +90,6 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
       }),
     [onSourcesChanged],
   );
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Tab") return keepFocusIn(dialog.current, e);
-      if (e.key !== "Escape" || bringing) return;
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [onClose, bringing]);
 
   if (!source) return null;
 
@@ -185,10 +175,27 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
   const allPicked = files.length > 0 && files.every((f) => picked.has(f.at));
   const n = picked.size;
 
-  return createPortal(
-    <div className="overlay" onClick={(e) => e.target === e.currentTarget && !bringing && onClose()}>
-      <div ref={dialog} tabIndex={-1} className="source-picker" role="dialog" aria-modal="true" aria-label="Add files" data-testid="conclave-source-picker">
-        <header className="source-head">
+  return (
+    <Dialog.Root open modal={modal} onOpenChange={(next) => { if (!next && !bringing) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" style={{ zIndex: 100 }}>
+          <Dialog.Content
+            className="flex w-full max-w-[640px] h-[min(600px,90dvh)] flex-col overflow-hidden rounded-[14px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--shadow-float)] focus:outline-none"
+            aria-label="Add files"
+            aria-describedby={undefined}
+            data-testid="conclave-source-picker"
+            onOpenAutoFocus={(e) => {
+              const root = e.currentTarget instanceof Element ? e.currentTarget : e.target instanceof Element ? e.target : null;
+              const inp = root?.querySelector<HTMLInputElement>('input[type="search"], input[placeholder*="Search"]');
+              if (inp) {
+                e.preventDefault();
+                inp.focus();
+              }
+            }}
+            {...contentProps}
+          >
+            <Dialog.Title className="sr-only">Add files</Dialog.Title>
+        <header className="flex items-center justify-between gap-3 py-3 pr-3 pl-[18px]">
           {sources.length > 1 ? (
             <div className="seg" role="group" aria-label="Where from">
               {sources.map((s) => (
@@ -205,7 +212,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
               ))}
             </div>
           ) : (
-            <h2>{source.name}</h2>
+            <h2 className="m-0 text-[15px] font-semibold tracking-[-0.01em]">{source.name}</h2>
           )}
           <Button size="icon" variant="ghost" aria-label="Close" disabled={Boolean(bringing)} onClick={onClose}>
             <X size={15} />
@@ -213,7 +220,7 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
         </header>
 
         {!source.connected ? (
-          <div className="page-empty source-body">
+          <div className="page-empty flex-1 min-h-0 overflow-y-auto justify-center p-6">
             <h2>Sign in to {source.name}</h2>
             <p>You’ll see what you can open there, and nothing else. Only the files you pick are copied here.</p>
             <Button variant="accent" onClick={() => void signIn()}>
@@ -222,18 +229,18 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
           </div>
         ) : (
           <>
-            <div className="source-bar">
+            <div className="flex items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--line)] px-[18px] pb-2.5 max-[560px]:flex-col max-[560px]:items-stretch">
               {path.length > 0 && (
-                <nav className="source-path" aria-label="Folder">
-                  <button type="button" className="link-btn" onClick={() => goTo([])}>
+                <nav className="flex flex-1 min-w-0 items-center gap-1 text-[13px] text-[var(--muted-text)]" aria-label="Folder">
+                  <button type="button" className="link-btn max-w-[160px] text-inherit" onClick={() => goTo([])}>
                     {source.name}
                   </button>
                   {path.map((p, i) => (
-                    <span key={p.at}>
+                    <span key={p.at} className="flex min-w-0 items-center gap-1">
                       <ChevronRight size={12} aria-hidden />
                       <button
                         type="button"
-                        className="link-btn truncate"
+                        className="link-btn truncate max-w-[160px] text-inherit disabled:text-[var(--text)] disabled:font-[550] disabled:no-underline disabled:cursor-default"
                         disabled={i === path.length - 1}
                         onClick={() => goTo(path.slice(0, i + 1))}
                       >
@@ -243,12 +250,12 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
                   ))}
                 </nav>
               )}
-              <div className="page-search">
+              <div className={cn("page-search max-[560px]:!flex-none max-[560px]:!max-w-none", path.length === 0 ? "!flex-1 !max-w-none" : "!flex-[0_1_200px]")}>
                 <Search size={14} />
                 <input autoFocus aria-label="Search files" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
             </div>
-            <div className="source-body" aria-busy={state !== "ready"}>
+            <div className="flex-1 min-h-0 overflow-y-auto p-1.5" aria-busy={state !== "ready"}>
               {problem && (
                 <div className="alert-box" role="alert">
                   {problem}{" "}
@@ -258,35 +265,40 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
                 </div>
               )}
               {state === "loading" ? (
-                <div className="source-wait lbl">
+                <div className="lbl m-0 flex items-center justify-center gap-2 py-10">
                   <Loader2 size={14} className="animate-spin" /> Loading…
                 </div>
               ) : (
                 <>
                   {items.map((it) =>
                     it.folder ? (
-                      <button key={it.at} type="button" className="source-item" onClick={() => goTo([...path, it])}>
+                      <button key={it.at} type="button" className={ROW_CLS} onClick={() => goTo([...path, it])}>
                         <span />
-                        <Folder size={15} />
+                        <Folder size={15} className="text-[var(--muted-text)]" />
                         <Name item={it} />
-                        <ChevronRight size={14} />
+                        <ChevronRight size={14} className="text-[var(--muted-text)]" />
                       </button>
                     ) : (
-                      <label key={it.at} className={cn("source-item", it.problem && "is-off")} title={it.problem || it.name}>
+                      <label
+                        key={it.at}
+                        className={cn(ROW_CLS, it.problem && "cursor-default text-[var(--muted-text)] hover:bg-transparent")}
+                        title={it.problem || it.name}
+                      >
                         <input
                           type="checkbox"
+                          className="m-0 size-[15px]"
                           checked={picked.has(it.at)}
                           disabled={Boolean(it.problem || bringing)}
                           onChange={(e) => pick([it], e.target.checked)}
                         />
-                        <FileText size={15} />
+                        <FileText size={15} className="text-[var(--muted-text)]" />
                         <Name item={it} failed={failed.get(it.at)} />
                         <span className="lbl">{it.size !== null && formatBytes(it.size)}</span>
                       </label>
                     ),
                   )}
                   {!items.length && !problem && (
-                    <p className="source-wait lbl">{q.trim() ? "Nothing here has that name." : "This folder is empty."}</p>
+                    <p className="lbl m-0 flex items-center justify-center gap-2 py-10">{q.trim() ? "Nothing here has that name." : "This folder is empty."}</p>
                   )}
                   {more && (
                     <Button variant="ghost" disabled={state === "more"} onClick={() => void load(more)}>
@@ -296,8 +308,8 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
                 </>
               )}
             </div>
-            <footer className="source-foot">
-              <div className="source-note">
+            <footer className="flex items-center gap-3 border-t border-[var(--line)] py-2.5 pr-3 pl-[18px]">
+              <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-0.5">
                 {bringing ? (
                   <span className="lbl" role="status">
                     Copying {Math.min(bringing.done + 1, bringing.all)} of {bringing.all}…
@@ -335,28 +347,22 @@ export function FileSourcePicker({ spaceId, sources, onSourcesChanged, many = fa
             </footer>
           </>
         )}
-      </div>
-    </div>,
-    document.body,
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
-/** Tab goes round inside the dialog. */
-function keepFocusIn(box: HTMLElement | null, e: KeyboardEvent) {
-  const all = [...(box?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)") ?? [])];
-  const from = document.activeElement;
-  const edge = e.shiftKey ? all[0] : all.at(-1);
-  if (!all.length || (from !== edge && from !== box && box?.contains(from))) return;
-  e.preventDefault();
-  (e.shiftKey ? all.at(-1) : all[0])?.focus();
-}
+const ROW_CLS =
+  "grid w-full min-h-10 grid-cols-[16px_16px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border-0 bg-transparent px-3 py-[5px] text-left font-[inherit] text-[13px] text-[var(--text)] cursor-pointer hover:bg-[var(--hover)]";
 
 function Name({ item, failed }: { item: SourceItem; failed?: string }) {
   const under = failed || item.problem || item.where;
   return (
-    <span className="source-name">
+    <span className="flex min-w-0 flex-col">
       <span className="truncate">{item.name}</span>
-      {under && <small className={cn("truncate", failed && "is-bad")}>{under}</small>}
+      {under && <small className={cn("truncate text-[12px] text-[var(--muted-text)]", failed && "text-[var(--alert-ink)] whitespace-normal")}>{under}</small>}
     </span>
   );
 }

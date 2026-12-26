@@ -14,8 +14,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
-import { useSpace } from "@/lib/space-context";
 import type {
   Artifact,
   ArtifactComment,
@@ -24,6 +22,7 @@ import type {
   Person,
   ThreadModelPref,
 } from "@/lib/api";
+import { confirmDialog } from "@/lib/confirm";
 import {
   commentMatchesCurrentVersion,
   formatAnchorLabel,
@@ -34,9 +33,10 @@ import {
   type ReviewRole,
   type SourceDocumentCandidate,
 } from "@/lib/review";
+import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
-import { Badge, Button } from "../ui/primitives";
 import { ModeSelect } from "../ui/ModeSelect";
+import { Badge, Button } from "../ui/primitives";
 
 type CommentsPanelProps = {
   spaceId: string;
@@ -65,18 +65,44 @@ type CommentsPanelProps = {
 const MAX_APPLY = 25;
 
 const APPLYABLE_MODES = new Set([
-  "docx",
-  "xlsx",
-  "pptx",
-  "markdown",
-  "html",
-  "svg",
-  "mermaid",
-  "chart",
-  "text",
-  "csv",
-  "json",
+  "docx", "xlsx", "pptx", "markdown", "html", "svg", "mermaid", "chart", "text", "csv", "json",
 ]);
+
+const INPUT_CLS =
+  "h-8 rounded-md border border-[var(--input)] bg-[var(--card)] px-[9px] font-[inherit] text-[12.5px] text-[var(--text)] box-border";
+const QUOTE_CLS =
+  "rounded-r border-l-2 border-l-[var(--brand-accent)] bg-[var(--panel)] px-2 py-[3px] text-[12px] text-[var(--muted-text)] [overflow-wrap:anywhere]";
+const DEL_CLS = "rounded-[3px] bg-[rgba(225,29,72,0.1)] px-[3px] text-[var(--alert-ink)] line-through";
+const INS_CLS = "rounded-[3px] bg-[rgba(5,150,105,0.12)] px-[3px] font-medium text-[var(--ok)]";
+
+function parseManualAnchor(mode: string, raw: string): ReviewAnchor {
+  const s = raw.trim();
+  if (!s) return {};
+  if (mode === "xlsx") {
+    const bang = s.lastIndexOf("!");
+    return bang > 0
+      ? { kind: "cell", sheet: s.slice(0, bang).replace(/^'|'$/g, ""), range: s.slice(bang + 1).trim() }
+      : { ref: s };
+  }
+  if (mode === "pdf" || mode === "pptx") {
+    const m = /(\d+)/.exec(s);
+    if (m) return mode === "pdf" ? { kind: "page", page: Number(m[1]) } : { kind: "slide", slide: Number(m[1]) };
+  }
+  return { ref: s };
+}
+
+function reviewHeadline(r: ArtifactReview): string {
+  switch (r.status) {
+    case "running": return "Working out edits for comments…";
+    case "ready":
+    case "applying": return "Writing changes into the document…";
+    case "done": return `Applied comments as v${r.new_version ?? ""}`;
+    case "stale": return "A newer version was saved first";
+    case "unchanged": return "No edits could be applied";
+    case "cancelled": return "Stopped before finishing";
+    default: return "Could not apply comments";
+  }
+}
 
 function MentionTextarea({
   value,
@@ -109,22 +135,13 @@ function MentionTextarea({
     if (!mention) return [];
     const q = mention.query.toLowerCase();
     return people
-      .filter(
-        (p) =>
-          !q ||
-          p.principal_id.toLowerCase().includes(q) ||
-          p.display_name.toLowerCase().includes(q),
-      )
+      .filter((p) => !q || p.principal_id.toLowerCase().includes(q) || p.display_name.toLowerCase().includes(q))
       .slice(0, 6);
   }, [mention, people]);
 
   const detect = (val: string, cursor: number) => {
-    const before = val.slice(0, cursor);
-    const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(before);
-    if (!m) {
-      setMention(null);
-      return;
-    }
+    const m = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(val.slice(0, cursor));
+    if (!m) return setMention(null);
     const query = m[1] ?? "";
     setMention({ start: cursor - query.length - 1, query });
     setIdx(0);
@@ -133,8 +150,7 @@ function MentionTextarea({
   const apply = (p: Person) => {
     if (!mention) return;
     const cursor = ref.current?.selectionStart ?? value.length;
-    const next = `${value.slice(0, mention.start)}@${p.principal_id} ${value.slice(cursor)}`;
-    onChange(next);
+    onChange(`${value.slice(0, mention.start)}@${p.principal_id} ${value.slice(cursor)}`);
     setMention(null);
     window.setTimeout(() => {
       const pos = mention.start + p.principal_id.length + 2;
@@ -144,7 +160,7 @@ function MentionTextarea({
   };
 
   return (
-    <div style={{ position: "relative" }}>
+    <div className="relative">
       {mention && candidates.length > 0 && (
         <div className="review-mention-pop" role="listbox" aria-label="Mention a teammate">
           {candidates.map((p, i) => (
@@ -177,22 +193,12 @@ function MentionTextarea({
           onChange(e.target.value);
           detect(e.target.value, e.target.selectionStart ?? e.target.value.length);
         }}
-        onClick={(e) =>
-          detect(
-            e.currentTarget.value,
-            e.currentTarget.selectionStart ?? e.currentTarget.value.length,
-          )
-        }
+        onClick={(e) => detect(e.currentTarget.value, e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
         onKeyDown={(e) => {
           if (mention && candidates.length > 0) {
-            if (e.key === "ArrowDown") {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
-              setIdx((i) => (i + 1) % candidates.length);
-              return;
-            }
-            if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setIdx((i) => (i - 1 + candidates.length) % candidates.length);
+              setIdx((i) => (e.key === "ArrowDown" ? (i + 1) % candidates.length : (i - 1 + candidates.length) % candidates.length));
               return;
             }
             if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
@@ -212,6 +218,50 @@ function MentionTextarea({
           }
         }}
       />
+    </div>
+  );
+}
+
+function InlineEditForm({
+  value,
+  onChange,
+  people,
+  placeholder,
+  ariaLabel,
+  saving,
+  className,
+  onCancel,
+  onSave,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  people: Person[];
+  placeholder: string;
+  ariaLabel: string;
+  saving: boolean;
+  className?: string;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      <MentionTextarea
+        value={value}
+        onChange={onChange}
+        people={people}
+        placeholder={placeholder}
+        ariaLabel={ariaLabel}
+        autoFocus
+        onSubmitShortcut={onSave}
+      />
+      <div className="flex justify-end gap-1.5">
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="accent" disabled={!value.trim() || saving} onClick={onSave}>
+          Save
+        </Button>
+      </div>
     </div>
   );
 }
@@ -244,7 +294,6 @@ export function CommentsPanel({
   const [manualAnchorRef, setManualAnchorRef] = useState("");
   const [posting, setPosting] = useState(false);
 
-  // Replies, inline edits, deletes
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
   const [postingReply, setPostingReply] = useState(false);
@@ -252,7 +301,6 @@ export function CommentsPanel({
   const [editDraft, setEditDraft] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Applying comments
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [applyOpen, setApplyOpen] = useState(false);
   const [applyInstruction, setApplyInstruction] = useState("");
@@ -261,30 +309,15 @@ export function CommentsPanel({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
 
-  // PDF source documents
   const [sourceDocs, setSourceDocs] = useState<SourceDocumentCandidate[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
 
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === "open" && !c.deleted_at),
-    [comments],
-  );
-  const resolvedComments = useMemo(
-    () => comments.filter((c) => c.status === "resolved"),
-    [comments],
-  );
-  const visibleComments = useMemo(() => {
-    if (filter === "open") return openComments;
-    if (filter === "resolved") return resolvedComments;
-    return comments;
-  }, [comments, openComments, resolvedComments, filter]);
+  const otherPeople = useMemo(() => people.filter((p) => p.principal_id !== me), [people, me]);
+  const openComments = useMemo(() => comments.filter((c) => c.status === "open" && !c.deleted_at), [comments]);
+  const resolvedComments = useMemo(() => comments.filter((c) => c.status === "resolved"), [comments]);
+  const visibleComments = filter === "open" ? openComments : filter === "resolved" ? resolvedComments : comments;
+  const versionById = useMemo(() => new Map(versions.map((v) => [v.artifact_id, v])), [versions]);
 
-  const versionById = useMemo(
-    () => new Map(versions.map((v) => [v.artifact_id, v])),
-    [versions],
-  );
-
-  // Keep checkedIds pruned to still-open comments
   useEffect(() => {
     const valid = new Set(openComments.map((c) => c.comment_id));
     setCheckedIds((prev) => {
@@ -293,7 +326,6 @@ export function CommentsPanel({
     });
   }, [openComments]);
 
-  // For PDFs, discover source documents in the room that comments can be applied to
   useEffect(() => {
     if (mode !== "pdf") {
       setSourceDocs([]);
@@ -306,13 +338,9 @@ export function CommentsPanel({
       .then((docs) => {
         if (!alive) return;
         setSourceDocs(docs);
-        setSelectedSourceId((prev) =>
-          docs.some((d) => d.artifact_id === prev) ? prev : (docs[0]?.artifact_id ?? ""),
-        );
+        setSelectedSourceId((prev) => (docs.some((d) => d.artifact_id === prev) ? prev : (docs[0]?.artifact_id ?? "")));
       })
-      .catch(() => {
-        if (alive) setSourceDocs([]);
-      });
+      .catch(() => alive && setSourceDocs([]));
     return () => {
       alive = false;
     };
@@ -322,12 +350,12 @@ export function CommentsPanel({
   const activeReview = reviews.find((r) => ["running", "ready", "applying"].includes(r.status)) ?? null;
   const canApplyDirectly = APPLYABLE_MODES.has(mode);
   const canApplyToSource = mode === "pdf" && sourceDocs.length > 0;
+  const canApply = canApplyDirectly || canApplyToSource;
 
-  // Scroll selected comment into view
   useEffect(() => {
-    if (!selectedCommentId) return;
-    const el = document.getElementById(`review-cmt-${selectedCommentId}`);
-    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (selectedCommentId) {
+      document.getElementById(`review-cmt-${selectedCommentId}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
   }, [selectedCommentId]);
 
   const submitComment = async () => {
@@ -335,30 +363,7 @@ export function CommentsPanel({
     if (!trimmed || posting) return;
     setPosting(true);
     try {
-      let anchor: ReviewAnchor = pendingAnchor ?? {};
-      if (!pendingAnchor && manualAnchorRef.trim()) {
-        if (mode === "xlsx") {
-          const raw = manualAnchorRef.trim();
-          const bang = raw.lastIndexOf("!");
-          if (bang > 0) {
-            anchor = {
-              kind: "cell",
-              sheet: raw.slice(0, bang).replace(/^'|'$/g, ""),
-              range: raw.slice(bang + 1).trim(),
-            };
-          } else {
-            anchor = { ref: raw };
-          }
-        } else if (mode === "pdf") {
-          const m = /(\d+)/.exec(manualAnchorRef.trim());
-          anchor = m ? { kind: "page", page: Number(m[1]) } : { ref: manualAnchorRef.trim() };
-        } else if (mode === "pptx") {
-          const m = /(\d+)/.exec(manualAnchorRef.trim());
-          anchor = m ? { kind: "slide", slide: Number(m[1]) } : { ref: manualAnchorRef.trim() };
-        } else {
-          anchor = { ref: manualAnchorRef.trim() };
-        }
-      }
+      const anchor = pendingAnchor ?? parseManualAnchor(mode, manualAnchorRef);
       await reviewApi.addComment(spaceId, artifact.artifact_id, { body: trimmed, anchor });
       setDraftBody("");
       setManualAnchorRef("");
@@ -377,10 +382,7 @@ export function CommentsPanel({
     if (!trimmed || postingReply) return;
     setPostingReply(true);
     try {
-      await reviewApi.addComment(spaceId, artifact.artifact_id, {
-        body: trimmed,
-        reply_to: parentId,
-      });
+      await reviewApi.addComment(spaceId, artifact.artifact_id, { body: trimmed, reply_to: parentId });
       setReplyDraft("");
       setReplyTargetId(null);
       onCommentsChanged();
@@ -409,9 +411,8 @@ export function CommentsPanel({
   };
 
   const toggleStatus = async (c: ArtifactComment) => {
-    const next = c.status === "open" ? "resolved" : "open";
     try {
-      await reviewApi.setCommentStatus(spaceId, artifact.artifact_id, c.comment_id, next);
+      await reviewApi.setCommentStatus(spaceId, artifact.artifact_id, c.comment_id, c.status === "open" ? "resolved" : "open");
       onCommentsChanged();
     } catch (err) {
       toast.error((err as Error).message || "Could not update comment");
@@ -429,31 +430,24 @@ export function CommentsPanel({
     }
   };
 
-  const toggleChecked = (id: string) => {
+  const toggleChecked = (id: string) =>
     setCheckedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
 
-  const toggleAllOpen = () => {
-    if (checkedIds.size === openComments.length) {
-      setCheckedIds(new Set());
-    } else {
-      setCheckedIds(new Set(openComments.map((c) => c.comment_id)));
-    }
-  };
+  const toggleAllOpen = () =>
+    setCheckedIds(checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)));
 
   const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
   const applyCount = Math.min(applyIds.length, MAX_APPLY);
 
   const startApply = async () => {
     const ids = applyIds;
-    if (ids.length === 0 || applying) return;
     const targetArtifactId = mode === "pdf" ? selectedSourceId : artifact.artifact_id;
-    if (!targetArtifactId) return;
+    if (ids.length === 0 || applying || !targetArtifactId) return;
     setApplying(true);
     setApplyError(null);
     try {
@@ -474,9 +468,7 @@ export function CommentsPanel({
       } else {
         toast.success("Applying comments as a new version…");
       }
-      if (mode === "pdf" && targetArtifactId !== artifact.artifact_id) {
-        onOpenVersion(targetArtifactId);
-      }
+      if (mode === "pdf" && targetArtifactId !== artifact.artifact_id) onOpenVersion(targetArtifactId);
     } catch (err) {
       const msg = (err as Error).message || "Could not start applying comments";
       setApplyError(msg);
@@ -518,106 +510,84 @@ export function CommentsPanel({
   };
 
   const anchorLabel = formatAnchorLabel(pendingAnchor);
+  const latestRunning = Boolean(latestReview && ["running", "ready", "applying"].includes(latestReview.status));
 
   return (
-    <div className="review-comments-wrap" data-testid="review-comments-panel">
-      {/* New comment composer */}
+    <div className="flex flex-col gap-3 p-3.5" data-testid="review-comments-panel">
       {!closed && (
-      <form
-        className="review-comment-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submitComment();
-        }}
-      >
-        {pendingAnchor ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-            <span className="review-anchor-pill">
-              <MapPin size={11} />
-              <span>{anchorLabel || "Selected place"}</span>
-            </span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={onClearPendingAnchor}
-              aria-label="Clear selected location"
-            >
-              Clear place
-            </button>
-          </div>
-        ) : (
-          <input
-            className="review-input"
-            value={manualAnchorRef}
-            onChange={(e) => setManualAnchorRef(e.target.value)}
-            placeholder={
-              mode === "xlsx"
-                ? "Click a cell in the sheet, or type e.g. Model!C14"
-                : mode === "pdf"
-                  ? "Select a page or region in the preview, or type Page 3"
-                  : mode === "pptx"
-                    ? "Pick a slide in the preview, or type Slide 2"
-                    : "Click or select text in the preview to anchor, or add a note…"
-            }
-            aria-label="Optional document location"
+        <form
+          className="relative flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitComment();
+          }}
+        >
+          {pendingAnchor ? (
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="review-anchor-pill">
+                <MapPin size={11} />
+                <span>{anchorLabel || "Selected place"}</span>
+              </span>
+              <button type="button" className="link-btn" onClick={onClearPendingAnchor} aria-label="Clear selected location">
+                Clear place
+              </button>
+            </div>
+          ) : (
+            <input
+              className={INPUT_CLS}
+              value={manualAnchorRef}
+              onChange={(e) => setManualAnchorRef(e.target.value)}
+              placeholder={
+                mode === "xlsx"
+                  ? "Click a cell in the sheet, or type e.g. Model!C14"
+                  : mode === "pdf"
+                    ? "Select a page or region in the preview, or type Page 3"
+                    : mode === "pptx"
+                      ? "Pick a slide in the preview, or type Slide 2"
+                      : "Click or select text in the preview to anchor, or add a note…"
+              }
+              aria-label="Optional document location"
+            />
+          )}
+          {pendingAnchor?.quote && <div className={QUOTE_CLS}>“{String(pendingAnchor.quote).slice(0, 220)}”</div>}
+          <MentionTextarea
+            value={draftBody}
+            onChange={setDraftBody}
+            people={otherPeople}
+            placeholder="Write a review comment (type @ to notify a teammate)…"
+            ariaLabel="New review comment"
+            onSubmitShortcut={() => void submitComment()}
           />
-        )}
-        {pendingAnchor?.quote && (
-          <div className="review-quote-box">“{String(pendingAnchor.quote).slice(0, 220)}”</div>
-        )}
-        <MentionTextarea
-          value={draftBody}
-          onChange={setDraftBody}
-          people={people.filter((p) => p.principal_id !== me)}
-          placeholder="Write a review comment (type @ to notify a teammate)…"
-          ariaLabel="New review comment"
-          onSubmitShortcut={() => void submitComment()}
-        />
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <span className="lbl" style={{ fontSize: 11 }}>
-            ⌘Enter to post
-          </span>
-          <Button type="submit" size="sm" variant="default" disabled={!draftBody.trim() || posting}>
-            {posting ? "Posting…" : "Add comment"}
-          </Button>
-        </div>
-      </form>
+          <div className="flex items-center justify-between gap-2">
+            <span className="lbl text-[11px]">⌘Enter to post</span>
+            <Button type="submit" size="sm" variant="default" disabled={!draftBody.trim() || posting}>
+              {posting ? "Posting…" : "Add comment"}
+            </Button>
+          </div>
+        </form>
       )}
 
-      {/* Latest Apply-Comments status / change list */}
       {latestReview && (
         <div
           className={cn(
-            "review-status-card",
-            (latestReview.status === "stale" || latestReview.status === "failed") && "is-warn",
+            "flex flex-col gap-2 rounded-[10px] border px-3 py-2.5",
+            latestReview.status === "stale" || latestReview.status === "failed"
+              ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
+              : "border-[var(--line)] bg-[var(--card)]",
           )}
           data-testid="review-status-card"
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              {["running", "ready", "applying"].includes(latestReview.status) ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {latestRunning ? (
                 <Loader2 size={13} className="animate-spin text-blue-500" />
               ) : (
-                <Sparkles size={13} style={{ color: "var(--brand-accent)" }} />
+                <Sparkles size={13} className="text-[var(--brand-accent)]" />
               )}
-              <strong style={{ fontSize: 12.5 }}>
-                {latestReview.status === "running"
-                  ? "Working out edits for comments…"
-                  : latestReview.status === "ready" || latestReview.status === "applying"
-                    ? "Writing changes into the document…"
-                    : latestReview.status === "done"
-                      ? `Applied comments as v${latestReview.new_version ?? ""}`
-                      : latestReview.status === "stale"
-                        ? "A newer version was saved first"
-                        : latestReview.status === "unchanged"
-                          ? "No edits could be applied"
-                          : latestReview.status === "cancelled"
-                            ? "Stopped before finishing"
-                            : "Could not apply comments"}
-              </strong>
+              <strong className="text-[12.5px]">{reviewHeadline(latestReview)}</strong>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              {["running", "ready", "applying"].includes(latestReview.status) && latestReview.requested_by === me && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {latestRunning && latestReview.requested_by === me && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -636,11 +606,7 @@ export function CommentsPanel({
               {latestReview.status === "done" && latestReview.new_artifact_id && (
                 <>
                   {latestReview.new_artifact_id !== artifact.artifact_id && (
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      onClick={() => onOpenVersion(latestReview.new_artifact_id!)}
-                    >
+                    <Button size="sm" variant="accent" onClick={() => onOpenVersion(latestReview.new_artifact_id!)}>
                       Open v{latestReview.new_version ?? ""}
                     </Button>
                   )}
@@ -649,10 +615,7 @@ export function CommentsPanel({
                       size="sm"
                       variant="outline"
                       onClick={() =>
-                        onCompareVersions({
-                          leftId: latestReview.artifact_id,
-                          rightId: latestReview.new_artifact_id!,
-                        })
+                        onCompareVersions({ leftId: latestReview.artifact_id, rightId: latestReview.new_artifact_id! })
                       }
                     >
                       <GitCompare size={12} />
@@ -664,24 +627,25 @@ export function CommentsPanel({
             </div>
           </div>
 
-          {latestReview.error && (
-            <div style={{ fontSize: 12.5, color: "var(--alert-ink)" }}>{latestReview.error}</div>
-          )}
+          {latestReview.error && <div className="text-[12.5px] text-[var(--alert-ink)]">{latestReview.error}</div>}
 
           {latestReview.changes.length > 0 && (
-            <div className="review-change-list">
+            <div className="flex flex-col gap-1.5">
               {latestReview.changes.map((ch, idx) => (
-                <div key={`${ch.comment_id}-${idx}`} className="review-change-row">
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <span style={{ fontWeight: 600 }}>{ch.place || "Document"}</span>
+                <div
+                  key={`${ch.comment_id}-${idx}`}
+                  className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-semibold">{ch.place || "Document"}</span>
                     <Badge variant={ch.status === "applied" ? "success" : "warning"}>
                       {ch.status === "applied" ? "Applied" : "Refused"}
                     </Badge>
                   </div>
                   {ch.status === "applied" ? (
-                    <div style={{ overflowWrap: "anywhere" }}>
-                      {ch.before && <span className="review-del">{ch.before}</span>}{" "}
-                      {ch.after && <span className="review-ins">{ch.after}</span>}
+                    <div className="[overflow-wrap:anywhere]">
+                      {ch.before && <span className={DEL_CLS}>{ch.before}</span>}{" "}
+                      {ch.after && <span className={INS_CLS}>{ch.after}</span>}
                     </div>
                   ) : (
                     <div className="lbl">{ch.reason}</div>
@@ -692,14 +656,17 @@ export function CommentsPanel({
           )}
 
           {latestReview.not_done.length > 0 && (
-            <div className="review-change-list">
+            <div className="flex flex-col gap-1.5">
               {latestReview.not_done.map((nd) => (
-                <div key={nd.comment_id} className="review-change-row">
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <div
+                  key={nd.comment_id}
+                  className="flex flex-col gap-[3px] rounded-md border border-[var(--line)] bg-[var(--panel)] px-2 py-1.5 text-[12px]"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="lbl">Left open</span>
                     <Badge variant="outline">Not edited</Badge>
                   </div>
-                  <div style={{ fontSize: 12 }}>{nd.reason}</div>
+                  <div className="text-[12px]">{nd.reason}</div>
                 </div>
               ))}
             </div>
@@ -707,22 +674,23 @@ export function CommentsPanel({
         </div>
       )}
 
-      {/* Filter & Apply bar */}
-      <div className="review-filter-bar">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="tab-strip compact">
-          <button type="button" className={cn(filter === "all" && "on")} onClick={() => setFilter("all")}>
-            All ({comments.length})
-          </button>
-          <button type="button" className={cn(filter === "open" && "on")} onClick={() => setFilter("open")}>
-            Open ({openComments.length})
-          </button>
-          <button type="button" className={cn(filter === "resolved" && "on")} onClick={() => setFilter("resolved")}>
-            Resolved ({resolvedComments.length})
-          </button>
+          {(
+            [
+              ["all", `All (${comments.length})`],
+              ["open", `Open (${openComments.length})`],
+              ["resolved", `Resolved (${resolvedComments.length})`],
+            ] as const
+          ).map(([id, lbl]) => (
+            <button key={id} type="button" className={cn(filter === id && "on")} onClick={() => setFilter(id)}>
+              {lbl}
+            </button>
+          ))}
         </div>
 
-        {!closed && openComments.length > 0 && (canApplyDirectly || canApplyToSource) && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {!closed && openComments.length > 0 && canApply && (
+          <div className="flex items-center gap-1.5">
             <button type="button" className="link-btn" onClick={toggleAllOpen}>
               {checkedIds.size === openComments.length ? "Clear ticks" : "Tick all open"}
             </button>
@@ -740,34 +708,31 @@ export function CommentsPanel({
         )}
       </div>
 
-      {/* PDF note when no source document exists */}
       {!closed && mode === "pdf" && openComments.length > 0 && sourceDocs.length === 0 && (
-        <div className="safe-note" style={{ fontSize: 12 }}>
+        <div className="safe-note text-[12px]">
           PDFs are comment-only. Upload the source Word, Excel, PowerPoint, or Markdown file with the same name to apply these comments automatically.
         </div>
       )}
 
-      {/* Apply comments configuration drawer */}
       {applyOpen && !closed && openComments.length > 0 && (
-        <div className="review-apply-box" data-testid="apply-comments-box">
-          <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+        <div
+          className="flex flex-col gap-2 rounded-[10px] border border-[var(--line-strong)] bg-[var(--accent-bg)] px-3 py-2.5"
+          data-testid="apply-comments-box"
+        >
+          <div className="text-[12.5px] font-semibold">
             Apply {applyIds.length > MAX_APPLY ? `the first ${MAX_APPLY} of ${applyIds.length}` : applyCount} open comment
             {applyIds.length === 1 ? "" : "s"}
             {mode === "docx" ? " as Word tracked changes" : " as a new version"}
           </div>
           {applyIds.length > MAX_APPLY && (
-            <div className="safe-note" style={{ fontSize: 12 }}>
+            <div className="safe-note text-[12px]">
               Up to {MAX_APPLY} comments can be applied at a time. The other {applyIds.length - MAX_APPLY} stay open. Apply again for them.
             </div>
           )}
           {canApplyToSource && (
-            <label className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <label className="lbl flex items-center gap-1.5">
               Apply to source document:
-              <select
-                className="version-select"
-                value={selectedSourceId}
-                onChange={(e) => setSelectedSourceId(e.target.value)}
-              >
+              <select className="version-select" value={selectedSourceId} onChange={(e) => setSelectedSourceId(e.target.value)}>
                 {sourceDocs.map((d) => (
                   <option key={d.artifact_id} value={d.artifact_id}>
                     {d.title} (v{d.version}, {d.render_mode.toUpperCase()})
@@ -783,13 +748,13 @@ export function CommentsPanel({
             onChange={(e) => setApplyInstruction(e.target.value)}
             placeholder="Optional instruction for the agent (e.g., keep tone concise)…"
           />
-          {applyError && <div style={{ fontSize: 12, color: "var(--alert-ink)" }}>{applyError}</div>}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          {applyError && <div className="text-[12px] text-[var(--alert-ink)]">{applyError}</div>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="lbl inline-flex items-center gap-1.5">
               Mode:
               <ModeSelect className="version-select" value={applyRole} onChange={setApplyRole} />
             </label>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="flex gap-1.5">
               <Button size="sm" variant="ghost" onClick={() => setApplyOpen(false)}>
                 Cancel
               </Button>
@@ -801,9 +766,8 @@ export function CommentsPanel({
         </div>
       )}
 
-      {/* Comment list */}
       {visibleComments.length === 0 ? (
-        <div className="lbl" style={{ padding: "8px 2px" }}>
+        <div className="lbl px-0.5 py-2">
           {filter === "open"
             ? "No open comments."
             : filter === "resolved"
@@ -823,10 +787,7 @@ export function CommentsPanel({
           });
           const label = formatAnchorLabel(c.anchor);
           const quote = typeof c.anchor?.quote === "string" ? c.anchor.quote : "";
-          const settledVer = c.settled_by_artifact_id
-            ? versionById.get(c.settled_by_artifact_id)
-            : undefined;
-          const isMine = c.author === me;
+          const settledVer = c.settled_by_artifact_id ? versionById.get(c.settled_by_artifact_id) : undefined;
           const isDeleted = Boolean(c.deleted_at);
           const replies = c.replies ?? [];
 
@@ -835,15 +796,15 @@ export function CommentsPanel({
               key={c.comment_id}
               id={`review-cmt-${c.comment_id}`}
               className={cn(
-                "review-comment-card",
-                selectedCommentId === c.comment_id && "is-selected",
-                c.status === "resolved" && "is-resolved",
+                "flex flex-col gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 transition-[border-color] duration-150",
+                selectedCommentId === c.comment_id && "border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
+                c.status === "resolved" && "opacity-72",
               )}
               data-testid={`review-comment-${c.comment_id}`}
             >
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
-                  {!closed && c.status === "open" && !isDeleted && (canApplyDirectly || canApplyToSource) && (
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {!closed && c.status === "open" && !isDeleted && canApply && (
                     <input
                       type="checkbox"
                       aria-label={`Select comment by ${c.author_name || c.author}`}
@@ -851,7 +812,7 @@ export function CommentsPanel({
                       onChange={() => toggleChecked(c.comment_id)}
                     />
                   )}
-                  <strong style={{ fontSize: 12.5 }}>{c.author_name || c.author}</strong>
+                  <strong className="text-[12.5px]">{c.author_name || c.author}</strong>
                   {label && (
                     <button
                       type="button"
@@ -864,21 +825,19 @@ export function CommentsPanel({
                     </button>
                   )}
                   {matchState === "earlier" && (
-                    <Badge variant="outline">
-                      On {c.version ? `v${c.version}` : "earlier version"}
-                    </Badge>
+                    <Badge variant="outline">On {c.version ? `v${c.version}` : "earlier version"}</Badge>
                   )}
                   <Badge variant={c.status === "open" ? "warning" : "success"}>
                     {c.status === "open" ? "Open" : "Resolved"}
                   </Badge>
-                  <span className="lbl" style={{ fontSize: 11 }}>
+                  <span className="lbl text-[11px]">
                     {dateTime(c.created_at)}
                     {c.edited_at ? " · edited" : ""}
                   </span>
                 </div>
 
                 {!isDeleted && !closed && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                  <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                       size="sm"
                       variant="ghost"
@@ -887,7 +846,7 @@ export function CommentsPanel({
                     >
                       {c.status === "open" ? <Check size={12} /> : <RotateCcw size={12} />}
                     </Button>
-                    {isMine && (
+                    {c.author === me && (
                       <>
                         <Button
                           size="sm"
@@ -919,8 +878,7 @@ export function CommentsPanel({
               {quote && (
                 <button
                   type="button"
-                  className="review-quote-box"
-                  style={{ border: 0, borderLeft: "2px solid var(--brand-accent)", textAlign: "left", cursor: "pointer" }}
+                  className={cn(QUOTE_CLS, "cursor-pointer border-0 border-l-2 text-left")}
                   onClick={() => onSelectComment(c)}
                 >
                   “{quote.slice(0, 220)}”
@@ -928,44 +886,27 @@ export function CommentsPanel({
               )}
 
               {isDeleted ? (
-                <div className="lbl" style={{ fontStyle: "italic" }}>
-                  Comment deleted
-                </div>
+                <div className="lbl italic">Comment deleted</div>
               ) : editingId === c.comment_id ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <MentionTextarea
-                    value={editDraft}
-                    onChange={setEditDraft}
-                    people={people.filter((p) => p.principal_id !== me)}
-                    placeholder="Edit comment…"
-                    ariaLabel="Edit comment"
-                    autoFocus
-                    onSubmitShortcut={() => void submitEdit(c.comment_id)}
-                  />
-                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                    <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      disabled={!editDraft.trim() || savingEdit}
-                      onClick={() => void submitEdit(c.comment_id)}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </div>
+                <InlineEditForm
+                  value={editDraft}
+                  onChange={setEditDraft}
+                  people={otherPeople}
+                  placeholder="Edit comment…"
+                  ariaLabel="Edit comment"
+                  saving={savingEdit}
+                  onCancel={() => setEditingId(null)}
+                  onSave={() => void submitEdit(c.comment_id)}
+                />
               ) : (
-                <div style={{ fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{c.body}</div>
+                <div className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{c.body}</div>
               )}
 
               {settledVer && (
                 <div>
                   <button
                     type="button"
-                    className="link-btn"
-                    style={{ fontSize: 11.5 }}
+                    className="link-btn text-[11.5px]"
                     onClick={() => onOpenVersion(settledVer.artifact_id)}
                   >
                     Settled in v{settledVer.version}
@@ -973,21 +914,20 @@ export function CommentsPanel({
                 </div>
               )}
 
-              {/* Replies */}
               {replies.length > 0 && (
-                <div className="review-replies">
+                <div className="mt-1 flex flex-col gap-2 border-l-2 border-l-[var(--line)] pl-3">
                   {replies.map((r) => (
-                    <div key={r.comment_id} className="review-reply-item">
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <strong style={{ fontSize: 12 }}>{r.author_name || r.author}</strong>
-                          <span className="lbl" style={{ fontSize: 11 }}>
+                    <div key={r.comment_id} className="flex flex-col gap-0.5 text-[12.5px]">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <strong className="text-[12px]">{r.author_name || r.author}</strong>
+                          <span className="lbl text-[11px]">
                             {dateTime(r.created_at)}
                             {r.edited_at ? " · edited" : ""}
                           </span>
                         </div>
                         {r.author === me && !closed && (
-                          <div style={{ display: "flex", gap: 2 }}>
+                          <div className="flex gap-0.5">
                             <button
                               type="button"
                               className="icon-tiny"
@@ -1011,53 +951,39 @@ export function CommentsPanel({
                         )}
                       </div>
                       {editingId === r.comment_id ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
-                          <MentionTextarea
-                            value={editDraft}
-                            onChange={setEditDraft}
-                            people={people.filter((p) => p.principal_id !== me)}
-                            placeholder="Edit reply…"
-                            ariaLabel="Edit reply"
-                            autoFocus
-                            onSubmitShortcut={() => void submitEdit(r.comment_id)}
-                          />
-                          <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                            <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                              Cancel
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="accent"
-                              disabled={!editDraft.trim() || savingEdit}
-                              onClick={() => void submitEdit(r.comment_id)}
-                            >
-                              Save
-                            </Button>
-                          </div>
-                        </div>
+                        <InlineEditForm
+                          value={editDraft}
+                          onChange={setEditDraft}
+                          people={otherPeople}
+                          placeholder="Edit reply…"
+                          ariaLabel="Edit reply"
+                          saving={savingEdit}
+                          className="mt-1"
+                          onCancel={() => setEditingId(null)}
+                          onSave={() => void submitEdit(r.comment_id)}
+                        />
                       ) : (
-                        <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.body}</div>
+                        <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.body}</div>
                       )}
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* Reply button / inline form */}
               {!isDeleted && !closed && (
                 <div>
                   {replyTargetId === c.comment_id ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+                    <div className="mt-1 flex flex-col gap-1.5">
                       <MentionTextarea
                         value={replyDraft}
                         onChange={setReplyDraft}
-                        people={people.filter((p) => p.principal_id !== me)}
+                        people={otherPeople}
                         placeholder="Write a reply…"
                         ariaLabel="Write a reply"
                         autoFocus
                         onSubmitShortcut={() => void submitReply(c.comment_id)}
                       />
-                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                      <div className="flex justify-end gap-1.5">
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1082,8 +1008,7 @@ export function CommentsPanel({
                   ) : (
                     <button
                       type="button"
-                      className="link-btn"
-                      style={{ fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+                      className="link-btn inline-flex items-center gap-1 text-[11.5px]"
                       onClick={() => {
                         setReplyTargetId(c.comment_id);
                         setReplyDraft("");

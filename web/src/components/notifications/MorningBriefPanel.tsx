@@ -86,7 +86,7 @@ export function MorningBriefPanel({
 
   if (error) {
     return (
-      <div className="alert-box" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
         <span>{error}</span>
         <Button size="sm" variant="outline" onClick={() => void load()}>
           Try again
@@ -99,14 +99,16 @@ export function MorningBriefPanel({
 
   return (
     <div data-testid="conclave-morning-brief">
-      <div className="ntf-brief-banner">
-        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
-          <div className="ntf-brief-headline">{brief.headline}</div>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4">
+        <div className="min-w-0 flex-[1_1_220px]">
+          <div className="mb-1 text-[15px] font-semibold text-[var(--text)] [overflow-wrap:anywhere]">
+            {brief.headline}
+          </div>
           <div className="lbl">
             Brief for {brief.date} · Covering activity since {dateTime(brief.since)}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={onOpenSettings}>
             <SlidersHorizontal size={12} />
             Schedule delivery
@@ -128,37 +130,37 @@ export function MorningBriefPanel({
           </span>
         </div>
       ) : (
-        <div className="ntf-brief-sections">
+        <div className="flex flex-col gap-3.5">
           {brief.sections.map((sec) => (
-            <section key={sec.id} className="ntf-brief-sec" aria-label={sec.title}>
-              <div className="ntf-brief-sec-head">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <section
+              key={sec.id}
+              className="overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--card)]"
+              aria-label={sec.title}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-2.5 text-[13px] font-semibold">
+                <span className="inline-flex items-center gap-[7px]">
                   <SectionIcon id={sec.id} />
                   {sec.title}
                 </span>
                 <Badge variant="secondary">{sec.total}</Badge>
               </div>
-              <div className="ntf-brief-lines" role="list">
+              <div className="flex flex-col" role="list">
                 {sec.lines.map((line, idx) => (
                   <button
                     key={`${sec.id}-${idx}`}
                     type="button"
                     role="listitem"
-                    className="ntf-brief-line"
+                    className="flex w-full cursor-pointer items-center justify-between gap-2.5 border-0 border-b border-[var(--line)] bg-transparent px-3.5 py-2.5 text-left text-[13px] text-[var(--text)] last:border-b-0 hover:bg-[var(--hover)]"
                     onClick={() => navigate(parseNotificationLink(line.link))}
                   >
-                    <span className="ntf-brief-line-text">{line.text}</span>
-                    {line.at && (
-                      <span className="lbl" style={{ flexShrink: 0 }}>
-                        {dateTime(line.at)}
-                      </span>
-                    )}
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{line.text}</span>
+                    {line.at && <span className="lbl shrink-0">{dateTime(line.at)}</span>}
                     <ChevronRight size={14} className="text-muted-foreground shrink-0" />
                   </button>
                 ))}
               </div>
               {sec.total > sec.lines.length && (
-                <div className="lbl" style={{ padding: "8px 14px", borderTop: "1px solid var(--line)" }}>
+                <div className="lbl border-t border-[var(--line)] px-3.5 py-2">
                   Showing {sec.lines.length} of {sec.total} items
                 </div>
               )}

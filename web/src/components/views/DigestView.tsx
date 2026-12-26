@@ -15,7 +15,6 @@ import { api, type DigestItem, type Person } from "@/lib/api";
 import { useUserPreferences } from "@/lib/preferences";
 import { Badge, Button } from "../ui/primitives";
 import { Page } from "../ui/Page";
-import "../admin/admin.css";
 
 type DigestViewProps = {
   me: Person;
@@ -201,8 +200,7 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
               return (
                 <article
                   key={item.item_id}
-                  className="policy-card"
-                  style={{ gap: 10 }}
+                  className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]"
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
                     <div style={{ flex: 1, minWidth: 220 }}>

@@ -367,8 +367,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     useEffect(() => () => onFullChangeRef.current?.(false), []);
     useEffect(() => {
       if (!full) return;
+      const blockingOverlay =
+        layout === "panel"
+          ? ".evidence-modal-layer .overlay, .cmdk-overlay, .confirm-overlay, [data-testid='conclave-reauth-overlay'], [role='menu']:not([hidden]), [role='listbox']"
+          : ".overlay, [role='menu']:not([hidden]), [role='listbox']";
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== "Escape" || document.querySelector(".overlay, [role='menu']:not([hidden]), [role='listbox']")) return;
+        if (e.key !== "Escape" || document.querySelector(blockingOverlay)) return;
         if (typingInField(e.target)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -378,7 +382,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       return () => {
         window.removeEventListener("keydown", onKey, true);
       };
-    }, [full]);
+    }, [full, layout]);
 
     const requestClose = useCallback(() => {
       ifDocDiscardable(onClose);

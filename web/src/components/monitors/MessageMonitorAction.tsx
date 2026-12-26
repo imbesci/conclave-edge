@@ -14,9 +14,8 @@ import {
 } from "@/lib/monitors";
 import { useSpace } from "@/lib/space-context";
 import { InMenu, MenuItem } from "../ui/Menu";
+import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 import { MonitorFormModal } from "./MonitorFormModal";
-
-import "./monitors.css";
 
 export function MessageMonitorAction({ message }: { message: Message }) {
   const { spaceId, me, closed } = useSpace();
@@ -62,22 +61,25 @@ export function MessageMonitorAction({ message }: { message: Message }) {
   };
 
   return (
-    <span className="mon-slot-wrap">
+    <span className="inline-flex items-center gap-1.5 flex-wrap">
       {!closed && <InMenu>
         <MenuItem
           icon={<Radar size={14} />}
           title="Watch figures or conditions from this answer"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            if (!closeEvidencePanel()) return;
+            setOpen(true);
+          }}
         >
           Monitor this
         </MenuItem>
       </InMenu>}
 
       {linked.map((m) => (
-        <span key={m.monitor_id} className="mon-slot-card">
+        <span key={m.monitor_id} className="inline-flex items-center gap-1.5 px-2 py-[3px] rounded-[7px] border border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)] text-xs max-w-full">
           <button
             type="button"
-            className="mon-slot-link"
+            className="border-0 bg-transparent p-0 text-inherit font-semibold cursor-pointer inline-flex items-center gap-1 underline underline-offset-2"
             onClick={() => navigateSpa(`/monitors/${encodeURIComponent(m.monitor_id)}`)}
           >
             <Radar size={11} />
@@ -87,14 +89,14 @@ export function MessageMonitorAction({ message }: { message: Message }) {
           {!closed && m.state === "confirm" && m.created_by === me && (
             <button
               type="button"
-              className="mon-slot-start"
+              className="border-0 rounded-[5px] bg-[var(--brand-accent)] text-white text-[11.5px] font-semibold px-2 py-0.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               disabled={startingId === m.monitor_id}
               onClick={() => void handleConfirm(m)}
             >
               {startingId === m.monitor_id ? (
                 <Loader2 size={10} className="animate-spin" />
               ) : (
-                <Play size={10} style={{ display: "inline", marginRight: 2 }} />
+                <Play size={10} className="inline mr-0.5" />
               )}
               Start
             </button>

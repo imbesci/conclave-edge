@@ -13,40 +13,34 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
 import type { Message } from "@/lib/api";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
-import {
-  useAnswerVerification,
-  verificationApi,
-  VERDICT_LABELS,
-  type ClaimVerdict,
-  type VerifiedClaim,
-} from "@/lib/verification";
+import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
 import { InMenu, MenuItem } from "../ui/Menu";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 import { useMessageVerificationScope } from "./ClaimHighlightContext";
 import { useProofInspector } from "./ProofContext";
+import {
+  ClaimCalculations,
+  ClaimReportsList,
+  DeskApprovalsList,
+  DeskApproveForm,
+  DeskSignoffPill,
+  ReportCitationForm,
+  scoreLabel,
+  useVerificationActions,
+  VERIF_TRIGGER_BASE,
+  verdictVariant,
+} from "./verification-shared";
 import "./verification.css";
 
-function verdictVariant(
-  verdict: ClaimVerdict,
-): "success" | "warning" | "destructive" | "secondary" {
-  if (verdict === "supported" || verdict === "calculated") return "success";
-  if (verdict === "partial") return "warning";
-  if (verdict === "unsupported") return "destructive";
-  return "secondary";
-}
-
-function scoreLabel(passed: number, total: number): string {
-  const flagged = total - passed;
-  if (flagged <= 0) {
-    return `${passed} of ${total} claim${total === 1 ? "" : "s"} verified`;
-  }
-  return `${passed} of ${total} verified, ${flagged} need${flagged === 1 ? "s" : ""} a look`;
-}
+const TRIGGER_OK = "border-[color-mix(in_srgb,var(--ok-line)_65%,var(--line))] bg-[color-mix(in_srgb,var(--ok-bg)_75%,transparent)] text-[var(--ok-ink)]";
+const TRIGGER_WARN = "border-[var(--warn-line)] bg-[var(--warn-bg)] text-[var(--warn-ink)]";
+const TRIGGER_ERR = "border-[var(--alert-line)] bg-[var(--alert-bg)] text-[var(--alert-ink)]";
+const TRIGGER_SUBTLE = "border-transparent bg-[color-mix(in_srgb,var(--surface-subtle)_70%,transparent)] text-[var(--muted-text)]";
+const TRIGGER_ACTIVE = "border-[var(--brand-accent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--brand-accent)_28%,transparent)]";
 
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
@@ -69,37 +63,28 @@ export function MessageVerification({ message }: { message: Message }) {
   const focusedClaim = scope ? scope.focusedClaim : null;
 
   const [loadingClaims, setLoadingClaims] = useState(false);
-  const [startingCheck, setStartingCheck] = useState(false);
   const [askedToCheck, setAskedToCheck] = useState(false);
   const [showInlineVerified, setShowInlineVerified] = useState(false);
 
-  // Inline fallback sign-off & report forms (used only when ProofDrawer isn't mounted, e.g. thread drawer)
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [approveNote, setApproveNote] = useState("");
-  const [approving, setApproving] = useState(false);
-  const [approvalsExpanded, setApprovalsExpanded] = useState(false);
-  const [reportingClaim, setReportingClaim] = useState<number | null>(null);
-  const [reportReason, setReportReason] = useState("");
-  const [submittingReport, setSubmittingReport] = useState(false);
+  const actions = useVerificationActions({
+    messageId: message.message_id,
+    state,
+    startCheck,
+    updateLocal,
+    onCheckStarted: () => setAskedToCheck(true),
+  });
 
   const claimRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
   useEffect(() => {
     if (!inspector && panelOpen && focusedClaim != null) {
-      const el = claimRefs.current[focusedClaim];
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      claimRefs.current[focusedClaim]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [inspector, panelOpen, focusedClaim, state?.claims]);
 
   const claims: VerifiedClaim[] = state?.claims ?? [];
-  const flaggedInline = useMemo(
-    () => claims.filter((c) => !c.passes && !c.waiting),
-    [claims],
-  );
-  const passingInline = useMemo(
-    () => claims.filter((c) => c.passes && !c.waiting),
-    [claims],
-  );
+  const flaggedInline = useMemo(() => claims.filter((c) => !c.passes && !c.waiting), [claims]);
+  const passingInline = useMemo(() => claims.filter((c) => c.passes && !c.waiting), [claims]);
 
   if (!state) return null;
 
@@ -114,25 +99,17 @@ export function MessageVerification({ message }: { message: Message }) {
   const canSignOff = state.can_approve && !myApproval;
   const nothingToCheck = askedToCheck && state.status === "done" && state.total === 0;
   const outdatedFiles = scope?.outdatedFiles ?? [];
-  const hasSources = Boolean(
-    scope?.citations &&
-      (scope.citations.cited.length > 0 || scope.citations.others.length > 0),
-  );
+  const hasSources = Boolean(scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0));
   const pendingCount = state.pending ?? 0;
 
-  const hasAnythingToShow =
-    hasCheckedClaims ||
-    isWorking ||
-    isFailed ||
-    isStale ||
-    canManualCheck ||
-    nothingToCheck ||
-    approvals.length > 0 ||
-    reports.length > 0 ||
-    outdatedFiles.length > 0 ||
-    canSignOff;
-
-  if (!hasAnythingToShow) return null;
+  if (
+    !(
+      hasCheckedClaims || isWorking || isFailed || isStale || canManualCheck ||
+      nothingToCheck || approvals.length > 0 || reports.length > 0 || outdatedFiles.length > 0 || canSignOff
+    )
+  ) {
+    return null;
+  }
 
   const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
     if (inspector) {
@@ -170,103 +147,83 @@ export function MessageVerification({ message }: { message: Message }) {
     }
   };
 
-  const handleCheckNow = async () => {
-    if (startingCheck) return;
-    setStartingCheck(true);
-    try {
-      await startCheck();
-      setAskedToCheck(true);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start answer check");
-    } finally {
-      setStartingCheck(false);
-    }
-  };
-
-  const handleDeskApprove = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (approving) return;
-    setApproving(true);
-    try {
-      const res = await verificationApi.deskApprove(
-        "message",
-        message.message_id,
-        approveNote.trim(),
-      );
-      updateLocal({ ...state, approvals: res.approvals });
-      setApproveNote("");
-      setApproveOpen(false);
-      toast.success("Marked as desk-approved");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not mark as desk-approved");
-    } finally {
-      setApproving(false);
-    }
-  };
-
-  const handleWithdraw = async (deskApprovalId: string) => {
-    if (
-      !(await confirmDialog({
-        title: "Withdraw your desk approval?",
-        body: "This answer will no longer show your approval.",
-        confirm: "Withdraw",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
-    try {
-      await verificationApi.withdrawDeskApproval(deskApprovalId);
-      updateLocal({
-        ...state,
-        approvals: approvals.filter((a) => a.desk_approval_id !== deskApprovalId),
-      });
-      toast.success("Desk approval withdrawn");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not withdraw desk approval");
-    }
-  };
-
-  const handleReportSubmit = async (e: React.FormEvent, claim: VerifiedClaim) => {
-    e.preventDefault();
-    const cleanReason = reportReason.trim();
-    if (cleanReason.length < 3 || submittingReport) return;
-    setSubmittingReport(true);
-    try {
-      const res = await verificationApi.reportCitation({
-        message_id: message.message_id,
-        claim_n: claim.n,
-        reason: cleanReason,
-        evidence: claim.evidence[0],
-      });
-      updateLocal({ ...state, reports: res.reports });
-      setReportingClaim(null);
-      setReportReason("");
-      toast.success("Bad citation reported");
-    } catch (err) {
-      toast.error((err as Error).message || "Could not submit report");
-    } finally {
-      setSubmittingReport(false);
-    }
-  };
-
   const allPassed = hasCheckedClaims && state.passed === state.total;
   const inspectorOpenForThis = Boolean(
-    inspector?.activeProof?.message.message_id === message.message_id &&
-      inspector.activeProof.tab === "proof",
+    inspector?.activeProof?.message.message_id === message.message_id && inspector.activeProof.tab === "proof",
+  );
+
+  const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
+    <div
+      key={c.n}
+      ref={(el) => {
+        claimRefs.current[c.n] = el;
+      }}
+      className={cn(
+        "flex flex-col gap-[5px] rounded-lg border px-2.5 py-2",
+        c.passes
+          ? "border-[var(--line)] bg-[var(--bg)]"
+          : c.verdict === "unsupported"
+            ? "border-[var(--alert-line)] bg-[var(--alert-bg)]"
+            : c.verdict === "partial"
+              ? "border-[var(--warn-line)] bg-[var(--warn-bg)]"
+              : "border-[var(--line)] bg-[var(--bg)]",
+        focusedClaim === c.n && "shadow-[0_0_0_2px_var(--brand-accent)]",
+      )}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={c.passes ? "success" : verdictVariant(c.verdict)}>{VERDICT_LABELS[c.verdict]}</Badge>
+          {c.context && <span className="text-[11px] font-medium text-[var(--muted-text)]">{c.context}</span>}
+        </div>
+        {allowReport && !closed && (
+          <button
+            type="button"
+            className="verif-quiet-btn"
+            onClick={() => {
+              actions.setReportingClaim(actions.reportingClaim === c.n ? null : c.n);
+              actions.setReportReason("");
+            }}
+          >
+            <Flag size={11} />
+            Report
+          </button>
+        )}
+      </div>
+      <div className="text-[12.5px] leading-[1.5] text-[var(--text)] [overflow-wrap:anywhere]">{c.text}</div>
+      {c.note && <div className="text-[12px] leading-[1.45] text-[var(--soft)]">{c.note}</div>}
+      {c.passes && <ClaimCalculations calculations={c.calculations} spaceId={spaceId} messageId={message.message_id} />}
+      {c.evidence && c.evidence.length > 0 && (
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          {c.evidence.map((ev, idx) => (
+            <EvidenceLink
+              key={`${ev.server}:${ev.object_ref}:${idx}`}
+              evidence={ev}
+              context={{ spaceId, messageId: message.message_id }}
+            />
+          ))}
+        </div>
+      )}
+      {allowReport && <ClaimReportsList reports={reports} claimN={c.n} />}
+      {allowReport && actions.reportingClaim === c.n && (
+        <ReportCitationForm
+          claimN={c.n}
+          reason={actions.reportReason}
+          submitting={actions.submittingReport}
+          onReasonChange={actions.setReportReason}
+          onCancel={() => actions.setReportingClaim(null)}
+          onSubmit={(e) => void actions.handleReportSubmit(e, c)}
+        />
+      )}
+    </div>
   );
 
   return (
-    <div className="verif-wrap" data-testid="conclave-message-verification">
-      <div className="verif-strip">
+    <div className="flex flex-col gap-2 has-[>:only-child:empty]:hidden" data-testid="conclave-message-verification">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-[var(--muted-text)]">
         {hasCheckedClaims && (
           <button
             type="button"
-            className={cn(
-              "verif-trigger",
-              allPassed ? "is-ok" : "is-warn",
-              inspectorOpenForThis && "is-active",
-            )}
+            className={cn(VERIF_TRIGGER_BASE, allPassed ? TRIGGER_OK : TRIGGER_WARN, inspectorOpenForThis && TRIGGER_ACTIVE)}
             aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
             onClick={() => void openInspectorOrToggle()}
           >
@@ -285,7 +242,7 @@ export function MessageVerification({ message }: { message: Message }) {
         {isWorking && (
           <button
             type="button"
-            className={cn("verif-trigger", inspectorOpenForThis && "is-active")}
+            className={cn(VERIF_TRIGGER_BASE, inspectorOpenForThis && TRIGGER_ACTIVE)}
             aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
             onClick={() => void openInspectorOrToggle()}
           >
@@ -298,87 +255,59 @@ export function MessageVerification({ message }: { message: Message }) {
           </button>
         )}
 
-        {isFailed && (
+        {(isFailed || isStale) && (
           <>
-            <span className="verif-trigger is-err" role="status">
-              <AlertCircle size={12} />
-              <span>{state.error || "Couldn't finish checking"}</span>
+            <span className={cn(VERIF_TRIGGER_BASE, isFailed ? TRIGGER_ERR : TRIGGER_WARN)} role="status">
+              {isFailed ? <AlertCircle size={12} /> : <AlertTriangle size={12} />}
+              <span>{isFailed ? state.error || "Couldn't finish checking" : "Answer changed since last check"}</span>
             </span>
             {state.can_check && (
               <button
                 type="button"
                 className="verif-quiet-btn"
-                disabled={startingCheck}
-                onClick={() => void handleCheckNow()}
+                disabled={actions.startingCheck}
+                onClick={() => void actions.handleCheckNow()}
               >
                 <RotateCcw size={11} />
-                {startingCheck ? "Starting…" : "Try again"}
+                {actions.startingCheck ? "Starting…" : isFailed ? "Try again" : "Check again"}
               </button>
             )}
           </>
         )}
 
-        {isStale && (
-          <>
-            <span className="verif-trigger is-warn" role="status">
-              <AlertTriangle size={12} />
-              <span>Answer changed since last check</span>
-            </span>
-            {state.can_check && (
-              <button
-                type="button"
-                className="verif-quiet-btn"
-                disabled={startingCheck}
-                onClick={() => void handleCheckNow()}
-              >
-                <RotateCcw size={11} />
-                {startingCheck ? "Starting…" : "Check again"}
-              </button>
-            )}
-          </>
-        )}
-
-        {/* Direct 1-click Verify pill on unchecked answers with checkable claims */}
         {canManualCheck && (
           <>
             <button
               type="button"
-              className="verif-trigger is-subtle"
-              disabled={startingCheck}
+              className={cn(VERIF_TRIGGER_BASE, TRIGGER_SUBTLE)}
+              disabled={actions.startingCheck}
               title={
                 hasSources
                   ? "Check figures, dates, and quotes against cited sources"
                   : "No sources were read — verify figures independently or run a check"
               }
-              onClick={() => void handleCheckNow()}
+              onClick={() => void actions.handleCheckNow()}
             >
               <ShieldCheck size={12} />
-              <span>
-                {startingCheck
-                  ? "Verifying…"
-                  : hasSources
-                    ? "Verify"
-                    : "No sources · Verify"}
-              </span>
+              <span>{actions.startingCheck ? "Verifying…" : hasSources ? "Verify" : "No sources · Verify"}</span>
             </button>
             <InMenu>
               <MenuItem
                 icon={<ShieldCheck size={14} />}
                 title="Check every figure against its source"
-                disabled={startingCheck}
-                onClick={() => void handleCheckNow()}
+                disabled={actions.startingCheck}
+                onClick={() => void actions.handleCheckNow()}
               >
-                {startingCheck ? "Starting…" : "Check this answer"}
+                {actions.startingCheck ? "Starting…" : "Check this answer"}
               </MenuItem>
             </InMenu>
           </>
         )}
 
-        {/* File version drift indicator */}
         {outdatedFiles.length > 0 && (
           <button
             type="button"
-            className="verif-trigger is-warn"
+            className={cn(VERIF_TRIGGER_BASE, TRIGGER_WARN)}
             title={`${outdatedFiles[0]!.name} has a newer version (v${outdatedFiles[0]!.latestVersion}) in this room`}
             onClick={() => void openInspectorOrToggle()}
           >
@@ -386,23 +315,15 @@ export function MessageVerification({ message }: { message: Message }) {
           </button>
         )}
 
-        {/* Desk-approved indicator */}
         {approvals.length > 0 && (
-          <button
-            type="button"
-            className="verif-signoff-pill"
-            aria-expanded={inspector ? inspectorOpenForThis : approvalsExpanded}
+          <DeskSignoffPill
+            approvals={approvals}
+            expanded={inspector ? inspectorOpenForThis : actions.approvalsExpanded}
             onClick={() => {
               if (inspector) void openInspectorOrToggle();
-              else setApprovalsExpanded((o) => !o);
+              else actions.setApprovalsExpanded((o) => !o);
             }}
-          >
-            <Stamp size={11} />
-            <span>
-              Desk-approved by {approvals[0]!.approved_by_name}
-              {approvals.length > 1 ? ` +${approvals.length - 1}` : ""}
-            </span>
-          </button>
+          />
         )}
 
         {canSignOff && (
@@ -411,7 +332,7 @@ export function MessageVerification({ message }: { message: Message }) {
               icon={<Stamp size={14} />}
               onClick={() => {
                 if (inspector) void openInspectorOrToggle();
-                else setApproveOpen((o) => !o);
+                else actions.setApproveOpen((o) => !o);
               }}
             >
               Desk-approve
@@ -422,8 +343,7 @@ export function MessageVerification({ message }: { message: Message }) {
         {reports.length > 0 && (
           <button
             type="button"
-            className="verif-quiet-btn"
-            style={{ color: "var(--warn-ink)" }}
+            className="verif-quiet-btn text-[var(--warn-ink)]"
             onClick={() => void openInspectorOrToggle()}
           >
             <Flag size={11} />
@@ -433,75 +353,43 @@ export function MessageVerification({ message }: { message: Message }) {
       </div>
 
       {/* Inline fallback forms & panel when ProofDrawer is not mounted (e.g. inside ThreadDrawer) */}
-      {!inspector && approvalsExpanded && approvals.length > 0 && (
-        <div className="verif-inline-form">
-          {approvals.map((a) => (
-            <div
-              key={a.desk_approval_id}
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                justifyContent: "space-between",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <div style={{ fontSize: 12 }}>
-                <strong>{a.approved_by_name}</strong>{" "}
-                <span className="lbl">{dateTime(a.created_at)}</span>
-                {a.note && <div style={{ color: "var(--soft)", marginTop: 2 }}>{a.note}</div>}
-              </div>
-              {a.mine && !closed && (
-                <Button size="sm" variant="ghost" onClick={() => void handleWithdraw(a.desk_approval_id)}>
-                  Withdraw
-                </Button>
-              )}
-            </div>
-          ))}
-        </div>
+      {!inspector && actions.approvalsExpanded && approvals.length > 0 && (
+        <DeskApprovalsList
+          approvals={approvals}
+          closed={closed}
+          onWithdraw={(id) => void actions.handleWithdraw(id)}
+        />
       )}
 
-      {!inspector && approveOpen && canSignOff && (
-        <form className="verif-inline-form" onSubmit={(e) => void handleDeskApprove(e)}>
-          <label className="lbl" htmlFor={`desk-note-${message.message_id}`}>
-            Mark this answer as desk-approved (optional note)
-          </label>
-          <input
-            id={`desk-note-${message.message_id}`}
-            className="verif-inline-input"
-            value={approveNote}
-            maxLength={500}
-            onChange={(e) => setApproveNote(e.target.value)}
-            placeholder="e.g. Checked figures against Q4 filing…"
-          />
-          <div className="verif-inline-actions">
-            <Button type="button" size="sm" variant="ghost" onClick={() => setApproveOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" variant="accent" disabled={approving}>
-              <Stamp size={12} />
-              {approving ? "Saving…" : "Desk-approve"}
-            </Button>
-          </div>
-        </form>
+      {!inspector && actions.approveOpen && canSignOff && (
+        <DeskApproveForm
+          inputId={`desk-note-${message.message_id}`}
+          label="Mark this answer as desk-approved (optional note)"
+          placeholder="e.g. Checked figures against Q4 filing…"
+          note={actions.approveNote}
+          approving={actions.approving}
+          onNoteChange={actions.setApproveNote}
+          onCancel={() => actions.setApproveOpen(false)}
+          onSubmit={(e) => void actions.handleDeskApprove(e)}
+        />
       )}
 
       {!inspector && panelOpen && (
-        <div className="verif-panel" role="region" aria-label="Claim verification details">
-          <div className="verif-panel-head">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 12.5 }}>
-                {hasCheckedClaims
-                  ? scoreLabel(state.passed, state.total)
-                  : isWorking
-                    ? "Checking claims…"
-                    : "Verification details"}
+        <div
+          className="verif-panel flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5"
+          role="region"
+          aria-label="Claim verification details"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-[12.5px]">
+                {hasCheckedClaims ? scoreLabel(state.passed, state.total) : isWorking ? "Checking claims…" : "Verification details"}
               </strong>
               {state.finished_at && <span className="lbl">Checked {dateTime(state.finished_at)}</span>}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div className="flex items-center gap-1.5">
               {state.can_check && (
-                <Button size="sm" variant="ghost" disabled={startingCheck} onClick={() => void handleCheckNow()}>
+                <Button size="sm" variant="ghost" disabled={actions.startingCheck} onClick={() => void actions.handleCheckNow()}>
                   <RotateCcw size={11} />
                   Re-check
                 </Button>
@@ -513,101 +401,13 @@ export function MessageVerification({ message }: { message: Message }) {
           </div>
 
           {loadingClaims && claims.length === 0 && (
-            <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div className="lbl flex items-center gap-1.5">
               <Loader2 size={12} className="animate-spin" /> Loading claims…
             </div>
           )}
 
-          {/* Exceptions first */}
           {flaggedInline.length > 0 && (
-            <div className="verif-claim-list">
-              {flaggedInline.map((c) => {
-                const isUnsupported = c.verdict === "unsupported";
-                const claimReports = reports.filter((r) => r.claim_n === c.n);
-                return (
-                  <div
-                    key={c.n}
-                    ref={(el) => {
-                      claimRefs.current[c.n] = el;
-                    }}
-                    className={cn(
-                      "verif-claim-row",
-                      isUnsupported ? "is-unsupported" : c.verdict === "partial" ? "is-flagged" : "is-unchecked",
-                      focusedClaim === c.n && "is-focused",
-                    )}
-                  >
-                    <div className="verif-claim-top">
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <Badge variant={verdictVariant(c.verdict)}>{VERDICT_LABELS[c.verdict]}</Badge>
-                        {c.context && <span className="verif-claim-context">{c.context}</span>}
-                      </div>
-                      {!closed && (
-                        <button
-                          type="button"
-                          className="verif-quiet-btn"
-                          onClick={() => {
-                            setReportingClaim(reportingClaim === c.n ? null : c.n);
-                            setReportReason("");
-                          }}
-                        >
-                          <Flag size={11} />
-                          Report
-                        </button>
-                      )}
-                    </div>
-                    <div className="verif-claim-text">{c.text}</div>
-                    {c.note && <div className="verif-claim-note">{c.note}</div>}
-                    {c.evidence && c.evidence.length > 0 && (
-                      <div className="verif-evidence-row">
-                        {c.evidence.map((ev, idx) => (
-                          <EvidenceLink
-                            key={`${ev.server}:${ev.object_ref}:${idx}`}
-                            evidence={ev}
-                            context={{ spaceId, messageId: message.message_id }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {claimReports.length > 0 && (
-                      <div className="lbl" style={{ color: "var(--warn-ink)" }}>
-                        {claimReports.map((r) => (
-                          <div key={r.report_id}>
-                            Reported by {r.reported_by_name}: “{r.reason}”
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {reportingClaim === c.n && (
-                      <form className="verif-inline-form" onSubmit={(e) => void handleReportSubmit(e, c)}>
-                        <input
-                          className="verif-inline-input"
-                          required
-                          minLength={3}
-                          maxLength={1000}
-                          value={reportReason}
-                          onChange={(e) => setReportReason(e.target.value)}
-                          placeholder="Say what is wrong with this citation…"
-                          aria-label={`Reason citation on claim ${c.n} is wrong`}
-                        />
-                        <div className="verif-inline-actions">
-                          <Button type="button" size="sm" variant="ghost" onClick={() => setReportingClaim(null)}>
-                            Cancel
-                          </Button>
-                          <Button
-                            type="submit"
-                            size="sm"
-                            variant="accent"
-                            disabled={reportReason.trim().length < 3 || submittingReport}
-                          >
-                            {submittingReport ? "Submitting…" : "Submit report"}
-                          </Button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <div className="flex flex-col gap-2">{flaggedInline.map((c) => renderInlineClaim(c, true))}</div>
           )}
 
           {passingInline.length > 0 && (
@@ -627,46 +427,7 @@ export function MessageVerification({ message }: { message: Message }) {
                 </button>
               )}
               {(flaggedInline.length === 0 || showInlineVerified) && (
-                <div className="verif-claim-list">
-                  {passingInline.map((c) => (
-                    <div
-                      key={c.n}
-                      ref={(el) => {
-                        claimRefs.current[c.n] = el;
-                      }}
-                      className={cn("verif-claim-row", focusedClaim === c.n && "is-focused")}
-                    >
-                      <div className="verif-claim-top">
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <Badge variant="success">{VERDICT_LABELS[c.verdict]}</Badge>
-                          {c.context && <span className="verif-claim-context">{c.context}</span>}
-                        </div>
-                      </div>
-                      <div className="verif-claim-text">{c.text}</div>
-                      {c.calculations && c.calculations.length > 0 && (
-                        <div className="verif-calc-box">
-                          {c.calculations.map((calc, idx) => (
-                            <div key={idx} className="verif-calc-expr">
-                              {calc.expression}
-                              {calc.result !== undefined ? ` = ${calc.result}` : ""}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {c.evidence && c.evidence.length > 0 && (
-                        <div className="verif-evidence-row">
-                          {c.evidence.map((ev, idx) => (
-                            <EvidenceLink
-                              key={`${ev.server}:${ev.object_ref}:${idx}`}
-                              evidence={ev}
-                              context={{ spaceId, messageId: message.message_id }}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <div className="flex flex-col gap-2">{passingInline.map((c) => renderInlineClaim(c, false))}</div>
               )}
             </>
           )}

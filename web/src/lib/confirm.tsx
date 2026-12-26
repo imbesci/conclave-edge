@@ -1,4 +1,6 @@
-import { useId } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useEffect, useId, useRef } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
 import { Button } from "@/components/ui/primitives";
@@ -15,48 +17,99 @@ export type ConfirmRequest = {
   danger?: boolean;
 };
 
-type Open = { request: ConfirmRequest; answer: (yes: boolean) => void; returnTo: Element | null };
+type Open = {
+  id: number;
+  request: ConfirmRequest;
+  answer: (yes: boolean, preempted?: boolean) => void;
+  returnTo: Element | null;
+};
 
 let host: HTMLElement | null = null;
 let root: Root | null = null;
 let open: Open | null = null;
 let asked = 0;
 
-function ConfirmDialog({ request, answer }: Pick<Open, "request" | "answer">) {
+function ConfirmDialog({
+  isOpen,
+  request,
+  returnTo,
+  answer,
+  onClosed,
+}: {
+  isOpen: boolean;
+  request: ConfirmRequest;
+  returnTo: Element | null;
+  answer: (yes: boolean) => void;
+  onClosed: () => void;
+}) {
   const id = useId();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const focusDefault = () => {
+    const sel = request.danger ? "[data-confirm-cancel]" : "[data-confirm-ok]";
+    contentRef.current?.querySelector<HTMLButtonElement>(sel)?.focus();
+  };
+  useEffect(() => {
+    if (isOpen) focusDefault();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
   return (
-    <div className="overlay confirm-overlay" onClick={(e) => e.target === e.currentTarget && answer(false)}>
-      <div
-        className="dialog confirm-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={`${id}t`}
-        aria-describedby={request.body ? `${id}b` : undefined}
-        data-testid="conclave-confirm"
-      >
-        <h2 id={`${id}t`}>{request.title}</h2>
-        {request.body && <p id={`${id}b`}>{request.body}</p>}
-        <div className="confirm-actions">
-          <Button autoFocus={request.danger} onClick={() => answer(false)}>
-            {request.cancel ?? "Cancel"}
-          </Button>
-          <Button
-            autoFocus={!request.danger}
-            variant={request.danger ? "destructive" : "accent"}
-            onClick={() => answer(true)}
+    <Dialog.Root open={isOpen} onOpenChange={(next) => { if (!next) answer(false); }}>
+      <Dialog.Portal container={host ?? undefined}>
+        <Dialog.Overlay
+          className="overlay confirm-overlay"
+          onClick={(e) => e.target === e.currentTarget && answer(false)}
+        >
+          <Dialog.Content
+            ref={contentRef}
+            className="dialog confirm-dialog"
+            role="alertdialog"
+            aria-labelledby={`${id}t`}
+            aria-describedby={request.body ? `${id}b` : undefined}
+            data-testid="conclave-confirm"
+            onOpenAutoFocus={(e) => {
+              e.preventDefault();
+              focusDefault();
+            }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (returnTo instanceof HTMLElement && returnTo.isConnected) {
+                returnTo.focus({ preventScroll: true });
+              }
+              onClosed();
+            }}
           >
-            {request.confirm}
-          </Button>
-        </div>
-      </div>
-    </div>
+            <Dialog.Title asChild>
+              <h2 id={`${id}t`}>{request.title}</h2>
+            </Dialog.Title>
+            {request.body && (
+              <Dialog.Description asChild>
+                <p id={`${id}b`}>{request.body}</p>
+              </Dialog.Description>
+            )}
+            <div className="confirm-actions">
+              <Button data-confirm-cancel autoFocus={request.danger} onClick={() => answer(false)}>
+                {request.cancel ?? "Cancel"}
+              </Button>
+              <Button
+                data-confirm-ok
+                autoFocus={!request.danger}
+                variant={request.danger ? "destructive" : "accent"}
+                onClick={() => answer(true)}
+              >
+                {request.confirm}
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
 /** Asks in the app's own dialog. Use this instead of `window.confirm`. A new question takes the place of an open one. */
 export function confirmDialog(request: ConfirmRequest): Promise<boolean> {
   const returnTo = open ? open.returnTo : document.activeElement;
-  open?.answer(false);
+  open?.answer(false, true);
   if (!host?.isConnected) {
     root?.unmount();
     host = document.body.appendChild(document.createElement("div"));
@@ -65,19 +118,57 @@ export function confirmDialog(request: ConfirmRequest): Promise<boolean> {
     root = createRoot(host);
   }
   return new Promise((resolve) => {
+    const id = ++asked;
     const mine: Open = {
+      id,
       request,
       returnTo,
-      answer: (yes) => {
+      answer: (yes, preempted = false) => {
         if (open !== mine) return;
         open = null;
-        root!.render(null);
-        if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus({ preventScroll: true });
+        if (preempted) {
+          resolve(yes);
+          return;
+        }
+        // Synchronously unmount the Radix FocusScope so its focusin trap disconnects before returning focus.
+        const closeEl = (
+          <ConfirmDialog
+            key={id}
+            isOpen={false}
+            request={request}
+            returnTo={returnTo}
+            answer={() => {}}
+            onClosed={() => {
+              if (!open) root?.render(null);
+            }}
+          />
+        );
+        try {
+          flushSync(() => root!.render(closeEl));
+        } catch {
+          root!.render(closeEl);
+        }
+        const restore = () => {
+          if (!open && returnTo instanceof HTMLElement && returnTo.isConnected) {
+            returnTo.focus({ preventScroll: true });
+          }
+        };
+        restore();
+        window.setTimeout(restore, 0);
         resolve(yes);
       },
     };
     open = mine;
-    root!.render(<ConfirmDialog key={++asked} request={request} answer={mine.answer} />);
+    root!.render(
+      <ConfirmDialog
+        key={id}
+        isOpen
+        request={request}
+        returnTo={returnTo}
+        answer={(yes) => mine.answer(yes)}
+        onClosed={() => {}}
+      />,
+    );
   });
 }
 

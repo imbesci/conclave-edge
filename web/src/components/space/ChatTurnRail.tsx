@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Message, Person, StreamDraft } from "@/lib/api";
 import { cn, nameOf, time } from "@/lib/utils";
 import type { MessageFeedHandle } from "./Feed";
-import "./chat-turn-rail.css";
 
 export type ChatTurnItem = {
   id: string;

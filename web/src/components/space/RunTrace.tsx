@@ -15,7 +15,6 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 
-import "./run-trace.css";
 import {
   ToolCallCard,
   ToolCallGroup,

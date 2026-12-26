@@ -106,9 +106,9 @@ export function PdfReviewViewer({
   };
 
   return (
-    <div className="pdf-stage">
+    <div className="relative flex h-full min-h-0 flex-1 flex-col">
       {(commentedPages.length > 0 || notFound) && (
-        <div className="pdf-review-bar">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-3 py-[7px]">
           {notFound && <span className="lbl">The quoted words aren&apos;t on the pages as text. See Extracted text.</span>}
           {commentedPages.map(([p, cid]) => (
             <button
@@ -140,23 +140,25 @@ export function PdfReviewViewer({
           if (!found && highlight) onQuoteMissing?.();
         }}
         tools={
-          onRequestComment && <>
-            <Button
-              size="sm"
-              variant={regionMode ? "accent" : "outline"}
-              onClick={() => {
-                setRegionMode((r) => !r);
-                setDrag(null);
-              }}
-            >
-              <Crop size={12} />
-              {regionMode ? "Drag on a page…" : "Mark region"}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => onRequestComment({ kind: "page", page })}>
-              <MessageSquarePlus size={12} />
-              Comment on page {page}
-            </Button>
-          </>
+          onRequestComment && (
+            <>
+              <Button
+                size="sm"
+                variant={regionMode ? "accent" : "outline"}
+                onClick={() => {
+                  setRegionMode((r) => !r);
+                  setDrag(null);
+                }}
+              >
+                <Crop size={12} />
+                {regionMode ? "Drag on a page…" : "Mark region"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onRequestComment({ kind: "page", page })}>
+                <MessageSquarePlus size={12} />
+                Comment on page {page}
+              </Button>
+            </>
+          )
         }
         overlay={(p) => (
           <>
@@ -167,7 +169,7 @@ export function PdfReviewViewer({
                   <button
                     key={c.comment_id}
                     type="button"
-                    className="pdf-region-pin"
+                    className="absolute z-[6] cursor-pointer rounded-[3px] border-2 border-[var(--brand-accent)] bg-[rgba(250,204,21,0.22)]"
                     title={`${c.author_name || c.author}: ${c.body}`}
                     aria-label={`Open comment by ${c.author_name || c.author}`}
                     style={{
@@ -181,7 +183,7 @@ export function PdfReviewViewer({
                 ))}
             {regionMode && (
               <div
-                className="pdf-region-overlay"
+                className="pdf-region-overlay absolute inset-0 z-10 touch-none cursor-crosshair bg-[rgba(37,99,235,0.04)]"
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);
                   const pt = toRel(e);
@@ -200,7 +202,7 @@ export function PdfReviewViewer({
               >
                 {drag?.page === p && (
                   <div
-                    className="pdf-region-box"
+                    className="pointer-events-none absolute rounded-[3px] border-2 border-[var(--brand-accent)] bg-[rgba(37,99,235,0.14)]"
                     style={{
                       left: `${Math.min(drag.x0, drag.x1) * 100}%`,
                       top: `${Math.min(drag.y0, drag.y1) * 100}%`,

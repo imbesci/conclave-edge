@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { spendApi, type Spend, type SpendLine } from "@/lib/access";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
-import "./spend.css";
 
 const FIRM = "*";
 const whole = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -38,7 +37,7 @@ export function AdminSpendTab() {
     asked.current = month;
     try {
       const got = await spendApi.month(month);
-      if (asked.current !== month) return; // another month was opened meanwhile
+      if (asked.current !== month) return;
       setData(got);
       setProblem("");
     } catch (err) {
@@ -70,42 +69,33 @@ export function AdminSpendTab() {
   const most = Math.max(...lines.map((l) => l.usd), 0);
 
   return (
-    <div className="spend" data-testid="conclave-admin-spend-tab" aria-busy={data.month !== month}>
-      <div className="spend-month">
+    <div
+      className="flex flex-col gap-6 aria-busy:opacity-60"
+      data-testid="conclave-admin-spend-tab"
+      aria-busy={data.month !== month}
+    >
+      <div className="-ml-2 flex items-center gap-1">
         <Button variant="ghost" size="icon" aria-label="Month before" title="Month before" onClick={() => setMonth(shift(month, -1))}>
           <ChevronLeft size={16} />
         </Button>
-        <strong aria-live="polite">{monthName(month)}</strong>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Month after"
-          title="Month after"
-          disabled={now}
-          onClick={() => setMonth(shift(month, 1))}
-        >
+        <strong className="min-w-[132px] text-center text-[14.5px] font-semibold tracking-[-0.01em]" aria-live="polite">
+          {monthName(month)}
+        </strong>
+        <Button variant="ghost" size="icon" aria-label="Month after" title="Month after" disabled={now} onClick={() => setMonth(shift(month, 1))}>
           <ChevronRight size={16} />
         </Button>
       </div>
 
-      <section className="spend-top">
-        <div className="spend-total">
-          <span className="spend-figure" data-testid="spend-total">
+      <section className="grid grid-cols-[minmax(220px,280px)_minmax(0,1fr)] items-end gap-x-12 gap-y-5 max-[760px]:grid-cols-1 max-[760px]:gap-9">
+        <div className="flex flex-col gap-1 self-start">
+          <span className="text-[38px] font-semibold leading-[1.1] tracking-[-0.035em]" data-testid="spend-total">
             {usd(data.usd)}
           </span>
           <span className="lbl">
             {runs(data.runs)} · {usd(data.last_month_usd)} the month before
           </span>
           {data.whole_firm && (
-            <Cap
-              name="the firm"
-              scope={FIRM}
-              cap={cap}
-              spent={data.usd}
-              now={now}
-              mayEdit={data.can_set_caps}
-              onSaved={load}
-            />
+            <Cap name="the firm" scope={FIRM} cap={cap} spent={data.usd} now={now} mayEdit={data.can_set_caps} onSaved={load} />
           )}
         </div>
         <Days month={data.month} days={data.days} />
@@ -124,13 +114,16 @@ export function AdminSpendTab() {
         {lines.length ? (
           <div className="row-list">
             {lines.map((l) => (
-              <div key={l.id ?? ""} className="list-row spend-line">
-                <span className="spend-name truncate">{l.name}</span>
-                <span className="spend-bar" aria-hidden>
-                  <i style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }} />
+              <div
+                key={l.id ?? ""}
+                className="list-row grid min-h-[44px] grid-cols-[minmax(120px,220px)_minmax(60px,1fr)_84px_84px] items-center gap-x-4 gap-y-1 !py-[9px] text-[13px] max-[760px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+              >
+                <span className="truncate font-medium">{l.name}</span>
+                <span className="h-1.5 max-[760px]:hidden" aria-hidden>
+                  <i className="block h-full rounded-r bg-[var(--brand-accent)]" style={{ width: `${most ? (l.usd / most) * 100 : 0}%` }} />
                 </span>
-                <span className="lbl spend-runs">{runs(l.runs)}</span>
-                <span className="spend-usd">{usd(l.usd)}</span>
+                <span className="lbl text-right tabular-nums">{runs(l.runs)}</span>
+                <span className="text-right font-medium tabular-nums">{usd(l.usd)}</span>
                 {by === "divisions" && l.id && (data.can_set_caps || data.caps[l.id] !== undefined) && (
                   <Cap
                     small
@@ -198,17 +191,20 @@ function Cap({
   if (value !== null)
     return (
       <form
-        className={cn("cap-form", small && "is-small")}
+        className={cn("col-span-full flex items-center gap-1", !small && "mt-3.5")}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <label>
-          <span aria-hidden>$</span>
+        <label className="relative">
+          <span aria-hidden className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted-text)]">
+            $
+          </span>
           <input
             autoFocus
             inputMode="decimal"
+            className="h-[30px] w-28 rounded-lg border border-[var(--input)] bg-[var(--card)] pl-[22px] pr-2 text-[13px] text-[var(--text)]"
             aria-label={`Monthly cap for ${name} in dollars`}
             placeholder="No cap"
             value={value}
@@ -227,7 +223,7 @@ function Cap({
 
   if (cap === undefined && mayEdit)
     return (
-      <div className={cn("cap", small && "is-small")}>
+      <div className={cn("col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]", !small && "mt-3.5")}>
         <button type="button" className="link-btn" onClick={() => setValue("")}>
           Set a monthly cap
         </button>
@@ -240,21 +236,28 @@ function Cap({
       : full && now
         ? `Cap of ${capUsd(cap)} reached. New runs can’t start.`
         : `${small ? "Cap" : "of a cap of"} ${capUsd(cap)} a month`;
+
   return (
-    <div className={cn("cap", small && "is-small", full && "is-full", near && "is-near")}>
+    <div className={cn("col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-[var(--muted-text)]", !small && "mt-3.5")}>
       {!small && cap !== undefined && (
         <div
-          className="cap-meter"
+          className="mb-1 h-1.5 flex-[1_0_100%] overflow-hidden rounded-full bg-[var(--seg)]"
           role="meter"
           aria-label={`Spent of the cap for ${name}`}
           aria-valuemin={0}
           aria-valuemax={cap}
           aria-valuenow={Math.min(spent, cap)}
         >
-          <i style={{ width: `${cap ? Math.min(spent / cap, 1) * 100 : 100}%` }} />
+          <i
+            className={cn(
+              "block h-full rounded-[inherit]",
+              full ? "bg-[var(--destructive)]" : near ? "bg-[#d97706]" : "bg-[var(--brand-accent)]",
+            )}
+            style={{ width: `${cap ? Math.min(spent / cap, 1) * 100 : 100}%` }}
+          />
         </div>
       )}
-      <span className={cn("cap-words", (full || near) && "state", full ? "is-bad" : near && "is-warn")}>
+      <span className={cn((full || near) && "state !whitespace-normal", full ? "is-bad" : near && "is-warn")}>
         {!small && cap ? `${Math.round((spent / cap) * 100)}% ` : ""}
         {words}
       </span>
@@ -284,35 +287,47 @@ function Days({ month, days }: { month: string; days: Spend["days"] }) {
   const label = (i: number) => utc(`${month}-${String(i + 1).padStart(2, "0")}`, { day: "numeric", month: "short" });
 
   return (
-    <figure className="days" aria-label={`Spend per day in ${monthName(month)}`}>
-      <div className="days-plot" onMouseLeave={() => setAt(null)}>
+    <figure className="m-0 min-w-0" aria-label={`Spend per day in ${monthName(month)}`}>
+      <div
+        className="relative flex h-[132px] border-b border-[var(--line-strong)] hover:[&_.day-bar:not(.is-on)]:opacity-45"
+        onMouseLeave={() => setAt(null)}
+      >
         {top > 0 && at === null && (
-          <span className="days-top lbl" style={{ left: `${((all.indexOf(top) + 0.5) / count) * 100}%` }}>
+          <span
+            className="lbl absolute -top-5 -translate-x-1/2 tabular-nums"
+            style={{ left: `${((all.indexOf(top) + 0.5) / count) * 100}%` }}
+          >
             {usd(top)}
           </span>
         )}
         {all.map((v, i) => (
           <div
             key={i}
-            className={cn("day", at === i && "on")}
+            className="flex flex-1 items-end justify-center px-px"
             role="img"
             aria-label={`${label(i)}: ${usd(v)}`}
             onMouseEnter={() => setAt(i)}
           >
-            <i style={{ height: v ? `max(2px, ${(v / top) * 100}%)` : 0 }} />
+            <i
+              className={cn("day-bar w-full max-w-6 rounded-t bg-[var(--brand-accent)]", at === i && "is-on")}
+              style={{ height: v ? `max(2px, ${(v / top) * 100}%)` : 0 }}
+            />
           </div>
         ))}
         {at !== null && (
           <div
-            className="days-tip"
-            style={{ left: `${((at + 0.5) / count) * 100}%`, translate: at < 4 ? "-16px" : at > count - 5 ? "calc(-100% + 16px)" : "-50%" }}
+            className="pointer-events-none absolute bottom-[calc(100%+6px)] z-[2] flex items-baseline gap-2 whitespace-nowrap rounded-lg border border-[var(--line)] bg-[var(--popover)] px-2.5 py-1.5 text-[12.5px] shadow-[var(--shadow-float)]"
+            style={{
+              left: `${((at + 0.5) / count) * 100}%`,
+              translate: at < 4 ? "-16px" : at > count - 5 ? "calc(-100% + 16px)" : "-50%",
+            }}
           >
             <strong>{usd(all[at]!)}</strong>
-            <span>{label(at)}</span>
+            <span className="text-[var(--muted-text)]">{label(at)}</span>
           </div>
         )}
       </div>
-      <figcaption className="days-axis lbl" aria-hidden>
+      <figcaption className="lbl flex justify-between pt-1.5" aria-hidden>
         <span>{label(0)}</span>
         <span>{label(Math.floor(count / 2))}</span>
         <span>{label(count - 1)}</span>

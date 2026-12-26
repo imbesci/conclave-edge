@@ -1,11 +1,107 @@
-import { ExternalLink, Shapes } from "lucide-react";
+import { AlertTriangle, ExternalLink, Shapes } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Artifact } from "@/lib/api";
-import { navigateToDiagram, type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams";
+import {
+  navigateToDiagram,
+  type DiagramDocument,
+  type DiagramLiveStatus,
+  type DiagramVersionConflict,
+  type ExcalidrawElementLike,
+} from "@/lib/diagrams";
+import { cn } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
-import "./diagrams.css";
+export const DG_MODAL_BACKDROP =
+  "fixed inset-0 z-[60] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4 max-[740px]:p-3";
+export const DG_MODAL_BOX =
+  "flex w-full max-w-[560px] max-h-[90dvh] flex-col gap-3.5 overflow-y-auto rounded-[14px] border border-[var(--line-strong)] bg-[var(--popover,var(--card))] p-[18px_20px] max-[740px]:p-4 text-[var(--text)] shadow-[var(--shadow-float)]";
+export const DG_BANNER_CLS =
+  "flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-600/35 bg-amber-600/12 px-3.5 py-[9px] text-[12.5px]";
+
+const LIVE_DOT_CLS: Record<DiagramLiveStatus, string> = {
+  connected: "bg-[#16a34a]",
+  reconnecting: "bg-[#d97706]",
+  paused: "bg-[#d97706]",
+  revoked: "bg-[#dc2626]",
+  expired: "bg-[#dc2626]",
+  offline: "bg-[#64748b]",
+  connecting: "bg-[#94a3b8]",
+};
+
+export function liveStatusLabel(isLatest: boolean, status: DiagramLiveStatus, compact = false): string {
+  if (!isLatest) return "Historical (read-only)";
+  switch (status) {
+    case "connected": return "Live sync";
+    case "reconnecting": return compact ? "Syncing…" : "Reconnecting…";
+    case "expired": return "Session expired";
+    case "paused": return "Live sync paused";
+    case "revoked": return "Access ended";
+    case "offline": return "Read-only";
+    default: return compact ? "Syncing…" : "Connecting…";
+  }
+}
+
+export function LiveStatusPill({
+  isLatest,
+  status,
+  compact = false,
+  hideLabelOnMobile = false,
+}: {
+  isLatest: boolean;
+  status: DiagramLiveStatus;
+  compact?: boolean;
+  hideLabelOnMobile?: boolean;
+}) {
+  const label = liveStatusLabel(isLatest, status, compact);
+  const dot = LIVE_DOT_CLS[isLatest ? status : "offline"] ?? "bg-[#94a3b8]";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-[5px] rounded-full border border-[var(--line)] bg-[var(--bg)] px-2 py-0.5 text-[11.5px] text-[var(--muted-text)]",
+        hideLabelOnMobile && "max-[740px]:px-1.5 max-[740px]:py-1 max-[740px]:shrink-0",
+      )}
+      title={`Live sync: ${label}`}
+    >
+      <span className={cn("size-[7px] rounded-full", dot)} />
+      <span className={cn(hideLabelOnMobile && "max-[740px]:hidden")}>{label}</span>
+    </span>
+  );
+}
+
+export function DiagramConflictBanner({
+  conflict,
+  saving,
+  onOpenVersion,
+  onSaveOverwrite,
+}: {
+  conflict: DiagramVersionConflict;
+  saving: boolean;
+  onOpenVersion: (diagramId: string) => void;
+  onSaveOverwrite: () => void;
+}) {
+  return (
+    <div className={DG_BANNER_CLS} role="alert">
+      <div className="flex items-center gap-2">
+        <AlertTriangle size={15} />
+        <span>{conflict.message}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        {conflict.diagram_id && conflict.version && (
+          <Button size="sm" variant="outline" onClick={() => onOpenVersion(conflict.diagram_id!)}>
+            <ExternalLink size={12} />
+            Open v{conflict.version}
+          </Button>
+        )}
+        {!conflict.opaque && conflict.version && (
+          <Button size="sm" variant="accent" onClick={onSaveOverwrite} disabled={saving}>
+            Save mine as v{conflict.version + 1}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Fast, zero-dependency, CSP-safe SVG schematic thumbnail rendered directly from Excalidraw elements. */
 function MiniDiagramPreview({ elements }: { elements: ExcalidrawElementLike[] }) {
@@ -211,49 +307,35 @@ export function DiagramChatCard({
   }, [artifact.meta, artifact.inline_content]);
 
   return (
-    <div className="dg-chat-card" data-testid="diagram-chat-card">
-      <div className="dg-chat-card-head">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 9, minWidth: 0, flex: "1 1 220px" }}>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 28,
-              height: 28,
-              borderRadius: 8,
-              background: "var(--accent-bg)",
-              color: "var(--brand-accent)",
-              border: "1px solid var(--accent-line)",
-              flex: "none",
-              marginTop: 1,
-            }}
-          >
+    <div className="mt-2 max-w-[580px] overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--card)]" data-testid="diagram-chat-card">
+      <div className="flex flex-wrap items-start justify-between gap-2.5 px-[13px] py-[11px]">
+        <div className="flex min-w-0 flex-[1_1_220px] items-start gap-[9px]">
+          <span className="mt-px inline-flex size-7 flex-none items-center justify-center rounded-lg border border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--brand-accent)]">
             <Shapes size={14} aria-hidden />
           </span>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 14, overflowWrap: "anywhere" }}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <strong className="text-[14px] [overflow-wrap:anywhere]">
                 {artifact.title || artifact.name}
               </strong>
               {artifact.version ? (
                 <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge>
               ) : null}
               {nodeCount !== null && (
-                <span className="lbl" style={{ fontSize: 11.5 }}>
+                <span className="lbl text-[11.5px]">
                   {nodeCount} shape{nodeCount === 1 ? "" : "s"}
                   {edgeCount ? ` · ${edgeCount} link${edgeCount === 1 ? "" : "s"}` : ""}
                 </span>
               )}
             </div>
             {description && (
-              <div className="lbl" style={{ marginTop: 2, lineHeight: 1.4 }}>
+              <div className="lbl mt-0.5 leading-[1.4]">
                 {description.length > 140 ? `${description.slice(0, 140)}…` : description}
               </div>
             )}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        <div className="flex shrink-0 items-center gap-1.5">
           {onInspectDetails && (
             <Button size="sm" variant="ghost" onClick={() => onInspectDetails(artifact.artifact_id)}>
               Split view
@@ -268,7 +350,7 @@ export function DiagramChatCard({
 
       {elements.length > 0 && (
         <div
-          className="dg-chat-preview"
+          className="cursor-pointer border-t border-[var(--line)] bg-[var(--bg)] px-3 py-2.5 [&_svg]:block [&_svg]:w-full [&_svg]:max-h-[190px]"
           onClick={() => navigateToDiagram(artifact.artifact_id)}
           title="Click to open interactive collaborative canvas"
         >

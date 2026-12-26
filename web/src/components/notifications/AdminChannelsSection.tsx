@@ -19,7 +19,8 @@ import {
 } from "@/lib/notifications";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
-import "./notifications.css";
+
+const CHECK_CLS = "flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text)]";
 
 function ChannelIcon({ channel }: { channel: OutsideChannel }) {
   if (channel === "push") return <Bell size={14} />;
@@ -115,14 +116,13 @@ export function AdminChannelsSection() {
 
   return (
     <section
-      className="ntf-card"
+      className="mb-1 flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]"
       data-testid="conclave-admin-channels"
-      style={{ marginBottom: 4 }}
     >
-      <div className="ntf-card-head">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div>
-          <h2>Notification delivery channels</h2>
-          <p className="lbl" style={{ margin: "3px 0 0" }}>
+          <h2 className="m-0 text-[14.5px] font-semibold">Notification delivery channels</h2>
+          <p className="lbl mt-[3px] mb-0">
             Connection state and firm-wide controls for push, email, Slack, and Microsoft Teams.
             Message text stays inside Conclave unless allowed here and unrestricted.
           </p>
@@ -140,26 +140,29 @@ export function AdminChannelsSection() {
       )}
 
       {loading && !data ? (
-        <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="lbl flex items-center gap-1.5">
           <Loader2 size={13} className="animate-spin" /> Loading channel status…
         </div>
       ) : data ? (
         <>
-          <div className="ntf-admin-grid">
+          <div className="grid grid-cols-2 gap-2.5 max-[680px]:grid-cols-1">
             {data.channels.map((ch) => {
               const busy = busyKey === `ch:${ch.channel}`;
               const isChat = ch.channel === "slack" || ch.channel === "teams";
               return (
-                <article key={ch.channel} className="ntf-admin-card">
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 600, fontSize: 13.5 }}>
+                <article
+                  key={ch.channel}
+                  className="flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3.5 py-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-[7px] text-[13.5px] font-semibold">
                       <ChannelIcon channel={ch.channel} />
                       {CHANNEL_LABELS[ch.channel]}
                     </span>
                     {stateBadge(ch)}
                   </div>
 
-                  <div className="lbl" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <div className="lbl flex flex-col gap-0.5">
                     {ch.workspace_name && (
                       <span>
                         Workspace: <strong>{ch.workspace_name}</strong>
@@ -169,47 +172,39 @@ export function AdminChannelsSection() {
                     {isChat && <span>Linked people: {ch.linked_people}</span>}
                     {ch.last_sent_at && <span>Last sent: {dateTime(ch.last_sent_at)}</span>}
                     {(ch.retrying > 0 || ch.failed > 0) && (
-                      <span style={{ color: "var(--alert-ink)" }}>
+                      <span className="text-[var(--alert-ink)]">
                         Last 24h: {ch.retrying} retrying · {ch.failed} failed
                       </span>
                     )}
-                    {ch.detail && (
-                      <span style={{ color: "var(--alert-ink)" }}>{ch.detail}</span>
-                    )}
+                    {ch.detail && <span className="text-[var(--alert-ink)]">{ch.detail}</span>}
                   </div>
 
-                  <div className="ntf-admin-toggles">
-                    <label className="ntf-check-row">
+                  <div className="flex flex-col gap-1.5 border-t border-[var(--line)] pt-1.5">
+                    <label className={CHECK_CLS}>
                       <input
                         type="checkbox"
                         checked={ch.enabled}
                         disabled={!data.can_edit || busy}
-                        onChange={(e) =>
-                          void patchChannel(ch.channel, { enabled: e.target.checked })
-                        }
+                        onChange={(e) => void patchChannel(ch.channel, { enabled: e.target.checked })}
                       />
                       Enabled for the firm
                     </label>
-                    <label className="ntf-check-row">
+                    <label className={CHECK_CLS}>
                       <input
                         type="checkbox"
                         checked={ch.allow_body}
                         disabled={!data.can_edit || busy}
-                        onChange={(e) =>
-                          void patchChannel(ch.channel, { allow_body: e.target.checked })
-                        }
+                        onChange={(e) => void patchChannel(ch.channel, { allow_body: e.target.checked })}
                       />
                       Allow unrestricted message text
                     </label>
                     {isChat && (
-                      <label className="ntf-check-row">
+                      <label className={CHECK_CLS}>
                         <input
                           type="checkbox"
                           checked={ch.allow_decisions}
                           disabled={!data.can_edit || busy}
-                          onChange={(e) =>
-                            void patchChannel(ch.channel, { allow_decisions: e.target.checked })
-                          }
+                          onChange={(e) => void patchChannel(ch.channel, { allow_decisions: e.target.checked })}
                         />
                         Allow approve/decline buttons
                       </label>
@@ -221,33 +216,32 @@ export function AdminChannelsSection() {
           </div>
 
           {data.policies.length > 0 && (
-            <div style={{ marginTop: 4 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
-                Approval rules allowed outside the app
-              </div>
-              <p className="lbl" style={{ margin: "0 0 8px" }}>
+            <div className="mt-1">
+              <div className="mb-1.5 text-[13px] font-semibold">Approval rules allowed outside the app</div>
+              <p className="lbl mt-0 mb-2">
                 Approve and decline buttons in Slack or Teams only appear when both the channel
                 above and the matching approval rule allow it.
               </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="flex flex-col gap-1.5">
                 {data.policies.map((pol) => {
                   const busy = busyKey === `pol:${pol.policy_id}`;
                   return (
-                    <div key={pol.policy_id} className="ntf-channel-row">
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 500 }}>{pol.name}</div>
+                    <div
+                      key={pol.policy_id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium">{pol.name}</div>
                         <div className="lbl">
                           {pol.owner_tier} rule · {pol.tool_pattern}
                         </div>
                       </div>
-                      <label className="ntf-check-row">
+                      <label className={CHECK_CLS}>
                         <input
                           type="checkbox"
                           checked={pol.decide_outside_app}
                           disabled={!pol.can_edit || busy}
-                          onChange={(e) =>
-                            void togglePolicyOutside(pol.policy_id, e.target.checked)
-                          }
+                          onChange={(e) => void togglePolicyOutside(pol.policy_id, e.target.checked)}
                         />
                         Allow in Slack &amp; Teams
                       </label>

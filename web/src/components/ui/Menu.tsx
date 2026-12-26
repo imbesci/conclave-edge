@@ -3,7 +3,6 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
-import "./menu.css";
 
 /**
  * A small "more" menu. Its items stay mounted while it is closed, so a feature that keeps its own state

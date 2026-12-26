@@ -1,25 +1,13 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Cloud,
-  FolderOpen,
-  Loader2,
-  RefreshCw,
-  Upload,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, FolderOpen, Loader2, RefreshCw, Upload } from "lucide-react";
 import { Fragment, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  ALLOWED_UPLOAD_EXTS,
-  collectDroppedFiles,
-  gridsApi,
-  sha256File,
-} from "@/lib/grids";
+import { ALLOWED_UPLOAD_EXTS, collectDroppedFiles, gridsApi, sha256File } from "@/lib/grids";
 import { cn, formatBytes } from "@/lib/utils";
 import { FileSourcePicker } from "../sources/FileSourcePicker";
 import { useFileSources } from "../sources/useFileSources";
 import { Badge, Button } from "../ui/primitives";
+import { ProgressBar, QUEUE_BOX, QUEUE_ROW } from "./ui";
 
 type QueueStatus = "queued" | "checking" | "uploading" | "done" | "skipped" | "error";
 
@@ -29,23 +17,16 @@ type UploadItem = {
   status: QueueStatus;
   detail: string;
   artifactId?: string;
-  /** Files inside a zip that weren't added, and why. */
   leftOut?: { name: string; reason: string }[];
 };
 
-type BulkUploaderProps = {
-  spaceId: string;
-  onArtifactsAdded: (artifactIds: string[]) => void;
-};
-
 const CONCURRENCY = 4;
-
-function extOf(name: string): string {
+const extOf = (name: string) => {
   const dot = name.lastIndexOf(".");
   return dot >= 0 ? name.slice(dot).toLowerCase() : "";
-}
+};
 
-export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
+export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; onArtifactsAdded: (artifactIds: string[]) => void }) {
   const [dragging, setDragging] = useState(false);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -64,49 +45,33 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
       if (!batch.length) return;
       setBusy(true);
       const readyIds: string[] = [];
-
-      // Split zips vs regular files; pre-check regular files for duplicates in the room.
       const regular: UploadItem[] = [];
       const zips: UploadItem[] = [];
       for (const it of batch) {
         const ext = extOf(it.file.name);
-        if (ext === ".zip") {
-          zips.push(it);
-        } else if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
-          updateItem(it.id, { status: "error", detail: `Unsupported file type (${ext || "none"})` });
-        } else if (it.file.size === 0) {
-          updateItem(it.id, { status: "error", detail: "File is empty" });
-        } else {
-          regular.push(it);
-        }
+        if (ext === ".zip") zips.push(it);
+        else if (!ALLOWED_UPLOAD_EXTS.has(ext)) updateItem(it.id, { status: "error", detail: `Unsupported file type (${ext || "none"})` });
+        else if (it.file.size === 0) updateItem(it.id, { status: "error", detail: "File is empty" });
+        else regular.push(it);
       }
 
-      // Hash regular files in chunks of 100 and ask core which are already in the room.
       const toUpload: UploadItem[] = [];
       if (regular.length) {
         for (const it of regular) updateItem(it.id, { status: "checking", detail: "Checking room…" });
         const hashed: { item: UploadItem; sha: string | null }[] = [];
-        for (const it of regular) {
-          hashed.push({ item: it, sha: await sha256File(it.file) });
-        }
+        for (const it of regular) hashed.push({ item: it, sha: await sha256File(it.file) });
         const knownMap = new Map<string, { artifact_id: string; name: string }>();
         const allShas = [...new Set(hashed.map((h) => h.sha).filter((s): s is string => Boolean(s)))];
         for (let i = 0; i < allShas.length; i += 200) {
           try {
             const res = await gridsApi.knownFiles(spaceId, allShas.slice(i, i + 200));
             for (const k of res.known) knownMap.set(k.sha256, k);
-          } catch {
-            // Fall back to server-side skip_known during upload
-          }
+          } catch { /* fall back to server-side skip_known */ }
         }
         for (const { item, sha } of hashed) {
           const hit = sha ? knownMap.get(sha) : undefined;
           if (hit) {
-            updateItem(item.id, {
-              status: "skipped",
-              detail: "Already in room",
-              artifactId: hit.artifact_id,
-            });
+            updateItem(item.id, { status: "skipped", detail: "Already in room", artifactId: hit.artifact_id });
             readyIds.push(hit.artifact_id);
           } else {
             toUpload.push(item);
@@ -114,17 +79,13 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
         }
       }
 
-      // Upload up to CONCURRENCY files in parallel.
       let cursor = 0;
       const worker = async () => {
         while (cursor < toUpload.length) {
           const item = toUpload[cursor++]!;
           updateItem(item.id, { status: "uploading", detail: "Uploading…" });
           try {
-            const res = await gridsApi.uploadFileBackground(spaceId, item.file, {
-              skipKnown: true,
-              postMessage: false,
-            });
+            const res = await gridsApi.uploadFileBackground(spaceId, item.file, { skipKnown: true, postMessage: false });
             readyIds.push(res.artifact_id);
             updateItem(item.id, {
               status: res.already_here ? "skipped" : "done",
@@ -132,26 +93,23 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
               artifactId: res.artifact_id,
             });
           } catch (err) {
-            updateItem(item.id, {
-              status: "error",
-              detail: (err as Error).message || "Upload failed",
-            });
+            updateItem(item.id, { status: "error", detail: (err as Error).message || "Upload failed" });
           }
         }
       };
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, toUpload.length) }, () => worker()));
 
-      // Expand any .zip archives sequentially (server enforces per-entry limits).
       for (const z of zips) {
         updateItem(z.id, { status: "uploading", detail: "Expanding zip archive…" });
         try {
           const res = await gridsApi.uploadZip(spaceId, z.file, { skipKnown: true, postMessage: false });
           for (const u of res.uploaded) readyIds.push(u.artifact_id);
           for (const k of res.already_here) readyIds.push(k.artifact_id);
-          const bits: string[] = [];
-          if (res.uploaded.length) bits.push(`${res.uploaded.length} added`);
-          if (res.already_here.length) bits.push(`${res.already_here.length} already in room`);
-          if (res.skipped.length) bits.push(`${res.skipped.length} skipped`);
+          const bits = [
+            res.uploaded.length && `${res.uploaded.length} added`,
+            res.already_here.length && `${res.already_here.length} already in room`,
+            res.skipped.length && `${res.skipped.length} skipped`,
+          ].filter(Boolean);
           updateItem(z.id, {
             status: res.uploaded.length || res.already_here.length ? "done" : "error",
             detail: bits.join(" · ") || "No supported files in zip",
@@ -162,9 +120,7 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
         }
       }
 
-      if (readyIds.length) {
-        onArtifactsAdded([...new Set(readyIds)]);
-      }
+      if (readyIds.length) onArtifactsAdded([...new Set(readyIds)]);
       setBusy(false);
     },
     [spaceId, onArtifactsAdded, updateItem],
@@ -185,21 +141,12 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
     [runUploadBatch],
   );
 
-  const retryFailed = () => {
-    const failed = items.filter((it) => it.status === "error");
-    if (!failed.length) return;
-    void runUploadBatch(failed);
-  };
-
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
     try {
       const files = await collectDroppedFiles(e.dataTransfer);
-      if (!files.length) {
-        toast.error("No files found in what you dropped.");
-        return;
-      }
+      if (!files.length) return void toast.error("No files found in what you dropped.");
       enqueueFiles(files);
     } catch {
       toast.error("Could not read dropped files.");
@@ -211,25 +158,25 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
   const pct = items.length ? Math.round(((doneCount + errCount) / items.length) * 100) : 0;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="flex flex-col gap-2.5">
       <div
-        className={cn("bulk-dropzone", dragging && "dragging")}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
+        className={cn(
+          "border-[1.5px] border-dashed rounded-[10px] px-4 py-5 text-center flex flex-col items-center gap-2 transition-colors",
+          dragging ? "border-[var(--brand-accent)] bg-[var(--accent-bg)]" : "border-[var(--line-strong)] bg-[var(--surface-subtle)]",
+        )}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => void handleDrop(e)}
       >
-        <Upload size={20} style={{ color: "var(--muted-text)" }} />
-        <div style={{ fontSize: 13.5, fontWeight: 500, color: "var(--text)" }}>
+        <Upload size={20} className="text-[var(--muted-text)]" />
+        <div className="text-[13.5px] font-medium text-[var(--text)]">
           Drag in files, a whole folder, or a .zip archive
         </div>
-        <div className="lbl" style={{ maxWidth: 480 }}>
+        <div className="lbl max-w-[480px]">
           PDF (up to 2,000 pages), Excel (.xlsx), Word (.docx), PowerPoint (.pptx), CSV, Markdown, TXT or JSON — up to
           100 MB each. Files already in this room are skipped automatically.
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center", marginTop: 4 }}>
+        <div className="flex gap-2 flex-wrap justify-center mt-1">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => fileInputRef.current?.click()}>
             <Upload size={13} /> Choose files / .zip
           </Button>
@@ -247,22 +194,16 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
           type="file"
           multiple
           accept=".pdf,.xlsx,.docx,.pptx,.csv,.md,.txt,.json,.zip"
-          style={{ display: "none" }}
-          onChange={(e) => {
-            enqueueFiles(Array.from(e.target.files ?? []));
-            e.target.value = "";
-          }}
+          className="hidden"
+          onChange={(e) => { enqueueFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
         />
         <input
           ref={folderInputRef}
           type="file"
           multiple
           webkitdirectory=""
-          style={{ display: "none" }}
-          onChange={(e) => {
-            enqueueFiles(Array.from(e.target.files ?? []));
-            e.target.value = "";
-          }}
+          className="hidden"
+          onChange={(e) => { enqueueFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
         />
       </div>
 
@@ -277,79 +218,58 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: BulkUploaderProps) {
             onArtifactsAdded([...new Set(files.map((f) => f.artifact_id))]);
             const here = files.filter((f) => f.already_here).length;
             const added = files.length - here;
-            toast.success(
-              [added && `${added} added`, here && `${here} already in the room`].filter(Boolean).join(", "),
-            );
+            toast.success([added && `${added} added`, here && `${here} already in the room`].filter(Boolean).join(", "));
           }}
         />
       )}
 
       {items.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="lbl">
               {doneCount} of {items.length} file{items.length === 1 ? "" : "s"} ready
               {errCount > 0 ? ` · ${errCount} failed` : ""}
             </span>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div className="flex gap-1.5">
               {errCount > 0 && !busy && (
-                <Button size="sm" variant="outline" onClick={retryFailed}>
+                <Button size="sm" variant="outline" onClick={() => void runUploadBatch(items.filter((it) => it.status === "error"))}>
                   <RefreshCw size={12} /> Retry failed ({errCount})
                 </Button>
               )}
-              {!busy && (
-                <Button size="sm" variant="ghost" onClick={() => setItems([])}>
-                  Clear list
-                </Button>
-              )}
+              {!busy && <Button size="sm" variant="ghost" onClick={() => setItems([])}>Clear list</Button>}
             </div>
           </div>
-          <div className="grid-progress-track">
-            <div className={cn("grid-progress-fill", pct === 100 && errCount === 0 && "done")} style={{ width: `${pct}%` }} />
-          </div>
-          <div className="bulk-queue">
+          <ProgressBar pct={pct} done={pct === 100 && errCount === 0} />
+          <div className={QUEUE_BOX}>
             {items.map((it) => (
               <Fragment key={it.id}>
-              <div className="bulk-queue-row">
-                <span className="bulk-queue-name" title={it.file.name}>
-                  {it.file.name}
-                </span>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  {(it.status === "uploading" || it.status === "checking") && (
-                    <Loader2 size={12} className="animate-spin" style={{ color: "var(--brand-accent)" }} />
-                  )}
-                  {it.status === "done" && <CheckCircle2 size={12} style={{ color: "var(--ok)" }} />}
-                  {it.status === "skipped" && <Badge variant="secondary">Skipped</Badge>}
-                  {it.status === "error" && <AlertTriangle size={12} style={{ color: "var(--alert-ink)" }} />}
-                  <span
-                    className="lbl"
-                    style={{
-                      color: it.status === "error" ? "var(--alert-ink)" : undefined,
-                      maxWidth: 220,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                    title={it.detail}
-                  >
-                    {it.detail}
-                  </span>
+                <div className={QUEUE_ROW}>
+                  <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={it.file.name}>{it.file.name}</span>
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    {(it.status === "uploading" || it.status === "checking") && (
+                      <Loader2 size={12} className="animate-spin text-[var(--brand-accent)]" />
+                    )}
+                    {it.status === "done" && <CheckCircle2 size={12} className="text-[var(--ok)]" />}
+                    {it.status === "skipped" && <Badge variant="secondary">Skipped</Badge>}
+                    {it.status === "error" && <AlertTriangle size={12} className="text-[var(--alert-ink)]" />}
+                    <span
+                      className={cn("lbl max-w-[220px] truncate", it.status === "error" && "!text-[var(--alert-ink)]")}
+                      title={it.detail}
+                    >
+                      {it.detail}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              {it.leftOut && it.leftOut.length > 0 && (
-                <details className="bulk-left-out">
-                  <summary>
-                    {it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added
-                  </summary>
-                  <ul>
-                    {it.leftOut.map((f, i) => (
-                      <li key={`${f.name}-${i}`}>
-                        <b>{f.name}</b>: {f.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
+                {it.leftOut && it.leftOut.length > 0 && (
+                  <details className="px-2.5 pt-1 pb-2 text-xs text-[var(--muted-text)]">
+                    <summary>{it.leftOut.length} file{it.leftOut.length === 1 ? "" : "s"} in this zip not added</summary>
+                    <ul className="mt-1.5 mb-0 pl-[18px]">
+                      {it.leftOut.map((f, i) => (
+                        <li key={`${f.name}-${i}`} className="[overflow-wrap:anywhere]"><b>{f.name}</b>: {f.reason}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </Fragment>
             ))}
           </div>

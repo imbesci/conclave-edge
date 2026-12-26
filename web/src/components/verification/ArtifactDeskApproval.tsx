@@ -7,7 +7,7 @@ import type { Artifact } from "@/lib/api";
 import { dateTime } from "@/lib/utils";
 import { verificationApi, type DeskApprovalList } from "@/lib/verification";
 import { Button } from "../ui/primitives";
-import "./verification.css";
+import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_INPUT_CLS } from "./verification-shared";
 
 /** Desk-approval control mounted in the artifact drawer toolbar for the current file version. */
 export function ArtifactDeskApproval({ artifact }: { artifact: Artifact }) {
@@ -93,7 +93,7 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
   };
 
   return (
-    <div ref={rootRef} className="verif-desk-anchor" data-testid="conclave-artifact-desk-approval">
+    <div ref={rootRef} className="relative inline-flex items-center" data-testid="conclave-artifact-desk-approval">
       <Button
         size="sm"
         variant={approvals.length > 0 ? "secondary" : "ghost"}
@@ -107,50 +107,38 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       >
         {approvals.length > 0 ? (
           <>
-            <CheckCircle2 size={13} style={{ color: "var(--ok)" }} />
+            <CheckCircle2 size={13} className="text-[var(--ok)]" />
             Desk-approved{approvals.length > 1 ? ` (${approvals.length})` : ""}
           </>
         ) : (
-          <>
-            Desk-approve
-          </>
+          <>Desk-approve</>
         )}
       </Button>
 
       {open && (
-        <div className="verif-desk-pop" role="dialog" aria-label="File desk approval">
-          <strong style={{ fontSize: 12.5 }}>
+        <div
+          className="absolute top-[calc(100%+6px)] right-0 z-[60] flex w-[min(320px,90vw)] flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 shadow-[var(--shadow-float)] max-[720px]:right-auto max-[720px]:left-0"
+          role="dialog"
+          aria-label="File desk approval"
+        >
+          <strong className="text-[12.5px]">
             Desk sign-off{artifact.version ? ` · v${artifact.version}` : ""}
           </strong>
 
           {approvals.length > 0 ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="flex flex-col gap-1.5">
               {approvals.map((a) => (
                 <div
                   key={a.desk_approval_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: 6,
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    background: "var(--ok-bg)",
-                    border: "1px solid var(--ok-line)",
-                  }}
+                  className="flex items-start justify-between gap-1.5 rounded-md border border-[var(--ok-line)] bg-[var(--ok-bg)] px-2 py-1.5"
                 >
-                  <div style={{ fontSize: 12 }}>
+                  <div className="text-[12px]">
                     <strong>{a.approved_by_name}</strong>
                     <div className="lbl">{dateTime(a.created_at)}</div>
-                    {a.note && <div style={{ marginTop: 2 }}>{a.note}</div>}
+                    {a.note && <div className="mt-0.5">{a.note}</div>}
                   </div>
                   {a.mine && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => void withdraw(a.desk_approval_id)}
-                    >
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => void withdraw(a.desk_approval_id)}>
                       Withdraw
                     </Button>
                   )}
@@ -162,16 +150,16 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
           )}
 
           {canApprove ? (
-            <form onSubmit={(e) => void approve(e)} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <form onSubmit={(e) => void approve(e)} className="flex flex-col gap-1.5">
               <input
-                className="verif-inline-input"
+                className={VERIF_INLINE_INPUT_CLS}
                 maxLength={500}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Optional note (e.g. Verified tabs & totals)…"
                 aria-label="Desk approval note"
               />
-              <div className="verif-inline-actions">
+              <div className={VERIF_INLINE_ACTIONS_CLS}>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
                   Close
                 </Button>
@@ -182,9 +170,7 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
               </div>
             </form>
           ) : !mine && data.why_not ? (
-            <div className="lbl" style={{ color: "var(--warn-ink)" }}>
-              {data.why_not}
-            </div>
+            <div className="lbl text-[var(--warn-ink)]">{data.why_not}</div>
           ) : null}
         </div>
       )}

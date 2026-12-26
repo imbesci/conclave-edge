@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
-import "./reset-python.css";
 
 type ResetPythonButtonProps = {
   spaceId: string;

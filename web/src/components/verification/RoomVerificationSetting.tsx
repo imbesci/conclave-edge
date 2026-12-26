@@ -9,7 +9,6 @@ import {
   type VerificationMode,
 } from "@/lib/verification";
 import { AsideSection } from "../space/AsideSection";
-import "./verification.css";
 
 const OPTIONS: { value: VerificationMode; short: string; compact: string; hint: string }[] = [
   { value: "off", short: "Off", compact: "Off", hint: "Check only when requested" },
@@ -81,7 +80,7 @@ export function RoomVerificationSetting({
 
       {setting.can_change && (
         <div
-          className="seg verif-setting-seg"
+          className="seg mt-2 !grid !w-full grid-cols-3 [&>button]:min-w-0 [&>button]:truncate [&>button]:px-1"
           role="radiogroup"
           aria-label="Room answer checking mode"
         >

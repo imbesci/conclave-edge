@@ -1,13 +1,4 @@
-import {
-  Bell,
-  BellOff,
-  Check,
-  Clock,
-  Loader2,
-  MessageSquare,
-  Sun,
-  Unlink,
-} from "lucide-react";
+import { Bell, BellOff, Check, Clock, Loader2, MessageSquare, Sun, Unlink } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -25,7 +16,7 @@ import {
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
-const DAYS: { id: number; short: string; label: string }[] = [
+const DAYS = [
   { id: 1, short: "Mon", label: "Monday" },
   { id: 2, short: "Tue", label: "Tuesday" },
   { id: 3, short: "Wed", label: "Wednesday" },
@@ -36,28 +27,38 @@ const DAYS: { id: number; short: string; label: string }[] = [
 ];
 
 const FALLBACK_ZONES = [
-  "UTC",
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Zurich",
-  "Asia/Hong_Kong",
-  "Asia/Singapore",
-  "Asia/Tokyo",
-  "Australia/Sydney",
+  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "Europe/London", "Europe/Paris", "Europe/Zurich", "Asia/Hong_Kong", "Asia/Singapore",
+  "Asia/Tokyo", "Australia/Sydney",
 ];
 
+const CARD_CLS =
+  "flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]";
+const CARD_HEAD_CLS = "flex flex-wrap items-start justify-between gap-2.5 [&_h2]:m-0 [&_h2]:text-[14.5px] [&_h2]:font-semibold";
+const GRID2_CLS = "grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3 [&_select]:min-w-0 [&_select]:max-w-full [&_input]:min-w-0 [&_input]:max-w-full";
+const CHECK_ROW_CLS = "flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text)]";
+
+type Draft = {
+  channels: Record<string, Record<OutsideChannel, boolean>>;
+  time_zone: string;
+  quiet_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
+  urgent_in_quiet: boolean;
+  brief_enabled: boolean;
+  brief_time: string;
+  brief_days: number[];
+  brief_channels: OutsideChannel[];
+  brief_when_empty: "short" | "none";
+};
+
 function getTimeZones(current: string): string[] {
-  let zones: string[];
+  let zones = FALLBACK_ZONES;
   try {
-    const supported = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] })
-      .supportedValuesOf?.("timeZone");
-    zones = supported && supported.length > 0 ? supported : FALLBACK_ZONES;
+    const supported = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone");
+    if (supported?.length) zones = supported;
   } catch {
-    zones = FALLBACK_ZONES;
+    /* ignore */
   }
   const set = new Set<string>(zones);
   if (current) set.add(current);
@@ -70,52 +71,47 @@ function getTimeZones(current: string): string[] {
   return Array.from(set).sort();
 }
 
+function toDraft(s: NotificationSettings): Draft {
+  const channels: Record<string, Record<OutsideChannel, boolean>> = {};
+  for (const c of s.categories) channels[c.id] = { ...c.channels };
+  let fallbackTz = "UTC";
+  try {
+    fallbackTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    /* ignore */
+  }
+  return {
+    channels,
+    time_zone: s.time_zone || fallbackTz,
+    quiet_enabled: s.quiet_enabled,
+    quiet_start: s.quiet_start,
+    quiet_end: s.quiet_end,
+    urgent_in_quiet: s.urgent_in_quiet,
+    brief_enabled: s.brief_enabled,
+    brief_time: s.brief_time,
+    brief_days: s.brief_days,
+    brief_channels: s.brief_channels,
+    brief_when_empty: s.brief_when_empty,
+  };
+}
+
 export function NotificationSettingsPanel({ me }: { me: string }) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  // Editable draft state
-  const [channelsMap, setChannelsMap] = useState<Record<string, Record<OutsideChannel, boolean>>>({});
-  const [timeZone, setTimeZone] = useState("UTC");
-  const [quietEnabled, setQuietEnabled] = useState(false);
-  const [quietStart, setQuietStart] = useState("19:00");
-  const [quietEnd, setQuietEnd] = useState("07:00");
-  const [urgentInQuiet, setUrgentInQuiet] = useState(false);
-  const [briefEnabled, setBriefEnabled] = useState(false);
-  const [briefTime, setBriefTime] = useState("08:00");
-  const [briefDays, setBriefDays] = useState<number[]>([1, 2, 3, 4, 5]);
-  const [briefChannels, setBriefChannels] = useState<OutsideChannel[]>([]);
-  const [briefWhenEmpty, setBriefWhenEmpty] = useState<"short" | "none">("short");
-
-  // Browser push state
   const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [unlinking, setUnlinking] = useState<string | null>(null);
 
+  const patch = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+    setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+
   const hydrate = useCallback((s: NotificationSettings) => {
     setSettings(s);
-    const map: Record<string, Record<OutsideChannel, boolean>> = {};
-    for (const c of s.categories) map[c.id] = { ...c.channels };
-    setChannelsMap(map);
-    let fallbackTz = "UTC";
-    try {
-      fallbackTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      /* ignore */
-    }
-    setTimeZone(s.time_zone || fallbackTz);
-    setQuietEnabled(s.quiet_enabled);
-    setQuietStart(s.quiet_start);
-    setQuietEnd(s.quiet_end);
-    setUrgentInQuiet(s.urgent_in_quiet);
-    setBriefEnabled(s.brief_enabled);
-    setBriefTime(s.brief_time);
-    setBriefDays(s.brief_days);
-    setBriefChannels(s.brief_channels);
-    setBriefWhenEmpty(s.brief_when_empty);
+    setDraft(toDraft(s));
   }, []);
 
   const load = useCallback(async () => {
@@ -126,11 +122,11 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
       hydrate(s);
       setPushEndpoint(await currentPushEndpoint(me, s.push_key));
     } catch (err: any) {
-      if (err?.status === 403 || err?.status === 404) {
-        setError("You do not have access to change notification settings.");
-      } else {
-        setError((err as Error).message || "Could not load notification settings.");
-      }
+      setError(
+        err?.status === 403 || err?.status === 404
+          ? "You do not have access to change notification settings."
+          : (err as Error).message || "Could not load notification settings.",
+      );
     } finally {
       setLoading(false);
     }
@@ -140,59 +136,40 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
     void load();
   }, [load]);
 
-  const timeZones = useMemo(() => getTimeZones(timeZone), [timeZone]);
+  const timeZones = useMemo(() => getTimeZones(draft?.time_zone ?? "UTC"), [draft?.time_zone]);
   const availableChannels = settings?.channels ?? [];
   const pushOffer = availableChannels.find((c) => c.id === "push");
   const chatOffers = availableChannels.filter(
     (c): c is typeof c & { id: "slack" | "teams" } => c.id === "slack" || c.id === "teams",
   );
 
-  const toggleMatrix = (catId: string, ch: OutsideChannel) => {
-    setChannelsMap((prev) => ({
-      ...prev,
-      [catId]: {
-        ...(prev[catId] ?? { push: false, email: false, slack: false, teams: false }),
-        [ch]: !prev[catId]?.[ch],
-      },
-    }));
-  };
-
-  const toggleBriefDay = (day: number) => {
-    setBriefDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+  const toggleMatrix = (catId: string, ch: OutsideChannel) =>
+    setDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            channels: {
+              ...prev.channels,
+              [catId]: {
+                ...(prev.channels[catId] ?? { push: false, email: false, slack: false, teams: false }),
+                [ch]: !prev.channels[catId]?.[ch],
+              },
+            },
+          }
+        : prev,
     );
-  };
-
-  const toggleBriefChannel = (ch: OutsideChannel) => {
-    setBriefChannels((prev) =>
-      prev.includes(ch) ? prev.filter((c) => c !== ch) : [...prev, ch],
-    );
-  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || !draft) return;
     setSaveError(null);
-    if (briefEnabled && briefDays.length === 0) {
+    if (draft.brief_enabled && draft.brief_days.length === 0) {
       setSaveError("Choose at least one day of the week for the morning brief.");
       return;
     }
     setSaving(true);
     try {
-      const updated = await notificationsApi.saveSettings({
-        channels: channelsMap,
-        time_zone: timeZone,
-        quiet_enabled: quietEnabled,
-        quiet_start: quietStart,
-        quiet_end: quietEnd,
-        urgent_in_quiet: urgentInQuiet,
-        brief_enabled: briefEnabled,
-        brief_time: briefTime,
-        brief_days: briefDays,
-        brief_channels: briefChannels,
-        brief_when_empty: briefWhenEmpty,
-      });
-      hydrate(updated);
+      hydrate(await notificationsApi.saveSettings(draft));
       toast.success("Notification settings saved");
     } catch (err) {
       const msg = (err as Error).message || "Could not save notification settings.";
@@ -213,11 +190,9 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         setPushEndpoint(null);
         toast.success("Push notifications turned off on this device");
       } else {
-        const ep = await enableBrowserPush(me, settings.push_key);
-        setPushEndpoint(ep);
+        setPushEndpoint(await enableBrowserPush(me, settings.push_key));
         toast.success("Push notifications enabled on this device");
       }
-      // Only what this button changed: choices on this page that aren't saved yet stay as they are.
       setSettings(await notificationsApi.settings());
     } catch (err) {
       const msg = (err as Error).message || "Could not update browser push on this device.";
@@ -230,7 +205,16 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
 
   const handleUnlinkChat = async (provider: "slack" | "teams") => {
     const label = CHANNEL_LABELS[provider];
-    if (!(await confirmDialog({ title: `Disconnect your ${label} account?`, body: `Conclave will stop sending you messages in ${label}.`, confirm: "Disconnect", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Disconnect your ${label} account?`,
+        body: `Conclave will stop sending you messages in ${label}.`,
+        confirm: "Disconnect",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     setUnlinking(provider);
     try {
       await notificationsApi.unlinkChat(provider);
@@ -254,7 +238,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
 
   if (error) {
     return (
-      <div className="alert-box" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div className="alert-box flex flex-wrap items-center justify-between gap-3" role="alert">
         <span>{error}</span>
         <Button size="sm" variant="outline" onClick={() => void load()}>
           Try again
@@ -263,17 +247,15 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
     );
   }
 
-  if (!settings) return null;
+  if (!settings || !draft) return null;
 
   const permDenied =
-    typeof window !== "undefined" &&
-    "Notification" in window &&
-    Notification.permission === "denied";
+    typeof window !== "undefined" && "Notification" in window && Notification.permission === "denied";
 
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
-      style={{ display: "flex", flexDirection: "column", gap: 14 }}
+      className="flex flex-col gap-3.5"
       data-testid="conclave-notification-settings"
     >
       {saveError && (
@@ -282,37 +264,30 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         </div>
       )}
 
-      {/* Delivery channels matrix */}
-      <section className="ntf-card">
-        <div className="ntf-card-head">
+      <section className={CARD_CLS}>
+        <div className={CARD_HEAD_CLS}>
           <div>
             <h2>Where notifications go</h2>
-            <p className="lbl" style={{ margin: "3px 0 0" }}>
-              Everything always appears here in Conclave. Choose what should also reach you
-              outside the app.
+            <p className="lbl mt-[3px] mb-0">
+              Everything always appears here in Conclave. Choose what should also reach you outside the app.
             </p>
           </div>
         </div>
 
         {availableChannels.length === 0 ? (
           <div className="lbl">
-            No outside delivery channels are set up for this workspace yet. Notifications stay
-            inside Conclave.
+            No outside delivery channels are set up for this workspace yet. Notifications stay inside Conclave.
           </div>
         ) : (
-          <div className="ntf-matrix-wrap">
-            <table className="ntf-matrix">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full border-collapse text-[13px] [&_th]:border-b [&_th]:border-[var(--line)] [&_th]:px-2.5 [&_th]:py-[9px] [&_th]:text-left [&_th]:text-[12px] [&_th]:font-semibold [&_th]:text-[var(--muted-text)] [&_td]:border-b [&_td]:border-[var(--line)] [&_td]:px-2.5 [&_td]:py-[9px] [&_td]:text-left [&_tr:last-child_td]:border-b-0 [&_th:not(:first-child)]:w-[110px] [&_th:not(:first-child)]:text-center [&_td:not(:first-child)]:w-[110px] [&_td:not(:first-child)]:text-center max-[540px]:[&_th]:px-1.5 max-[540px]:[&_th]:py-2 max-[540px]:[&_td]:px-1.5 max-[540px]:[&_td]:py-2 max-[540px]:[&_th:not(:first-child)]:w-[52px] max-[540px]:[&_th:not(:first-child)]:px-1 max-[540px]:[&_th:not(:first-child)]:text-[11px] max-[540px]:[&_td:not(:first-child)]:w-[52px] max-[540px]:[&_td:not(:first-child)]:px-1 max-[540px]:[&_td:not(:first-child)]:text-[11px]">
               <thead>
                 <tr>
                   <th>Notification type</th>
                   {availableChannels.map((ch) => (
                     <th key={ch.id}>
                       <div>{CHANNEL_LABELS[ch.id]}</div>
-                      {!ch.reachable && (
-                        <div className="lbl" style={{ fontWeight: 400, fontSize: 11 }}>
-                          Not linked
-                        </div>
-                      )}
+                      {!ch.reachable && <div className="lbl text-[11px] font-normal">Not linked</div>}
                     </th>
                   ))}
                 </tr>
@@ -321,19 +296,16 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
                 {settings.categories.map((cat) => (
                   <tr key={cat.id}>
                     <td>{cat.name}</td>
-                    {availableChannels.map((ch) => {
-                      const checked = Boolean(channelsMap[cat.id]?.[ch.id]);
-                      return (
-                        <td key={ch.id}>
-                          <input
-                            type="checkbox"
-                            aria-label={`${cat.name} via ${CHANNEL_LABELS[ch.id]}`}
-                            checked={checked}
-                            onChange={() => toggleMatrix(cat.id, ch.id)}
-                          />
-                        </td>
-                      );
-                    })}
+                    {availableChannels.map((ch) => (
+                      <td key={ch.id}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${cat.name} via ${CHANNEL_LABELS[ch.id]}`}
+                          checked={Boolean(draft.channels[cat.id]?.[ch.id])}
+                          onChange={() => toggleMatrix(cat.id, ch.id)}
+                        />
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -342,13 +314,12 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         )}
       </section>
 
-      {/* Browser push on this device (hidden when no VAPID key configured) */}
       {settings.push_key && pushOffer && (
-        <section className="ntf-card">
-          <div className="ntf-card-head">
+        <section className={CARD_CLS}>
+          <div className={CARD_HEAD_CLS}>
             <div>
               <h2>Browser push on this device</h2>
-              <p className="lbl" style={{ margin: "3px 0 0" }}>
+              <p className="lbl mt-[3px] mb-0">
                 Receive alerts and approval requests even when this tab is closed.
               </p>
             </div>
@@ -360,24 +331,17 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             <div className="lbl">This browser does not support web push notifications.</div>
           ) : permDenied ? (
             <div className="lbl">
-              Notifications are blocked for this site in your browser settings. Allow them there
-              to turn push on.
+              Notifications are blocked for this site in your browser settings. Allow them there to turn push on.
             </div>
           ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 variant={pushEndpoint ? "outline" : "accent"}
                 size="sm"
                 disabled={pushBusy}
                 onClick={() => void handleTogglePush()}
               >
-                {pushBusy ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : pushEndpoint ? (
-                  <BellOff size={13} />
-                ) : (
-                  <Bell size={13} />
-                )}
+                {pushBusy ? <Loader2 size={13} className="animate-spin" /> : pushEndpoint ? <BellOff size={13} /> : <Bell size={13} />}
                 {pushEndpoint ? "Turn off on this device" : "Enable push on this device"}
               </Button>
               {pushOffer.reachable && !pushEndpoint && (
@@ -388,27 +352,26 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         </section>
       )}
 
-      {/* Connected Slack / Teams accounts */}
       {chatOffers.length > 0 && (
-        <section className="ntf-card">
-          <div className="ntf-card-head">
+        <section className={CARD_CLS}>
+          <div className={CARD_HEAD_CLS}>
             <div>
               <h2>Connected chat accounts</h2>
-              <p className="lbl" style={{ margin: "3px 0 0" }}>
-                Direct messages, questions, and approvals in Slack or Microsoft Teams use your
-                linked account.
+              <p className="lbl mt-[3px] mb-0">
+                Direct messages, questions, and approvals in Slack or Microsoft Teams use your linked account.
               </p>
             </div>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="flex flex-col gap-2">
             {chatOffers.map((ch) => (
-              <div key={ch.id} className="ntf-channel-row">
-                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <div
+                key={ch.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
                   <MessageSquare size={15} className="text-muted-foreground shrink-0" />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>
-                      {CHANNEL_LABELS[ch.id]}
-                    </div>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold">{CHANNEL_LABELS[ch.id]}</div>
                     <div className="lbl">
                       {ch.reachable
                         ? `Connected as ${ch.account || "your account"}`
@@ -417,12 +380,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
                   </div>
                 </div>
                 {ch.reachable ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={unlinking === ch.id}
-                    onClick={() => void handleUnlinkChat(ch.id)}
-                  >
+                  <Button size="sm" variant="outline" disabled={unlinking === ch.id} onClick={() => void handleUnlinkChat(ch.id)}>
                     <Unlink size={12} />
                     Disconnect
                   </Button>
@@ -435,22 +393,17 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         </section>
       )}
 
-      {/* Quiet hours and time zone */}
-      <section className="ntf-card">
-        <div className="ntf-card-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+      <section className={CARD_CLS}>
+        <div className={CARD_HEAD_CLS}>
+          <div className="flex items-center gap-[7px]">
             <Clock size={15} className="text-muted-foreground" />
             <h2>Quiet hours and time zone</h2>
           </div>
         </div>
-        <div className="ntf-grid-2">
+        <div className={GRID2_CLS}>
           <label className="form-field">
             <span className="lbl">Time zone</span>
-            <select
-              aria-label="Time zone"
-              value={timeZone}
-              onChange={(e) => setTimeZone(e.target.value)}
-            >
+            <select aria-label="Time zone" value={draft.time_zone} onChange={(e) => patch("time_zone", e.target.value)}>
               {timeZones.map((tz) => (
                 <option key={tz} value={tz}>
                   {tz}
@@ -458,43 +411,35 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
               ))}
             </select>
           </label>
-          <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: 6 }}>
-            <label className="ntf-check-row">
+          <div className="flex items-end pb-1.5">
+            <label className={CHECK_ROW_CLS}>
               <input
                 type="checkbox"
-                checked={quietEnabled}
-                onChange={(e) => setQuietEnabled(e.target.checked)}
+                checked={draft.quiet_enabled}
+                onChange={(e) => patch("quiet_enabled", e.target.checked)}
               />
               Pause outside notifications during quiet hours
             </label>
           </div>
         </div>
 
-        {quietEnabled && (
+        {draft.quiet_enabled && (
           <>
-            <div className="ntf-grid-2">
+            <div className={GRID2_CLS}>
               <label className="form-field">
                 <span className="lbl">Quiet hours start</span>
-                <input
-                  type="time"
-                  value={quietStart}
-                  onChange={(e) => setQuietStart(e.target.value)}
-                />
+                <input type="time" value={draft.quiet_start} onChange={(e) => patch("quiet_start", e.target.value)} />
               </label>
               <label className="form-field">
                 <span className="lbl">Quiet hours end</span>
-                <input
-                  type="time"
-                  value={quietEnd}
-                  onChange={(e) => setQuietEnd(e.target.value)}
-                />
+                <input type="time" value={draft.quiet_end} onChange={(e) => patch("quiet_end", e.target.value)} />
               </label>
             </div>
-            <label className="ntf-check-row">
+            <label className={CHECK_ROW_CLS}>
               <input
                 type="checkbox"
-                checked={urgentInQuiet}
-                onChange={(e) => setUrgentInQuiet(e.target.checked)}
+                checked={draft.urgent_in_quiet}
+                onChange={(e) => patch("urgent_in_quiet", e.target.checked)}
               />
               Still deliver urgent alerts during quiet hours
             </label>
@@ -502,16 +447,14 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         )}
       </section>
 
-      {/* Morning brief schedule */}
-      <section className="ntf-card">
-        <div className="ntf-card-head">
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-            <Sun size={15} className="text-muted-foreground" style={{ flexShrink: 0, marginTop: 2 }} />
+      <section className={CARD_CLS}>
+        <div className={CARD_HEAD_CLS}>
+          <div className="flex items-start gap-2">
+            <Sun size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
             <div>
               <h2>Daily morning brief</h2>
-              <p className="lbl" style={{ margin: "2px 0 0" }}>
-                A summary of approvals waiting for you, alerts, unread mentions, finished work,
-                and what is scheduled today.
+              <p className="lbl mt-0.5 mb-0">
+                A summary of approvals waiting for you, alerts, unread mentions, finished work, and what is scheduled today.
               </p>
             </div>
           </div>
@@ -520,32 +463,28 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
           )}
         </div>
 
-        <label className="ntf-check-row">
+        <label className={CHECK_ROW_CLS}>
           <input
             type="checkbox"
-            checked={briefEnabled}
-            onChange={(e) => setBriefEnabled(e.target.checked)}
+            checked={draft.brief_enabled}
+            onChange={(e) => patch("brief_enabled", e.target.checked)}
           />
           Send me a scheduled morning brief
         </label>
 
-        {briefEnabled && (
+        {draft.brief_enabled && (
           <>
-            <div className="ntf-grid-2">
+            <div className={GRID2_CLS}>
               <label className="form-field">
                 <span className="lbl">Local delivery time</span>
-                <input
-                  type="time"
-                  value={briefTime}
-                  onChange={(e) => setBriefTime(e.target.value)}
-                />
+                <input type="time" value={draft.brief_time} onChange={(e) => patch("brief_time", e.target.value)} />
               </label>
               <label className="form-field">
                 <span className="lbl">When nothing needs attention</span>
                 <select
                   aria-label="When nothing needs attention"
-                  value={briefWhenEmpty}
-                  onChange={(e) => setBriefWhenEmpty(e.target.value as "short" | "none")}
+                  value={draft.brief_when_empty}
+                  onChange={(e) => patch("brief_when_empty", e.target.value as "short" | "none")}
                 >
                   <option value="short">Send a one-line brief</option>
                   <option value="none">Do not send a brief</option>
@@ -554,20 +493,28 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             </div>
 
             <div>
-              <div className="lbl" style={{ marginBottom: 6 }}>
-                Days of the week
-              </div>
-              <div className="ntf-days" role="group" aria-label="Morning brief days">
+              <div className="lbl mb-1.5">Days of the week</div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Morning brief days">
                 {DAYS.map((d) => {
-                  const on = briefDays.includes(d.id);
+                  const on = draft.brief_days.includes(d.id);
                   return (
                     <button
                       key={d.id}
                       type="button"
-                      className={cn("ntf-day-btn", on && "on")}
+                      className={cn(
+                        "h-[30px] min-w-[40px] cursor-pointer rounded-[7px] border px-2 text-[12px] font-medium",
+                        on
+                          ? "border-[var(--accent-line)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
+                          : "border-[var(--line)] bg-[var(--card)] text-[var(--muted-text)]",
+                      )}
                       aria-pressed={on}
                       aria-label={d.label}
-                      onClick={() => toggleBriefDay(d.id)}
+                      onClick={() =>
+                        patch(
+                          "brief_days",
+                          on ? draft.brief_days.filter((x) => x !== d.id) : [...draft.brief_days, d.id].sort((a, b) => a - b),
+                        )
+                      }
                     >
                       {d.short}
                     </button>
@@ -578,16 +525,21 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
 
             {availableChannels.length > 0 && (
               <div>
-                <div className="lbl" style={{ marginBottom: 6 }}>
-                  Also send the morning brief via
-                </div>
-                <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                <div className="lbl mb-1.5">Also send the morning brief via</div>
+                <div className="flex flex-wrap gap-3.5">
                   {availableChannels.map((ch) => (
-                    <label key={ch.id} className="ntf-check-row">
+                    <label key={ch.id} className={CHECK_ROW_CLS}>
                       <input
                         type="checkbox"
-                        checked={briefChannels.includes(ch.id)}
-                        onChange={() => toggleBriefChannel(ch.id)}
+                        checked={draft.brief_channels.includes(ch.id)}
+                        onChange={() =>
+                          patch(
+                            "brief_channels",
+                            draft.brief_channels.includes(ch.id)
+                              ? draft.brief_channels.filter((c) => c !== ch.id)
+                              : [...draft.brief_channels, ch.id],
+                          )
+                        }
                       />
                       {CHANNEL_LABELS[ch.id]}
                       {!ch.reachable && <span className="lbl">(not linked)</span>}
@@ -600,7 +552,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         )}
       </section>
 
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+      <div className="flex justify-end gap-2">
         <Button type="submit" variant="accent" disabled={saving}>
           {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
           {saving ? "Saving…" : "Save settings"}

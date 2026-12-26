@@ -15,7 +15,7 @@ import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotion
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
-import { Badge, Button } from "../ui/primitives";
+import { Badge, Button, Input } from "../ui/primitives";
 import { toast } from "sonner";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
@@ -479,7 +479,10 @@ function FeatureApprovalInboxCard({
   };
 
   return (
-    <div className="policy-card" data-testid={`feature-approval-card-${request.request_id}`}>
+    <div
+      className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
+      data-testid={`feature-approval-card-${request.request_id}`}
+    >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Feature flag</Badge>
@@ -499,9 +502,8 @@ function FeatureApprovalInboxCard({
       </div>
       {request.reason && <p style={{ margin: 0, fontSize: 13 }}>{request.reason}</p>}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <input
-          className="admin-search-input"
-          style={{ flex: "1 1 200px", maxWidth: 360, paddingLeft: 10 }}
+        <Input
+          style={{ flex: "1 1 200px", maxWidth: 360 }}
           placeholder="Optional note or reason…"
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -554,7 +556,10 @@ function CalculatorPromotionInboxCard({
 
   return (
     <>
-      <div className="policy-card" data-testid={`calculator-promotion-card-${promotion.request_id}`}>
+      <div
+        className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
+        data-testid={`calculator-promotion-card-${promotion.request_id}`}
+      >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <Badge variant="outline">Calculator</Badge>
@@ -575,9 +580,8 @@ function CalculatorPromotionInboxCard({
         </div>
         {promotion.rationale && <p style={{ margin: 0, fontSize: 13 }}>{promotion.rationale}</p>}
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <input
-            className="admin-search-input"
-            style={{ flex: "1 1 200px", maxWidth: 320, paddingLeft: 10 }}
+          <Input
+            style={{ flex: "1 1 200px", maxWidth: 320 }}
             placeholder="Optional decline reason…"
             value={note}
             onChange={(e) => setNote(e.target.value)}

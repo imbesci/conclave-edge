@@ -20,7 +20,6 @@ import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
 import { Page } from "../ui/Page";
-import "../admin/admin.css";
 
 type PreferencesViewProps = {
   me: Person;

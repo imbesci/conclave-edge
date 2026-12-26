@@ -19,13 +19,7 @@ import { toast } from "sonner";
 
 import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
-import {
-  Engine,
-  formatInput,
-  type Format,
-  type InputType,
-  type Values,
-} from "@/lib/scenario-engine";
+import { Engine, formatInput, type Format, type InputType, type Values } from "@/lib/scenario-engine";
 import {
   calculatorLibraryApi,
   scenariosApi,
@@ -43,52 +37,42 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
 import { PromoteCalculatorModal } from "./PromoteCalculatorModal";
-
-import "./scenarios.css";
+import {
+  CB_GRID,
+  SC_CASE_PILL,
+  SC_INNER,
+  SC_KPI,
+  SC_PAGE,
+  SC_PANEL,
+  SC_RANGE,
+  SC_TAB,
+  SC_TAB_ON,
+  SC_TABS,
+  SC_TEXTAREA,
+  ScBanner,
+  ScField,
+} from "./ui";
 
 type BuilderSection = "basics" | "inputs" | "tables" | "formulas" | "outputs" | "extras" | "tests" | "json";
 
 const INPUT_TYPES: InputType[] = ["currency", "percent", "bps", "multiple", "number", "date", "choice", "switch"];
 const OUTPUT_FORMATS: Format[] = ["currency", "percent", "bps", "multiple", "number", "date", "yes_no"];
+const NUMERIC_INPUT_TYPES = new Set<string>(["number", "percent", "bps", "multiple", "currency"]);
 const DSL_SNIPPETS = [
-  "if(cond, a, b)",
-  "min(a, b)",
-  "max(a, b)",
-  "sum(series)",
-  "avg(series)",
-  "round(x, 2)",
-  "lookup(table, key)",
-  "prev(name, start)",
-  "at(series, 1)",
-  "last(series)",
-  "npv(rate, flows)",
-  "irr(flows)",
-  "xirr(flows, dates)",
-  "pmt(rate, n, pv)",
-  "pv(rate, n, pmt, fv)",
-  "yearfrac(d1, d2)",
+  "if(cond, a, b)", "min(a, b)", "max(a, b)", "sum(series)",
+  "avg(series)", "round(x, 2)", "lookup(table, key)", "prev(name, start)",
 ];
 
-function toIdentifier(raw: string, fallback = "item"): string {
-  const clean = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  if (!clean) return fallback;
-  return /^[a-z]/.test(clean) ? clean.slice(0, 40) : `v_${clean}`.slice(0, 40);
-}
+const toIdentifier = (raw: string, fallback = "item") => {
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return !clean ? fallback : /^[a-z]/.test(clean) ? clean.slice(0, 40) : `v_${clean}`.slice(0, 40);
+};
+const toIdentifierDraft = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+/, "").slice(0, 40);
+const toSlug = (raw: string) => {
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (clean.length >= 2 ? clean : "custom-calculator").slice(0, 48);
+};
 
-/** Permissive sanitizer while typing so snake_case trailing underscores are preserved until blur. */
-function toIdentifierDraft(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, "_")
-    .replace(/^_+/, "")
-    .slice(0, 40);
-}
-
-/** M11: Safely coerce imported/applied JSON so missing arrays never crash React render. */
 function coerceDocumentShape(raw: unknown): ScenarioDocument | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
@@ -106,111 +90,31 @@ function coerceDocumentShape(raw: unknown): ScenarioDocument | null {
   };
 }
 
-function toSlug(raw: string): string {
-  const clean = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return (clean.length >= 2 ? clean : "custom-calculator").slice(0, 48);
-}
-
 function starterDocument(): ScenarioDocument {
   return {
     format: 1,
     title: "Custom fund calculation",
     description: "",
     inputs: [
-      {
-        name: "gross_return",
-        label: "Gross return",
-        type: "percent",
-        default: 14,
-        min: -20,
-        max: 40,
-        step: 0.5,
-        group: "Assumptions",
-      },
-      {
-        name: "mgmt_fee",
-        label: "Management fee",
-        type: "percent",
-        default: 1.5,
-        min: 0,
-        max: 5,
-        step: 0.25,
-        group: "Fees",
-      },
-      {
-        name: "carry_rate",
-        label: "Carry rate",
-        type: "percent",
-        default: 20,
-        min: 0,
-        max: 30,
-        step: 1,
-        group: "Fees",
-      },
-      {
-        name: "hurdle_rate",
-        label: "Preferred hurdle",
-        type: "percent",
-        default: 8,
-        min: 0,
-        max: 15,
-        step: 0.5,
-        group: "Fees",
-      },
+      { name: "gross_return", label: "Gross return", type: "percent", default: 14, min: -20, max: 40, step: 0.5, group: "Assumptions" },
+      { name: "mgmt_fee", label: "Management fee", type: "percent", default: 1.5, min: 0, max: 5, step: 0.25, group: "Fees" },
+      { name: "carry_rate", label: "Carry rate", type: "percent", default: 20, min: 0, max: 30, step: 1, group: "Fees" },
+      { name: "hurdle_rate", label: "Preferred hurdle", type: "percent", default: 8, min: 0, max: 15, step: 0.5, group: "Fees" },
     ],
     formulas: [
-      {
-        name: "after_fee",
-        label: "Return after management fee",
-        formula: "gross_return - mgmt_fee",
-        format: "percent",
-        decimals: 2,
-      },
-      {
-        name: "carry_drag",
-        label: "Carry drag",
-        formula: "max(after_fee - hurdle_rate, 0) * carry_rate",
-        format: "percent",
-        decimals: 2,
-      },
-      {
-        name: "net_return",
-        label: "Net LP return",
-        formula: "after_fee - carry_drag",
-        format: "percent",
-        decimals: 2,
-      },
+      { name: "after_fee", label: "Return after management fee", formula: "gross_return - mgmt_fee", format: "percent", decimals: 2 },
+      { name: "carry_drag", label: "Carry drag", formula: "max(after_fee - hurdle_rate, 0) * carry_rate", format: "percent", decimals: 2 },
+      { name: "net_return", label: "Net LP return", formula: "after_fee - carry_drag", format: "percent", decimals: 2 },
     ],
     outputs: [
-      {
-        name: "net_return",
-        label: "Net LP return",
-        format: "percent",
-        decimals: 2,
-        good: { op: ">=", value: 10 },
-        bad: { op: "<", value: 6 },
-        headline: true,
-      },
-      {
-        name: "carry_drag",
-        label: "Carry drag",
-        format: "percent",
-        decimals: 2,
-        headline: true,
-      },
+      { name: "net_return", label: "Net LP return", format: "percent", decimals: 2, good: { op: ">=", value: 10 }, bad: { op: "<", value: 6 }, headline: true },
+      { name: "carry_drag", label: "Carry drag", format: "percent", decimals: 2, headline: true },
     ],
   };
 }
 
-function thresholdToString(rule?: { op: string; value: number | boolean } | null): string {
-  if (!rule) return "";
-  if (typeof rule.value === "boolean") return rule.value ? "true" : "false";
-  return `${rule.op} ${rule.value}`;
-}
+const thresholdToString = (rule?: { op: string; value: number | boolean } | null) =>
+  !rule ? "" : typeof rule.value === "boolean" ? (rule.value ? "true" : "false") : `${rule.op} ${rule.value}`;
 
 function parseThresholdInput(raw: string, isBool: boolean): { op: "=" | "!=" | "<" | "<=" | ">" | ">="; value: number | boolean } | undefined {
   const txt = raw.trim();
@@ -221,21 +125,34 @@ function parseThresholdInput(raw: string, isBool: boolean): { op: "=" | "!=" | "
     return undefined;
   }
   const m = /^(>=|<=|!=|=|>|<)\s*(-?\d+(?:\.\d+)?)$/.exec(txt);
-  if (!m) return undefined;
-  return { op: m[1] as "=" | "!=" | "<" | "<=" | ">" | ">=", value: Number(m[2]) };
+  return m ? { op: m[1] as "=" | "!=" | "<" | "<=" | ">" | ">=", value: Number(m[2]) } : undefined;
 }
 
+const buildSig = (s: {
+  doc: ScenarioDocument;
+  slug: string;
+  category: string;
+  tagsText: string;
+  whenToUse: string;
+  agentDiscoverable: boolean;
+  testCases: CalculatorTestCase[];
+}) =>
+  JSON.stringify({
+    doc: s.doc,
+    slug: s.slug.trim(),
+    category: s.category.trim(),
+    tagsText: s.tagsText.trim(),
+    whenToUse: s.whenToUse.trim(),
+    agentDiscoverable: s.agentDiscoverable,
+    testCases: s.testCases,
+  });
+
+const patchAt = <T,>(arr: T[], idx: number, patch: Partial<T>) => arr.map((it, i) => (i === idx ? { ...it, ...patch } : it));
+const removeAt = <T,>(arr: T[], idx: number) => arr.filter((_, i) => i !== idx);
+
 export function CalculatorBuilderView({
-  calcId,
-  scenarioId,
-  fromCalcId,
-  spaces,
-  navigate,
-}: FeatureViewProps & {
-  calcId?: string;
-  scenarioId?: string;
-  fromCalcId?: string;
-}) {
+  calcId, scenarioId, fromCalcId, spaces, navigate,
+}: FeatureViewProps & { calcId?: string; scenarioId?: string; fromCalcId?: string }) {
   const canAgentUse = useFeature("calculators.agents");
   const canUserAuthor = useFeature("calculators.user_authoring");
 
@@ -243,12 +160,10 @@ export function CalculatorBuilderView({
   const [loading, setLoading] = useState(Boolean(calcId || scenarioId || fromCalcId));
   const [saving, setSaving] = useState(false);
 
-  // Loaded context (if editing an existing personal library calculator or room scenario)
   const [existingCalc, setExistingCalc] = useState<LibraryCalculatorDetail | null>(null);
   const [roomVersion, setRoomVersion] = useState<number | null>(null);
   const [libMeta, setLibMeta] = useState<CalculatorTargetsResponse | null>(null);
 
-  // Builder state
   const [doc, setDoc] = useState<ScenarioDocument>(() => starterDocument());
   const [slug, setSlug] = useState("custom-fund-calculation");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -260,47 +175,48 @@ export function CalculatorBuilderView({
   const [testCases, setTestCases] = useState<CalculatorTestCase[]>([]);
   const [testInputsDraft, setTestInputsDraft] = useState<Record<number, string>>({});
   const [thresholdDrafts, setThresholdDrafts] = useState<Record<string, { good?: string; bad?: string }>>({});
-  const [savedSig, setSavedSig] = useState<string>("");
-
-  // JSON editor state
+  const [savedSig, setSavedSig] = useState("");
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonErr, setJsonErr] = useState<string | null>(null);
-
-  // Live validation & interactive preview state
   const [validation, setValidation] = useState<CalculatorValidateResult | null>(null);
   const [validating, setValidating] = useState(false);
   const [previewValues, setPreviewValues] = useState<Values>({});
   const [promoteOpen, setPromoteOpen] = useState(false);
-  const [activeFormulaIdx, setActiveFormulaIdx] = useState<number>(0);
-
+  const [activeFormulaIdx, setActiveFormulaIdx] = useState(0);
   const validateSeq = useRef(0);
 
   const currentSig = useMemo(
-    () =>
-      JSON.stringify({
-        doc,
-        slug: slug.trim(),
-        category: category.trim(),
-        tagsText: tagsText.trim(),
-        whenToUse: whenToUse.trim(),
-        agentDiscoverable,
-        testCases,
-      }),
+    () => buildSig({ doc, slug, category, tagsText, whenToUse, agentDiscoverable, testCases }),
     [doc, slug, category, tagsText, whenToUse, agentDiscoverable, testCases],
   );
   const isDirty = Boolean(savedSig) && currentSig !== savedSig;
   const isEditingPersonal = Boolean(existingCalc && existingCalc.scope === "personal");
   const isCopyingShared = Boolean(existingCalc && existingCalc.scope !== "personal");
 
-  // M10: Fetch lightweight divisions/groups targets without loading 250 full calculator docs.
-  useEffect(() => {
-    void calculatorLibraryApi
-      .targets()
-      .then((res) => setLibMeta(res))
-      .catch(() => undefined);
+  const applySavedCalc = useCallback((saved: LibraryCalculatorDetail, customSlug?: string, customDisc?: boolean) => {
+    const nextSlug = customSlug ?? saved.slug;
+    const nextCat = saved.category || "Custom";
+    const nextTags = (saved.tags || []).join(", ");
+    const nextWhen = saved.when_to_use || "";
+    const nextDisc = customDisc ?? saved.agent_discoverable;
+    const nextTests = saved.test_cases || [];
+    setExistingCalc(saved);
+    setDoc(saved.document);
+    setSlug(nextSlug);
+    setSlugTouched(true);
+    setCategory(nextCat);
+    setTagsText(nextTags);
+    setWhenToUse(nextWhen);
+    setAgentDiscoverable(nextDisc);
+    setTestCases(nextTests);
+    setTestInputsDraft({});
+    setThresholdDrafts({});
+    setJsonDraft(JSON.stringify(saved.document, null, 2));
+    setSavedSig(buildSig({ doc: saved.document, slug: nextSlug, category: nextCat, tagsText: nextTags, whenToUse: nextWhen, agentDiscoverable: nextDisc, testCases: nextTests }));
   }, []);
 
-  // Load existing calculator/scenario/template if editing or forking
+  useEffect(() => { void calculatorLibraryApi.targets().then(setLibMeta).catch(() => undefined); }, []);
+
   useEffect(() => {
     let alive = true;
     const load = async () => {
@@ -309,34 +225,10 @@ export function CalculatorBuilderView({
         try {
           const detail = await calculatorLibraryApi.get(calcId);
           if (!alive) return;
-          setExistingCalc(detail);
-          setDoc(detail.document);
-          const initSlug = detail.scope === "personal" ? detail.slug : toSlug(`${detail.title} custom`);
-          const initCat = detail.category || "Custom";
-          const initTags = (detail.tags || []).join(", ");
-          const initWhen = detail.when_to_use || "";
-          const initDisc = detail.scope === "personal" ? detail.agent_discoverable : false;
-          const initTests = detail.test_cases || [];
-          setSlug(initSlug);
-          setSlugTouched(true);
-          setCategory(initCat);
-          setTagsText(initTags);
-          setWhenToUse(initWhen);
-          setAgentDiscoverable(initDisc);
-          setTestCases(initTests);
-          setTestInputsDraft({});
-          setThresholdDrafts({});
-          setJsonDraft(JSON.stringify(detail.document, null, 2));
-          setSavedSig(
-            JSON.stringify({
-              doc: detail.document,
-              slug: initSlug.trim(),
-              category: initCat.trim(),
-              tagsText: initTags.trim(),
-              whenToUse: initWhen.trim(),
-              agentDiscoverable: initDisc,
-              testCases: initTests,
-            }),
+          applySavedCalc(
+            detail,
+            detail.scope === "personal" ? detail.slug : toSlug(`${detail.title} custom`),
+            detail.scope === "personal" ? detail.agent_discoverable : false,
           );
         } catch (err) {
           if (alive) toast.error((err as Error).message || "Could not load calculator.");
@@ -382,23 +274,13 @@ export function CalculatorBuilderView({
       }
     };
     void load();
-    return () => {
-      alive = false;
-    };
-  }, [calcId, scenarioId, fromCalcId]);
+    return () => { alive = false; };
+  }, [calcId, scenarioId, fromCalcId, applySavedCalc]);
 
-  // Keep preview values aligned with inputs defaults
   useEffect(() => {
-    setPreviewValues((prev) => {
-      const next: Values = {};
-      for (const inp of doc.inputs) {
-        next[inp.name] = inp.name in prev ? prev[inp.name]! : inp.default;
-      }
-      return next;
-    });
+    setPreviewValues((prev) => Object.fromEntries(doc.inputs.map((inp) => [inp.name, inp.name in prev ? prev[inp.name]! : inp.default])));
   }, [doc.inputs]);
 
-  // Debounced server-side authoritative validation
   useEffect(() => {
     if (loading) return;
     const seq = ++validateSeq.current;
@@ -406,44 +288,21 @@ export function CalculatorBuilderView({
       setValidating(true);
       void calculatorLibraryApi
         .validate(doc, testCases)
-        .then((res) => {
-          if (validateSeq.current === seq) setValidation(res);
-        })
-        .catch(() => {
-          /* ignore transient validation errors */
-        })
-        .finally(() => {
-          if (validateSeq.current === seq) setValidating(false);
-        });
+        .then((res) => { if (validateSeq.current === seq) setValidation(res); })
+        .catch(() => undefined)
+        .finally(() => { if (validateSeq.current === seq) setValidating(false); });
     }, 320);
     return () => window.clearTimeout(timer);
   }, [doc, testCases, loading]);
 
   const previewEngine = useMemo(() => {
     if (!validation?.valid || !validation.document || !validation.order) return null;
-    try {
-      return new Engine(validation.document, validation.order);
-    } catch {
-      return null;
-    }
+    try { return new Engine(validation.document, validation.order); } catch { return null; }
   }, [validation]);
-
-  const previewRun = useMemo(() => {
-    if (!previewEngine) return null;
-    return previewEngine.run(previewValues);
-  }, [previewEngine, previewValues]);
-
-  const previewResults = useMemo(() => {
-    if (!previewEngine || !previewRun) return validation?.results ?? [];
-    return previewEngine.results(previewRun);
-  }, [previewEngine, previewRun, validation]);
-
+  const previewRun = useMemo(() => (previewEngine ? previewEngine.run(previewValues) : null), [previewEngine, previewValues]);
+  const previewResults = useMemo(() => (previewEngine && previewRun ? previewEngine.results(previewRun) : validation?.results ?? []), [previewEngine, previewRun, validation]);
   const definedNames = useMemo(
-    () => [
-      ...doc.inputs.map((i) => i.name),
-      ...(doc.tables ?? []).map((t) => t.name),
-      ...doc.formulas.map((f) => f.name),
-    ],
+    () => [...doc.inputs.map((i) => i.name), ...(doc.tables ?? []).map((t) => t.name), ...doc.formulas.map((f) => f.name)],
     [doc.inputs, doc.tables, doc.formulas],
   );
 
@@ -459,11 +318,7 @@ export function CalculatorBuilderView({
     if (saving) return;
     setSaving(true);
     try {
-      const tags = tagsText
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean);
-      // M11: Atomic single-call save (version + metadata + agent_discoverable in one server transaction).
+      const tags = tagsText.split(",").map((t) => t.trim()).filter(Boolean);
       if (isEditingPersonal && existingCalc) {
         const saved = await calculatorLibraryApi.saveVersion(existingCalc.calc_id, {
           document: doc,
@@ -475,24 +330,8 @@ export function CalculatorBuilderView({
           tags,
           agent_discoverable: agentDiscoverable,
         });
-        setExistingCalc(saved);
-        setDoc(saved.document);
-        setSlug(saved.slug);
-        setTestCases(saved.test_cases || []);
-        setTestInputsDraft({});
-        setThresholdDrafts({});
+        applySavedCalc(saved);
         setChangeNote("");
-        setSavedSig(
-          JSON.stringify({
-            doc: saved.document,
-            slug: saved.slug.trim(),
-            category: (saved.category || "Custom").trim(),
-            tagsText: (saved.tags || []).join(", ").trim(),
-            whenToUse: (saved.when_to_use || "").trim(),
-            agentDiscoverable: saved.agent_discoverable,
-            testCases: saved.test_cases || [],
-          }),
-        );
         toast.success(`Saved "${saved.title}" (v${saved.active_version})`);
       } else {
         const created = await calculatorLibraryApi.create({
@@ -507,23 +346,7 @@ export function CalculatorBuilderView({
           change_note: changeNote.trim() || (isCopyingShared ? `Copied from ${existingCalc?.slug}` : "Initial version"),
           agent_discoverable: agentDiscoverable,
         });
-        setExistingCalc(created);
-        setDoc(created.document);
-        setSlug(created.slug);
-        setTestCases(created.test_cases || []);
-        setTestInputsDraft({});
-        setThresholdDrafts({});
-        setSavedSig(
-          JSON.stringify({
-            doc: created.document,
-            slug: created.slug.trim(),
-            category: (created.category || "Custom").trim(),
-            tagsText: (created.tags || []).join(", ").trim(),
-            whenToUse: (created.when_to_use || "").trim(),
-            agentDiscoverable: created.agent_discoverable,
-            testCases: created.test_cases || [],
-          }),
-        );
+        applySavedCalc(created);
         toast.success(`Created personal calculator "${created.title}"`);
         navigate({ view: "calculator-builder", calcId: created.calc_id }, true);
       }
@@ -555,10 +378,7 @@ export function CalculatorBuilderView({
   const applyJsonDraft = () => {
     try {
       const coerced = coerceDocumentShape(JSON.parse(jsonDraft));
-      if (!coerced) {
-        setJsonErr("JSON must be a calculator object.");
-        return;
-      }
+      if (!coerced) return setJsonErr("JSON must be a calculator object.");
       setJsonErr(null);
       setDoc(coerced);
       setJsonDraft(JSON.stringify(coerced, null, 2));
@@ -569,13 +389,8 @@ export function CalculatorBuilderView({
   };
 
   const exportJsonFile = () => {
-    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = Object.assign(document.createElement("a"), {
-      href: url,
-      download: `${toSlug(doc.title)}.scenario.json`,
-    });
-    a.click();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
+    Object.assign(document.createElement("a"), { href: url, download: `${toSlug(doc.title)}.scenario.json` }).click();
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
@@ -583,10 +398,7 @@ export function CalculatorBuilderView({
     void file.text().then((txt) => {
       try {
         const coerced = coerceDocumentShape(JSON.parse(txt));
-        if (!coerced) {
-          toast.error("JSON file must contain a calculator object.");
-          return;
-        }
+        if (!coerced) return void toast.error("JSON file must contain a calculator object.");
         setDoc(coerced);
         setJsonDraft(JSON.stringify(coerced, null, 2));
         setJsonErr(null);
@@ -597,56 +409,48 @@ export function CalculatorBuilderView({
     });
   };
 
+  const insertIntoActiveFormula = (token: string, joiner = " ") => {
+    if (!doc.formulas[activeFormulaIdx]) return;
+    updateDoc((d) => ({
+      ...d,
+      formulas: d.formulas.map((f, i) => (i === activeFormulaIdx ? { ...f, formula: f.formula ? `${f.formula}${joiner}${token}` : token } : f)),
+    }));
+  };
+
   if (!canUserAuthor) {
     return (
-      <div className="sc-page">
-        <div className="sc-inner">
-          <div className="sc-panel" style={{ maxWidth: 560, marginTop: 16 }}>
-            <strong>User-created calculators are disabled</strong>
-            <p className="lbl" style={{ marginTop: 6 }}>
-              Your administrator has disabled the <code>calculators.user_authoring</code> feature flag. You can still use approved calculators from the library.
-            </p>
-            <Button variant="accent" onClick={() => navigate({ view: "scenarios" })}>
-              Back to Calculators
-            </Button>
-          </div>
+      <div className={SC_PAGE}><div className={SC_INNER}>
+        <div className={cn(SC_PANEL, "max-w-[560px] mt-4")}>
+          <strong>User-created calculators are disabled</strong>
+          <p className="lbl mt-1.5">
+            Your administrator has disabled the <code>calculators.user_authoring</code> feature flag. You can still use approved calculators from the library.
+          </p>
+          <Button variant="accent" onClick={() => navigate({ view: "scenarios" })}>Back to Calculators</Button>
         </div>
-      </div>
+      </div></div>
     );
   }
 
   if (loading) {
     return (
-      <div className="sc-page">
-        <div className="sc-inner">
-          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 24 }}>
-            <Loader2 size={15} className="animate-spin" /> Loading calculator builder…
-          </div>
-        </div>
-      </div>
+      <div className={SC_PAGE}><div className={SC_INNER}>
+        <div className="lbl flex items-center gap-2 pt-6"><Loader2 size={15} className="animate-spin" /> Loading calculator builder…</div>
+      </div></div>
     );
   }
 
   const periodsCount = doc.periods?.count ?? 0;
+  const scalarNumericInputs = doc.inputs.filter((i) => !i.per_period && NUMERIC_INPUT_TYPES.has(i.type));
 
   return (
-    <div className="sc-page" data-testid="calculator-builder-view">
-      <div className="sc-inner" style={{ maxWidth: 1280 }}>
-        {/* Header */}
-        <div className="sc-topbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                scenarioId
-                  ? navigate({ view: "scenario", scenarioId })
-                  : navigate({ view: "scenarios" })
-              }
-            >
+    <div className={SC_PAGE} data-testid="calculator-builder-view">
+      <div className={SC_INNER}>
+        <div className="flex items-center justify-between gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button size="sm" variant="ghost" onClick={() => (scenarioId ? navigate({ view: "scenario", scenarioId }) : navigate({ view: "scenarios" }))}>
               <ArrowLeft size={13} /> {scenarioId ? "Back to calculator" : "Calculators"}
             </Button>
-            <strong style={{ fontSize: 16 }}>
+            <strong className="text-base">
               {scenarioId
                 ? `Edit room model: ${doc.title}`
                 : isEditingPersonal && existingCalc
@@ -655,59 +459,32 @@ export function CalculatorBuilderView({
                     ? `Copy of ${existingCalc.title}`
                     : "Build calculator from scratch"}
             </strong>
-            {!scenarioId && (
-              <Badge variant="outline">
-                {isCopyingShared ? "Draft copy → saves to My Calculators" : "Personal (only you)"}
-              </Badge>
-            )}
+            {!scenarioId && <Badge variant="outline">{isCopyingShared ? "Draft copy → saves to My Calculators" : "Personal (only you)"}</Badge>}
             {isDirty && <Badge variant="secondary">Unsaved changes</Badge>}
           </div>
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="flex gap-2 flex-wrap">
             {isEditingPersonal && existingCalc && (
               <Button
                 size="sm"
                 variant="outline"
                 data-testid="builder-promote-btn"
-                onClick={() => {
-                  if (isDirty) {
-                    toast.error("Save your latest changes first so the promotion snapshot includes them.");
-                    return;
-                  }
-                  setPromoteOpen(true);
-                }}
+                onClick={() => (isDirty ? toast.error("Save your latest changes first so the promotion snapshot includes them.") : setPromoteOpen(true))}
               >
                 <Send size={13} /> Share / Promote
               </Button>
             )}
             {scenarioId ? (
               <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={saving || validation?.valid === false}
-                  onClick={() => void handleSavePersonal()}
-                >
+                <Button size="sm" variant="outline" disabled={saving || validation?.valid === false} onClick={() => void handleSavePersonal()}>
                   <Plus size={13} /> Save copy to My Calculators
                 </Button>
-                <Button
-                  size="sm"
-                  variant="accent"
-                  disabled={saving || validation?.valid === false}
-                  data-testid="builder-save-room-btn"
-                  onClick={() => void handleSaveRoomVersion()}
-                >
+                <Button size="sm" variant="accent" disabled={saving || validation?.valid === false} data-testid="builder-save-room-btn" onClick={() => void handleSaveRoomVersion()}>
                   <Save size={13} /> {saving ? "Saving…" : "Save room version"}
                 </Button>
               </>
             ) : (
-              <Button
-                size="sm"
-                variant="accent"
-                disabled={saving || validation?.valid === false}
-                data-testid="builder-save-btn"
-                onClick={() => void handleSavePersonal()}
-              >
+              <Button size="sm" variant="accent" disabled={saving || validation?.valid === false} data-testid="builder-save-btn" onClick={() => void handleSavePersonal()}>
                 <Save size={13} />
                 {saving
                   ? "Saving…"
@@ -721,42 +498,28 @@ export function CalculatorBuilderView({
           </div>
         </div>
 
-        {/* Section Tabs */}
-        <div className="sc-tabs" role="tablist" style={{ marginBottom: 14 }}>
-          {(
-            [
-              ["basics", "1. Basics & Discovery"],
-              ["inputs", `2. Inputs (${doc.inputs.length})`],
-              ["tables", `3. Tables (${doc.tables?.length ?? 0})`],
-              ["formulas", `4. Formulas (${doc.formulas.length})`],
-              ["outputs", `5. Outputs (${doc.outputs.length})`],
-              ["extras", "6. Sensitivity & Charts"],
-              ["tests", `7. Test Cases (${testCases.length})`],
-              ["json", "JSON"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={section === id}
-              className={cn("sc-tab", section === id && "on")}
-              onClick={() => setSection(id)}
-            >
+        <div className={cn(SC_TABS, "mb-3.5")} role="tablist">
+          {([
+            ["basics", "1. Basics & Discovery"],
+            ["inputs", `2. Inputs (${doc.inputs.length})`],
+            ["tables", `3. Tables (${doc.tables?.length ?? 0})`],
+            ["formulas", `4. Formulas (${doc.formulas.length})`],
+            ["outputs", `5. Outputs (${doc.outputs.length})`],
+            ["extras", "6. Sensitivity & Charts"],
+            ["tests", `7. Test Cases (${testCases.length})`],
+            ["json", "JSON"],
+          ] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={section === id} className={cn(SC_TAB, section === id && SC_TAB_ON)} onClick={() => setSection(id)}>
               {label}
             </button>
           ))}
         </div>
 
-        {/* Split workspace: Editor (left) + Live Preview & Validation (right) */}
-        <div className="sc-layout sc-builder-layout">
-          {/* LEFT: Editor */}
-          <section className="sc-panel" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            {/* 1. BASICS */}
+        <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(300px,0.9fr)] max-[920px]:grid-cols-1 gap-5 items-start">
+          <section className={cn(SC_PANEL, "flex flex-col gap-3.5")}>
             {section === "basics" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div className="sc-field">
-                  <label htmlFor="cb-title">Calculator title</label>
+              <div className="flex flex-col gap-3">
+                <ScField label="Calculator title" htmlFor="cb-title">
                   <Input
                     id="cb-title"
                     value={doc.title}
@@ -767,146 +530,68 @@ export function CalculatorBuilderView({
                     }}
                     maxLength={160}
                   />
-                </div>
+                </ScField>
                 {!scenarioId && (
-                  <div className="cb-grid-2">
-                    <div className="sc-field">
-                      <label htmlFor="cb-slug">Slug</label>
-                      <Input
-                        id="cb-slug"
-                        value={slug}
-                        onChange={(e) => {
-                          setSlugTouched(true);
-                          setSlug(e.target.value);
-                        }}
-                        placeholder="fund-net-irr"
-                        maxLength={48}
-                      />
-                    </div>
-                    <div className="sc-field">
-                      <label htmlFor="cb-category">Category</label>
-                      <Input
-                        id="cb-category"
-                        value={category}
-                        onChange={(e) => setCategory(e.target.value)}
-                        placeholder="Funds, Credit, Valuation…"
-                        maxLength={60}
-                      />
-                    </div>
+                  <div className={CB_GRID.cols2}>
+                    <ScField label="Slug" htmlFor="cb-slug">
+                      <Input id="cb-slug" value={slug} onChange={(e) => { setSlugTouched(true); setSlug(e.target.value); }} placeholder="fund-net-irr" maxLength={48} />
+                    </ScField>
+                    <ScField label="Category" htmlFor="cb-category">
+                      <Input id="cb-category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Funds, Credit, Valuation…" maxLength={60} />
+                    </ScField>
                   </div>
                 )}
-                <div className="sc-field">
-                  <label htmlFor="cb-desc">Description</label>
+                <ScField label="Description" htmlFor="cb-desc">
                   <textarea
                     id="cb-desc"
                     rows={2}
                     value={doc.description || ""}
                     onChange={(e) => updateDoc((d) => ({ ...d, description: e.target.value }))}
                     placeholder="What this calculator computes and which business methodology it represents"
-                    style={{
-                      borderRadius: 6,
-                      border: "1px solid var(--input)",
-                      background: "var(--card)",
-                      color: "var(--text)",
-                      padding: "8px 10px",
-                      fontSize: 13,
-                      fontFamily: "inherit",
-                    }}
+                    className={cn(SC_TEXTAREA, "text-[13px]")}
                   />
-                </div>
+                </ScField>
 
                 {!scenarioId && (
-                  <div
-                    style={{
-                      border: "1px solid var(--line)",
-                      borderRadius: 8,
-                      padding: "10px 12px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 10,
-                    }}
-                  >
-                    <label
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                        fontSize: 13,
-                        fontWeight: 550,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        <Bot size={14} style={{ color: "var(--brand-accent)" }} />
-                        Discoverable by agents (in your personal chats)
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={agentDiscoverable}
-                        onChange={(e) => setAgentDiscoverable(e.target.checked)}
-                      />
+                  <div className="border border-[var(--line)] rounded-lg px-3 py-2.5 flex flex-col gap-2.5">
+                    <label className="flex items-center justify-between gap-2 text-[13px] font-[550] cursor-pointer">
+                      <span className="inline-flex items-center gap-1.5"><Bot size={14} className="text-[var(--brand-accent)]" /> Discoverable by agents (in your personal chats)</span>
+                      <input type="checkbox" checked={agentDiscoverable} onChange={(e) => setAgentDiscoverable(e.target.checked)} />
                     </label>
                     {!canAgentUse && (
-                      <span className="lbl" style={{ fontSize: 11.5 }}>
-                        Admin flag <code>calculators.agents</code> is currently OFF; this preference will activate once enabled.
-                      </span>
+                      <span className="lbl text-[11.5px]">Admin flag <code>calculators.agents</code> is currently OFF; this preference will activate once enabled.</span>
                     )}
-                    <div className="sc-field">
-                      <label htmlFor="cb-when">When should an agent call this calculator?</label>
-                      <Input
-                        id="cb-when"
-                        value={whenToUse}
-                        onChange={(e) => setWhenToUse(e.target.value)}
-                        placeholder="e.g. Use whenever calculating net LP returns or carry drag for Fund IV"
-                        maxLength={400}
-                      />
-                    </div>
-                    <div className="sc-field">
-                      <label htmlFor="cb-tags">Tags (comma-separated)</label>
-                      <Input
-                        id="cb-tags"
-                        value={tagsText}
-                        onChange={(e) => setTagsText(e.target.value)}
-                        placeholder="fund, waterfall, carry"
-                      />
-                    </div>
+                    <ScField label="When should an agent call this calculator?" htmlFor="cb-when">
+                      <Input id="cb-when" value={whenToUse} onChange={(e) => setWhenToUse(e.target.value)} placeholder="e.g. Use whenever calculating net LP returns or carry drag for Fund IV" maxLength={400} />
+                    </ScField>
+                    <ScField label="Tags (comma-separated)" htmlFor="cb-tags">
+                      <Input id="cb-tags" value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="fund, waterfall, carry" />
+                    </ScField>
                   </div>
                 )}
 
-                {/* Optional Periods */}
-                <div style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                    <strong style={{ fontSize: 13 }}>Multi-period schedule (optional)</strong>
-                    <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <div className="border border-[var(--line)] rounded-lg px-3 py-2.5">
+                  <div className="flex justify-between items-center gap-2">
+                    <strong className="text-[13px]">Multi-period schedule (optional)</strong>
+                    <label className="lbl inline-flex items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={periodsCount > 0}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            updateDoc((d) => ({
-                              ...d,
-                              periods: { count: 5, labels: ["Year 1", "Year 2", "Year 3", "Year 4", "Year 5"] },
-                            }));
-                          } else {
-                            updateDoc((d) => {
-                              const copy = { ...d };
-                              delete copy.periods;
-                              return {
-                                ...copy,
-                                inputs: copy.inputs.map((i) => ({ ...i, per_period: false })),
-                              };
-                            });
-                          }
-                        }}
+                        onChange={(e) =>
+                          updateDoc((d) => {
+                            if (e.target.checked) return { ...d, periods: { count: 5, labels: ["Year 1", "Year 2", "Year 3", "Year 4", "Year 5"] } };
+                            const copy = { ...d };
+                            delete copy.periods;
+                            return { ...copy, inputs: copy.inputs.map((i) => ({ ...i, per_period: false })) };
+                          })
+                        }
                       />
                       Enable periods
                     </label>
                   </div>
                   {periodsCount > 0 && (
-                    <div className="cb-grid-period" style={{ marginTop: 10 }}>
-                      <div className="sc-field">
-                        <label htmlFor="cb-pcount">Period count</label>
+                    <div className={cn(CB_GRID.period, "mt-2.5")}>
+                      <ScField label="Period count" htmlFor="cb-pcount">
                         <Input
                           id="cb-pcount"
                           type="number"
@@ -916,57 +601,42 @@ export function CalculatorBuilderView({
                           onChange={(e) => {
                             const n = Math.max(1, Math.min(60, Number(e.target.value) || 1));
                             const curLabels = doc.periods?.labels ?? [];
-                            const nextLabels = Array.from({ length: n }, (_, idx) => curLabels[idx] || `Period ${idx + 1}`);
                             updateDoc((d) => ({
                               ...d,
-                              periods: { count: n, labels: nextLabels },
+                              periods: { count: n, labels: Array.from({ length: n }, (_, idx) => curLabels[idx] || `Period ${idx + 1}`) },
                               inputs: d.inputs.map((inp) => {
                                 if (!inp.per_period || !Array.isArray(inp.default)) return inp;
                                 const arr = inp.default as unknown[];
                                 const fill = arr.length > 0 ? arr[arr.length - 1] : 0;
-                                const resized = Array.from({ length: n }, (_, i) => (i < arr.length ? arr[i] : fill));
-                                return { ...inp, default: resized as ScenarioInputDoc["default"] };
+                                return { ...inp, default: Array.from({ length: n }, (_, i) => (i < arr.length ? arr[i] : fill)) as ScenarioInputDoc["default"] };
                               }),
                             }));
                           }}
                         />
-                      </div>
-                      <div className="sc-field">
-                        <label htmlFor="cb-plabels">Labels (comma-separated)</label>
+                      </ScField>
+                      <ScField label="Labels (comma-separated)" htmlFor="cb-plabels">
                         <Input
                           id="cb-plabels"
                           value={(doc.periods?.labels ?? []).join(", ")}
                           onChange={(e) => {
                             const parts = e.target.value.split(",").map((s) => s.trim());
-                            const nextLabels = Array.from(
-                              { length: periodsCount },
-                              (_, idx) => parts[idx] || `Period ${idx + 1}`,
-                            );
-                            updateDoc((d) => ({ ...d, periods: { count: periodsCount, labels: nextLabels } }));
+                            updateDoc((d) => ({ ...d, periods: { count: periodsCount, labels: Array.from({ length: periodsCount }, (_, idx) => parts[idx] || `Period ${idx + 1}`) } }));
                           }}
                         />
-                      </div>
+                      </ScField>
                     </div>
                   )}
                 </div>
 
-                <div className="sc-field">
-                  <label htmlFor="cb-note">Version note (optional)</label>
-                  <Input
-                    id="cb-note"
-                    value={changeNote}
-                    onChange={(e) => setChangeNote(e.target.value)}
-                    placeholder="What changed in this version?"
-                    maxLength={500}
-                  />
-                </div>
+                <ScField label="Version note (optional)" htmlFor="cb-note">
+                  <Input id="cb-note" value={changeNote} onChange={(e) => setChangeNote(e.target.value)} placeholder="What changed in this version?" maxLength={500} />
+                </ScField>
               </div>
             )}
 
-            {/* 2. INPUTS */}
             {section === "inputs" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
                   <span className="lbl">Define inputs users and agents pass into this calculator.</span>
                   <Button
                     size="sm"
@@ -975,18 +645,7 @@ export function CalculatorBuilderView({
                     onClick={() =>
                       updateDoc((d) => ({
                         ...d,
-                        inputs: [
-                          ...d.inputs,
-                          {
-                            name: `input_${d.inputs.length + 1}`,
-                            label: `Input ${d.inputs.length + 1}`,
-                            type: "number",
-                            default: 10,
-                            min: 0,
-                            max: 100,
-                            step: 1,
-                          },
-                        ],
+                        inputs: [...d.inputs, { name: `input_${d.inputs.length + 1}`, label: `Input ${d.inputs.length + 1}`, type: "number", default: 10, min: 0, max: 100, step: 1 }],
                       }))
                     }
                   >
@@ -995,91 +654,45 @@ export function CalculatorBuilderView({
                 </div>
 
                 {doc.inputs.map((inp, idx) => {
-                  const isNumeric = ["number", "percent", "bps", "multiple", "currency"].includes(inp.type);
-                  const setInp = (patch: Partial<ScenarioInputDoc>) =>
-                    updateDoc((d) => ({
-                      ...d,
-                      inputs: d.inputs.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
-                    }));
+                  const isNumeric = NUMERIC_INPUT_TYPES.has(inp.type);
+                  const setInp = (patch: Partial<ScenarioInputDoc>) => updateDoc((d) => ({ ...d, inputs: patchAt(d.inputs, idx, patch) }));
                   return (
-                    <div key={idx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div className="cb-grid-3-act">
-                        <div className="sc-field">
-                          <label>Label</label>
-                          <Input
-                            value={inp.label}
-                            onChange={(e) => setInp({ label: e.target.value })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Variable name</label>
-                          <Input
-                            value={inp.name}
-                            onChange={(e) => setInp({ name: toIdentifierDraft(e.target.value) })}
-                            onBlur={(e) => setInp({ name: toIdentifier(e.target.value, `input_${idx + 1}`) })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Type</label>
+                    <div key={idx} className="aside-card flex flex-col gap-2">
+                      <div className={CB_GRID.threeAct}>
+                        <ScField label="Label"><Input value={inp.label} onChange={(e) => setInp({ label: e.target.value })} /></ScField>
+                        <ScField label="Variable name">
+                          <Input value={inp.name} onChange={(e) => setInp({ name: toIdentifierDraft(e.target.value) })} onBlur={(e) => setInp({ name: toIdentifier(e.target.value, `input_${idx + 1}`) })} />
+                        </ScField>
+                        <ScField label="Type">
                           <select
-                            className="sc-select"
+                            className="sc-select !w-full !max-w-none"
                             value={inp.type}
                             onChange={(e) => {
                               const nextType = e.target.value as InputType;
-                              const nextDefault =
-                                nextType === "switch"
-                                  ? false
-                                  : nextType === "choice"
-                                    ? "Option A"
-                                    : nextType === "date"
-                                      ? "2026-12-31"
-                                      : 0;
                               setInp({
                                 type: nextType,
-                                default: nextDefault,
-                                ...(nextType === "choice" ? { options: ["Option A", "Option B"] } : { options: undefined }),
+                                default: nextType === "switch" ? false : nextType === "choice" ? "Option A" : nextType === "date" ? "2026-12-31" : 0,
+                                options: nextType === "choice" ? ["Option A", "Option B"] : undefined,
                               });
                             }}
                           >
-                            {INPUT_TYPES.map((t) => (
-                              <option key={t} value={t}>{t}</option>
-                            ))}
+                            {INPUT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                           </select>
-                        </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Remove input"
-                          disabled={doc.inputs.length <= 1}
-                          onClick={() =>
-                            updateDoc((d) => ({ ...d, inputs: d.inputs.filter((_, i) => i !== idx) }))
-                          }
-                        >
+                        </ScField>
+                        <Button size="icon" variant="ghost" aria-label="Remove input" disabled={doc.inputs.length <= 1} onClick={() => updateDoc((d) => ({ ...d, inputs: removeAt(d.inputs, idx) }))}>
                           <Trash2 size={13} />
                         </Button>
                       </div>
 
-                      <div className="cb-grid-4">
-                        <div className="sc-field">
-                          <label>Default</label>
+                      <div className={CB_GRID.cols4}>
+                        <ScField label="Default">
                           {inp.type === "switch" ? (
-                            <select
-                              className="sc-select"
-                              value={inp.default ? "true" : "false"}
-                              onChange={(e) => setInp({ default: e.target.value === "true" })}
-                            >
-                              <option value="true">On (true)</option>
-                              <option value="false">Off (false)</option>
+                            <select className="sc-select !w-full !max-w-none" value={inp.default ? "true" : "false"} onChange={(e) => setInp({ default: e.target.value === "true" })}>
+                              <option value="true">On (true)</option><option value="false">Off (false)</option>
                             </select>
                           ) : inp.type === "choice" ? (
-                            <select
-                              className="sc-select"
-                              value={String(inp.default)}
-                              onChange={(e) => setInp({ default: e.target.value })}
-                            >
-                              {(inp.options ?? []).map((o) => (
-                                <option key={o} value={o}>{o}</option>
-                              ))}
+                            <select className="sc-select !w-full !max-w-none" value={String(inp.default)} onChange={(e) => setInp({ default: e.target.value })}>
+                              {(inp.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
                             </select>
                           ) : (
                             <Input
@@ -1088,47 +701,27 @@ export function CalculatorBuilderView({
                               value={Array.isArray(inp.default) ? String(inp.default[0] ?? 0) : String(inp.default)}
                               onChange={(e) => {
                                 const val = inp.type === "date" ? e.target.value : Number(e.target.value);
-                                setInp({
-                                  default: inp.per_period && periodsCount > 0 ? Array(periodsCount).fill(val) : val,
-                                });
+                                setInp({ default: inp.per_period && periodsCount > 0 ? Array(periodsCount).fill(val) : val });
                               }}
                             />
                           )}
-                        </div>
+                        </ScField>
                         {isNumeric && (
                           <>
-                            <div className="sc-field">
-                              <label>Min</label>
-                              <Input
-                                type="number"
-                                step="any"
-                                value={inp.min ?? ""}
-                                onChange={(e) => setInp({ min: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              />
-                            </div>
-                            <div className="sc-field">
-                              <label>Max</label>
-                              <Input
-                                type="number"
-                                step="any"
-                                value={inp.max ?? ""}
-                                onChange={(e) => setInp({ max: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              />
-                            </div>
-                            <div className="sc-field">
-                              <label>Step</label>
-                              <Input
-                                type="number"
-                                step="any"
-                                value={inp.step ?? ""}
-                                onChange={(e) => setInp({ step: e.target.value === "" ? undefined : Number(e.target.value) })}
-                              />
-                            </div>
+                            {(["min", "max", "step"] as const).map((k) => (
+                              <ScField key={k} label={k[0]!.toUpperCase() + k.slice(1)}>
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  value={inp[k] ?? ""}
+                                  onChange={(e) => setInp({ [k]: e.target.value === "" ? undefined : Number(e.target.value) })}
+                                />
+                              </ScField>
+                            ))}
                           </>
                         )}
                         {inp.type === "choice" && (
-                          <div className="sc-field cb-span-rest">
-                            <label>Options (comma-separated)</label>
+                          <ScField label="Options (comma-separated)" className="col-span-3 max-sm:col-span-full">
                             <Input
                               value={(inp.options ?? []).join(", ")}
                               onChange={(e) => {
@@ -1136,48 +729,29 @@ export function CalculatorBuilderView({
                                 setInp({ options: opts, default: opts.includes(String(inp.default)) ? inp.default : (opts[0] || "") });
                               }}
                             />
-                          </div>
+                          </ScField>
                         )}
                       </div>
 
-                      <div className="cb-grid-meta">
-                        <div className="sc-field">
-                          <label>Unit</label>
-                          <Input
-                            value={inp.unit || ""}
-                            placeholder="$m, yrs…"
-                            disabled={!["currency", "number"].includes(inp.type)}
-                            onChange={(e) => setInp({ unit: e.target.value || undefined })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Group</label>
-                          <Input
-                            value={inp.group || ""}
-                            placeholder="Assumptions"
-                            onChange={(e) => setInp({ group: e.target.value || undefined })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Note</label>
-                          <Input
-                            value={inp.note || ""}
-                            placeholder="Optional definition or guidance"
-                            onChange={(e) => setInp({ note: e.target.value || undefined })}
-                          />
-                        </div>
+                      <div className={CB_GRID.meta}>
+                        <ScField label="Unit">
+                          <Input value={inp.unit || ""} placeholder="$m, yrs…" disabled={!["currency", "number"].includes(inp.type)} onChange={(e) => setInp({ unit: e.target.value || undefined })} />
+                        </ScField>
+                        <ScField label="Group">
+                          <Input value={inp.group || ""} placeholder="Assumptions" onChange={(e) => setInp({ group: e.target.value || undefined })} />
+                        </ScField>
+                        <ScField label="Note">
+                          <Input value={inp.note || ""} placeholder="Optional definition or guidance" onChange={(e) => setInp({ note: e.target.value || undefined })} />
+                        </ScField>
                         {periodsCount > 0 && (isNumeric || inp.type === "date") && (
-                          <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 14 }}>
+                          <label className="lbl inline-flex items-center gap-1 mt-3.5 max-sm:mt-0">
                             <input
                               type="checkbox"
                               checked={Boolean(inp.per_period)}
                               onChange={(e) => {
                                 const on = e.target.checked;
                                 const baseVal = Array.isArray(inp.default) ? inp.default[0] ?? 0 : inp.default;
-                                setInp({
-                                  per_period: on || undefined,
-                                  default: on ? Array(periodsCount).fill(baseVal) : baseVal,
-                                });
+                                setInp({ per_period: on || undefined, default: on ? Array(periodsCount).fill(baseVal) : baseVal });
                               }}
                             />
                             Per period
@@ -1190,30 +764,17 @@ export function CalculatorBuilderView({
               </div>
             )}
 
-            {/* 3. LOOKUP TABLES */}
             {section === "tables" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <span className="lbl">
-                    Reference tables for tiered fees, spreads, or rating schedules. Use <code>lookup(table_name, key)</code> in formulas.
-                  </span>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <span className="lbl">Reference tables for tiered fees, spreads, or rating schedules. Use <code>lookup(table_name, key)</code> in formulas.</span>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() =>
                       updateDoc((d) => ({
                         ...d,
-                        tables: [
-                          ...(d.tables ?? []),
-                          {
-                            name: `tier_table_${(d.tables?.length ?? 0) + 1}`,
-                            label: `Tier Schedule ${(d.tables?.length ?? 0) + 1}`,
-                            type: "percent",
-                            key_label: "Threshold",
-                            keys: [0, 100, 500],
-                            values: [2.0, 1.75, 1.5],
-                          },
-                        ],
+                        tables: [...(d.tables ?? []), { name: `tier_table_${(d.tables?.length ?? 0) + 1}`, label: `Tier Schedule ${(d.tables?.length ?? 0) + 1}`, type: "percent", key_label: "Threshold", keys: [0, 100, 500], values: [2.0, 1.75, 1.5] }],
                       }))
                     }
                   >
@@ -1222,63 +783,32 @@ export function CalculatorBuilderView({
                 </div>
 
                 {(doc.tables ?? []).length === 0 && (
-                  <div className="lbl" style={{ padding: "12px 0" }}>
-                    No lookup tables yet. Add one for tiered fees, covenant grids, or choice-based rates.
-                  </div>
+                  <div className="lbl py-3">No lookup tables yet. Add one for tiered fees, covenant grids, or choice-based rates.</div>
                 )}
 
                 {(doc.tables ?? []).map((tbl, tidx) => {
-                  const setTbl = (patch: Partial<ScenarioTableDoc>) =>
-                    updateDoc((d) => ({
-                      ...d,
-                      tables: (d.tables ?? []).map((item, i) => (i === tidx ? { ...item, ...patch } : item)),
-                    }));
+                  const setTbl = (patch: Partial<ScenarioTableDoc>) => updateDoc((d) => ({ ...d, tables: patchAt(d.tables ?? [], tidx, patch) }));
                   const isTextKeys = typeof tbl.keys[0] === "string";
                   return (
-                    <div key={tidx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div className="cb-grid-3-act">
-                        <div className="sc-field">
-                          <label>Label</label>
-                          <Input value={tbl.label} onChange={(e) => setTbl({ label: e.target.value })} />
-                        </div>
-                        <div className="sc-field">
-                          <label>Table name</label>
-                          <Input
-                            value={tbl.name}
-                            onChange={(e) => setTbl({ name: toIdentifierDraft(e.target.value) })}
-                            onBlur={(e) => setTbl({ name: toIdentifier(e.target.value, `table_${tidx + 1}`) })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Value type</label>
-                          <select
-                            className="sc-select"
-                            value={tbl.type}
-                            onChange={(e) => setTbl({ type: e.target.value as InputType })}
-                          >
-                            {["number", "percent", "bps", "multiple", "currency"].map((t) => (
-                              <option key={t} value={t}>{t}</option>
-                            ))}
+                    <div key={tidx} className="aside-card flex flex-col gap-2">
+                      <div className={CB_GRID.threeAct}>
+                        <ScField label="Label"><Input value={tbl.label} onChange={(e) => setTbl({ label: e.target.value })} /></ScField>
+                        <ScField label="Table name">
+                          <Input value={tbl.name} onChange={(e) => setTbl({ name: toIdentifierDraft(e.target.value) })} onBlur={(e) => setTbl({ name: toIdentifier(e.target.value, `table_${tidx + 1}`) })} />
+                        </ScField>
+                        <ScField label="Value type">
+                          <select className="sc-select !w-full !max-w-none" value={tbl.type} onChange={(e) => setTbl({ type: e.target.value as InputType })}>
+                            {["number", "percent", "bps", "multiple", "currency"].map((t) => <option key={t} value={t}>{t}</option>)}
                           </select>
-                        </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Remove table"
-                          onClick={() =>
-                            updateDoc((d) => ({
-                              ...d,
-                              tables: (d.tables ?? []).filter((_, i) => i !== tidx),
-                            }))
-                          }
-                        >
+                        </ScField>
+                        <Button size="icon" variant="ghost" aria-label="Remove table" onClick={() => updateDoc((d) => ({ ...d, tables: removeAt(d.tables ?? [], tidx) }))}>
                           <Trash2 size={13} />
                         </Button>
                       </div>
 
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div className="flex flex-col gap-1.5">
                         {tbl.keys.map((k, ridx) => (
-                          <div key={ridx} className="cb-grid-2-act">
+                          <div key={ridx} className={CB_GRID.twoAct}>
                             <Input
                               value={String(k)}
                               placeholder="Key (text or ascending number)"
@@ -1293,23 +823,9 @@ export function CalculatorBuilderView({
                               type="number"
                               step="any"
                               value={tbl.values[ridx] ?? 0}
-                              onChange={(e) => {
-                                const nextVals = [...tbl.values];
-                                nextVals[ridx] = Number(e.target.value);
-                                setTbl({ values: nextVals });
-                              }}
+                              onChange={(e) => { const nextVals = [...tbl.values]; nextVals[ridx] = Number(e.target.value); setTbl({ values: nextVals }); }}
                             />
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              disabled={tbl.keys.length <= 1}
-                              onClick={() =>
-                                setTbl({
-                                  keys: tbl.keys.filter((_, i) => i !== ridx),
-                                  values: tbl.values.filter((_, i) => i !== ridx),
-                                })
-                              }
-                            >
+                            <Button size="icon" variant="ghost" disabled={tbl.keys.length <= 1} onClick={() => setTbl({ keys: removeAt(tbl.keys, ridx), values: removeAt(tbl.values, ridx) })}>
                               <Trash2 size={12} />
                             </Button>
                           </div>
@@ -1335,31 +851,19 @@ export function CalculatorBuilderView({
               </div>
             )}
 
-            {/* 4. FORMULAS */}
             {section === "formulas" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <span className="lbl">
-                    Percent &amp; bps inputs are automatically fractions inside formulas (<code>debt * rate</code> needs no <code>/ 100</code>).
-                  </span>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <span className="lbl">Percent &amp; bps inputs are automatically fractions inside formulas (<code>debt * rate</code> needs no <code>/ 100</code>).</span>
                   <Button
                     size="sm"
                     variant="outline"
                     data-testid="builder-add-formula-btn"
                     onClick={() => {
-                      const nextIdx = doc.formulas.length;
-                      setActiveFormulaIdx(nextIdx);
+                      setActiveFormulaIdx(doc.formulas.length);
                       updateDoc((d) => ({
                         ...d,
-                        formulas: [
-                          ...d.formulas,
-                          {
-                            name: `step_${d.formulas.length + 1}`,
-                            label: `Step ${d.formulas.length + 1}`,
-                            formula: d.inputs[0]?.name || "0",
-                            format: "number",
-                          },
-                        ],
+                        formulas: [...d.formulas, { name: `step_${d.formulas.length + 1}`, label: `Step ${d.formulas.length + 1}`, formula: d.inputs[0]?.name || "0", format: "number" }],
                       }));
                     }}
                   >
@@ -1367,170 +871,71 @@ export function CalculatorBuilderView({
                   </Button>
                 </div>
 
-                {/* Quick-insert helper bar */}
-                <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className="lbl" style={{ fontSize: 11 }}>Insert into active formula:</span>
+                <div className="flex gap-[5px] flex-wrap items-center">
+                  <span className="lbl text-[11px]">Insert into active formula:</span>
                   {definedNames.slice(0, 14).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className="sc-case-pill"
-                      style={{ fontSize: 11, padding: "2px 7px" }}
-                      onClick={() => {
-                        const target = doc.formulas[activeFormulaIdx];
-                        if (!target) return;
-                        updateDoc((d) => ({
-                          ...d,
-                          formulas: d.formulas.map((f, i) =>
-                            i === activeFormulaIdx
-                              ? { ...f, formula: f.formula ? `${f.formula} ${n}` : n }
-                              : f,
-                          ),
-                        }));
-                      }}
-                    >
-                      {n}
-                    </button>
+                    <button key={n} type="button" className={cn(SC_CASE_PILL, "!text-[11px] !px-[7px] !py-0.5")} onClick={() => insertIntoActiveFormula(n, " ")}>{n}</button>
                   ))}
-                  {DSL_SNIPPETS.slice(0, 8).map((fn) => (
-                    <button
-                      key={fn}
-                      type="button"
-                      className="sc-case-pill"
-                      style={{ fontSize: 11, padding: "2px 7px", opacity: 0.85 }}
-                      onClick={() => {
-                        const target = doc.formulas[activeFormulaIdx];
-                        if (!target) return;
-                        updateDoc((d) => ({
-                          ...d,
-                          formulas: d.formulas.map((f, i) =>
-                            i === activeFormulaIdx
-                              ? { ...f, formula: f.formula ? `${f.formula} + ${fn}` : fn }
-                              : f,
-                          ),
-                        }));
-                      }}
-                    >
-                      {fn}
-                    </button>
+                  {DSL_SNIPPETS.map((fn) => (
+                    <button key={fn} type="button" className={cn(SC_CASE_PILL, "!text-[11px] !px-[7px] !py-0.5 opacity-85")} onClick={() => insertIntoActiveFormula(fn, " + ")}>{fn}</button>
                   ))}
                 </div>
 
                 {doc.formulas.map((f, idx) => {
-                  const setF = (patch: Partial<ScenarioFormulaDoc>) =>
-                    updateDoc((d) => ({
-                      ...d,
-                      formulas: d.formulas.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
-                    }));
+                  const setF = (patch: Partial<ScenarioFormulaDoc>) => updateDoc((d) => ({ ...d, formulas: patchAt(d.formulas, idx, patch) }));
                   const workingHit = validation?.working?.find((w) => w.name === f.name);
                   return (
                     <div
                       key={idx}
-                      className="aside-card"
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 8,
-                        borderColor: activeFormulaIdx === idx ? "var(--brand-accent)" : undefined,
-                      }}
+                      className={cn("aside-card flex flex-col gap-2", activeFormulaIdx === idx && "!border-[var(--brand-accent)]")}
                       onClick={() => setActiveFormulaIdx(idx)}
                     >
-                      <div className="cb-grid-formula">
-                        <div className="sc-field">
-                          <label>Label</label>
-                          <Input value={f.label} onChange={(e) => setF({ label: e.target.value })} />
-                        </div>
-                        <div className="sc-field">
-                          <label>Name</label>
-                          <Input
-                            value={f.name}
-                            onChange={(e) => setF({ name: toIdentifierDraft(e.target.value) })}
-                            onBlur={(e) => setF({ name: toIdentifier(e.target.value, `step_${idx + 1}`) })}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Format</label>
-                          <select
-                            className="sc-select"
-                            value={f.format}
-                            onChange={(e) => setF({ format: e.target.value as Format })}
-                          >
-                            {OUTPUT_FORMATS.map((fmt) => (
-                              <option key={fmt} value={fmt}>{fmt}</option>
-                            ))}
+                      <div className={CB_GRID.formula}>
+                        <ScField label="Label"><Input value={f.label} onChange={(e) => setF({ label: e.target.value })} /></ScField>
+                        <ScField label="Name">
+                          <Input value={f.name} onChange={(e) => setF({ name: toIdentifierDraft(e.target.value) })} onBlur={(e) => setF({ name: toIdentifier(e.target.value, `step_${idx + 1}`) })} />
+                        </ScField>
+                        <ScField label="Format">
+                          <select className="sc-select !w-full !max-w-none" value={f.format} onChange={(e) => setF({ format: e.target.value as Format })}>
+                            {OUTPUT_FORMATS.map((fmt) => <option key={fmt} value={fmt}>{fmt}</option>)}
                           </select>
-                        </div>
-                        <div className="sc-field">
-                          <label>Unit</label>
-                          <Input
-                            value={f.unit || ""}
-                            disabled={!["currency", "number"].includes(f.format)}
-                            onChange={(e) => setF({ unit: e.target.value || undefined })}
-                          />
-                        </div>
+                        </ScField>
+                        <ScField label="Unit">
+                          <Input value={f.unit || ""} disabled={!["currency", "number"].includes(f.format)} onChange={(e) => setF({ unit: e.target.value || undefined })} />
+                        </ScField>
                         <Button
                           size="icon"
                           variant="ghost"
                           aria-label="Remove formula"
                           disabled={doc.formulas.length <= 1}
-                          onClick={() =>
-                            updateDoc((d) => ({
-                              ...d,
-                              formulas: d.formulas.filter((_, i) => i !== idx),
-                              outputs: d.outputs.filter((o) => o.name !== f.name),
-                            }))
-                          }
+                          onClick={() => updateDoc((d) => ({ ...d, formulas: removeAt(d.formulas, idx), outputs: d.outputs.filter((o) => o.name !== f.name) }))}
                         >
                           <Trash2 size={13} />
                         </Button>
                       </div>
-                      <div className="sc-field">
-                        <label>Formula expression</label>
-                        <Input
-                          value={f.formula}
-                          style={{ fontFamily: "var(--mono, monospace)", fontSize: 12.5 }}
-                          onFocus={() => setActiveFormulaIdx(idx)}
-                          onChange={(e) => setF({ formula: e.target.value })}
-                          placeholder="e.g. max(ebitda - interest, 0) / total_debt"
-                        />
-                      </div>
-                      {workingHit && (
-                        <div className="lbl" style={{ fontSize: 11.5 }}>
-                          Reads as: <em>{workingHit.plain}</em>
-                        </div>
-                      )}
+                      <ScField label="Formula expression">
+                        <Input value={f.formula} className="font-mono text-[12.5px]" onFocus={() => setActiveFormulaIdx(idx)} onChange={(e) => setF({ formula: e.target.value })} placeholder="e.g. max(ebitda - interest, 0) / total_debt" />
+                      </ScField>
+                      {workingHit && <div className="lbl text-[11.5px]">Reads as: <em>{workingHit.plain}</em></div>}
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {/* 5. OUTPUTS */}
             {section === "outputs" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
                   <span className="lbl">Pick formulas to display as KPI results and set optional target thresholds.</span>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => {
                       const unused = doc.formulas.find((f) => !doc.outputs.some((o) => o.name === f.name));
-                      if (!unused) {
-                        toast.error("All formulas are already listed as outputs.");
-                        return;
-                      }
+                      if (!unused) return void toast.error("All formulas are already listed as outputs.");
                       updateDoc((d) => ({
                         ...d,
-                        outputs: [
-                          ...d.outputs,
-                          {
-                            name: unused.name,
-                            label: unused.label,
-                            format: unused.format,
-                            ...(unused.unit ? { unit: unused.unit } : {}),
-                            ...(unused.decimals !== undefined ? { decimals: unused.decimals } : {}),
-                          },
-                        ],
+                        outputs: [...d.outputs, { name: unused.name, label: unused.label, format: unused.format, ...(unused.unit ? { unit: unused.unit } : {}), ...(unused.decimals !== undefined ? { decimals: unused.decimals } : {}) }],
                       }));
                     }}
                   >
@@ -1539,132 +944,54 @@ export function CalculatorBuilderView({
                 </div>
 
                 {doc.outputs.map((out, idx) => {
-                  const setOut = (patch: Partial<ScenarioOutputDoc>) =>
-                    updateDoc((d) => ({
-                      ...d,
-                      outputs: d.outputs.map((item, i) => (i === idx ? { ...item, ...patch } : item)),
-                    }));
+                  const setOut = (patch: Partial<ScenarioOutputDoc>) => updateDoc((d) => ({ ...d, outputs: patchAt(d.outputs, idx, patch) }));
                   const isBool = out.format === "yes_no";
+                  const bindThreshold = (key: "good" | "bad") => ({
+                    value: thresholdDrafts[out.name]?.[key] ?? thresholdToString(out[key]),
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                      setThresholdDrafts((prev) => ({ ...prev, [out.name]: { ...prev[out.name], [key]: e.target.value } })),
+                    onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+                      setOut({ [key]: parseThresholdInput(e.target.value, isBool) });
+                      setThresholdDrafts((prev) => {
+                        const next = { ...prev };
+                        if (next[out.name]) { const copy = { ...next[out.name] }; delete copy[key]; next[out.name] = copy; }
+                        return next;
+                      });
+                    },
+                  });
                   return (
-                    <div key={idx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div className="cb-grid-3-act">
-                        <div className="sc-field">
-                          <label>Formula</label>
+                    <div key={idx} className="aside-card flex flex-col gap-2">
+                      <div className={CB_GRID.threeAct}>
+                        <ScField label="Formula">
                           <select
-                            className="sc-select"
+                            className="sc-select !w-full !max-w-none"
                             value={out.name}
                             onChange={(e) => {
                               const f = doc.formulas.find((x) => x.name === e.target.value);
-                              setOut({
-                                name: e.target.value,
-                                label: f?.label || e.target.value,
-                                format: f?.format || out.format,
-                                unit: f?.unit,
-                              });
+                              setOut({ name: e.target.value, label: f?.label || e.target.value, format: f?.format || out.format, unit: f?.unit });
                             }}
                           >
-                            {doc.formulas.map((f) => (
-                              <option key={f.name} value={f.name}>
-                                {f.label} ({f.name})
-                              </option>
-                            ))}
+                            {doc.formulas.map((f) => <option key={f.name} value={f.name}>{f.label} ({f.name})</option>)}
                           </select>
-                        </div>
-                        <div className="sc-field">
-                          <label>Display label</label>
-                          <Input value={out.label} onChange={(e) => setOut({ label: e.target.value })} />
-                        </div>
-                        <div className="sc-field">
-                          <label>Format</label>
-                          <select
-                            className="sc-select"
-                            value={out.format}
-                            onChange={(e) => setOut({ format: e.target.value as Format })}
-                          >
-                            {OUTPUT_FORMATS.map((fmt) => (
-                              <option key={fmt} value={fmt}>{fmt}</option>
-                            ))}
+                        </ScField>
+                        <ScField label="Display label"><Input value={out.label} onChange={(e) => setOut({ label: e.target.value })} /></ScField>
+                        <ScField label="Format">
+                          <select className="sc-select !w-full !max-w-none" value={out.format} onChange={(e) => setOut({ format: e.target.value as Format })}>
+                            {OUTPUT_FORMATS.map((fmt) => <option key={fmt} value={fmt}>{fmt}</option>)}
                           </select>
-                        </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Remove output"
-                          disabled={doc.outputs.length <= 1}
-                          onClick={() =>
-                            updateDoc((d) => ({ ...d, outputs: d.outputs.filter((_, i) => i !== idx) }))
-                          }
-                        >
+                        </ScField>
+                        <Button size="icon" variant="ghost" aria-label="Remove output" disabled={doc.outputs.length <= 1} onClick={() => updateDoc((d) => ({ ...d, outputs: removeAt(d.outputs, idx) }))}>
                           <Trash2 size={13} />
                         </Button>
                       </div>
-                      <div className="cb-grid-out-opts">
-                        <div className="sc-field">
-                          <label>Good threshold (e.g. &gt;= 10)</label>
-                          <Input
-                            value={thresholdDrafts[out.name]?.good ?? thresholdToString(out.good)}
-                            placeholder={isBool ? "true" : ">= 10"}
-                            onChange={(e) =>
-                              setThresholdDrafts((prev) => ({
-                                ...prev,
-                                [out.name]: { ...prev[out.name], good: e.target.value },
-                              }))
-                            }
-                            onBlur={(e) => {
-                              setOut({ good: parseThresholdInput(e.target.value, isBool) });
-                              setThresholdDrafts((prev) => {
-                                const next = { ...prev };
-                                if (next[out.name]) {
-                                  const { good: _, ...rest } = next[out.name]!;
-                                  next[out.name] = rest;
-                                }
-                                return next;
-                              });
-                            }}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Attention threshold (e.g. &lt; 6)</label>
-                          <Input
-                            value={thresholdDrafts[out.name]?.bad ?? thresholdToString(out.bad)}
-                            placeholder={isBool ? "false" : "< 6"}
-                            onChange={(e) =>
-                              setThresholdDrafts((prev) => ({
-                                ...prev,
-                                [out.name]: { ...prev[out.name], bad: e.target.value },
-                              }))
-                            }
-                            onBlur={(e) => {
-                              setOut({ bad: parseThresholdInput(e.target.value, isBool) });
-                              setThresholdDrafts((prev) => {
-                                const next = { ...prev };
-                                if (next[out.name]) {
-                                  const { bad: _, ...rest } = next[out.name]!;
-                                  next[out.name] = rest;
-                                }
-                                return next;
-                              });
-                            }}
-                          />
-                        </div>
-                        <div className="sc-field">
-                          <label>Decimals</label>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={6}
-                            value={out.decimals ?? ""}
-                            onChange={(e) =>
-                              setOut({ decimals: e.target.value === "" ? undefined : Number(e.target.value) })
-                            }
-                          />
-                        </div>
-                        <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 14 }}>
-                          <input
-                            type="checkbox"
-                            checked={Boolean(out.headline)}
-                            onChange={(e) => setOut({ headline: e.target.checked || undefined })}
-                          />
+                      <div className={CB_GRID.outOpts}>
+                        <ScField label="Good threshold (e.g. >= 10)"><Input placeholder={isBool ? "true" : ">= 10"} {...bindThreshold("good")} /></ScField>
+                        <ScField label="Attention threshold (e.g. < 6)"><Input placeholder={isBool ? "false" : "< 6"} {...bindThreshold("bad")} /></ScField>
+                        <ScField label="Decimals">
+                          <Input type="number" min={0} max={6} value={out.decimals ?? ""} onChange={(e) => setOut({ decimals: e.target.value === "" ? undefined : Number(e.target.value) })} />
+                        </ScField>
+                        <label className="lbl inline-flex items-center gap-1 mt-3.5 max-sm:mt-0">
+                          <input type="checkbox" checked={Boolean(out.headline)} onChange={(e) => setOut({ headline: e.target.checked || undefined })} />
                           Headline
                         </label>
                       </div>
@@ -1674,37 +1001,22 @@ export function CalculatorBuilderView({
               </div>
             )}
 
-            {/* 6. SENSITIVITY & CHARTS */}
             {section === "extras" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong style={{ fontSize: 13 }}>Two-way sensitivity table</strong>
-                    <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <div className="flex flex-col gap-3.5">
+                <div className="aside-card flex flex-col gap-2.5">
+                  <div className="flex justify-between items-center">
+                    <strong className="text-[13px]">Two-way sensitivity table</strong>
+                    <label className="lbl inline-flex items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={Boolean(doc.sensitivity)}
                         onChange={(e) => {
                           if (e.target.checked && doc.inputs.length >= 2 && doc.outputs.length >= 1) {
                             const scalar = doc.inputs.filter((i) => !i.per_period);
-                            if (scalar.length < 2) {
-                              toast.error("Need at least two scalar inputs for sensitivity.");
-                              return;
-                            }
-                            updateDoc((d) => ({
-                              ...d,
-                              sensitivity: {
-                                output: d.outputs[0]!.name,
-                                rows: { input: scalar[0]!.name, values: [] },
-                                columns: { input: scalar[1]!.name, values: [] },
-                              },
-                            }));
+                            if (scalar.length < 2) return void toast.error("Need at least two scalar inputs for sensitivity.");
+                            updateDoc((d) => ({ ...d, sensitivity: { output: d.outputs[0]!.name, rows: { input: scalar[0]!.name, values: [] }, columns: { input: scalar[1]!.name, values: [] } } }));
                           } else {
-                            updateDoc((d) => {
-                              const copy = { ...d };
-                              delete copy.sensitivity;
-                              return copy;
-                            });
+                            updateDoc((d) => { const copy = { ...d }; delete copy.sensitivity; return copy; });
                           }
                         }}
                       />
@@ -1712,184 +1024,79 @@ export function CalculatorBuilderView({
                     </label>
                   </div>
                   {doc.sensitivity && (
-                    <div className="cb-grid-3">
-                      <div className="sc-field">
-                        <label>Output</label>
-                        <select
-                          className="sc-select"
-                          value={doc.sensitivity.output}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              sensitivity: d.sensitivity ? { ...d.sensitivity, output: e.target.value } : undefined,
-                            }))
-                          }
-                        >
-                          {doc.outputs.map((o) => (
-                            <option key={o.name} value={o.name}>{o.label}</option>
-                          ))}
+                    <div className={CB_GRID.cols3}>
+                      <ScField label="Output">
+                        <select className="sc-select !w-full !max-w-none" value={doc.sensitivity.output} onChange={(e) => updateDoc((d) => ({ ...d, sensitivity: d.sensitivity ? { ...d.sensitivity, output: e.target.value } : undefined }))}>
+                          {doc.outputs.map((o) => <option key={o.name} value={o.name}>{o.label}</option>)}
                         </select>
-                      </div>
-                      <div className="sc-field">
-                        <label>Row input</label>
-                        <select
-                          className="sc-select"
-                          value={doc.sensitivity.rows.input}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              sensitivity: d.sensitivity
-                                ? { ...d.sensitivity, rows: { input: e.target.value, values: [] } }
-                                : undefined,
-                            }))
-                          }
-                        >
-                          {doc.inputs.filter((i) => !i.per_period).map((i) => (
-                            <option key={i.name} value={i.name}>{i.label}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sc-field">
-                        <label>Column input</label>
-                        <select
-                          className="sc-select"
-                          value={doc.sensitivity.columns.input}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              sensitivity: d.sensitivity
-                                ? { ...d.sensitivity, columns: { input: e.target.value, values: [] } }
-                                : undefined,
-                            }))
-                          }
-                        >
-                          {doc.inputs.filter((i) => !i.per_period).map((i) => (
-                            <option key={i.name} value={i.name}>{i.label}</option>
-                          ))}
-                        </select>
-                      </div>
+                      </ScField>
+                      {(["rows", "columns"] as const).map((axis) => (
+                        <ScField key={axis} label={axis === "rows" ? "Row input" : "Column input"}>
+                          <select
+                            className="sc-select !w-full !max-w-none"
+                            value={doc.sensitivity![axis].input}
+                            onChange={(e) => updateDoc((d) => ({ ...d, sensitivity: d.sensitivity ? { ...d.sensitivity, [axis]: { input: e.target.value, values: [] } } : undefined }))}
+                          >
+                            {doc.inputs.filter((i) => !i.per_period).map((i) => <option key={i.name} value={i.name}>{i.label}</option>)}
+                          </select>
+                        </ScField>
+                      ))}
                     </div>
                   )}
                 </div>
 
-                <div className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <strong style={{ fontSize: 13 }}>Charts ({doc.charts?.length ?? 0})</strong>
+                <div className="aside-card flex flex-col gap-2.5">
+                  <div className="flex justify-between items-center">
+                    <strong className="text-[13px]">Charts ({doc.charts?.length ?? 0})</strong>
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={(doc.charts?.length ?? 0) >= 4 || doc.outputs.length === 0}
                       onClick={() => {
-                        const firstNum = doc.inputs.find(
-                          (i) => !i.per_period && ["number", "percent", "bps", "multiple", "currency"].includes(i.type),
-                        );
-                        const over = periodsCount > 0 ? "periods" : (firstNum?.name ?? "");
+                        const over = periodsCount > 0 ? "periods" : (scalarNumericInputs[0]?.name ?? "");
                         if (!over) return;
-                        const nextChart: ScenarioChartDoc = {
-                          title: `${doc.outputs[0]!.label} chart`,
-                          type: "line",
-                          over,
-                          show: [doc.outputs[0]!.name],
-                        };
+                        const nextChart: ScenarioChartDoc = { title: `${doc.outputs[0]!.label} chart`, type: "line", over, show: [doc.outputs[0]!.name] };
                         updateDoc((d) => ({ ...d, charts: [...(d.charts ?? []), nextChart] }));
                       }}
                     >
                       <Plus size={12} /> Add chart
                     </Button>
                   </div>
-                  {(doc.charts ?? []).map((ch, idx) => (
-                    <div key={idx} className="cb-grid-chart">
-                      <div className="sc-field">
-                        <label>Title</label>
-                        <Input
-                          value={ch.title}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              charts: (d.charts ?? []).map((c, i) => (i === idx ? { ...c, title: e.target.value } : c)),
-                            }))
-                          }
-                        />
+                  {(doc.charts ?? []).map((ch, idx) => {
+                    const setCh = (patch: Partial<ScenarioChartDoc>) => updateDoc((d) => ({ ...d, charts: patchAt(d.charts ?? [], idx, patch) }));
+                    return (
+                      <div key={idx} className={CB_GRID.chart}>
+                        <ScField label="Title"><Input value={ch.title} onChange={(e) => setCh({ title: e.target.value })} /></ScField>
+                        <ScField label="Type">
+                          <select className="sc-select !w-full !max-w-none" value={ch.type} onChange={(e) => setCh({ type: e.target.value as "line" | "bar" })}>
+                            <option value="line">Line</option><option value="bar">Bar</option>
+                          </select>
+                        </ScField>
+                        <ScField label="X-axis">
+                          <select className="sc-select !w-full !max-w-none" value={ch.over} onChange={(e) => setCh({ over: e.target.value })}>
+                            {periodsCount > 0 && <option value="periods">Periods</option>}
+                            {scalarNumericInputs.map((i) => <option key={i.name} value={i.name}>{i.label}</option>)}
+                          </select>
+                        </ScField>
+                        <ScField label="Series">
+                          <select className="sc-select !w-full !max-w-none" value={ch.show[0] || ""} onChange={(e) => setCh({ show: [e.target.value] })}>
+                            {doc.outputs.map((o) => <option key={o.name} value={o.name}>{o.label}</option>)}
+                          </select>
+                        </ScField>
+                        <Button size="icon" variant="ghost" onClick={() => updateDoc((d) => ({ ...d, charts: removeAt(d.charts ?? [], idx) }))}>
+                          <Trash2 size={13} />
+                        </Button>
                       </div>
-                      <div className="sc-field">
-                        <label>Type</label>
-                        <select
-                          className="sc-select"
-                          value={ch.type}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              charts: (d.charts ?? []).map((c, i) =>
-                                i === idx ? { ...c, type: e.target.value as "line" | "bar" } : c,
-                              ),
-                            }))
-                          }
-                        >
-                          <option value="line">Line</option>
-                          <option value="bar">Bar</option>
-                        </select>
-                      </div>
-                      <div className="sc-field">
-                        <label>X-axis</label>
-                        <select
-                          className="sc-select"
-                          value={ch.over}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              charts: (d.charts ?? []).map((c, i) => (i === idx ? { ...c, over: e.target.value } : c)),
-                            }))
-                          }
-                        >
-                          {periodsCount > 0 && <option value="periods">Periods</option>}
-                          {doc.inputs
-                            .filter((i) => !i.per_period && ["number", "percent", "bps", "multiple", "currency"].includes(i.type))
-                            .map((i) => (
-                              <option key={i.name} value={i.name}>{i.label}</option>
-                            ))}
-                        </select>
-                      </div>
-                      <div className="sc-field">
-                        <label>Series</label>
-                        <select
-                          className="sc-select"
-                          value={ch.show[0] || ""}
-                          onChange={(e) =>
-                            updateDoc((d) => ({
-                              ...d,
-                              charts: (d.charts ?? []).map((c, i) =>
-                                i === idx ? { ...c, show: [e.target.value] } : c,
-                              ),
-                            }))
-                          }
-                        >
-                          {doc.outputs.map((o) => (
-                            <option key={o.name} value={o.name}>{o.label}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() =>
-                          updateDoc((d) => ({ ...d, charts: (d.charts ?? []).filter((_, i) => i !== idx) }))
-                        }
-                      >
-                        <Trash2 size={13} />
-                      </Button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* 7. GOLDEN TEST CASES */}
             {section === "tests" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <span className="lbl">
-                    Golden test cases prove known benchmark inputs match your group&apos;s expected outputs before promotion approval.
-                  </span>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <span className="lbl">Golden test cases prove known benchmark inputs match your group&apos;s expected outputs before promotion approval.</span>
                   <Button
                     size="sm"
                     variant="outline"
@@ -1902,21 +1109,9 @@ export function CalculatorBuilderView({
                         typeof currentVal === "boolean"
                           ? currentVal
                           : typeof currentVal === "number"
-                            ? Number(
-                                (
-                                  currentVal *
-                                  (firstOut.format === "percent" ? 100 : firstOut.format === "bps" ? 10000 : 1)
-                                ).toFixed(4),
-                              )
+                            ? Number((currentVal * (firstOut.format === "percent" ? 100 : firstOut.format === "bps" ? 10000 : 1)).toFixed(4))
                             : 0;
-                      setTestCases((prev) => [
-                        ...prev,
-                        {
-                          name: `Benchmark ${prev.length + 1}`,
-                          inputs: {},
-                          expect: { [firstOut.name]: { value: shown, tolerance: 0.01 } },
-                        },
-                      ]);
+                      setTestCases((prev) => [...prev, { name: `Benchmark ${prev.length + 1}`, inputs: {}, expect: { [firstOut.name]: { value: shown, tolerance: 0.01 } } }]);
                     }}
                   >
                     <FlaskConical size={12} /> Add test case
@@ -1924,57 +1119,31 @@ export function CalculatorBuilderView({
                 </div>
 
                 {testCases.length === 0 && (
-                  <div className="lbl" style={{ padding: "12px 0" }}>
-                    No golden test cases yet. Add at least one benchmark case to give approvers mathematical proof.
-                  </div>
+                  <div className="lbl py-3">No golden test cases yet. Add at least one benchmark case to give approvers mathematical proof.</div>
                 )}
 
                 {testCases.map((tc, idx) => {
                   const tcRes = validation?.test_results?.cases?.[idx];
                   const expectEntries = Object.entries(tc.expect);
                   const fallbackOut = doc.outputs[0]?.name || "";
-                  const rows =
-                    expectEntries.length > 0
-                      ? expectEntries
-                      : fallbackOut
-                        ? ([[fallbackOut, { value: 0 }]] as [string, { value: number | boolean; tolerance?: number }][])
-                        : [];
+                  const expectRows = expectEntries.length > 0 ? expectEntries : fallbackOut ? ([[fallbackOut, { value: 0 }]] as [string, { value: number | boolean; tolerance?: number }][]) : [];
                   const unusedOutputs = doc.outputs.filter((o) => !(o.name in tc.expect));
                   const inputsJsonText = testInputsDraft[idx] ?? JSON.stringify(tc.inputs);
                   return (
-                    <div key={`${tc.name}-${idx}`} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1 }}>
-                          {tcRes ? (
-                            tcRes.passed ? (
-                              <CheckCircle2 size={14} style={{ color: "var(--ok-ink)" }} />
-                            ) : (
-                              <XCircle size={14} style={{ color: "var(--alert-ink)" }} />
-                            )
-                          ) : null}
-                          <Input
-                            value={tc.name}
-                            onChange={(e) =>
-                              setTestCases((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
-                              )
-                            }
-                          />
+                    <div key={`${tc.name}-${idx}`} className="aside-card flex flex-col gap-2">
+                      <div className="flex justify-between items-center gap-2">
+                        <div className="flex items-center gap-2 flex-1">
+                          {tcRes && (tcRes.passed ? <CheckCircle2 size={14} className="text-[var(--ok-ink)]" /> : <XCircle size={14} className="text-[var(--alert-ink)]" />)}
+                          <Input value={tc.name} onChange={(e) => setTestCases((p) => patchAt(p, idx, { name: e.target.value }))} />
                         </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => {
-                            setTestCases((prev) => prev.filter((_, i) => i !== idx));
-                            setTestInputsDraft({});
-                          }}
-                        >
+                        <Button size="icon" variant="ghost" onClick={() => { setTestCases((p) => removeAt(p, idx)); setTestInputsDraft({}); }}>
                           <Trash2 size={13} />
                         </Button>
                       </div>
-                      {rows.map(([expectKey, expectSpec]) => {
+
+                      {expectRows.map(([expectKey, expectSpec]) => {
                         const outDef = doc.outputs.find((o) => o.name === expectKey);
-                        const updateExpect = (nextKey: string, nextSpec: { value: number | boolean; tolerance?: number }) => {
+                        const updateExpect = (nextKey: string, nextSpec: { value: number | boolean; tolerance?: number }) =>
                           setTestCases((prev) =>
                             prev.map((item, i) => {
                               if (i !== idx) return item;
@@ -1984,46 +1153,24 @@ export function CalculatorBuilderView({
                               return { ...item, expect: nextMap };
                             }),
                           );
-                        };
                         return (
-                          <div key={expectKey} className="cb-grid-test-expect">
-                            <div className="sc-field">
-                              <label>Expected output</label>
-                              <select
-                                className="sc-select"
-                                value={expectKey}
-                                onChange={(e) => updateExpect(e.target.value, expectSpec)}
-                              >
-                                {doc.outputs.map((o) => (
-                                  <option key={o.name} value={o.name}>{o.label}</option>
-                                ))}
+                          <div key={expectKey} className={CB_GRID.testExpect}>
+                            <ScField label="Expected output">
+                              <select className="sc-select !w-full !max-w-none" value={expectKey} onChange={(e) => updateExpect(e.target.value, expectSpec)}>
+                                {doc.outputs.map((o) => <option key={o.name} value={o.name}>{o.label}</option>)}
                               </select>
-                            </div>
-                            <div className="sc-field">
-                              <label>Expected value</label>
+                            </ScField>
+                            <ScField label="Expected value">
                               {outDef?.format === "yes_no" ? (
-                                <select
-                                  className="sc-select"
-                                  value={expectSpec.value ? "true" : "false"}
-                                  onChange={(e) => updateExpect(expectKey, { value: e.target.value === "true" })}
-                                >
-                                  <option value="true">Yes (true)</option>
-                                  <option value="false">No (false)</option>
+                                <select className="sc-select !w-full !max-w-none" value={expectSpec.value ? "true" : "false"} onChange={(e) => updateExpect(expectKey, { value: e.target.value === "true" })}>
+                                  <option value="true">Yes (true)</option><option value="false">No (false)</option>
                                 </select>
                               ) : (
-                                <Input
-                                  type="number"
-                                  step="any"
-                                  value={String(expectSpec.value)}
-                                  onChange={(e) =>
-                                    updateExpect(expectKey, { ...expectSpec, value: Number(e.target.value) })
-                                  }
-                                />
+                                <Input type="number" step="any" value={String(expectSpec.value)} onChange={(e) => updateExpect(expectKey, { ...expectSpec, value: Number(e.target.value) })} />
                               )}
-                            </div>
+                            </ScField>
                             {outDef?.format !== "yes_no" ? (
-                              <div className="sc-field">
-                                <label>Tolerance</label>
+                              <ScField label="Tolerance">
                                 <Input
                                   type="number"
                                   step="any"
@@ -2037,14 +1184,12 @@ export function CalculatorBuilderView({
                                     updateExpect(expectKey, nextSpec);
                                   }}
                                 />
-                              </div>
-                            ) : (
-                              <div />
-                            )}
+                              </ScField>
+                            ) : <div />}
                             <Button
                               size="icon"
                               variant="ghost"
-                              disabled={rows.length <= 1}
+                              disabled={expectRows.length <= 1}
                               aria-label="Remove expected output check"
                               onClick={() =>
                                 setTestCases((prev) =>
@@ -2062,6 +1207,7 @@ export function CalculatorBuilderView({
                           </div>
                         );
                       })}
+
                       {unusedOutputs.length > 0 && (
                         <div>
                           <Button
@@ -2071,15 +1217,7 @@ export function CalculatorBuilderView({
                               const nextOut = unusedOutputs[0]!;
                               setTestCases((prev) =>
                                 prev.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        expect: {
-                                          ...item.expect,
-                                          [nextOut.name]: { value: nextOut.format === "yes_no" ? false : 0 },
-                                        },
-                                      }
-                                    : item,
+                                  i === idx ? { ...item, expect: { ...item.expect, [nextOut.name]: { value: nextOut.format === "yes_no" ? false : 0 } } } : item,
                                 ),
                               );
                             }}
@@ -2088,191 +1226,119 @@ export function CalculatorBuilderView({
                           </Button>
                         </div>
                       )}
-                      <div className="sc-field">
-                        <label>Input overrides (JSON object, leave &#123;&#125; for defaults)</label>
+
+                      <ScField label="Input overrides (JSON object, leave {} for defaults)">
                         <Input
                           value={inputsJsonText}
-                          style={{ fontFamily: "var(--mono, monospace)", fontSize: 12 }}
-                          onChange={(e) =>
-                            setTestInputsDraft((prev) => ({ ...prev, [idx]: e.target.value }))
-                          }
+                          className="font-mono text-xs"
+                          onChange={(e) => setTestInputsDraft((prev) => ({ ...prev, [idx]: e.target.value }))}
                           onBlur={(e) => {
                             try {
                               const parsed = JSON.parse(e.target.value || "{}") as Values;
-                              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                                throw new Error("must be object");
-                              }
-                              setTestCases((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, inputs: parsed } : item)),
-                              );
-                              setTestInputsDraft((prev) => {
-                                const next = { ...prev };
-                                delete next[idx];
-                                return next;
-                              });
+                              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("must be object");
+                              setTestCases((p) => patchAt(p, idx, { inputs: parsed }));
+                              setTestInputsDraft((prev) => { const next = { ...prev }; delete next[idx]; return next; });
                             } catch {
                               toast.error("Test case input overrides must be a valid JSON object.");
                             }
                           }}
                         />
-                      </div>
+                      </ScField>
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {/* 8. RAW JSON */}
             {section === "json" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <Code2 size={13} /> Full calculator JSON document
-                  </span>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <label className="link-btn" style={{ fontSize: 12, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex justify-between items-center flex-wrap gap-2">
+                  <span className="lbl inline-flex items-center gap-[5px]"><Code2 size={13} /> Full calculator JSON document</span>
+                  <div className="flex gap-1.5 items-center">
+                    <label className="link-btn text-xs cursor-pointer inline-flex items-center gap-1">
                       <Upload size={12} /> Import JSON
-                      <input
-                        type="file"
-                        accept=".json,application/json"
-                        className="sr-only"
-                        onChange={(e) => {
-                          if (e.target.files?.[0]) importJsonFile(e.target.files[0]);
-                          e.target.value = "";
-                        }}
-                      />
+                      <input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => { if (e.target.files?.[0]) importJsonFile(e.target.files[0]); e.target.value = ""; }} />
                     </label>
-                    <Button size="sm" variant="outline" onClick={exportJsonFile}>
-                      <Download size={12} /> Export JSON
-                    </Button>
-                    <Button size="sm" variant="accent" onClick={applyJsonDraft}>
-                      Apply JSON
-                    </Button>
+                    <Button size="sm" variant="outline" onClick={exportJsonFile}><Download size={12} /> Export JSON</Button>
+                    <Button size="sm" variant="accent" onClick={applyJsonDraft}>Apply JSON</Button>
                   </div>
                 </div>
                 {jsonErr && <div className="alert-box">{jsonErr}</div>}
-                <textarea
-                  rows={22}
-                  value={jsonDraft}
-                  onChange={(e) => setJsonDraft(e.target.value)}
-                  style={{
-                    fontFamily: "var(--mono, monospace)",
-                    fontSize: 12,
-                    borderRadius: 8,
-                    border: "1px solid var(--input)",
-                    background: "var(--card)",
-                    color: "var(--text)",
-                    padding: 10,
-                    lineHeight: 1.45,
-                  }}
-                />
+                <textarea rows={22} value={jsonDraft} onChange={(e) => setJsonDraft(e.target.value)} className={cn(SC_TEXTAREA, "font-mono text-xs rounded-lg p-2.5 leading-[1.45]")} />
               </div>
             )}
           </section>
 
-          {/* RIGHT: Live Validation & Interactive Preview */}
-          <aside className="sc-panel" style={{ display: "flex", flexDirection: "column", gap: 14, alignSelf: "start" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <strong style={{ fontSize: 14 }}>Live preview &amp; checks</strong>
+          <aside className={cn(SC_PANEL, "flex flex-col gap-3.5 self-start")}>
+            <div className="flex justify-between items-center gap-2">
+              <strong className="text-sm">Live preview &amp; checks</strong>
               {validating ? (
-                <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <Loader2 size={12} className="animate-spin" /> Checking…
-                </span>
+                <span className="lbl inline-flex items-center gap-[5px]"><Loader2 size={12} className="animate-spin" /> Checking…</span>
               ) : !validation ? (
                 <Badge variant="outline">Pending check…</Badge>
               ) : validation.valid ? (
-                <Badge variant="accent">
-                  <CheckCircle2 size={11} /> Valid
-                </Badge>
+                <Badge variant="accent"><CheckCircle2 size={11} /> Valid</Badge>
               ) : (
-                <Badge variant="destructive">
-                  <AlertTriangle size={11} /> {validation.problems.length} {validation.problems.length === 1 ? "issue" : "issues"}
-                </Badge>
+                <Badge variant="destructive"><AlertTriangle size={11} /> {validation.problems.length} {validation.problems.length === 1 ? "issue" : "issues"}</Badge>
               )}
             </div>
 
             {validation && !validation.valid && validation.problems.length > 0 && (
-              <div className="alert-box" role="alert" style={{ fontSize: 12.5 }}>
+              <div className="alert-box text-[12.5px]" role="alert">
                 <strong>Fix before saving:</strong>
-                <ul style={{ margin: "6px 0 0 16px", padding: 0 }}>
-                  {validation.problems.map((p, i) => (
-                    <li key={i}>{p}</li>
-                  ))}
-                </ul>
+                <ul className="mt-1.5 mb-0 ml-4 p-0">{validation.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
               </div>
             )}
 
             {validation && validation.warnings.length > 0 && (
-              <div className="sc-banner warn" style={{ fontSize: 12 }}>
-                <span>{validation.warnings.join(" · ")}</span>
-              </div>
+              <ScBanner tone="warn" className="text-xs"><span>{validation.warnings.join(" · ")}</span></ScBanner>
             )}
 
-            {/* Live KPI Outputs */}
             {previewResults.length > 0 && (
-              <div className="sc-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
                 {previewResults.map((r) => (
-                  <div key={r.name} className={cn("sc-kpi", r.tone && `tone-${r.tone}`)}>
-                    <div className="sc-kpi-head">
-                      <span className="sc-kpi-label">{r.label}</span>
-                    </div>
-                    <div className="sc-kpi-val" style={{ fontSize: 20 }}>
+                  <div key={r.name} className={SC_KPI}>
+                    <span className="text-xs font-[550] text-[var(--muted-text)] [overflow-wrap:anywhere]">{r.label}</span>
+                    <div className={cn("text-xl font-[620] tracking-[-0.02em] tabular-nums leading-[1.2]", r.tone === "bad" ? "text-[var(--alert-ink)]" : "text-[var(--text)]")}>
                       {r.text}
                     </div>
-                    {r.reason && (
-                      <div className="sc-kpi-note" style={{ color: "var(--alert-ink)" }}>
-                        {r.reason}
-                      </div>
-                    )}
+                    {r.reason && <div className="text-[11.5px] text-[var(--alert-ink)] leading-[1.4]">{r.reason}</div>}
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Quick interactive test sliders */}
             {previewEngine && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div className="lbl" style={{ fontWeight: 600 }}>Test your sliders</div>
-                {doc.inputs
-                  .filter((i) => !i.per_period && ["number", "percent", "bps", "multiple", "currency"].includes(i.type))
-                  .slice(0, 6)
-                  .map((inp) => {
-                    const val = Number(previewValues[inp.name] ?? inp.default ?? 0);
-                    return (
-                      <div key={inp.name} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                          <span>{inp.label}</span>
-                          <strong>{formatInput(inp, val)}</strong>
-                        </div>
-                        <input
-                          type="range"
-                          className="sc-range"
-                          min={Number(inp.min ?? 0)}
-                          max={Number(inp.max ?? Math.max(100, val * 2 || 100))}
-                          step={inp.step ?? "any"}
-                          value={val}
-                          onChange={(e) =>
-                            setPreviewValues((prev) => ({ ...prev, [inp.name]: Number(e.target.value) }))
-                          }
-                        />
+              <div className="flex flex-col gap-2">
+                <div className="lbl font-semibold">Test your sliders</div>
+                {scalarNumericInputs.slice(0, 6).map((inp) => {
+                  const val = Number(previewValues[inp.name] ?? inp.default ?? 0);
+                  return (
+                    <div key={inp.name} className="flex flex-col gap-[3px]">
+                      <div className="flex justify-between text-xs">
+                        <span>{inp.label}</span>
+                        <strong>{formatInput(inp, val)}</strong>
                       </div>
-                    );
-                  })}
+                      <input
+                        type="range"
+                        className={SC_RANGE}
+                        min={Number(inp.min ?? 0)}
+                        max={Number(inp.max ?? Math.max(100, val * 2 || 100))}
+                        step={inp.step ?? "any"}
+                        value={val}
+                        onChange={(e) => setPreviewValues((prev) => ({ ...prev, [inp.name]: Number(e.target.value) }))}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             )}
 
-            {/* Test Cases live status */}
             {validation?.test_results && validation.test_results.total > 0 && (
               <div className="aside-card">
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  {validation.test_results.all_passed ? (
-                    <CheckCircle2 size={14} style={{ color: "var(--ok-ink)" }} />
-                  ) : (
-                    <XCircle size={14} style={{ color: "var(--alert-ink)" }} />
-                  )}
-                  <strong style={{ fontSize: 12.5 }}>
-                    Tests: {validation.test_results.passed}/{validation.test_results.total} passing
-                  </strong>
+                <div className="flex items-center gap-1.5">
+                  {validation.test_results.all_passed ? <CheckCircle2 size={14} className="text-[var(--ok-ink)]" /> : <XCircle size={14} className="text-[var(--alert-ink)]" />}
+                  <strong className="text-[12.5px]">Tests: {validation.test_results.passed}/{validation.test_results.total} passing</strong>
                 </div>
               </div>
             )}
@@ -2288,9 +1354,7 @@ export function CalculatorBuilderView({
           groups={libMeta?.groups ?? []}
           agentsEnabled={canAgentUse && (libMeta?.agents_enabled ?? true)}
           onClose={() => setPromoteOpen(false)}
-          onSubmitted={() => {
-            void calculatorLibraryApi.get(existingCalc.calc_id).then(setExistingCalc).catch(() => undefined);
-          }}
+          onSubmitted={() => void calculatorLibraryApi.get(existingCalc.calc_id).then(setExistingCalc).catch(() => undefined)}
         />
       )}
     </div>

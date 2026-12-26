@@ -39,8 +39,13 @@ import {
   type DiagramConnectionStatus,
   type RemoteVersionEvent,
 } from "./DiagramCanvas";
-
-import "./diagrams.css";
+import {
+  DG_BANNER_CLS,
+  DG_MODAL_BACKDROP,
+  DG_MODAL_BOX,
+  DiagramConflictBanner,
+  LiveStatusPill,
+} from "./DiagramCard";
 
 export function DiagramView({
   diagramId,
@@ -298,8 +303,8 @@ export function DiagramView({
 
   if (loading && !detail) {
     return (
-      <div className="dg-workspace" style={{ alignItems: "center", justifyContent: "center" }}>
-        <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div className="flex h-full min-h-0 flex-col items-center justify-center bg-[var(--bg)]">
+        <div className="lbl flex items-center gap-2">
           <Loader2 size={15} className="animate-spin" />
           Loading collaborative canvas…
         </div>
@@ -309,8 +314,8 @@ export function DiagramView({
 
   if (error || !detail) {
     return (
-      <div className="dg-page">
-        <div className="dg-inner">
+      <div className="h-full overflow-auto bg-[var(--bg)]">
+        <div className="mx-auto flex max-w-[1120px] flex-col gap-5 px-7 pt-6 pb-12 max-[740px]:gap-3.5 max-[740px]:px-3.5 max-[740px]:pt-4 max-[740px]:pb-10">
           <div className="alert-box">{error || "Diagram not found."}</div>
           <div>
             <Button variant="outline" onClick={() => navigate({ view: "diagrams" })}>
@@ -324,26 +329,11 @@ export function DiagramView({
   }
 
   const latestVersionObj = detail.versions[0];
-  const livePillLabel = isOldVersion
-    ? "Historical (read-only)"
-    : connStatus === "connected"
-      ? "Live sync"
-      : connStatus === "reconnecting"
-        ? "Reconnecting…"
-        : connStatus === "expired"
-          ? "Session expired"
-          : connStatus === "paused"
-            ? "Live sync paused"
-            : connStatus === "revoked"
-              ? "Access ended"
-              : connStatus === "offline"
-                ? "Read-only"
-                : "Connecting…";
 
   return (
-    <div className="dg-workspace" data-testid="diagram-workspace">
-      <header className="dg-topbar">
-        <div className="dg-topbar-left">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--bg)]" data-testid="diagram-workspace">
+      <header className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2 max-[740px]:gap-1.5 max-[740px]:px-2.5 max-[740px]:py-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5">
           <Button
             size="sm"
             variant="ghost"
@@ -352,11 +342,11 @@ export function DiagramView({
             aria-label={`Back to ${detail.space_name}`}
           >
             <ArrowLeft size={14} />
-            <span className="dg-back-label">{detail.space_name}</span>
+            <span className="max-[740px]:hidden">{detail.space_name}</span>
           </Button>
           <input
             aria-label="Diagram title"
-            className="dg-title-input"
+            className="min-w-[140px] max-w-[300px] rounded-md border border-transparent bg-transparent px-[7px] py-[3px] text-[14.5px] font-[620] text-[var(--text)] hover:border-[var(--line)] focus:border-[var(--brand-accent)] focus:bg-[var(--bg)] focus:outline-none max-[740px]:flex-1 max-[740px]:min-w-0 max-[740px]:max-w-none max-[740px]:px-[5px] max-[740px]:text-ellipsis"
             value={titleDraft}
             disabled={!canEditLive}
             onChange={(e) => {
@@ -383,22 +373,17 @@ export function DiagramView({
           ) : (
             <Badge variant="outline">v{detail.version}</Badge>
           )}
-          <span className="dg-live-pill" title={`Live sync: ${livePillLabel}`}>
-            <span className={`dg-live-dot ${isOldVersion ? "offline" : connStatus}`} />
-            <span className="dg-live-label">{livePillLabel}</span>
-          </span>
+          <LiveStatusPill isLatest={!isOldVersion} status={connStatus} hideLabelOnMobile />
           {!isOldVersion && uniquePeopleOnline.length > 0 && (
-            <div className="dg-collab-stack" aria-label="Active collaborators">
+            <div className="inline-flex items-center gap-1 max-[740px]:hidden" aria-label="Active collaborators">
               <Users size={12} className="text-muted-foreground" />
               {uniquePeopleOnline.slice(0, 5).map((c) => (
                 <span
                   key={c.principal_id}
-                  className="dg-collab-chip"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] px-[7px] py-0.5 text-[11.5px] font-medium"
                   style={{ borderColor: c.color.stroke, background: c.color.background, color: "#0f172a" }}
                 >
-                  <span
-                    style={{ width: 6, height: 6, borderRadius: "50%", background: c.color.stroke }}
-                  />
+                  <span className="size-1.5 rounded-full" style={{ background: c.color.stroke }} />
                   {c.principal_id === me.principal_id ? `${c.display_name} (you)` : c.display_name}
                 </span>
               ))}
@@ -406,7 +391,7 @@ export function DiagramView({
           )}
         </div>
 
-        <div className="dg-topbar-right">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 max-[740px]:w-full max-[740px]:flex-nowrap max-[740px]:gap-1.5 max-[740px]:overflow-x-auto max-[740px]:pb-px max-[740px]:[scrollbar-width:none] max-[740px]:[&::-webkit-scrollbar]:hidden max-[740px]:[&>*]:shrink-0">
           <Button size="sm" variant="ghost" onClick={() => canvasRef.current?.zoomToFit()} title="Fit diagram to view">
             <Maximize2 size={13} />
             Fit
@@ -481,15 +466,15 @@ export function DiagramView({
       </header>
 
       {isOldVersion && (
-        <div className="dg-conflict-banner" role="status">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className={DG_BANNER_CLS} role="status">
+          <div className="flex items-center gap-2">
             <History size={15} />
             <span>
               Viewing historical snapshot <strong>v{detail.version}</strong> (read-only). Live edits happen on the
               latest version{latestVersionObj ? ` (v${latestVersionObj.version})` : ""}.
             </span>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="flex items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -509,8 +494,8 @@ export function DiagramView({
       )}
 
       {!isOldVersion && connStatus === "expired" && (
-        <div className="dg-conflict-banner" role="alert">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className={DG_BANNER_CLS} role="alert">
+          <div className="flex items-center gap-2">
             <AlertTriangle size={15} />
             <span>Your session expired. Sign in again or refresh the page to resume live sync.</span>
           </div>
@@ -521,8 +506,8 @@ export function DiagramView({
       )}
 
       {!isOldVersion && connStatus === "paused" && (
-        <div className="dg-conflict-banner" role="status">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className={DG_BANNER_CLS} role="status">
+          <div className="flex items-center gap-2">
             <AlertTriangle size={15} />
             <span>
               This diagram was updated and live editing on this view is paused. Refresh to view available versions.
@@ -542,34 +527,20 @@ export function DiagramView({
       )}
 
       {conflict && (
-        <div className="dg-conflict-banner" role="alert">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <AlertTriangle size={15} />
-            <span>{conflict.message}</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {conflict.diagram_id && conflict.version && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => navigate({ view: "diagram", diagramId: conflict.diagram_id! })}
-              >
-                <ExternalLink size={12} />
-                Open v{conflict.version}
-              </Button>
-            )}
-            {!conflict.opaque && conflict.version && (
-              <Button size="sm" variant="accent" onClick={() => void handleSaveVersion(true)} disabled={saving}>
-                Save mine as v{conflict.version + 1}
-              </Button>
-            )}
-          </div>
-        </div>
+        <DiagramConflictBanner
+          conflict={conflict}
+          saving={saving}
+          onOpenVersion={(id) => navigate({ view: "diagram", diagramId: id })}
+          onSaveOverwrite={() => void handleSaveVersion(true)}
+        />
       )}
 
       {agentOpen && canEditLive && (
-        <form className="dg-agent-bar" onSubmit={(e) => void handleAskAgent(e)}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <form
+          className="flex flex-col gap-2 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2.5 max-[740px]:px-2.5 max-[740px]:py-2"
+          onSubmit={(e) => void handleAskAgent(e)}
+        >
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               value={agentPrompt}
               onChange={(e) => setAgentPrompt(e.target.value)}
@@ -578,7 +549,7 @@ export function DiagramView({
                   ? "Ask Conclave to review, explain, or revise the selected elements…"
                   : "Ask Conclave to add components, connect services, reorganize, or annotate this diagram…"
               }
-              style={{ flex: "1 1 320px" }}
+              className="flex-[1_1_320px]"
               autoFocus
             />
             <Button type="submit" size="sm" variant="accent" disabled={!agentPrompt.trim() || agentBusy}>
@@ -589,7 +560,7 @@ export function DiagramView({
             </Button>
           </div>
           {selectedElements.length > 0 && (
-            <label className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <label className="lbl inline-flex items-center gap-1.5 text-[12px]">
               <input
                 type="checkbox"
                 checked={scopeToSelection}
@@ -605,13 +576,13 @@ export function DiagramView({
               </span>
             </label>
           )}
-          <div className="lbl" style={{ fontSize: 11.5 }}>
+          <div className="lbl text-[11.5px]">
             Your live canvas edits are visible to the agent and preserved when it applies updates.
           </div>
         </form>
       )}
 
-      <div className="dg-workspace-body">
+      <div className="relative flex flex-1 min-h-0 overflow-hidden">
         <DiagramCanvas
           ref={canvasRef}
           diagramId={detail.diagram_id}
@@ -631,20 +602,23 @@ export function DiagramView({
         />
 
         {commentsOpen && artifactDetail && (
-          <aside className="dg-side-panel" aria-label="Diagram comments">
-            <div className="dg-side-panel-head">
+          <aside
+            className="flex w-[340px] max-w-[42vw] min-h-0 flex-col overflow-auto border-l border-[var(--line)] bg-[var(--card)] max-[740px]:fixed max-[740px]:inset-0 max-[740px]:z-[70] max-[740px]:w-full max-[740px]:max-w-[100vw] max-[740px]:border-l-0 max-[740px]:pt-[env(safe-area-inset-top)] max-[740px]:pb-[env(safe-area-inset-bottom)]"
+            aria-label="Diagram comments"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-3.5 py-3 text-[13px] font-semibold">
               <span>Review comments</span>
               <Button
                 size="icon"
                 variant="ghost"
-                className="dg-side-close"
+                className="hidden max-[740px]:inline-flex"
                 aria-label="Close comments"
                 onClick={() => setCommentsOpen(false)}
               >
                 <X size={15} />
               </Button>
             </div>
-            <div style={{ padding: 12, flex: 1 }}>
+            <div className="flex-1 p-3">
               <CommentsPanel
                 spaceId={detail.space_id}
                 me={me.principal_id}
@@ -668,20 +642,20 @@ export function DiagramView({
       </div>
 
       {saveOpen && (
-        <div className="dg-modal-backdrop" onClick={() => !saving && setSaveOpen(false)}>
+        <div className={DG_MODAL_BACKDROP} onClick={() => !saving && setSaveOpen(false)}>
           <form
-            className="dg-modal"
+            className={DG_MODAL_BOX}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               void handleSaveVersion(false);
             }}
           >
-            <strong style={{ fontSize: 15.5 }}>Save diagram as v{detail.version + 1}</strong>
-            <div className="lbl" style={{ fontSize: 12.5 }}>
+            <strong className="text-[15.5px]">Save diagram as v{detail.version + 1}</strong>
+            <div className="lbl text-[12.5px]">
               Saves an immutable version snapshot to {detail.space_name} with full provenance and version history.
             </div>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+            <label className="flex flex-col gap-[5px] text-[12.5px]">
               <span>Version note (optional)</span>
               <Input
                 value={saveNote}
@@ -690,7 +664,7 @@ export function DiagramView({
                 autoFocus
               />
             </label>
-            <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5 }}>
+            <label className="flex items-center gap-[7px] text-[12.5px]">
               <input
                 type="checkbox"
                 checked={postToRoom}
@@ -698,7 +672,7 @@ export function DiagramView({
               />
               Post updated diagram card to room feed
             </label>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => setSaveOpen(false)} disabled={saving}>
                 Cancel
               </Button>

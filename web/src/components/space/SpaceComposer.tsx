@@ -27,7 +27,6 @@ import {
   useState,
 } from "react";
 
-import "./composer.css";
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { Spinner } from "@/components/affectui/spinner";
 import { AGENT_MODES, modeLabel } from "@/lib/agent-modes";

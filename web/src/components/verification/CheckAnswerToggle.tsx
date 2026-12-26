@@ -2,7 +2,6 @@ import { ShieldCheck } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useRoomVerificationSetting } from "@/lib/verification";
-import "./verification.css";
 
 /** Compact per-run verification toggle placed next to the send box. */
 export function CheckAnswerToggle({

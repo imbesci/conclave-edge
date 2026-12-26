@@ -416,13 +416,13 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const widest = Math.max(0, ...shown.map((p) => ((sizes[p] ?? first)?.width ?? 0) * scale));
 
   return (
-    <div className="pdf-doc" data-testid="pdf-document">
-      <div className="pdf-doc-bar">
-        <div className="pdf-doc-group">
-          <label className="lbl pdf-doc-page">
+    <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col" data-testid="pdf-document">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="lbl pdf-doc-page inline-flex items-center gap-1.5 whitespace-nowrap">
             <span className="hide-sm">Page</span>
             <input
-              className="review-input"
+              className="h-7 w-[46px] rounded-md border border-[var(--input)] bg-[var(--card)] px-1.5 text-center font-[inherit] text-[12.5px] text-[var(--text)] box-border"
               inputMode="numeric"
               aria-label="Page"
               value={pageInput ?? String(current)}
@@ -438,11 +438,13 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
             />
             {count > 0 && <span>of {count}</span>}
           </label>
-          <span className="pdf-doc-zoom">
+          <span className="inline-flex items-center gap-0.5">
             <Button size="icon" variant="ghost" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(-1)}>
               <Minus size={14} />
             </Button>
-            <span className="lbl" aria-label="Zoom">{scale ? `${Math.round(scale * 100)}%` : ""}</span>
+            <span className="lbl min-w-[40px] text-center tabular-nums" aria-label="Zoom">
+              {scale ? `${Math.round(scale * 100)}%` : ""}
+            </span>
             <Button size="icon" variant="ghost" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1)}>
               <Plus size={14} />
             </Button>
@@ -458,12 +460,16 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
             </Button>
           </span>
         </div>
-        <div className="pdf-doc-group">
+        <div className="flex flex-wrap items-center gap-2.5">
           {finding ? (
-            <span className="pdf-doc-find" role="search">
+            <span
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] pr-1.5 pl-2.5 text-[var(--muted-text)] focus-within:border-[var(--ring)] [&_button]:grid [&_button]:size-[22px] [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-inherit [&_button:hover:not(:disabled)]:bg-[var(--hover)] [&_button:hover:not(:disabled)]:text-[var(--text)] [&_button:disabled]:opacity-40"
+              role="search"
+            >
               <Search size={13} aria-hidden />
               <input
                 ref={findRef}
+                className="w-[150px] border-0 bg-transparent font-[inherit] text-[12.5px] text-[var(--text)] outline-none"
                 value={query}
                 placeholder="Find in this file…"
                 aria-label="Find in this file"
@@ -479,7 +485,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
                   }
                 }}
               />
-              <span className="lbl" role="status">
+              <span className="lbl whitespace-nowrap tabular-nums" role="status">
                 {query.trim() && hits ? (hits.length ? `${hit + 1} of ${hits.length}` : "None") : ""}
               </span>
               <button type="button" aria-label="Previous match" disabled={!hits?.length} onClick={() => hits && showHit(hits, hit - 1)}>
@@ -501,13 +507,19 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
         </div>
       </div>
 
-      <div ref={scrollRef} className="pdf-doc-scroll" tabIndex={-1} onScroll={onScroll} onMouseUp={() => window.setTimeout(readSelection, 0)}>
+      <div
+        ref={scrollRef}
+        className="pdf-doc-scroll relative flex-1 min-h-0 overflow-auto bg-[var(--surface-subtle)] outline-none [overflow-anchor:none]"
+        tabIndex={-1}
+        onScroll={onScroll}
+        onMouseUp={() => window.setTimeout(readSelection, 0)}
+      >
         {error ? (
-          <div className="alert-box" role="alert" style={{ margin: 16 }}>
+          <div className="alert-box m-4" role="alert">
             {error}
           </div>
         ) : !opened || !scale ? (
-          <div className="lbl" style={{ padding: 24 }} role="status">
+          <div className="lbl p-6" role="status">
             Opening the document…
           </div>
         ) : (
@@ -530,7 +542,11 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               </PdfPageView>
             ))}
             {selection && selectionAction && (
-              <div className="pdf-doc-selection" style={{ left: selection.x, top: selection.y }} onMouseUp={(e) => e.stopPropagation()}>
+              <div
+                className="absolute z-12 flex gap-1 rounded-[10px] border border-[var(--line-strong)] bg-[var(--popover)] p-1 shadow-[var(--shadow-float)]"
+                style={{ left: selection.x, top: selection.y }}
+                onMouseUp={(e) => e.stopPropagation()}
+              >
                 {selectionAction({ text: selection.text, page: selection.page }, endSelection)}
               </div>
             )}
@@ -680,7 +696,7 @@ function PdfPageView({
   return (
     <div
       ref={boxRef}
-      className="pdf-page"
+      className="pdf-page absolute inset-x-0 mx-auto overflow-hidden bg-white shadow-[0_1px_4px_rgb(0_0_0/0.25)]"
       data-pdf-page={page}
       style={{
         top,
@@ -692,20 +708,41 @@ function PdfPageView({
       }}
     >
       <canvas ref={canvasRef} aria-label={`Page ${page}`} role="img" />
-      <div className="pdf-marks" aria-hidden>
+      <div className="pointer-events-none absolute inset-0 mix-blend-multiply" aria-hidden>
         {marks.map((m, i) => (
-          <span key={i} className={cn("pdf-mark", m.kind)} style={{ left: m.left, top: m.top, width: m.width, height: m.height }} />
+          <span
+            key={i}
+            className={cn(
+              "absolute rounded-[3px]",
+              m.kind === "active"
+                ? "bg-[#fde047] shadow-[0_0_0_2px_#fde047]"
+                : m.kind === "hit"
+                  ? "bg-[#bfdbfe]"
+                  : m.kind === "hit-now"
+                    ? "bg-[#fdba74] shadow-[0_0_0_2px_#fdba74]"
+                    : "bg-[#fef3c7] shadow-[0_0_0_2px_#fef3c7]",
+            )}
+            style={{ left: m.left, top: m.top, width: m.width, height: m.height }}
+          />
         ))}
       </div>
       {/* The marker disappears on dark backgrounds; its outline doesn't. */}
       {marks
         .filter((m) => m.kind === "active" || m.kind === "hit-now")
         .map((m, i) => (
-          <span key={i} aria-hidden className={cn("pdf-ring", m.kind)} style={{ left: m.left - 3, top: m.top - 3, width: m.width + 6, height: m.height + 6 }} />
+          <span
+            key={i}
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute rounded border-[1.5px]",
+              m.kind === "hit-now" ? "border-[#f97316]" : "border-[#eab308]",
+            )}
+            style={{ left: m.left - 3, top: m.top - 3, width: m.width + 6, height: m.height + 6 }}
+          />
         ))}
       <div ref={textRef} />
       {failed && (
-        <div className="lbl" role="alert" style={{ position: "absolute", inset: 0, padding: 24, color: "#52525b" }}>
+        <div className="lbl absolute inset-0 p-6 text-[#52525b]" role="alert">
           Page {page} can&apos;t be drawn.
         </div>
       )}

@@ -53,6 +53,20 @@ const CHART_TYPES: { id: ChartSpec["type"]; label: string }[] = [
 ];
 
 const DEFAULT_COLORS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2", "#4f46e5", "#65a30d"];
+const INPUT_CLS =
+  "h-8 rounded-md border border-[var(--input)] bg-[var(--card)] px-[9px] font-[inherit] text-[12.5px] text-[var(--text)] box-border";
+const FMT_BTN_CLS =
+  "inline-flex h-[26px] cursor-pointer items-center justify-center gap-1 rounded-[5px] border border-transparent bg-transparent px-[7px] text-[12px] text-[var(--text)] hover:border-[var(--line)] hover:bg-[var(--panel)]";
+
+const MD_TOOLS: { label: string; Icon: typeof Bold; before: string; after: string; fallback: string }[] = [
+  { label: "Heading", Icon: Heading2, before: "## ", after: "", fallback: "Section heading" },
+  { label: "Bold", Icon: Bold, before: "**", after: "**", fallback: "bold text" },
+  { label: "Italic", Icon: Italic, before: "*", after: "*", fallback: "italic text" },
+  { label: "List", Icon: List, before: "\n- ", after: "", fallback: "List item" },
+  { label: "Code", Icon: Code, before: "`", after: "`", fallback: "code" },
+  { label: "Link", Icon: Link2, before: "[", after: "](https://)", fallback: "link text" },
+  { label: "Table", Icon: Table, before: "\n| Column A | Column B |\n| --- | --- |\n| ", after: " | Value |\n", fallback: "Item" },
+];
 
 function normalizeChartForEditor(raw: string): ChartSpec {
   const parsed = parseChartSpec(raw);
@@ -231,12 +245,11 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
   };
 
   return (
-    <div className="editor-wrap" data-testid="direct-editor">
-      <div className="editor-bar">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
+    <div className="flex h-full min-h-[460px] flex-col" data-testid="direct-editor">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--panel)] px-3 py-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <input
-            className="review-input"
-            style={{ width: 190, maxWidth: "100%", fontWeight: 600 }}
+            className={`${INPUT_CLS} w-[190px] max-w-full font-semibold`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             aria-label="Document title"
@@ -244,28 +257,25 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
           />
           {!isChart && (
             <div className="tab-strip compact">
-              <button type="button" className={cn(view === "write" && "on")} onClick={() => setView("write")}>
-                Edit
-              </button>
-              <button type="button" className={cn(view === "split" && "on")} onClick={() => setView("split")}>
-                Split
-              </button>
-              <button type="button" className={cn(view === "preview" && "on")} onClick={() => setView("preview")}>
-                Preview
-              </button>
+              {(
+                [
+                  ["write", "Edit"],
+                  ["split", "Split"],
+                  ["preview", "Preview"],
+                ] as const
+              ).map(([v, lbl]) => (
+                <button key={v} type="button" className={cn(view === v && "on")} onClick={() => setView(v)}>
+                  {lbl}
+                </button>
+              ))}
             </div>
           )}
-          {dirty && (
-            <span className="lbl" style={{ color: "var(--warn-ink)", fontWeight: 600 }}>
-              Unsaved edits
-            </span>
-          )}
+          {dirty && <span className="lbl font-semibold text-[var(--warn-ink)]">Unsaved edits</span>}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
-            className="review-input"
-            style={{ width: 160 }}
+            className={`${INPUT_CLS} w-[160px]`}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Change note (optional)"
@@ -289,11 +299,11 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       </div>
 
       {conflict && (
-        <div className="alert-box" role="alert" style={{ margin: "8px 12px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="alert-box mx-3 mt-2 flex flex-col gap-2" role="alert">
           <div>
             <strong>Version conflict:</strong> {conflict.reason}
           </div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="outline" disabled={comparing} onClick={() => void compareWithLatest()}>
               <GitCompare size={12} />
               {comparing ? "Comparing…" : `Compare with v${conflict.version}`}
@@ -309,42 +319,44 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       )}
 
       {error && (
-        <div className="alert-box" role="alert" style={{ margin: "8px 12px 0" }}>
+        <div className="alert-box mx-3 mt-2" role="alert">
           {error}
         </div>
       )}
 
       {isChart ? (
-        <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column" }}>
-          <div style={{ padding: 12, borderBottom: "1px solid var(--line)" }}>
+        <div className="flex flex-1 flex-col overflow-auto">
+          <div className="border-b border-[var(--line)] p-3">
             <InlineChart spec={chart} />
           </div>
 
-          <div className="chart-editor-grid">
-            <label className="chart-editor-field">
-              <span className="lbl">Chart title</span>
-              <input
-                className="review-input"
-                value={chart.title ?? ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setChart((prev) => ({ ...prev, title: val }));
-                  setTitle(val || artifact.name);
-                }}
-              />
-            </label>
-            <label className="chart-editor-field">
-              <span className="lbl">Subtitle</span>
-              <input
-                className="review-input"
-                value={chart.subtitle ?? ""}
-                onChange={(e) => setChart((prev) => ({ ...prev, subtitle: e.target.value }))}
-              />
-            </label>
-            <label className="chart-editor-field">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2 border-b border-[var(--line)] p-3">
+            {(
+              [
+                ["Chart title", "title"],
+                ["Subtitle", "subtitle"],
+                ["Y-axis label", "yLabel"],
+                ["Value prefix (e.g. $)", "valuePrefix"],
+                ["Value suffix (e.g. x, %)", "valueSuffix"],
+              ] as const
+            ).map(([lbl, key]) => (
+              <label key={key} className="flex flex-col gap-1 text-[12px]">
+                <span className="lbl">{lbl}</span>
+                <input
+                  className={INPUT_CLS}
+                  value={chart[key] ?? ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setChart((prev) => ({ ...prev, [key]: val }));
+                    if (key === "title") setTitle(val || artifact.name);
+                  }}
+                />
+              </label>
+            ))}
+            <label className="flex flex-col gap-1 text-[12px]">
               <span className="lbl">Chart type</span>
               <select
-                className="review-input"
+                className={INPUT_CLS}
                 value={chart.type}
                 onChange={(e) => setChart((prev) => ({ ...prev, type: e.target.value as ChartSpec["type"] }))}
               >
@@ -355,44 +367,19 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                 ))}
               </select>
             </label>
-            <label className="chart-editor-field">
-              <span className="lbl">Y-axis label</span>
-              <input
-                className="review-input"
-                value={chart.yLabel ?? ""}
-                onChange={(e) => setChart((prev) => ({ ...prev, yLabel: e.target.value }))}
-              />
-            </label>
-            <label className="chart-editor-field">
-              <span className="lbl">Value prefix (e.g. $)</span>
-              <input
-                className="review-input"
-                value={chart.valuePrefix ?? ""}
-                onChange={(e) => setChart((prev) => ({ ...prev, valuePrefix: e.target.value }))}
-              />
-            </label>
-            <label className="chart-editor-field">
-              <span className="lbl">Value suffix (e.g. x, %)</span>
-              <input
-                className="review-input"
-                value={chart.valueSuffix ?? ""}
-                onChange={(e) => setChart((prev) => ({ ...prev, valueSuffix: e.target.value }))}
-              />
-            </label>
           </div>
 
-          {/* Series editor */}
-          <div style={{ padding: 12, borderBottom: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <strong style={{ fontSize: 12.5 }}>Series</strong>
+          <div className="flex flex-col gap-2 border-b border-[var(--line)] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[12.5px]">Series</strong>
               <Button size="sm" variant="outline" onClick={addSeries}>
                 <Plus size={12} />
                 Add series
               </Button>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="flex flex-col gap-1.5">
               {chart.series.map((s, i) => (
-                <div key={s.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div key={s.key} className="flex items-center gap-2">
                   <input
                     type="color"
                     aria-label={`Color for ${s.label}`}
@@ -404,11 +391,10 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                         series: prev.series.map((x) => (x.key === s.key ? { ...x, color } : x)),
                       }));
                     }}
-                    style={{ width: 28, height: 28, border: 0, background: "transparent", cursor: "pointer" }}
+                    className="size-7 cursor-pointer border-0 bg-transparent"
                   />
                   <input
-                    className="review-input"
-                    style={{ flex: 1 }}
+                    className={`${INPUT_CLS} flex-1`}
                     value={s.label}
                     aria-label={`Name for series ${i + 1}`}
                     onChange={(e) => {
@@ -420,12 +406,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                     }}
                   />
                   {chart.series.length > 1 && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={`Remove ${s.label}`}
-                      onClick={() => removeSeries(s.key)}
-                    >
+                    <Button size="icon" variant="ghost" aria-label={`Remove ${s.label}`} onClick={() => removeSeries(s.key)}>
                       <Trash2 size={13} />
                     </Button>
                   )}
@@ -434,24 +415,23 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
             </div>
           </div>
 
-          {/* Data table */}
-          <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <strong style={{ fontSize: 12.5 }}>Data points</strong>
+          <div className="flex flex-col gap-2 p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[12.5px]">Data points</strong>
               <Button size="sm" variant="outline" onClick={addRow}>
                 <Plus size={12} />
                 Add row
               </Button>
             </div>
-            <div style={{ overflowX: "auto" }}>
-              <table className="chart-editor-table">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[12.5px] [&_th]:border [&_th]:border-[var(--line)] [&_th]:px-1.5 [&_th]:py-1 [&_td]:border [&_td]:border-[var(--line)] [&_td]:px-1.5 [&_td]:py-1 [&_input]:w-full [&_input]:border-0 [&_input]:bg-transparent [&_input]:font-[inherit] [&_input]:text-[12.5px] [&_input]:text-[var(--text)] [&_input]:outline-none">
                 <thead>
                   <tr>
                     <th>{xKey}</th>
                     {chart.series.map((s) => (
                       <th key={s.key}>{s.label}</th>
                     ))}
-                    <th style={{ width: 32 }} />
+                    <th className="w-8" />
                   </tr>
                 </thead>
                 <tbody>
@@ -491,12 +471,7 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
                       ))}
                       <td>
                         {chart.data.length > 1 && (
-                          <button
-                            type="button"
-                            className="icon-tiny"
-                            aria-label={`Remove row ${ri + 1}`}
-                            onClick={() => removeRow(ri)}
-                          >
+                          <button type="button" className="icon-tiny" aria-label={`Remove row ${ri + 1}`} onClick={() => removeRow(ri)}>
                             <Trash2 size={12} />
                           </button>
                         )}
@@ -511,85 +486,32 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
       ) : (
         <>
           {mode === "markdown" && view !== "preview" && (
-            <div className="editor-fmt-bar" role="toolbar" aria-label="Markdown formatting">
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Heading"
-                onClick={() => wrapSelection("## ", "", "Section heading")}
-              >
-                <Heading2 size={13} />
-                Heading
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Bold"
-                onClick={() => wrapSelection("**", "**", "bold text")}
-              >
-                <Bold size={13} />
-                Bold
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Italic"
-                onClick={() => wrapSelection("*", "*", "italic text")}
-              >
-                <Italic size={13} />
-                Italic
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Bullet list"
-                onClick={() => wrapSelection("\n- ", "", "List item")}
-              >
-                <List size={13} />
-                List
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Code"
-                onClick={() => wrapSelection("`", "`", "code")}
-              >
-                <Code size={13} />
-                Code
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Link"
-                onClick={() => wrapSelection("[", "](https://)", "link text")}
-              >
-                <Link2 size={13} />
-                Link
-              </button>
-              <button
-                type="button"
-                className="editor-fmt-btn"
-                title="Table"
-                onClick={() =>
-                  wrapSelection(
-                    "\n| Column A | Column B |\n| --- | --- |\n| ",
-                    " | Value |\n",
-                    "Item",
-                  )
-                }
-              >
-                <Table size={13} />
-                Table
-              </button>
+            <div
+              className="flex flex-wrap items-center gap-1 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5"
+              role="toolbar"
+              aria-label="Markdown formatting"
+            >
+              {MD_TOOLS.map(({ label, Icon, before, after, fallback }) => (
+                <button
+                  key={label}
+                  type="button"
+                  className={FMT_BTN_CLS}
+                  title={label}
+                  onClick={() => wrapSelection(before, after, fallback)}
+                >
+                  <Icon size={13} />
+                  {label}
+                </button>
+              ))}
             </div>
           )}
 
-          <div className={cn("editor-split", view !== "split" && "is-single")}>
+          <div className={cn("grid flex-1 min-h-0", view === "split" ? "grid-cols-2 max-sm:grid-cols-1" : "grid-cols-1")}>
             {view !== "preview" && (
-              <div className="editor-pane">
+              <div className="flex min-h-0 flex-col overflow-auto">
                 <textarea
                   ref={textAreaRef}
-                  className="editor-code-area"
+                  className="min-h-[320px] w-full flex-1 resize-none border-0 bg-[var(--card)] px-3.5 py-3 font-mono text-[12.5px] leading-[1.55] text-[var(--text)] outline-none box-border"
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   aria-label="Document source editor"
@@ -598,21 +520,21 @@ export const DirectEditor = forwardRef<DirectEditorHandle, DirectEditorProps>(fu
               </div>
             )}
             {view !== "write" && (
-              <div className="editor-pane" style={{ padding: mode === "html" || mode === "svg" ? 10 : 16 }}>
+              <div
+                className={cn(
+                  "flex min-h-0 flex-col overflow-auto",
+                  view === "split" && "border-l border-[var(--line)] max-sm:border-l-0 max-sm:border-t",
+                  mode === "html" || mode === "svg" ? "p-2.5" : "p-4",
+                )}
+              >
                 {mode === "markdown" ? (
                   <Markdown content={content} />
                 ) : mode === "html" || mode === "svg" ? (
-                  <SandboxedArtifactFrame
-                    content={content}
-                    mode={mode === "svg" ? "svg" : "html"}
-                    title={title}
-                  />
+                  <SandboxedArtifactFrame content={content} mode={mode === "svg" ? "svg" : "html"} title={title} />
                 ) : mode === "mermaid" ? (
                   <MermaidDiagram code={content} />
                 ) : (
-                  <pre className="mono" style={{ margin: 0 }}>
-                    {content}
-                  </pre>
+                  <pre className="mono m-0">{content}</pre>
                 )}
               </div>
             )}

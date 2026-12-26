@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink, Save, Users } from "lucide-react";
+import { ExternalLink, Save, Users } from "lucide-react";
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,8 +15,7 @@ import {
 import { registerUnsavedSource } from "@/lib/unsaved-guard";
 import { Button } from "../ui/primitives";
 import type { DiagramCanvasHandle, DiagramConnectionStatus, RemoteVersionEvent } from "./DiagramCanvas";
-
-import "./diagrams.css";
+import { DiagramConflictBanner, LiveStatusPill } from "./DiagramCard";
 
 const LazyDiagramCanvas = lazy(() =>
   import("./DiagramCanvas").then((m) => ({ default: m.DiagramCanvas })),
@@ -168,11 +167,11 @@ export const EmbeddedDiagramPanel = forwardRef<
 
   if (parsedState.error || !parsedState.doc) {
     return (
-      <div className="dg-canvas-embedded" data-testid="embedded-diagram-panel">
-        <div className="alert-box" style={{ margin: 14 }}>
+      <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
+        <div className="alert-box m-3.5">
           {parsedState.error || "Could not load diagram."}
         </div>
-        <div style={{ padding: "0 14px" }}>
+        <div className="px-3.5">
           <Button size="sm" variant="outline" onClick={() => navigateToDiagram(artifact.artifact_id)}>
             <ExternalLink size={12} />
             Open in full canvas
@@ -182,34 +181,19 @@ export const EmbeddedDiagramPanel = forwardRef<
     );
   }
 
-  const pillText = !isLatest
-    ? "Historical (read-only)"
-    : status === "connected"
-      ? "Live sync"
-      : status === "expired"
-        ? "Session expired"
-        : status === "paused"
-          ? "Live sync paused"
-          : status === "revoked"
-            ? "Access ended"
-            : "Syncing…";
-
   return (
-    <div className="dg-canvas-embedded" data-testid="embedded-diagram-panel">
-      <div className="dg-canvas-embedded-bar">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="dg-live-pill">
-            <span className={`dg-live-dot ${isLatest ? status : "offline"}`} />
-            {pillText}
-          </span>
+    <div className="relative flex size-full min-h-[460px] flex-col" data-testid="embedded-diagram-panel">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--card)] px-2.5 py-1.5">
+        <div className="flex items-center gap-2">
+          <LiveStatusPill isLatest={isLatest} status={status} compact />
           {isLatest && uniqueCount > 0 && (
-            <span className="lbl" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5 }}>
+            <span className="lbl inline-flex items-center gap-1 text-[11.5px]">
               <Users size={12} />
               {uniqueCount} active
             </span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div className="flex items-center gap-1.5">
           <Button
             size="sm"
             variant={dirty ? "accent" : "outline"}
@@ -232,27 +216,15 @@ export const EmbeddedDiagramPanel = forwardRef<
       </div>
 
       {conflict && (
-        <div className="dg-conflict-banner" role="alert">
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <AlertTriangle size={14} />
-            <span>{conflict.message}</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {conflict.diagram_id && conflict.version && (
-              <Button size="sm" variant="outline" onClick={() => onSelectVersion?.(conflict.diagram_id!)}>
-                Open v{conflict.version}
-              </Button>
-            )}
-            {!conflict.opaque && conflict.version && (
-              <Button size="sm" variant="accent" onClick={() => void handleSave(true)} disabled={saving}>
-                Save mine as v{conflict.version + 1}
-              </Button>
-            )}
-          </div>
-        </div>
+        <DiagramConflictBanner
+          conflict={conflict}
+          saving={saving}
+          onOpenVersion={(id) => onSelectVersion?.(id)}
+          onSaveOverwrite={() => void handleSave(true)}
+        />
       )}
 
-      <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <div className="relative flex-1 min-h-0">
         <Suspense
           fallback={
             <div className="office-loading">

@@ -35,7 +35,6 @@ import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
 import type { AppRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { Avatar } from "../ui/primitives";
-import "./sidebar.css";
 
 /** The app's top-level places. Pages that belong together share one entry and switch with tabs at the top of the page. */
 const PLACES: {

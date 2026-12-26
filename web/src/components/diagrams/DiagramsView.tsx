@@ -8,8 +8,12 @@ import { diagramsApi, type DiagramSummary, type DiagramTemplate } from "@/lib/di
 import { dateTime } from "@/lib/utils";
 import { Page } from "../ui/Page";
 import { Badge, Button, Input } from "../ui/primitives";
+import { DG_MODAL_BACKDROP, DG_MODAL_BOX } from "./DiagramCard";
 
-import "./diagrams.css";
+const DG_GRID_CLS = "grid grid-cols-[repeat(auto-fill,minmax(min(248px,100%),1fr))] gap-3";
+const DG_CARD_CLS =
+  "flex flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--bg)] px-3.5 py-[13px] text-left cursor-pointer transition-[border-color,background,box-shadow] duration-150 hover:border-[var(--brand-accent)] hover:shadow-[0_2px_10px_rgba(0,0,0,0.04)]";
+const DG_META_CLS = "mt-auto flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--muted-text)]";
 
 export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
   const [items, setItems] = useState<DiagramSummary[]>([]);
@@ -163,30 +167,30 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
         </div>
 
         {loadingTemplates ? (
-          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="lbl flex items-center gap-1.5">
             <Loader2 size={13} className="animate-spin" />
             Loading templates…
           </div>
         ) : (
-          <div className="dg-grid">
+          <div className={DG_GRID_CLS}>
             {templates.map((tpl) => {
               const busy = startingTemplate === tpl.template_id;
               return (
                 <button
                   key={tpl.template_id}
                   type="button"
-                  className="dg-tpl-card"
+                  className={DG_CARD_CLS}
                   disabled={busy || memberSpaces.length === 0}
                   onClick={() => void quickStartTemplate(tpl.template_id)}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <strong style={{ fontSize: 13.5 }}>{tpl.title}</strong>
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-[13.5px]">{tpl.title}</strong>
                     <Badge variant="outline">{tpl.category}</Badge>
                   </div>
-                  <div className="lbl" style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                  <div className="lbl text-[12.5px] leading-[1.45]">
                     {tpl.description}
                   </div>
-                  <div className="dg-item-meta" style={{ marginTop: "auto" }}>
+                  <div className={DG_META_CLS}>
                     {busy ? (
                       <>
                         <Loader2 size={12} className="animate-spin" />
@@ -210,8 +214,8 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       <section className="page-sec" aria-label="Room diagrams">
         <div className="page-sec-head">
           <h2 className="page-sec-title">Saved</h2>
-          <div className="dg-saved-filters">
-            <div className="page-search">
+          <div className="flex min-w-0 flex-[0_1_440px] items-center justify-end gap-2 max-sm:flex-[1_1_100%] max-sm:flex-wrap max-sm:justify-start">
+            <div className="page-search max-sm:!flex-[1_1_180px]">
               <Search size={14} />
               <input
                 value={query}
@@ -222,8 +226,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
             </div>
             <select
               aria-label="Filter by room"
-              className="version-select"
-              style={{ flex: "0 1 200px", minWidth: 0, height: 32, fontSize: 12.5 }}
+              className="version-select flex-[0_1_200px] min-w-0 h-8 text-[12.5px] max-sm:!flex-[1_1_140px] max-sm:max-w-full"
               value={spaceFilter}
               onChange={(e) => setSpaceFilter(e.target.value)}
             >
@@ -238,7 +241,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
         </div>
 
         {loadingItems ? (
-          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 6, padding: "12px 0" }}>
+          <div className="lbl flex items-center gap-1.5 py-3">
             <Loader2 size={14} className="animate-spin" />
             Loading diagrams…
           </div>
@@ -252,29 +255,29 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
             </p>
           </div>
         ) : (
-          <div className="dg-grid">
+          <div className={DG_GRID_CLS}>
             {filtered.map((item) => (
               <button
                 key={item.diagram_id}
                 type="button"
-                className="dg-item-card"
+                className={DG_CARD_CLS}
                 onClick={() => navigate({ view: "diagram", diagramId: item.diagram_id })}
               >
-                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-[7px]">
                     <Shapes size={14} className="text-muted-foreground shrink-0" />
-                    <strong style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{item.title}</strong>
+                    <strong className="text-[13.5px] [overflow-wrap:anywhere]">{item.title}</strong>
                   </div>
                   <Badge variant="outline" className="shrink-0">
                     v{item.version}
                   </Badge>
                 </div>
                 {item.description && (
-                  <div className="lbl" style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+                  <div className="lbl text-[12.5px] leading-[1.4]">
                     {item.description.length > 110 ? `${item.description.slice(0, 110)}…` : item.description}
                   </div>
                 )}
-                <div className="dg-item-meta" style={{ marginTop: "auto" }}>
+                <div className={DG_META_CLS}>
                   <span>{item.space_name}</span>
                   <span>·</span>
                   <span>
@@ -288,7 +291,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
                   )}
                   <span>·</span>
                   <span>{dateTime(item.created_at)}</span>
-                  <ExternalLink size={11} style={{ marginLeft: "auto", opacity: 0.6 }} />
+                  <ExternalLink size={11} className="ml-auto opacity-60" />
                 </div>
               </button>
             ))}
@@ -297,19 +300,19 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       </section>
 
       {modalOpen && (
-        <div className="dg-modal-backdrop" onClick={() => !creating && setModalOpen(false)}>
+        <div className={DG_MODAL_BACKDROP} onClick={() => !creating && setModalOpen(false)}>
           <form
-            className="dg-modal"
+            className={DG_MODAL_BOX}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleCreateCustom(e)}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <strong style={{ fontSize: 15.5 }}>New collaborative diagram</strong>
+            <div className="flex items-center justify-between">
+              <strong className="text-[15.5px]">New collaborative diagram</strong>
               <Button type="button" size="sm" variant="ghost" onClick={() => setModalOpen(false)}>
                 Close
               </Button>
             </div>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+            <label className="flex flex-col gap-[5px] text-[12.5px]">
               <span>Title</span>
               <Input
                 value={newTitle}
@@ -318,7 +321,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
                 autoFocus
               />
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+            <label className="flex flex-col gap-[5px] text-[12.5px]">
               <span>Room</span>
               <select
                 className="version-select"
@@ -332,7 +335,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
                 ))}
               </select>
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12.5 }}>
+            <label className="flex flex-col gap-[5px] text-[12.5px]">
               <span>Template</span>
               <select
                 className="version-select"
@@ -346,7 +349,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
                 ))}
               </select>
             </label>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => setModalOpen(false)} disabled={creating}>
                 Cancel
               </Button>
