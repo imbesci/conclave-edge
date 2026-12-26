@@ -1232,12 +1232,17 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
                 })()"""
             )
             assert thinking_md_ok is True, "Streaming reasoning state did not render as Markdown!"
-            # Failed step auto-expands (openOnError); click to expand if collapsed, and verify the exact error text is visible!
+            # Failed step stays collapsed in chat (reports Failed without auto-expanding); click to expand and verify the exact error text!
+            chrome.wait_for(
+                "Boolean(document.querySelector('.task-run .run-trace button[aria-expanded=\"false\"]'))"
+            )
+            assert "Failed" in chrome.eval("document.querySelector('.task-run .run-trace')?.innerText || ''")
+            assert not chrome.eval("Boolean(document.querySelector('.task-run .run-trace .ui-tool__sections'))")
             chrome.eval(
                 "document.querySelector('.task-run .run-trace button[aria-expanded=\"false\"]')?.click(); true"
             )
             chrome.wait_for(
-                "(document.querySelector('.task-run .run-trace')?.innerText || '').includes('unsupported op')"
+                "(document.querySelector('.task-run .run-trace .ui-tool__sections')?.innerText || '').includes('unsupported op')"
             )
 
             # Steer via the main bottom chat composer -> verify greyed-out .steer-bubble.unread -> flip to .applied!

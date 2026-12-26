@@ -168,7 +168,7 @@ export function groupSteps(steps: RunStep[]): StepGroup[] {
       title: titleOf(g.kind, g.steps, running),
       steps: g.steps,
       running,
-      failed: g.steps.filter((s) => s.status === "failed").length,
+      failed: g.steps.filter((s) => !isStepRunning(s) && (s.status === "failed" || Boolean(s.error))).length,
     };
   });
 }

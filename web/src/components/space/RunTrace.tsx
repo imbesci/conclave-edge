@@ -53,7 +53,15 @@ export function toToolCallStatus(step: RunStep): ToolCallStatus {
   return "success";
 }
 
-function StepCard({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: boolean }) {
+function StepCard({
+  step,
+  open,
+  onOpenChange,
+}: {
+  step: RunStep;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const status = toToolCallStatus(step);
   return (
     <ToolCallCard
@@ -63,8 +71,9 @@ function StepCard({ step, defaultOpen = false }: { step: RunStep; defaultOpen?: 
       args={step.args || undefined}
       result={step.detail || undefined}
       error={step.error || undefined}
-      defaultOpen={defaultOpen}
-      openOnError
+      open={open}
+      onOpenChange={onOpenChange}
+      openOnError={false}
     />
   );
 }
@@ -114,22 +123,36 @@ export function ThinkingLine({ text, live = false }: { text: string; live?: bool
 
 /** What the agent did — grouped into collapsible affectUI ToolCallCards with live timers and highlighted payloads. */
 export function RunTrace({ steps }: { steps: RunStep[] }) {
+  const [openSteps, setOpenSteps] = useState<Record<string, boolean>>({});
   const groups = useMemo(() => groupSteps(steps), [steps]);
   if (groups.length === 0) return null;
+  const setStepOpen = (id: string, open: boolean) =>
+    setOpenSteps((prev) => (Boolean(prev[id]) === open ? prev : { ...prev, [id]: open }));
   return (
     <div className="run-trace" data-testid="conclave-run-trace">
       {groups.map((g) =>
         g.steps.length === 1 ? (
-          <StepCard key={g.id} step={g.steps[0]!} />
+          <StepCard
+            key={g.id}
+            step={g.steps[0]!}
+            open={Boolean(openSteps[g.steps[0]!.id])}
+            onOpenChange={(next) => setStepOpen(g.steps[0]!.id, next)}
+          />
         ) : (
           <ToolCallGroup
             key={g.id}
             label={g.title}
             runningLabel={`${g.title}…`}
-            defaultOpen={g.failed > 0}
+            failedCount={g.failed}
+            defaultOpen={g.steps.some((s) => Boolean(openSteps[s.id]))}
           >
             {g.steps.map((s) => (
-              <StepCard key={s.id} step={s} />
+              <StepCard
+                key={s.id}
+                step={s}
+                open={Boolean(openSteps[s.id])}
+                onOpenChange={(next) => setStepOpen(s.id, next)}
+              />
             ))}
           </ToolCallGroup>
         ),
