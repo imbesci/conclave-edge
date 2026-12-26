@@ -141,9 +141,12 @@
 @media (max-width: 640px) {
   .policy-card-head > :first-child {
     flex: 1 1 100% !important;
+    min-width: 0;
   }
   .policy-card-head > .policy-actions {
-    margin-left: -8px;
+    flex: 1 1 100%;
+    min-width: 0;
+    margin-left: 0;
   }
 }
 .policy-title-row {
@@ -164,6 +167,7 @@
   gap: 6px;
   flex-wrap: wrap;
   flex: none;
+  max-width: 100%;
 }
 .policy-meta-grid {
   display: flex;
@@ -412,6 +416,7 @@
 }
 .admin-notice-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -432,6 +437,15 @@
   }
   .admin-modal {
     max-height: 92dvh;
+  }
+}
+@media (max-width: 540px) {
+  .admin-search-wrap {
+    flex: 1 1 100%;
+  }
+  .admin-toolbar > select {
+    flex: 1 1 140px;
+    max-width: 100%;
   }
 }
 .admin-parts {

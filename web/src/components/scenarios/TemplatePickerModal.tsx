@@ -127,7 +127,7 @@ export function TemplatePickerModal({
 
         {!loading && !error && (
           <>
-            <div className="sc-card-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
+            <div className="sc-card-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(260px, 100%), 1fr))" }}>
               {calculators.map((calc) => {
                 const on = calc.calc_id === selectedId;
                 return (

@@ -22,12 +22,12 @@ import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 import { Page } from "../ui/Page";
 
-type InboxFilter = "all" | "approvals" | "alerts" | "finished" | "mentions";
+type InboxFilter = "all" | "approvals" | "alerts" | "mentions";
 
 type InboxViewProps = {
   focusApprovalId?: string;
   onOpenSpace: (spaceId: string) => void;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask?: (taskId: string) => void;
   onApprovalsChanged?: () => void;
   onNotificationsChanged?: () => void;
 };
@@ -46,7 +46,6 @@ export function keepOrder<T extends { approval_id: string }>(shown: T[], fresh: 
 export function InboxView({
   focusApprovalId,
   onOpenSpace,
-  onOpenTask,
   onApprovalsChanged,
   onNotificationsChanged,
 }: InboxViewProps) {
@@ -156,15 +155,13 @@ export function InboxView({
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
-  const finished = data?.finished ?? [];
   const mentions = data?.mentions ?? [];
   const approvalTotal = approvals.length + featureRequests.length + calculatorPromotions.length;
   const totalCount =
-    approvalTotal + alerts.length + finished.length + mentions.length;
+    approvalTotal + alerts.length + mentions.length;
 
   const showApprovals = filter === "all" || filter === "approvals";
   const showAlerts = filter === "all" || filter === "alerts";
-  const showFinished = filter === "all" || filter === "finished";
   const showMentions = filter === "all" || filter === "mentions";
 
   return (
@@ -177,7 +174,6 @@ export function InboxView({
                   ["all", "All", totalCount],
                   ["approvals", "Approvals", approvalTotal],
                   ["alerts", "Alerts", alerts.length],
-                  ["finished", "Finished", finished.length],
                   ["mentions", "Mentions", mentions.length],
                 ] as const
               ).map(([id, label, count]) => (
@@ -241,7 +237,7 @@ export function InboxView({
           <div className="page-empty">
             <Inbox size={22} />
             <h2>All caught up</h2>
-            <p>Approvals, alerts, mentions and finished work show up here.</p>
+            <p>Approvals, alerts, and mentions show up here.</p>
           </div>
         )}
 
@@ -306,7 +302,7 @@ export function InboxView({
                     <div style={{ display: "flex", justifyContent: "flex-end" }}>
                       <button
                         type="button"
-                        className="link-btn"
+                        className="link-btn is-icon-link"
                         onClick={() => onOpenSpace(a.space_id!)}
                       >
                         Open {a.space_name || "space"} <ExternalLink size={11} />
@@ -351,31 +347,6 @@ export function InboxView({
                     </Button>
                   )}
                   {al.message_id && <MadeButton onClick={() => setLineageId(al.message_id!)} />}
-                </Row>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Finished runs */}
-        {showFinished && finished.length > 0 && (
-          <section className="inbox-section">
-            {filter === "all" && <h2 className="page-sec-title">Finished</h2>}
-            <div className="row-list">
-              {finished.map((f) => (
-                <Row
-                  key={f.message_id}
-                  title={f.space_name}
-                  meta={[dateTime(f.created_at)]}
-                  text={f.text}
-                  onOpen={() => onOpenSpace(f.space_id)}
-                >
-                  {f.task_id && (
-                    <Button size="sm" variant="ghost" onClick={() => onOpenTask(f.task_id!)}>
-                      Steps
-                    </Button>
-                  )}
-                  <MadeButton onClick={() => setLineageId(f.message_id)} />
                 </Row>
               ))}
             </div>

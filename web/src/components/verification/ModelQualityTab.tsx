@@ -105,7 +105,7 @@ export function ModelQualityTab() {
   return (
     <div className="verif-mq-root" data-testid="conclave-model-quality-tab">
       <div className="verif-mq-toolbar">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0, maxWidth: "100%" }}>
           <div className="tab-strip compact" role="tablist" aria-label="Reporting window">
             {PERIOD_OPTIONS.map((opt) => (
               <button

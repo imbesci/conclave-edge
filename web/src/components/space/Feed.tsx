@@ -75,6 +75,11 @@ import { isScenarioArtifact } from "@/lib/scenarios";
 import { DiagramChatCard } from "../diagrams/DiagramCard";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { MessageVerificationScope } from "../verification/ClaimHighlightContext";
+import {
+  computeOutdatedSources,
+  useProofActions,
+  type OutdatedSourceNotice,
+} from "../verification/ProofContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import { ResetPythonButton } from "./ResetPythonButton";
 import { Avatar, Badge, Button } from "../ui/primitives";
@@ -936,24 +941,87 @@ export function AgentCard({
     return out;
   }, [message.body?.artifacts, message.created_at, message.task_id, files]);
 
+  const proofActions = useProofActions();
   const citations = useMemo(
     () => indexCitations(text, sources, files),
     [text, sources, files],
   );
-  const openSource = (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string) =>
-    onInspectCitation?.({
-      source,
-      allSources: g.items,
-      label: g.label,
-      artifactId: g.artifactId,
-      messageId: message.message_id,
-      taskId: message.task_id,
-      ...(claimContext ? { claimContext } : {}),
-    });
-  const sourceRef = (id: string): SourceRef | null => {
-    const hit = onInspectCitation ? citations.resolve(id) : null;
-    return hit && { n: hit.n, label: hit.group.label, open: (ctx) => openSource(hit.group, hit.source, ctx) };
-  };
+  const outdatedFiles = useMemo<OutdatedSourceNotice[]>(
+    () => computeOutdatedSources(citations, files, message.created_at),
+    [citations, files, message.created_at],
+  );
+
+  const openSource = useCallback(
+    (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string) => {
+      const target: CitationTarget = {
+        source,
+        allSources: g.items,
+        label: g.label,
+        artifactId: g.artifactId,
+        messageId: message.message_id,
+        taskId: message.task_id,
+        ...(claimContext ? { claimContext } : {}),
+      };
+      if (proofActions && !inThread) {
+        proofActions.openProof({
+          message,
+          tab: "sources",
+          citation: target,
+          citations,
+          outdatedFiles,
+        });
+        return;
+      }
+      onInspectCitation?.(target);
+    },
+    [proofActions, inThread, message, citations, outdatedFiles, onInspectCitation],
+  );
+  const openAllSources = useMemo(
+    () =>
+      proofActions && !inThread
+        ? () =>
+            proofActions.openProof({
+              message,
+              tab: "sources",
+              citations,
+              outdatedFiles,
+            })
+        : undefined,
+    [proofActions, inThread, message, citations, outdatedFiles],
+  );
+  const openUncitedSources = useMemo(
+    () =>
+      proofActions && !inThread
+        ? () => {
+            const firstOther = citations.others[0];
+            proofActions.openProof({
+              message,
+              tab: "sources",
+              expandUncited: true,
+              citation: firstOther
+                ? {
+                    source: firstOther.items[0]!,
+                    allSources: firstOther.items,
+                    label: firstOther.label,
+                    artifactId: firstOther.artifactId,
+                    messageId: message.message_id,
+                    taskId: message.task_id,
+                  }
+                : null,
+              citations,
+              outdatedFiles,
+            });
+          }
+        : undefined,
+    [proofActions, inThread, message, citations, outdatedFiles],
+  );
+  const sourceRef = useCallback(
+    (id: string): SourceRef | null => {
+      const hit = onInspectCitation || proofActions ? citations.resolve(id) : null;
+      return hit && { n: hit.n, label: hit.group.label, open: (ctx) => openSource(hit.group, hit.source, ctx) };
+    },
+    [onInspectCitation, proofActions, citations, openSource],
+  );
 
   const inlineCharts = useMemo(() => {
     const out: { id: string; spec: ChartSpec }[] = [];
@@ -1027,7 +1095,7 @@ export function AgentCard({
   }, [rawModel, rawThinking, rawUsage, modelsCatalog]);
 
   return (
-    <MessageVerificationScope message={message}>
+    <MessageVerificationScope message={message} citations={citations} outdatedFiles={outdatedFiles}>
     <MenuSlotContext.Provider value={menuSlot}>
     <article
       id={inThread ? undefined : `msg-${message.message_id}`}
@@ -1119,9 +1187,17 @@ export function AgentCard({
         </div>
       )}
 
-      {onInspectCitation && <CiteStrip index={citations} onOpen={(g) => openSource(g)} />}
-
-      <MessageStatusSlots message={message} />
+      <div className="answer-proof-bar">
+        <MessageStatusSlots message={message} />
+        {(onInspectCitation || proofActions) && (
+          <CiteStrip
+            index={citations}
+            onOpen={(g) => openSource(g)}
+            onOpenAll={openAllSources}
+            onOpenUncited={openUncitedSources}
+          />
+        )}
+      </div>
 
       {!inThread && onOpenThread && (
         <ThreadSummaryBar

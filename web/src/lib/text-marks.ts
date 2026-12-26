@@ -3,33 +3,39 @@
 import type { ExtraProps } from "react-markdown";
 
 import { findQuote } from "./quote";
-import type { FlaggedClaim } from "./verification";
+import type { ClaimSpan, FlaggedClaim } from "./verification";
 
 type Element = NonNullable<ExtraProps["node"]>;
 type ElementContent = Element["children"][number];
 type Text = Extract<ElementContent, { type: "text" }>;
 type Root = { type: "root"; children: any[] };
 
-export type ClaimRange = { from: number; to: number; n: number };
+export type ClaimRange = { from: number; to: number; n: number; passing?: boolean };
 
-/** The claims' places in ``text``. Core counts characters (code points), JavaScript counts UTF-16 units. */
-export function claimRanges(text: string, flagged: FlaggedClaim[]): ClaimRange[] {
-  const units: number[] = [];
-  if (/[\u{10000}-\u{10FFFF}]/u.test(text)) {
-    let at = 0;
-    for (const char of text) {
-      units.push(at);
-      at += char.length;
-    }
-    units.push(at);
+/** The claims' places in ``text``. Both core (_utf16) and JavaScript index by UTF-16 code units. */
+export function claimRanges(text: string, items: Array<FlaggedClaim | ClaimSpan>): ClaimRange[] {
+  const normalized: ClaimRange[] = [];
+  for (const c of items) {
+    if ("waiting" in c && c.waiting) continue;
+    const passing =
+      "passes" in c
+        ? Boolean(c.passes)
+        : c.verdict === "supported" || c.verdict === "calculated";
+    const from = Math.max(0, Math.min(c.start, text.length));
+    const to = Math.max(0, Math.min(c.end, text.length));
+    if (to > from) normalized.push({ from, to, n: c.n, passing });
   }
-  const unit = (i: number) => (units.length ? (units[i] ?? text.length) : i);
-  const out: ClaimRange[] = [];
-  for (const c of [...flagged].sort((a, b) => a.start - b.start)) {
-    const range = { from: unit(c.start), to: Math.min(unit(c.end), text.length), n: c.n };
-    if (range.to > range.from && range.from >= (out[out.length - 1]?.to ?? 0)) out.push(range);
+  // Place flagged (non-passing) ranges before passing ones so a passing span can never drop an overlapping flagged mark.
+  const ordered = [
+    ...normalized.filter((r) => !r.passing).sort((a, b) => a.from - b.from || a.n - b.n),
+    ...normalized.filter((r) => r.passing).sort((a, b) => a.from - b.from || a.n - b.n),
+  ];
+  const kept: ClaimRange[] = [];
+  for (const r of ordered) {
+    if (!kept.some((k) => r.from < k.to && k.from < r.to)) kept.push(r);
   }
-  return out;
+  kept.sort((a, b) => a.from - b.from);
+  return kept;
 }
 
 /** For each character of the shown text, its place in the source: they differ at escapes ("\\*"), entities and trimmed spaces. */
@@ -46,36 +52,62 @@ function places(source: string, shown: string, start: number): number[] {
   return out;
 }
 
-function split(node: Text, source: string, ranges: ClaimRange[]): ElementContent[] {
+const HAS_WORD_CHAR = /[\p{L}\p{N}]/u;
+
+function split(node: Text, source: string, ranges: ClaimRange[], seenFirst: Set<number>): ElementContent[] {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start == null || end == null) return [node];
   const near = ranges.filter((r) => r.from < end && r.to > start);
   if (!near.length) return [node];
   const at = places(source.slice(start, end), node.value, start);
-  const owner = at.map((p) => near.find((r) => p >= r.from && p < r.to)?.n);
+  const owner = at.map((p) => near.find((r) => p >= r.from && p < r.to));
   const out: ElementContent[] = [];
   for (let i = 0; i < node.value.length; ) {
     let j = i;
-    while (j < node.value.length && owner[j] === owner[i]) j++;
+    while (j < node.value.length && owner[j]?.n === owner[i]?.n) j++;
     const text: Text = { type: "text", value: node.value.slice(i, j) };
-    const n = owner[i];
-    out.push(n === undefined || !text.value.trim() ? text : { type: "element", tagName: "mark", properties: { dataClaim: n }, children: [text] });
+    const hit = owner[i];
+    if (!hit || !HAS_WORD_CHAR.test(text.value)) {
+      out.push(text);
+    } else {
+      const isFirst = !seenFirst.has(hit.n);
+      if (isFirst) seenFirst.add(hit.n);
+      if (hit.passing) {
+        out.push({
+          type: "element",
+          tagName: "span",
+          properties: { dataClaimPass: hit.n, ...(isFirst ? { dataClaimFirst: "1" } : {}) },
+          children: [text],
+        });
+      } else {
+        out.push({
+          type: "element",
+          tagName: "mark",
+          properties: { dataClaim: hit.n, ...(isFirst ? { dataClaimFirst: "1" } : {}) },
+          children: [text],
+        });
+      }
+    }
     i = j;
   }
   return out;
 }
 
+const SKIP_CLAIM_TAGS = new Set(["code", "a", "button", "cite-ref"]);
+
 export function rehypeClaimMarks({ source, ranges }: { source: string; ranges: ClaimRange[] }) {
-  const walk = (parent: Root | Element) => {
-    parent.children = (parent.children as ElementContent[]).flatMap((child) => {
-      if (child.type === "text") return split(child, source, ranges);
-      if (child.type === "element" && child.tagName !== "code") walk(child);
-      return [child];
-    });
-  };
   return (tree: Root) => {
-    if (ranges.length) walk(tree);
+    if (!ranges.length) return;
+    const seenFirst = new Set<number>();
+    const walk = (parent: Root | Element) => {
+      parent.children = (parent.children as ElementContent[]).flatMap((child) => {
+        if (child.type === "text") return split(child, source, ranges, seenFirst);
+        if (child.type === "element" && !SKIP_CLAIM_TAGS.has(child.tagName)) walk(child);
+        return [child];
+      });
+    };
+    walk(tree);
   };
 }
 

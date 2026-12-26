@@ -132,3 +132,136 @@ describe("the run the room's own box talks to", () => {
     expect(activeRoomRun(shown.slice(0, 1), [task("t0", { requested_by: "ben" })], "ana")).toBe("t0");
   });
 });
+
+describe("compact mobile composer (iPhone viewport)", () => {
+  const origMatchMedia = window.matchMedia;
+  const mockMobile = () => {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes("740px"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  };
+
+  it("collapses controls into one sleek row with popovers for tools, mode, and unified model+thinking", async () => {
+    mockMobile();
+    try {
+      const onSend = vi.fn(async () => true);
+      const onModelPrefChange = vi.fn();
+      const catalog = {
+        provider: "openrouter" as const,
+        default_model: "google/gemini-4-neon",
+        allow_custom: false,
+        models: [
+          {
+            id: "google/gemini-4-neon",
+            name: "Gemini 4 Neon",
+            group: "Gemini",
+            reasoning: true,
+            thinking_levels: ["low", "high"] as ("low" | "high")[],
+          },
+        ],
+      };
+
+      const { container } = render(
+        <SpaceComposer
+          {...props}
+          roomId="m1"
+          space={room("m1")}
+          modelsCatalog={catalog}
+          modelPref={{ provider: "openrouter", modelId: "google/gemini-4-neon", thinkingLevel: null }}
+          onModelPrefChange={onModelPrefChange}
+          onSend={onSend}
+        />,
+      );
+
+      expect(container.querySelector("form.composer.is-compact")).toBeTruthy();
+      expect(box().placeholder).toBe("Ask anything…");
+      // No wide 4-button mode radio group cluttering the mobile bar
+      expect(screen.queryByRole("radiogroup", { name: "Agent mode" })).toBeNull();
+
+      // Switch mode via compact mode popover
+      fireEvent.click(screen.getByRole("button", { name: "Agent mode: Auto" }));
+      fireEvent.click(await screen.findByText("Sandbox"));
+      expect(screen.getByRole("button", { name: "Agent mode: Sandbox" }).textContent).toContain("Sandbox");
+
+      // Toggle Check this answer via the + tools sheet
+      fireEvent.click(screen.getByRole("button", { name: "Attachments and options" }));
+      fireEvent.click(await screen.findByText("Check this answer"));
+      expect(screen.getByRole("button", { name: "Check this answer enabled" })).toBeTruthy();
+
+      // Unified model + thinking popover
+      fireEvent.click(screen.getByRole("button", { name: "Choose model for this thread" }));
+      fireEvent.click(await screen.findByRole("button", { name: "High" }));
+      expect(onModelPrefChange).toHaveBeenCalledWith({
+        provider: "openrouter",
+        modelId: "google/gemini-4-neon",
+        thinkingLevel: "high",
+      });
+
+      // Send preserves selected mode & verification flag
+      type("Run quick calc");
+      enter();
+      await waitFor(() =>
+        expect(onSend).toHaveBeenCalledWith(
+          expect.objectContaining({
+            text: "Run quick calc",
+            role: "analyst",
+            checkAnswer: true,
+          }),
+        ),
+      );
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
+
+  it("hides Steer/Queue while empty during an active run and opens file picker directly when + has only Attach file", () => {
+    mockMobile();
+    try {
+      const sharedRoom = {
+        space_id: "shared-1",
+        kind: "private",
+        name: "Deal Room",
+        current_epoch: 1,
+        member: true,
+        members: ["ana", "ben"],
+        people: [
+          { principal_id: "ana", display_name: "Ana" },
+          { principal_id: "ben", display_name: "Ben" },
+        ],
+      } as unknown as SpaceDetail;
+
+      const { rerender } = render(
+        <SpaceComposer {...props} activeTaskId="t1" roomId="m2" space={room("m2")} />,
+      );
+      // Empty box during an active run: no Steer/Queue switch stealing horizontal space from mode/model
+      expect(screen.queryByRole("radiogroup", { name: "Delivery mode" })).toBeNull();
+      type("Focus on covenants");
+      expect(screen.getByRole("radiogroup", { name: "Delivery mode" })).toBeTruthy();
+
+      // In shared room "Message people" mode with no external sources, + directly attaches files (no 1-item menu)
+      rerender(<SpaceComposer {...props} roomId="shared-1" space={sharedRoom} />);
+      expect(screen.getByRole("button", { name: "Attach file" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Attachments and options" })).toBeNull();
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
+});

@@ -5,6 +5,7 @@ import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
 import { findQuote } from "@/lib/quote";
 import { dateTime, exactNumber, sourceLabel } from "@/lib/utils";
 import { ReportCitationAction } from "../verification/ReportCitationAction";
+import "../verification/verification.css";
 
 export type CitationTarget = {
   source: SourceCitation;
@@ -419,9 +420,9 @@ function highlightSegments(text: string, query?: string): HighlightSeg[] {
   return out.length ? out : [{ text: raw, hit: false }];
 }
 
-function kindBadge(kind: string): string {
+function kindBadge(kind: string, hasHighlight = false): string {
   const map: Record<string, string> = {
-    passage: "Highlighted passage",
+    passage: hasHighlight ? "Highlighted passage" : "Document passage",
     sql_row: "SQL warehouse row",
     sql_aggregate: "SQL aggregate",
     crm_note: "Client note",
@@ -440,6 +441,7 @@ function sectionNum(src: SourceCitation, idx: number): number {
 
 type CitationDrawerProps = {
   target: CitationTarget;
+  embedded?: boolean;
   onClose: () => void;
   onOpenLineage?: (messageId: string) => void;
   onOpenArtifact?: (
@@ -450,6 +452,7 @@ type CitationDrawerProps = {
 
 export function CitationDrawer({
   target,
+  embedded = false,
   onClose,
   onOpenLineage,
   onOpenArtifact,
@@ -563,49 +566,61 @@ export function CitationDrawer({
     return Array.isArray(inputs) ? inputs.map((x) => String(x)) : [];
   }, [citation]);
 
-  return (
-    <aside
-      className="drawer wide"
-      data-testid="conclave-citation-drawer"
-      role="dialog"
-      aria-label="Click-to-verify citation"
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
-          <Shield size={16} color="var(--ok)" />
-          Verify source citation
-        </h2>
-        <button className="btn small" type="button" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
-      </div>
+  const openFileButton =
+    target.artifactId && onOpenArtifact ? (
+      <button
+        className="link-btn"
+        type="button"
+        style={{ fontSize: 12, whiteSpace: "nowrap" }}
+        onClick={() => {
+          const rawPage = citation?.evidence["page"];
+          const page = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
+          const hashIdx = activeSource.object_ref.indexOf("#");
+          const rawOrd = hashIdx >= 0 ? Number(activeSource.object_ref.slice(hashIdx + 1)) : NaN;
+          const ord = Number.isInteger(rawOrd) && rawOrd >= 0 ? rawOrd : null;
+          const passage = typeof citation?.evidence["text"] === "string" ? citation.evidence["text"] : "";
+          const highlight =
+            target.quote?.trim() ||
+            sentenceMatchSnippet.slice(0, 140) ||
+            (typeof citation?.evidence["query"] === "string" ? citation.evidence["query"].trim() : "") ||
+            passage.trim().slice(0, 140) ||
+            null;
+          onOpenArtifact(target.artifactId!, { page, highlight, ord });
+        }}
+      >
+        Open file →
+      </button>
+    ) : null;
 
-      <div className="lbl" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
-        <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{target.label || sourceLabel(activeSource)}</span>
-        {target.artifactId && onOpenArtifact && (
-          <button
-            className="link-btn"
-            type="button"
-            style={{ fontSize: 12 }}
-            onClick={() => {
-              const rawPage = citation?.evidence["page"];
-              const page = typeof rawPage === "number" && Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : null;
-              const hashIdx = activeSource.object_ref.indexOf("#");
-              const rawOrd = hashIdx >= 0 ? Number(activeSource.object_ref.slice(hashIdx + 1)) : NaN;
-              const ord = Number.isInteger(rawOrd) && rawOrd >= 0 ? rawOrd : null;
-              const passage = typeof citation?.evidence["text"] === "string" ? citation.evidence["text"] : "";
-              const highlight =
-                target.quote?.trim() ||
-                sentenceMatchSnippet.slice(0, 140) ||
-                (typeof citation?.evidence["query"] === "string" ? citation.evidence["query"].trim() : "") ||
-                passage.trim().slice(0, 140) ||
-                null;
-              onOpenArtifact(target.artifactId!, { page, highlight, ord });
-            }}
-          >
-            Open file →
+  const content = (
+    <>
+      {!embedded && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, display: "flex", alignItems: "center", gap: 7 }}>
+            <Shield size={15} color="var(--ok)" />
+            Source proof
+          </h2>
+          <button className="btn small" type="button" aria-label="Close" onClick={onClose}>
+            ×
           </button>
-        )}
+        </div>
+      )}
+
+      <div
+        className="proof-src-bar"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          flexWrap: "wrap",
+          minWidth: 0,
+        }}
+      >
+        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text)", minWidth: 0, overflowWrap: "anywhere" }}>
+          {target.label || sourceLabel(activeSource)}
+        </span>
+        {openFileButton}
       </div>
 
       {allSources.length > 1 && (
@@ -636,46 +651,32 @@ export function CitationDrawer({
         </div>
       ) : citation ? (
         <>
-          <div className="safe-note" style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-            <Check size={15} color="var(--ok)" />
-            <span>
-              Verified live against your current entitlements · <b>{citation.space_name}</b> (epoch{" "}
-              {citation.epoch})
-            </span>
-          </div>
-
-          <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <span className="pill done">{kindBadge(citation.kind)}</span>
-                <span className="mono" style={{ fontSize: 12 }}>
-                  {citation.server}:{citation.object_ref}
+          <div className={embedded ? "proof-src-card" : "card"} style={embedded ? undefined : { padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
+                <span className="pill done">
+                  {kindBadge(citation.kind, passageParts.some((seg) => seg.hit))}
                 </span>
+                {citation.evidence["heading"] ? (
+                  <span className="lbl" style={{ color: "var(--text)", fontWeight: 500 }}>
+                    {String(citation.evidence["heading"])}
+                  </span>
+                ) : null}
+                {citation.evidence["page"] !== undefined ? (
+                  <span className="lbl">Page {String(citation.evidence["page"])}</span>
+                ) : null}
               </div>
-              <div style={{ fontSize: 16, fontWeight: 600, marginTop: 6, overflowWrap: "anywhere" }}>{citation.title}</div>
-              <div className="lbl" style={{ marginTop: 2 }}>
-                Read at {dateTime(citation.read_at)}
-              </div>
+              <span className="lbl" title={`Read at ${dateTime(citation.read_at)} · ${citation.space_name}`}>
+                {dateTime(citation.read_at)}
+              </span>
             </div>
+
+            {citation.title && citation.title !== (target.label || sourceLabel(activeSource)) && (
+              <div style={{ fontSize: 13.5, fontWeight: 600, overflowWrap: "anywhere" }}>{citation.title}</div>
+            )}
 
             {citation.kind === "passage" || citation.kind === "crm_note" ? (
               <>
-                {citation.evidence["query"] && (
-                  <div className="lbl">
-                    Matched query: <span className="mono">{citation.evidence["query"]}</span>
-                  </div>
-                )}
-                {(citation.evidence["heading"] ||
-                  citation.evidence["page"] !== undefined ||
-                  citation.evidence["passage"] !== undefined ||
-                  citation.evidence["score"] !== undefined) && (
-                  <div className="lbl">
-                    {citation.evidence["heading"] ? <b>{citation.evidence["heading"]} · </b> : null}
-                    {citation.evidence["page"] !== undefined ? `Page ${citation.evidence["page"]} ` : ""}
-                    {citation.evidence["passage"] !== undefined ? `· Passage #${citation.evidence["passage"]} ` : ""}
-                    {citation.evidence["score"] !== undefined ? `· relevance ${citation.evidence["score"]}` : ""}
-                  </div>
-                )}
                 {(citation.evidence["client"] || citation.evidence["date"]) && (
                   <div className="lbl">
                     {citation.evidence["client"] ? `Client: ${citation.evidence["client"]}` : ""}
@@ -686,10 +687,11 @@ export function CitationDrawer({
                   ref={passageBoxRef}
                   style={{
                     position: "relative",
-                    padding: 12,
-                    borderRadius: 8,
+                    padding: 11,
+                    borderRadius: 9,
                     background: "var(--bg)",
-                    fontSize: 13.5,
+                    border: "1px solid var(--line)",
+                    fontSize: 13,
                     lineHeight: 1.6,
                     whiteSpace: "pre-wrap",
                     maxHeight: 360,
@@ -702,7 +704,7 @@ export function CitationDrawer({
                         key={i}
                         style={{
                           background: "var(--highlight-bg)",
-                          color: "var(--text)",
+                          color: "var(--highlight-ink, #121216)",
                           padding: "1px 3px",
                           borderRadius: 3,
                         }}
@@ -913,7 +915,7 @@ export function CitationDrawer({
             )}
           </div>
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {target.messageId && (
               <ReportCitationAction
                 messageId={target.messageId}
@@ -924,21 +926,42 @@ export function CitationDrawer({
             )}
             {target.messageId && onOpenLineage && (
               <button
-                className="btn small"
+                className="verif-quiet-btn"
                 type="button"
                 onClick={() => onOpenLineage(target.messageId!)}
               >
-                Open full lineage DAG
+                How it was made
               </button>
             )}
-            <button className="btn small" type="button" onClick={onClose}>
-              Close
-            </button>
+            {!embedded && (
+              <button className="btn small" type="button" onClick={onClose}>
+                Close
+              </button>
+            )}
           </div>
         </>
       ) : (
-        <div className="lbl">Re-checking entitlements and loading source evidence…</div>
+        <div className="lbl">Loading source passage…</div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="proof-src-embed" data-testid="conclave-citation-drawer">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      className="drawer wide"
+      data-testid="conclave-citation-drawer"
+      role="dialog"
+      aria-label="Source proof"
+    >
+      {content}
     </aside>
   );
 }

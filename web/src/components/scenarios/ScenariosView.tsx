@@ -328,7 +328,7 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
           </button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="sc-filter-end">
           <div className="page-search">
             <Search size={14} />
             <input

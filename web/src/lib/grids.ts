@@ -97,6 +97,7 @@ export type GridCellBrief = {
   value?: unknown;
   confidence?: "high" | "medium" | "low";
   checked_by_person?: "correction" | "confirmation";
+  check_failed?: boolean;
   where?: string;
   flag?: "" | "rule" | "agent" | "check";
   flag_reason?: string;

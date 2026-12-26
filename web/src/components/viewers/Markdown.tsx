@@ -1,3 +1,4 @@
+import { createContext, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -10,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { RenderErrorBoundary } from "../ui/ErrorBoundary";
-import { ClaimMark, useClaimRanges } from "../verification/ClaimHighlightContext";
+import { ClaimMark, VerifiedClaimSpan, useClaimRanges } from "../verification/ClaimHighlightContext";
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const canInlineVisuals = useFeature("inline_visuals");
@@ -220,6 +221,119 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
   return ctx || undefined;
 }
 
+const RefsContext = createContext<((id: string) => SourceRef | null) | undefined>(undefined);
+
+function CiteRefElement({ node }: { node?: { properties: Record<string, unknown> } }) {
+  const refs = useContext(RefsContext);
+  const found = ((node?.properties.dataRefs as string[]) ?? [])
+    .map((id) => refs?.(id))
+    .filter((r): r is SourceRef => Boolean(r));
+  return (
+    <>
+      {found
+        .filter((r, i) => found.findIndex((o) => o.n === r.n) === i)
+        .map((r) => (
+          <button
+            key={r.n}
+            type="button"
+            className="md-ref"
+            data-cite={r.n}
+            title={r.label}
+            aria-label={`Source ${r.n}: ${r.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              r.open(extractCiteContextFromButton(e.currentTarget));
+            }}
+          >
+            {r.n}
+          </button>
+        ))}
+    </>
+  );
+}
+
+/** Hoisted to module scope so React never remounts markdown subtrees when parent state changes. */
+const MD_COMPONENTS = {
+  "cite-ref": CiteRefElement,
+  h1: ({ children }: { children?: React.ReactNode }) => <h2 className="md-h1">{children}</h2>,
+  h2: ({ children }: { children?: React.ReactNode }) => <h3 className="md-h2">{children}</h3>,
+  h3: ({ children }: { children?: React.ReactNode }) => <h4 className="md-h3">{children}</h4>,
+  h4: ({ children }: { children?: React.ReactNode }) => <h4 className="md-h3">{children}</h4>,
+  p: ({ children }: { children?: React.ReactNode }) => <p className="md-p">{children}</p>,
+  blockquote: ({ children }: { children?: React.ReactNode }) => (
+    <blockquote className="md-quote">{children}</blockquote>
+  ),
+  hr: () => <hr className="md-hr" />,
+  ul: ({ children }: { children?: React.ReactNode }) => <ul className="md-list">{children}</ul>,
+  ol: ({ children }: { children?: React.ReactNode }) => <ol className="md-list">{children}</ol>,
+  li: ({ children }: { children?: React.ReactNode }) => <li>{children}</li>,
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+    const safe = href && /^https?:\/\//i.test(href) ? href : undefined;
+    if (!safe) return <span>{children}</span>;
+    return (
+      <a href={safe} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
+  // Never load a picture an answer points at: that would tell an outside server what the model read, and who read it.
+  img: ({ alt }: { alt?: string }) => (alt ? <span>{alt}</span> : null),
+  table: ({ children }: { children?: React.ReactNode }) => (
+    <div className="md-table-wrap">
+      <table className="md-table">{children}</table>
+    </div>
+  ),
+  th: ({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) => (
+    <th className={style?.textAlign === "right" ? "num" : undefined}>{children}</th>
+  ),
+  td: ({
+    children,
+    style,
+    node,
+  }: {
+    children?: React.ReactNode;
+    style?: React.CSSProperties;
+    node?: any;
+  }) => (
+    <td className={style?.textAlign === "right" || NUMERIC_RE.test(hastText(node)) ? "num" : undefined}>
+      {children}
+    </td>
+  ),
+  mark: ({ children, node, ...rest }: { children?: React.ReactNode; node?: any } & Record<string, any>) =>
+    node?.properties.dataClaim ? (
+      <ClaimMark n={Number(node.properties.dataClaim)} isFirst={node.properties.dataClaimFirst === "1"}>
+        {children}
+      </ClaimMark>
+    ) : (
+      <mark {...rest}>{children}</mark>
+    ),
+  span: ({ children, node, ...rest }: { children?: React.ReactNode; node?: any } & Record<string, any>) =>
+    node?.properties.dataClaimPass ? (
+      <VerifiedClaimSpan
+        n={Number(node.properties.dataClaimPass)}
+        isFirst={node.properties.dataClaimFirst === "1"}
+      >
+        {children}
+      </VerifiedClaimSpan>
+    ) : (
+      <span {...rest}>{children}</span>
+    ),
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  code: ({ className, children, node }: { className?: string; children?: React.ReactNode; node?: any }) => {
+    const match = /language-([^\s]+)/.exec(className || "");
+    const text = hastText(node);
+    const isBlock = Boolean(match) || text.includes("\n"); // a fenced block always ends in a line break
+    if (!isBlock && isFigure(text)) return <span>{children}</span>;
+    if (!isBlock) {
+      return <code className="md-inline-code">{children}</code>;
+    }
+    const raw = text.replace(/\n$/, "");
+    return <CodeBlock lang={match?.[1] ?? ""} code={raw} />;
+  },
+} as Components;
+
+const REMARK_PLUGINS = [remarkGfm];
+
 export function Markdown({
   content,
   streaming = false,
@@ -232,87 +346,26 @@ export function Markdown({
   refs?: (id: string) => SourceRef | null;
 }) {
   const ranges = useClaimRanges(content);
-  // Not a real HTML tag, so it isn't in react-markdown's component types.
-  const citeRef = {
-    "cite-ref": ({ node }: { node?: { properties: Record<string, unknown> } }) => {
-      const found = (node?.properties.dataRefs as string[]).map((id) => refs?.(id)).filter((r) => !!r);
-      return found
-        .filter((r, i) => found.findIndex((o) => o.n === r.n) === i)
-        .map((r) => (
-          <button
-            key={r.n}
-            type="button"
-            className="md-ref"
-            data-cite={r.n}
-            title={r.label}
-            aria-label={`Source ${r.n}: ${r.label}`}
-            onClick={(e) => r.open(extractCiteContextFromButton(e.currentTarget))}
-          >
-            {r.n}
-          </button>
-        ));
-    },
-  } as Components;
+  const rehypePlugins = useMemo(
+    () => [
+      [rehypeClaimMarks, { source: content, ranges }],
+      [rehypeQuoteMarks, { marks }],
+      [rehypeCitations, { isSource: refs && ((id: string) => !!refs(id)) }],
+    ],
+    [content, ranges, marks, refs],
+  );
   return (
-    <div className={cn("md-root", streaming && "md-streaming")}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeClaimMarks, { source: content, ranges }], [rehypeQuoteMarks, { marks }], [rehypeCitations, { isSource: refs && ((id: string) => !!refs(id)) }]]}
-        components={{
-          ...citeRef,
-          h1: ({ children }) => <h2 className="md-h1">{children}</h2>,
-          h2: ({ children }) => <h3 className="md-h2">{children}</h3>,
-          h3: ({ children }) => <h4 className="md-h3">{children}</h4>,
-          h4: ({ children }) => <h4 className="md-h3">{children}</h4>,
-          p: ({ children }) => <p className="md-p">{children}</p>,
-          blockquote: ({ children }) => <blockquote className="md-quote">{children}</blockquote>,
-          hr: () => <hr className="md-hr" />,
-          ul: ({ children }) => <ul className="md-list">{children}</ul>,
-          ol: ({ children }) => <ol className="md-list">{children}</ol>,
-          li: ({ children }) => <li>{children}</li>,
-          a: ({ href, children }) => {
-            const safe = href && /^https?:\/\//i.test(href) ? href : undefined;
-            if (!safe) return <span>{children}</span>;
-            return (
-              <a href={safe} target="_blank" rel="noopener noreferrer">
-                {children}
-              </a>
-            );
-          },
-          // Never load a picture an answer points at: that would tell an outside server what the model read, and who read it.
-          img: ({ alt }) => (alt ? <span>{alt}</span> : null),
-          table: ({ children }) => (
-            <div className="md-table-wrap">
-              <table className="md-table">{children}</table>
-            </div>
-          ),
-          th: ({ children, style }) => (
-            <th className={style?.textAlign === "right" ? "num" : undefined}>{children}</th>
-          ),
-          td: ({ children, style, node }) => (
-            <td className={style?.textAlign === "right" || NUMERIC_RE.test(hastText(node)) ? "num" : undefined}>
-              {children}
-            </td>
-          ),
-          mark: ({ children, node, ...rest }) =>
-            node?.properties.dataClaim ? <ClaimMark n={Number(node.properties.dataClaim)}>{children}</ClaimMark> : <mark {...rest}>{children}</mark>,
-          pre: ({ children }) => <>{children}</>,
-          code: ({ className, children, node }) => {
-            const match = /language-([^\s]+)/.exec(className || "");
-            const text = hastText(node);
-            const isBlock = Boolean(match) || text.includes("\n"); // a fenced block always ends in a line break
-            if (!isBlock && isFigure(text)) return <span>{children}</span>;
-            if (!isBlock) {
-              return <code className="md-inline-code">{children}</code>;
-            }
-            const raw = text.replace(/\n$/, "");
-            return <CodeBlock lang={match?.[1] ?? ""} code={raw} />;
-          },
-        }}
-      >
-        {content || ""}
-      </ReactMarkdown>
-      {streaming && <span className="stream-caret" aria-hidden="true" />}
-    </div>
+    <RefsContext.Provider value={refs}>
+      <div className={cn("md-root", streaming && "md-streaming")}>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={rehypePlugins as any}
+          components={MD_COMPONENTS}
+        >
+          {content || ""}
+        </ReactMarkdown>
+        {streaming && <span className="stream-caret" aria-hidden="true" />}
+      </div>
+    </RefsContext.Provider>
   );
 }

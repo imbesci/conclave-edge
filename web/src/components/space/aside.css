@@ -1,4 +1,481 @@
-/* The room's side panel: quiet groups of rows, no boxes */
+/* ---- Option B: Tabbed Floating Sidecard (desktop) + clean drawer (mobile) ---- */
+.aside.is-sidecard {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 12px 0;
+  border-left: 0;
+  background: var(--bg);
+  overflow: visible;
+}
+.aside-card-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+
+/* Top segmented tabs: Overview | Files | Runs */
+.aside-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 12px 14px 4px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  flex: none;
+}
+.aside-tab {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.aside-tab:hover {
+  color: var(--text);
+}
+.aside-tab.is-on {
+  background: var(--surface-subtle);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.aside-tab-ct {
+  font-variant-numeric: tabular-nums;
+}
+.aside-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.aside-tab-dot.is-warn {
+  background: var(--warn-line);
+}
+
+.aside.is-sidecard .aside-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.aside.is-sidecard .aside-scroll:hover {
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+/* Sections inside the sidecard (prefixed .sidecard-* to avoid colliding with scenarios.css .sc-*) */
+.sidecard-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.sidecard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 24px;
+}
+.sidecard-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-text);
+}
+.sidecard-title-warn {
+  color: var(--warn-ink);
+}
+.sidecard-head-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sidecard-head .icon-tiny {
+  width: 24px;
+  height: 24px;
+  position: relative;
+}
+.sidecard-head .icon-tiny.is-on {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+.sidecard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sidecard-empty {
+  font-size: 12px;
+  color: var(--muted-text);
+  padding: 2px 0;
+  line-height: 1.45;
+}
+.sidecard-more-btn {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 3px 2px;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sidecard-more-btn:hover {
+  text-decoration: underline;
+}
+
+/* File rows */
+.sidecard-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+  padding-right: 4px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.sidecard-file-row:hover {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+.sidecard-file-row .aside-file-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.sidecard-file-row .aside-file-main:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.sidecard-file-row .aside-file-main > svg {
+  color: var(--muted-text);
+}
+.sidecard-file-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidecard-file-name {
+  font-size: 12.5px;
+  font-weight: 520;
+  color: var(--text);
+}
+.sidecard-file-sub {
+  font-size: 11px;
+  color: var(--muted-text);
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Calculator mini-card */
+.sidecard-calc-card {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.sidecard-calc-card:hover {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+.sidecard-calc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sidecard-calc-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-text);
+  flex: none;
+}
+.sidecard-calc-nums {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.sidecard-calc-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sidecard-calc-k {
+  font-size: 10.5px;
+  color: var(--muted-text);
+}
+.sidecard-calc-v {
+  font-size: 14.5px;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* Pinned notes (editorial left-accent block) */
+.sidecard-pin-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border-left: 2px solid var(--brand-accent);
+  background: color-mix(in srgb, var(--surface-subtle) 50%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sidecard-pin-card.is-search-focus {
+  background: var(--accent-bg);
+}
+.sidecard-pin-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sidecard-pin-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sidecard-pin-body {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Runs tab rows */
+.sidecard-run-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-subtle) 45%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.sidecard-run-row:hover {
+  background: var(--surface-subtle);
+  border-color: var(--line-strong);
+}
+
+/* Bridge & inline forms */
+.sidecard-bridge-card,
+.sidecard-form-card {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.sidecard-input {
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--text);
+  padding: 0 9px;
+  font-size: 12px;
+}
+.sidecard-textarea {
+  border-radius: 7px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  color: var(--text);
+  padding: 7px 9px;
+  font-size: 12px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+/* Hover-quiet row icons on desktop; always visible on touch */
+@media (hover: hover) {
+  .sidecard-row-act {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+  .sidecard-file-row:hover .sidecard-row-act,
+  .sidecard-pin-card:hover .sidecard-row-act,
+  .sidecard-row-act:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Bottom-docked Answer Checking footer */
+.aside-foot {
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  padding: 8px 14px;
+}
+.aside-verif-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.aside-verif-drawer .aside-card {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+}
+.aside-verif-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+.aside-verif-trigger {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 540;
+  text-align: left;
+  cursor: pointer;
+}
+.aside-verif-trigger:hover {
+  color: var(--text);
+}
+.aside-verif-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  min-height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.aside-verif-pill.is-muted {
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--muted-text);
+}
+.aside-verif-chev {
+  color: var(--muted-text);
+  transition: transform 140ms ease;
+}
+.aside-verif-chev.is-open {
+  transform: rotate(180deg);
+}
+
+/* 36x28px hit target wrapping a sleek 32x18px visual switch track */
+.aside-verif-sw {
+  position: relative;
+  width: 36px;
+  height: 28px;
+  margin: -4px -2px;
+  border: 0;
+  background: transparent;
+  flex: none;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.aside-verif-sw::before {
+  content: "";
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-subtle);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.aside-verif-sw::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted-text);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.aside-verif-sw.is-on::before {
+  background: var(--brand-accent);
+  border-color: transparent;
+}
+.aside-verif-sw.is-on::after {
+  transform: translateX(14px);
+  background: #fff;
+}
+.aside-verif-sw:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Legacy AsideSection styles kept for any other consumers */
 .aside:has(> .aside-scroll) { padding: 0; }
 .aside .aside-scroll { padding: 8px 10px 24px; gap: 0; }
 .aside-group { padding: 4px 0; }
@@ -21,29 +498,7 @@
 .aside-group-actions .icon-tiny { width: 26px; height: 26px; cursor: pointer; position: relative; }
 .aside-group-body { padding: 2px 0 8px; }
 .aside-group .aside-list { gap: 1px; }
-.aside-group .aside-file-row,
-.aside-group .aside-task-row,
-.aside-group .aside-card { border: 0; background: transparent; border-radius: 7px; }
-.aside-group .aside-card { padding: 6px 8px; }
-.aside-group .aside-file-row { padding-right: 4px; }
-.aside-group .aside-task-row { width: 100%; min-height: 30px; padding: 5px 8px; font-size: 12.5px; }
-.aside-group .aside-file-main { padding: 5px 8px; }
-.aside-group .aside-file-main:hover { color: var(--text); text-decoration: none; }
-.aside-group .aside-person-row { min-height: 32px; padding: 3px 8px; }
-.aside-group .aside-file-row:hover,
-.aside-group .aside-task-row:hover,
-.aside-group button.aside-card:hover { background: var(--hover); }
-.aside-group .aside-card.is-search-focus { background: var(--accent-bg); }
-.aside-group form.aside-card { border: 1px solid var(--line); margin: 2px 4px 8px; }
-/* Row actions show when the row is in use; touch screens always show them */
-@media (hover: hover) {
-  .aside-group .aside-list .icon-tiny { opacity: 0; }
-  .aside-group .aside-file-row:hover .icon-tiny,
-  .aside-group .aside-card:hover .icon-tiny,
-  .aside-group .aside-list .icon-tiny:focus-visible { opacity: 1; }
-}
 .aside-file-meta { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
-.aside-file-main > svg { color: var(--muted-text); }
 
 .share-quote {
   margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-subtle);
@@ -53,6 +508,32 @@
 .share-opt { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; font-size: 13.5px; cursor: pointer; }
 .share-opt + .share-opt { border-top: 1px solid var(--line); }
 .share-opt:hover { background: var(--hover); }
+
+/* Mobile slide-over drawer keeps full-height clean edge-to-edge card & comfortable touch targets */
+@media (max-width: 960px) {
+  .aside.is-sidecard:not(.mobile-open) {
+    display: none;
+  }
+  .aside.is-sidecard.mobile-open {
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    background: var(--card);
+    border-left: 1px solid var(--line);
+  }
+  .aside.is-sidecard.mobile-open .aside-card-shell {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .aside-tab {
+    min-height: 32px;
+    font-size: 12px;
+  }
+  .sidecard-head .icon-tiny,
+  .sidecard-row-act {
+    min-width: 30px;
+    min-height: 30px;
+  }
+}
 
 /* However wide the side panels were dragged, the chat keeps a readable width. */
 @media (min-width: 961px) {

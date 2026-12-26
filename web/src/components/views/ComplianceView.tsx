@@ -622,7 +622,7 @@ export function ComplianceView({ me }: { me: Person }) {
                   </select>
                   <input
                     className="version-select"
-                    style={{ minWidth: 200 }}
+                    style={{ flex: "1 1 180px", minWidth: 0 }}
                     value={evQuery}
                     onChange={(e) => setEvQuery(e.target.value)}
                     placeholder="Filter by record, task, or space…"
@@ -816,7 +816,7 @@ export function ComplianceView({ me }: { me: Person }) {
                 />
                 <input
                   className="version-select"
-                  style={{ flex: 1, minWidth: 180 }}
+                  style={{ flex: "1 1 180px", minWidth: 0 }}
                   value={wallDesc}
                   onChange={(e) => setWallDesc(e.target.value)}
                   placeholder="Conflict rationale (optional)"

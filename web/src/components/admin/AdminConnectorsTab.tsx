@@ -239,8 +239,8 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                   className="admin-subrow"
                   style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}
                 >
-                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ minWidth: 0, flex: "1 1 220px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                         <strong>{c.display_name}</strong>
                         <code className="lbl">{c.server_id}</code>
@@ -273,7 +273,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                           {c.description}
                         </div>
                       )}
-                      <div className="lbl" style={{ marginTop: 2 }}>
+                      <div className="lbl" style={{ marginTop: 2, overflowWrap: "anywhere" }}>
                         {c.url} · timeout {c.timeout_seconds}s
                         {c.catalog_synced_at ? ` · synced ${dateTime(c.catalog_synced_at)}` : ""}
                       </div>
@@ -284,7 +284,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                       )}
                     </div>
                     {mayEdit && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", maxWidth: "100%" }}>
                         <Button
                           size="sm"
                           variant="outline"

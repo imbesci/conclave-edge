@@ -120,6 +120,31 @@
   color: var(--ok);
 }
 
+.grid-review-filelist svg.is-flagged {
+  color: var(--warn-ink);
+}
+
+.grid-review-filelist svg.is-alert {
+  color: var(--alert-ink);
+}
+
+.grid-review-file-attn {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn-ink);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+}
+
+.grid-review-file-attn.is-alert {
+  color: var(--alert-ink);
+  background: var(--alert-bg);
+  border-color: var(--alert-line);
+}
+
 .grid-review-filelist .lbl {
   margin-left: auto;
   flex: none;
@@ -161,6 +186,8 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  padding: 8px 10px 10px;
+  gap: 0;
 }
 
 .grid-review-doc {
@@ -169,12 +196,15 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--card);
 }
 
 .grid-review-divider {
   flex: none;
-  width: 9px;
-  margin: 0 -4px;
+  width: 10px;
   z-index: 3;
   cursor: col-resize;
   touch-action: none;
@@ -183,7 +213,7 @@
 
 .grid-review-divider:hover,
 .grid-review.is-dragging .grid-review-divider {
-  background: linear-gradient(var(--brand-accent), var(--brand-accent)) center / 3px 100% no-repeat;
+  background: linear-gradient(var(--brand-accent), var(--brand-accent)) center / 3px 36% no-repeat;
 }
 
 .grid-review-panel {
@@ -193,24 +223,143 @@
   max-width: 60vw;
   min-height: 0;
   background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 
 .grid-review-panelhead {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 16px;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px 11px;
   font-size: 13px;
   border-bottom: 1px solid var(--line);
 }
 
-.grid-review-panelhead label {
+.grid-review-panelhead-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.grid-review-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+}
+
+.grid-review-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.grid-review-seg button:hover {
+  color: var(--text);
+}
+
+.grid-review-seg button.on {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.grid-review-seg-n {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-review-seg button.has-warn:not(.on) .grid-review-seg-n {
+  color: var(--warn-ink);
+}
+
+.grid-review-seg button.has-alert:not(.on) .grid-review-seg-n {
+  color: var(--alert-ink);
+}
+
+.grid-review-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 10px 2px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--warn-line);
+  background: color-mix(in srgb, var(--warn-bg) 72%, transparent);
+  color: var(--warn-ink);
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.grid-review-stepper.is-alert {
+  border-color: var(--alert-line);
+  background: color-mix(in srgb, var(--alert-bg) 72%, transparent);
+  color: var(--alert-ink);
+}
+
+.grid-review-stepper-lbl {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  cursor: pointer;
-  white-space: nowrap;
+  min-width: 0;
+}
+
+.grid-review-stepper-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.grid-review-step-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.grid-review-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 20px;
+  text-align: center;
+  font-size: 13px;
+}
+
+@media (pointer: coarse) {
+  .grid-review-seg button {
+    min-height: 34px;
+  }
+
+  .grid-review-step-btn {
+    width: 32px;
+    height: 32px;
+  }
 }
 
 .grid-review-list {
@@ -269,7 +418,19 @@
 }
 
 .grid-review-status.is-flagged {
-  color: #d97706;
+  color: var(--warn-ink);
+}
+
+.grid-review-status.is-alert {
+  color: var(--alert-ink);
+}
+
+.grid-review-verified-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  display: inline-block;
 }
 
 .grid-review-qtitle {
@@ -298,28 +459,67 @@
 .grid-review-answer {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 2px 14px 14px;
+  gap: 11px;
+  padding: 2px 12px 13px;
+}
+
+.grid-review-spotlight {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.grid-review-spotlight.is-alert {
+  border-color: var(--alert-line);
+  background: color-mix(in srgb, var(--alert-bg) 52%, var(--card));
+}
+
+.grid-review-spotlight.is-warn {
+  border-color: var(--warn-line);
+  background: color-mix(in srgb, var(--warn-bg) 52%, var(--card));
+}
+
+.grid-review-spotlight.is-verified,
+.grid-review-spotlight.is-signed {
+  border-color: color-mix(in srgb, var(--ok-line) 65%, var(--line));
+}
+
+.grid-review-spot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .grid-review-question {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.48;
   color: var(--muted-text);
 }
 
 .grid-review-value {
-  font-size: 21px;
-  line-height: 1.3;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 20px;
+  line-height: 1.28;
+  font-weight: 620;
+  letter-spacing: -0.015em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+.grid-review-value.is-num {
+  font-variant-numeric: tabular-nums;
+}
+
 .grid-review-value.is-muted {
+  font-size: 16px;
   font-weight: 500;
+  font-style: italic;
   color: var(--muted-text);
 }
 
@@ -374,15 +574,16 @@
 .grid-review-source {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 8px 11px;
+  gap: 4px;
+  padding: 9px 11px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--line-strong);
-  border-radius: 8px;
+  border-left: 2.5px solid var(--line-strong);
+  border-radius: 10px;
   background: var(--card);
   color: var(--text);
   text-align: left;
   cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .grid-review-source:hover {
@@ -390,13 +591,31 @@
 }
 
 .grid-review-source.on {
-  border-left-color: #eab308;
+  border-left-color: var(--brand-accent);
+  background: color-mix(in srgb, var(--accent-bg) 35%, var(--card));
+}
+
+.grid-review-source.is-missing {
+  border-color: var(--alert-line);
+  border-left-color: var(--destructive);
+  background: color-mix(in srgb, var(--alert-bg) 45%, var(--card));
 }
 
 .grid-review-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--muted-text);
   font-size: 11.5px;
   font-weight: 600;
+}
+
+.grid-review-source.on .grid-review-where {
+  color: var(--accent-ink);
+}
+
+.grid-review-source.is-missing .grid-review-where {
+  color: var(--alert-ink);
 }
 
 .grid-review-quote {
@@ -414,8 +633,9 @@
 }
 
 .grid-review-missing {
-  color: var(--warn-ink);
+  color: var(--alert-ink);
   font-size: 12px;
+  font-weight: 500;
 }
 
 .grid-review-search {
@@ -489,10 +709,13 @@
 @media (max-width: 820px) {
   .grid-review-stage {
     flex-direction: column;
+    padding: 0;
   }
 
   .grid-review-doc {
     flex: 1 1 50%;
+    border: 0;
+    border-radius: 0;
   }
 
   .grid-review-divider {
@@ -503,7 +726,24 @@
     flex: 1 1 50%;
     width: 100% !important;
     max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     border-top: 1px solid var(--line-strong);
+  }
+
+  .grid-review-panelhead {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .grid-review-panelhead-top {
+    display: none;
+  }
+
+  .grid-review-stepper {
+    margin: 6px 10px 0;
+    padding: 3px 6px 3px 9px;
   }
 
   .grid-review-progress progress,

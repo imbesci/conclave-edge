@@ -20,6 +20,19 @@ export type FlaggedClaim = {
   text: string;
 };
 
+export type ClaimSpan = {
+  n: number;
+  start: number;
+  end: number;
+  verdict: ClaimVerdict;
+  method: "rule" | "agent" | null;
+  passes: boolean;
+  waiting: boolean;
+  has_calc?: boolean;
+  source_count?: number;
+  text: string;
+};
+
 export type ClaimCalcInput = {
   name: string;
   value: string;
@@ -77,10 +90,12 @@ export type AnswerVerification = {
   status: "none" | "queued" | "checking" | "done" | "failed" | "stale";
   total: number;
   passed: number;
+  pending?: number;
   error: string | null;
   finished_at: string | null;
   can_check: boolean;
   flagged: FlaggedClaim[];
+  spans?: ClaimSpan[];
   claims?: VerifiedClaim[];
   approvals: DeskApproval[];
   can_approve: boolean;
@@ -265,6 +280,7 @@ let storeEpoch = -1;
 const answerStore = new Map<string, AnswerVerification>();
 const answerListeners = new Map<string, Set<() => void>>();
 const pendingBatches = new Map<string, { ids: Set<string>; timer?: number }>();
+const activePollers = new Map<string, { refs: number; timer: number }>();
 
 const settingStore = new Map<string, RoomVerificationSetting>();
 const settingListeners = new Map<string, Set<() => void>>();
@@ -281,6 +297,10 @@ function ensureEpoch(): void {
       if (b.timer) window.clearTimeout(b.timer);
     }
     pendingBatches.clear();
+    for (const p of activePollers.values()) {
+      window.clearInterval(p.timer);
+    }
+    activePollers.clear();
   }
 }
 
@@ -302,7 +322,8 @@ export function publishAnswerVerification(
     prev?.claims !== undefined &&
     prev.status === state.status &&
     prev.total === state.total &&
-    prev.passed === state.passed
+    prev.passed === state.passed &&
+    (prev.pending ?? 0) === (state.pending ?? 0)
       ? { ...state, claims: prev.claims }
       : state;
   answerStore.set(messageId, merged);
@@ -385,21 +406,36 @@ export function useAnswerVerification(
     };
   }, [spaceId, messageId, contentKey]);
 
-  // Poll cleanly while checking or queued; stop immediately once settled.
+  // Deduplicated poll per messageId while checking or queued; stops immediately once settled.
   useEffect(() => {
     if (!messageId) return;
     if (state?.status !== "queued" && state?.status !== "checking") return;
+    ensureEpoch();
     const ep = getCacheEpoch();
-    const timer = window.setInterval(() => {
-      void verificationApi
-        .messageState(messageId)
-        .then((res) => {
-          if (ep !== getCacheEpoch()) return;
-          publishAnswerVerification(messageId, res);
-        })
-        .catch(() => undefined);
-    }, 2500);
-    return () => window.clearInterval(timer);
+    let entry = activePollers.get(messageId);
+    if (!entry) {
+      const timer = window.setInterval(() => {
+        void verificationApi
+          .messageState(messageId)
+          .then((res) => {
+            if (ep !== getCacheEpoch()) return;
+            publishAnswerVerification(messageId, res);
+          })
+          .catch(() => undefined);
+      }, 2500);
+      entry = { refs: 0, timer };
+      activePollers.set(messageId, entry);
+    }
+    entry.refs += 1;
+    return () => {
+      const cur = activePollers.get(messageId);
+      if (!cur) return;
+      cur.refs -= 1;
+      if (cur.refs <= 0) {
+        window.clearInterval(cur.timer);
+        activePollers.delete(messageId);
+      }
+    };
   }, [messageId, state?.status]);
 
   const refreshFull = useCallback(async () => {

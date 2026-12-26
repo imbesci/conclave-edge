@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { bestEvidence, nextFile, nextInFile, valueFromSelection } from "./grid-review";
+import {
+  attentionCount,
+  bestEvidence,
+  describeCellProof,
+  needsAttention,
+  nextFile,
+  nextInFile,
+  stepAttentionInFile,
+  valueFromSelection,
+} from "./grid-review";
 import type { AnswerType, GridColumn, GridEvidenceItem, GridRow } from "./grids";
 
 const col = (column_id: string, answer_type: AnswerType = "text", options: string[] = []) =>
@@ -46,4 +55,74 @@ it("reads an answer out of selected words", () => {
   expect(valueFromSelection(d, "03/04/2027")).toBeNull(); // could be either month
   expect(valueFromSelection(col("c", "choice", ["Senior", "Junior"]), "senior secured")).toBe("Senior");
   expect(valueFromSelection(col("y", "yes_no"), "The borrower may prepay")).toBeNull();
+});
+
+describe("calibrated deal grid proof helpers", () => {
+  it("maps flags, missing quotes, not-stated, re-ask errors, confidence, and human sign-off into clear trust tiers", () => {
+    expect(describeCellProof({ confidence: "high", stated: true, hasAnswer: true })).toMatchObject({
+      tone: "verified",
+      label: "Verified",
+    });
+    expect(describeCellProof({ confidence: "medium", stated: true, hasAnswer: true })).toMatchObject({
+      tone: "context",
+      label: "Check context",
+    });
+    expect(describeCellProof({ confidence: "medium", stated: false, hasAnswer: true })).toMatchObject({
+      tone: "context",
+      label: "Not found",
+    });
+    expect(describeCellProof({ confidence: "low", stated: true, hasAnswer: true })).toMatchObject({
+      tone: "warn",
+      label: "Needs a look",
+    });
+    expect(describeCellProof({ flag: "rule", confidence: "high", hasAnswer: true })).toMatchObject({
+      tone: "warn",
+      label: "Rule flag",
+    });
+    expect(describeCellProof({ flag: "rule", checkFailed: true, hasAnswer: true })).toMatchObject({
+      tone: "alert",
+      label: "Check failed",
+    });
+    expect(describeCellProof({ flag: "check", confidence: "low" })).toMatchObject({ tone: "alert", label: "Check failed" });
+    expect(describeCellProof({ confidence: "high", hasMissingEvidence: true })).toMatchObject({ tone: "alert", label: "Check failed" });
+    expect(describeCellProof({ error: "Timed out", hasAnswer: true })).toMatchObject({
+      tone: "warn",
+      label: "Re-ask failed",
+    });
+    expect(describeCellProof({ error: "Timed out", hasAnswer: false })).toMatchObject({
+      tone: "alert",
+      label: "Couldn't answer",
+    });
+    expect(describeCellProof({ checkedByPerson: "confirmation", createdByName: "Ana", flag: "check" })).toMatchObject({
+      tone: "signed",
+      label: "Confirmed by Ana",
+    });
+  });
+
+  it("identifies and steps in column order across unchecked attention items (including from mid-list unflagged items)", () => {
+    const columns = [col("a"), col("b"), col("c"), col("d"), col("e")];
+    const r = {
+      row_id: "r1",
+      cells: {
+        a: { state: "answered", confidence: "high" },
+        b: { state: "answered", flag: "check", confidence: "low" },
+        c: { state: "answered", flag: "rule", checked_by_person: "confirmation" },
+        d: { state: "answered", confidence: "high" },
+        e: { state: "answered", confidence: "low" },
+      },
+    } as unknown as GridRow;
+    expect(needsAttention(r, "a")).toBe(false);
+    expect(needsAttention(r, "b")).toBe(true);
+    expect(needsAttention(r, "c")).toBe(false); // already confirmed by person
+    expect(needsAttention(r, "d")).toBe(false);
+    expect(needsAttention(r, "e")).toBe(true);
+    expect(attentionCount(r, columns)).toBe(2);
+    // From mid-list unflagged column d, +1 goes forward to e and -1 goes backward to b
+    expect(stepAttentionInFile(r, columns, "d", 1)).toBe("e");
+    expect(stepAttentionInFile(r, columns, "d", -1)).toBe("b");
+    expect(stepAttentionInFile(r, columns, "a", 1)).toBe("b");
+    expect(stepAttentionInFile(r, columns, "b", 1)).toBe("e");
+    expect(stepAttentionInFile(r, columns, "e", 1)).toBe("b");
+    expect(stepAttentionInFile(r, columns, "b", -1)).toBe("e");
+  });
 });

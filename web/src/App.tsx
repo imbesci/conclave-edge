@@ -135,14 +135,23 @@ const SearchView = lazy(() =>
 const NAV_WIDTH_KEY = "conclave.navWidth";
 const NAV_COLLAPSED_KEY = "conclave.navCollapsed";
 
+function maxNavWidthForViewport(): number {
+  if (typeof window === "undefined") return 420;
+  return Math.min(420, Math.max(236, Math.floor(window.innerWidth * 0.32)));
+}
+
+function clampNavWidth(w: number): number {
+  return Math.max(236, Math.min(maxNavWidthForViewport(), Math.round(w)));
+}
+
 function readNavWidth(): number {
   try {
     const raw = Number(localStorage.getItem(NAV_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw >= 190 && raw <= 420) return raw;
+    if (Number.isFinite(raw) && raw >= 236 && raw <= 420) return raw;
   } catch {
     /* ignore */
   }
-  return 244;
+  return 272;
 }
 
 export function App() {
@@ -211,6 +220,12 @@ export function App() {
       return false;
     }
   });
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1440,
+  );
+  const effectiveNavWidth = navCollapsed
+    ? 56
+    : Math.max(236, Math.min(navWidth, Math.min(420, Math.max(236, Math.floor(viewportWidth * 0.32)))));
   useEffect(() => {
     try {
       localStorage.setItem(NAV_COLLAPSED_KEY, navCollapsed ? "1" : "0");
@@ -219,11 +234,12 @@ export function App() {
     }
   }, [navCollapsed]);
   useEffect(() => {
-    document.documentElement.style.setProperty("--app-nav-w", navCollapsed ? "56px" : `${navWidth}px`);
-  }, [navCollapsed, navWidth]);
+    document.documentElement.style.setProperty("--app-nav-w", `${effectiveNavWidth}px`);
+  }, [effectiveNavWidth]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\") {
+        if (window.innerWidth <= 960) return;
         e.preventDefault();
         setNavCollapsed((c) => !c);
       }
@@ -232,9 +248,39 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileNavTriggerRef = useRef<HTMLElement | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
 
+  const openMobileNav = useCallback(() => {
+    mobileNavTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setMobileNavOpen(true);
+  }, []);
+  const closeMobileNav = useCallback(() => {
+    setMobileNavOpen(false);
+    const trigger = mobileNavTriggerRef.current;
+    mobileNavTriggerRef.current = null;
+    if (trigger && trigger.isConnected) {
+      window.setTimeout(() => trigger.focus(), 0);
+    }
+  }, []);
+  useEffect(() => {
+    if (!mobileNavOpen || cmdOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMobileNav();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [mobileNavOpen, cmdOpen, closeMobileNav]);
+
   const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
+  useEffect(() => {
+    if (activeSpaceId) setLastSpaceId(activeSpaceId);
+  }, [activeSpaceId]);
   const activeSpace = useMemo(
     () => (activeSpaceId ? spaces.find((s) => s.space_id === activeSpaceId) ?? null : null),
     [activeSpaceId, spaces],
@@ -335,7 +381,8 @@ export function App() {
       const w = window.innerWidth;
       if (w !== lastWinWidthRef.current) {
         lastWinWidthRef.current = w;
-        if (w > 740) setMobileNavOpen(false);
+        setViewportWidth(w);
+        if (w > 960) setMobileNavOpen(false);
       }
     };
     window.addEventListener("popstate", onPop);
@@ -525,6 +572,18 @@ export function App() {
     onFeaturesChanged: handleFeaturesChanged,
     navigate,
   });
+
+  const hasUnreadRooms = useMemo(() => {
+    for (const s of spaces) {
+      if (!s.member || s.archived_at || s.space_id === activeSpaceId) continue;
+      if (s.activity_state === "needs_input") return true;
+      const r = unread.unreadBySpace[s.space_id];
+      if (r && (r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread)))) {
+        return true;
+      }
+    }
+    return false;
+  }, [spaces, activeSpaceId, unread.unreadBySpace]);
 
   // Resolve space-scoped feature flags (for space rules and private-room intersection policy).
   // Kept isolated from `userFeatures` so the Sidebar never changes or flickers across rooms.
@@ -859,10 +918,10 @@ export function App() {
   const startNavResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = navWidth;
+    const startW = effectiveNavWidth;
     setNavResizing(true);
     const onMove = (ev: PointerEvent) => {
-      const clamped = Math.max(190, Math.min(420, Math.round(startW + (ev.clientX - startX))));
+      const clamped = clampNavWidth(startW + (ev.clientX - startX));
       setNavWidth(clamped);
       try {
         localStorage.setItem(NAV_WIDTH_KEY, String(clamped));
@@ -943,52 +1002,57 @@ export function App() {
     <NavigateContext value={navigate}>
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
-      {/* Mobile top bar */}
-      <div className="mobile-bar">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="mobile-menu-btn"
-          aria-label="Open navigation"
-          onClick={() => setMobileNavOpen(true)}
-        >
-          <Menu size={17} />
-        </Button>
-        <strong style={{ fontSize: 14 }}>Conclave</strong>
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+      {/* Mobile top bar (non-space views; SpaceView integrates its own single-row mobile header) */}
+      {route.view !== "space" && (
+        <div className="mobile-bar" inert={mobileNavOpen || undefined}>
           <Button
             size="icon"
             variant="ghost"
-            aria-label="Open notifications"
-            onClick={() => navigate({ view: "notifications", tab: "list" })}
-            style={{ position: "relative" }}
+            className="mobile-menu-btn"
+            aria-label="Open navigation"
+            onClick={openMobileNav}
           >
-            <Bell size={15} />
-            {unread.notificationCount > 0 && (
-              <span
-                className="ri-badge mention"
-                style={{ position: "absolute", top: 1, right: 1, fontSize: 9, padding: "0 4px", minWidth: 15 }}
-              >
-                {formatBadgeCount(unread.notificationCount, unread.cap)}
-              </span>
+            <Menu size={17} />
+            {hasUnreadRooms && (
+              <>
+                <span className="mobile-menu-dot" aria-hidden="true" />
+                <span className="sr-only">Unread chats</span>
+              </>
             )}
           </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Open command palette"
-            onClick={() => setCmdOpen(true)}
-          >
-            <CommandIcon size={15} />
-          </Button>
+          <strong style={{ fontSize: 14 }}>Conclave</strong>
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Open notifications"
+              onClick={() => navigate({ view: "notifications", tab: "list" })}
+              style={{ position: "relative" }}
+            >
+              <Bell size={15} />
+              {unread.notificationCount > 0 && (
+                <span className="ri-badge mention mobile-bell-badge">
+                  {formatBadgeCount(unread.notificationCount, unread.cap)}
+                </span>
+              )}
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Open command palette"
+              onClick={() => setCmdOpen(true)}
+            >
+              <CommandIcon size={15} />
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       {mobileNavOpen && (
         <div
           className="mobile-nav-scrim"
           aria-hidden="true"
-          onClick={() => setMobileNavOpen(false)}
+          onClick={closeMobileNav}
         />
       )}
 
@@ -997,6 +1061,7 @@ export function App() {
         route={route}
         spaces={spaces}
         activeSpaceId={activeSpaceId}
+        lastSpaceId={lastSpaceId}
         unreadBySpace={unread.unreadBySpace}
         unreadCap={unread.cap}
         approvals={pendingApprovals}
@@ -1007,11 +1072,11 @@ export function App() {
         collapsed={navCollapsed}
         mobileOpen={mobileNavOpen}
         resizing={navResizing}
-        width={navWidth}
+        width={effectiveNavWidth}
         navRef={navRef}
         onShowArchived={setShowArchived}
         onCollapse={setNavCollapsed}
-        onCloseMobile={() => setMobileNavOpen(false)}
+        onCloseMobile={closeMobileNav}
         onResizeStart={startNavResize}
         onNavigate={navigate}
         onSearch={() => setCmdOpen(true)}
@@ -1037,7 +1102,7 @@ export function App() {
       />
 
       {/* Main Content Stage */}
-      <main className="main-stage">
+      <main className="main-stage" inert={mobileNavOpen || undefined}>
         {route.view === "space" ? (
           <FeaturesProvider features={activeSpaceFeatures}>
           <SpaceContext value={spaceContext}>
@@ -1058,6 +1123,11 @@ export function App() {
               allSpaces={spaces}
               modelsCatalog={modelsCatalog}
               roomUnread={unread.unreadBySpace[route.spaceId]}
+              hasUnreadOtherRooms={hasUnreadRooms}
+              notificationCount={unread.notificationCount}
+              unreadCap={unread.cap}
+              onOpenMobileNav={openMobileNav}
+              onOpenNotifications={() => navigate({ view: "notifications", tab: "list" })}
               onMarkRoomRead={unread.markRoomRead}
               onMarkRoomUnread={unread.markRoomUnread}
               onToggleRoomMute={unread.toggleRoomMute}

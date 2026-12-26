@@ -1,9 +1,184 @@
-/* The sidebar: one row height, one text size, one left edge for every label. */
+/* Whisper Rail + slim collapsible chat list on desktop; clean full drawer on mobile. */
 .nav {
   padding: 10px 8px 8px;
   gap: 0;
   overflow: hidden;
 }
+
+/* ---- Desktop Whisper Rail shell ---- */
+.nav.is-whisper {
+  padding: 0;
+  flex-direction: row;
+  align-items: stretch;
+  /* Account menu opens cleanly beside the 56px rail */
+  overflow: visible;
+  min-width: 236px;
+  z-index: 20;
+}
+.nav.is-whisper.is-rail {
+  min-width: 56px;
+}
+.whisper-rail {
+  width: 56px;
+  flex: none;
+  padding: 13px 0 12px;
+  background: var(--panel);
+  border-right: 1px solid var(--sidebar-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  z-index: 2;
+}
+.whisper-rail-icons {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.whisper-rail-icons::-webkit-scrollbar {
+  display: none;
+}
+.whisper-brand {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.whisper-brand:hover {
+  opacity: 0.94;
+}
+.whisper-brand:active {
+  transform: scale(0.96);
+}
+.whisper-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.whisper-btn:hover {
+  background: var(--sidebar-accent);
+  color: var(--text);
+}
+.whisper-btn.on {
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--line);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+.whisper-sep {
+  width: 24px;
+  height: 1px;
+  background: var(--sidebar-border);
+  margin: 4px 0;
+  flex: none;
+}
+
+.whisper-drawer {
+  flex: 1;
+  min-width: 0;
+  padding: 13px 10px 10px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.whisper-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 10px 8px;
+  flex: none;
+}
+.whisper-drawer-brand {
+  font-size: 14px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.whisper-drawer-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.whisper-new-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.whisper-new-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-color: var(--line-strong);
+}
+.whisper-drawer-foot {
+  flex: none;
+  margin-top: auto;
+  padding: 10px 6px 2px 8px;
+  border-top: 1px solid var(--sidebar-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.whisper-foot-btn,
+.whisper-foot-kbd {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 5px;
+  color: var(--muted-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.whisper-foot-btn:hover,
+.whisper-foot-kbd:hover {
+  color: var(--text);
+  background: var(--sidebar-accent);
+}
+.whisper-foot-kbd {
+  font-family: var(--font-sans);
+  letter-spacing: 0.02em;
+}
+
+/* ---- Shared list & mobile drawer rules ---- */
 .nav-top {
   flex: none;
   display: flex;
@@ -14,8 +189,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
-  margin: 0 -8px;
-  padding: 0 8px 16px;
+  margin: 0 -6px;
+  padding: 0 6px 12px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
@@ -41,10 +216,10 @@
   cursor: pointer;
 }
 .nav .ri {
-  min-height: 30px;
-  gap: 9px;
-  padding: 0 8px;
-  border-radius: 7px;
+  min-height: 31px;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: 8px;
   font-size: 13px;
 }
 .nav .ri > svg {
@@ -57,13 +232,18 @@
 .nav .ri[aria-current="page"] {
   box-shadow: none;
 }
+.nav.is-whisper .ri.on {
+  background: var(--card);
+  color: var(--text);
+  font-weight: 560;
+}
 .nav .ri.is-unread {
   color: var(--text);
   font-weight: 600;
 }
 .ri-slot {
   flex: none;
-  width: 15px;
+  width: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -74,13 +254,21 @@
   font-size: 11px;
   color: var(--muted-text);
 }
+@media (max-width: 960px), (hover: none) {
+  .nav-kbd {
+    display: none;
+  }
+}
 
 .nav-sec {
-  margin-top: 18px;
+  margin-top: 14px;
+}
+.whisper-drawer .nav-sec:first-child {
+  margin-top: 2px;
 }
 .nav-sec-head {
   height: 26px;
-  padding: 0 2px 0 8px;
+  padding: 0 2px 0 9px;
   text-transform: none;
   letter-spacing: 0;
 }
@@ -93,8 +281,8 @@
   border: 0;
   background: transparent;
   color: var(--muted-text);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 11.5px;
+  font-weight: 580;
   cursor: pointer;
 }
 .nav-sec-title:hover {
@@ -116,7 +304,7 @@
 .nav-empty {
   align-self: flex-start;
   min-height: 26px;
-  padding: 0 8px 0 32px;
+  padding: 0 8px 0 9px;
   border: 0;
   background: transparent;
   color: var(--muted-text);
@@ -153,7 +341,7 @@
   gap: 0;
 }
 .nav .session-item .ri {
-  padding-right: 8px;
+  padding-right: 9px;
 }
 .nav .session-hover-acts {
   position: absolute;
@@ -170,7 +358,7 @@
 }
 .nav .session-item:has(.session-hover-acts):hover .ri,
 .nav .session-item:has(.session-hover-acts):focus-within .ri {
-  padding-right: 58px;
+  padding-right: 56px;
 }
 @media (hover: none) {
   .nav .session-item.is-active .session-hover-acts {
@@ -178,7 +366,7 @@
     pointer-events: auto;
   }
   .nav .session-item.is-active:has(.session-hover-acts) .ri {
-    padding-right: 58px;
+    padding-right: 56px;
   }
 }
 .nav-needs-you {
@@ -241,36 +429,79 @@
   background: var(--line);
 }
 
+/* Whisper Rail bottom-docked avatar + floating account menu beside the 56px rail */
+.nav.is-whisper .whisper-rail .me {
+  width: 100%;
+  margin: auto 0 0;
+  padding: 8px 0 0;
+  border-top: 0;
+  justify-content: center;
+}
+.nav.is-whisper .whisper-rail .nav-account {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  justify-content: center;
+}
+.nav.is-whisper .whisper-rail .nav-account .av {
+  width: 30px;
+  height: 30px;
+  font-size: 11px;
+}
+.nav.is-whisper .whisper-rail .nav-menu {
+  left: calc(100% + 6px);
+  bottom: 0;
+  width: 214px;
+  z-index: 60;
+}
+
 /* Collapsed to icons */
 .nav.is-rail {
   min-width: 0;
-  /* the account menu opens beside the rail */
   overflow: visible;
 }
-.nav.is-rail .nav-brand-row {
-  justify-content: center;
-  padding: 0;
-}
-.nav.is-rail .ri:not(.nav-menu .ri) {
-  position: relative;
-  min-height: 34px;
-  justify-content: center;
-  padding: 0;
-}
-.nav.is-rail .nav-account {
-  justify-content: center;
-  padding: 0;
+.nav.is-rail .whisper-rail {
+  border-right: 0;
 }
 .nav-rail-dot {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  width: 7px;
-  height: 7px;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--brand-accent);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.nav-rail-dot.is-warn {
+  background: var(--warn-line);
+}
+.nav-rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--brand-accent);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.nav-rail-badge.is-warn {
+  background: var(--warn-line);
+  color: #18181b;
 }
 @media (max-width: 960px) {
+  .nav.mobile-open {
+    padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom));
+  }
   .nav .ri,
   .nav-account {
     min-height: 40px;

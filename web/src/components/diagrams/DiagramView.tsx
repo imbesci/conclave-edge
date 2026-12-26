@@ -12,6 +12,7 @@ import {
   Save,
   Sparkles,
   Users,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -348,9 +349,10 @@ export function DiagramView({
             variant="ghost"
             onClick={() => ifDiscardable(() => navigate({ view: "space", spaceId: detail.space_id }))}
             title={`Back to ${detail.space_name}`}
+            aria-label={`Back to ${detail.space_name}`}
           >
             <ArrowLeft size={14} />
-            {detail.space_name}
+            <span className="dg-back-label">{detail.space_name}</span>
           </Button>
           <input
             aria-label="Diagram title"
@@ -381,9 +383,9 @@ export function DiagramView({
           ) : (
             <Badge variant="outline">v{detail.version}</Badge>
           )}
-          <span className="dg-live-pill" title="Real-time multiplayer sync status">
+          <span className="dg-live-pill" title={`Live sync: ${livePillLabel}`}>
             <span className={`dg-live-dot ${isOldVersion ? "offline" : connStatus}`} />
-            {livePillLabel}
+            <span className="dg-live-label">{livePillLabel}</span>
           </span>
           {!isOldVersion && uniquePeopleOnline.length > 0 && (
             <div className="dg-collab-stack" aria-label="Active collaborators">
@@ -630,8 +632,17 @@ export function DiagramView({
 
         {commentsOpen && artifactDetail && (
           <aside className="dg-side-panel" aria-label="Diagram comments">
-            <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--line)", fontWeight: 600, fontSize: 13 }}>
-              Review comments
+            <div className="dg-side-panel-head">
+              <span>Review comments</span>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="dg-side-close"
+                aria-label="Close comments"
+                onClick={() => setCommentsOpen(false)}
+              >
+                <X size={15} />
+              </Button>
             </div>
             <div style={{ padding: 12, flex: 1 }}>
               <CommentsPanel

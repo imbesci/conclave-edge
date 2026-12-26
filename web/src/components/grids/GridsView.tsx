@@ -813,7 +813,7 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
               </Button>
             </div>
             <div className="grids-modal-body">
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 220px", gap: 10 }}>
+              <div className="grids-qset-top">
                 <div>
                   <label className="lbl" style={{ display: "block", marginBottom: 4 }}>
                     Name

@@ -210,7 +210,7 @@ export function DiagramsView({ spaces, navigate }: FeatureViewProps) {
       <section className="page-sec" aria-label="Room diagrams">
         <div className="page-sec-head">
           <h2 className="page-sec-title">Saved</h2>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flex: "0 1 440px", minWidth: 0 }}>
+          <div className="dg-saved-filters">
             <div className="page-search">
               <Search size={14} />
               <input

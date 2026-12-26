@@ -696,14 +696,119 @@
   color: var(--text);
 }
 
+.sc-layout.sc-builder-layout {
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+}
+
+/* Calculator Builder responsive form grids */
+.cb-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cb-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cb-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cb-span-rest {
+  grid-column: span 3;
+}
+
+.cb-grid-period {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.cb-grid-2-act {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.cb-grid-3-act {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.cb-grid-meta {
+  display: grid;
+  grid-template-columns: 100px 140px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.cb-grid-formula {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px 80px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.cb-grid-out-opts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.cb-grid-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 140px 140px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.cb-grid-test-expect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px 115px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.cb-grid-2 > *,
+.cb-grid-3 > *,
+.cb-grid-4 > *,
+.cb-grid-period > *,
+.cb-grid-2-act > *,
+.cb-grid-3-act > *,
+.cb-grid-meta > *,
+.cb-grid-formula > *,
+.cb-grid-out-opts > *,
+.cb-grid-chart > *,
+.cb-grid-test-expect > * {
+  min-width: 0;
+}
+
+.sc-filter-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 /* Responsive mobile / 390px support */
 @media (max-width: 920px) {
-  .sc-layout {
+  .sc-layout,
+  .sc-layout.sc-builder-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .sc-inner {
     padding: 14px 12px 36px;
     gap: 14px;
@@ -715,6 +820,27 @@
 
   .sc-panel {
     padding: 12px;
+  }
+
+  .sc-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    margin-bottom: 4px;
+  }
+
+  .sc-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sc-tab {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .sc-input-row {
+    margin: 0;
   }
 
   .sc-input-controls {
@@ -736,5 +862,98 @@
 
   .sc-actions {
     width: 100%;
+  }
+
+  .sc-filter-end {
+    width: 100%;
+  }
+
+  .sc-filter-end > .page-search {
+    flex: 1 1 180px;
+  }
+
+  .sc-filter-end > select {
+    flex: 1 1 140px;
+    max-width: 100% !important;
+  }
+
+  .cb-grid-2,
+  .cb-grid-3,
+  .cb-grid-period {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cb-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cb-span-rest {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-3-act {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cb-grid-3-act > :nth-child(1),
+  .cb-grid-3-act > :nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cb-grid-meta > :nth-child(3),
+  .cb-grid-meta > :nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-meta > label {
+    margin-top: 0 !important;
+  }
+
+  .cb-grid-formula {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .cb-grid-formula > :nth-child(1),
+  .cb-grid-formula > :nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-out-opts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cb-grid-out-opts > :nth-child(4) {
+    grid-column: 1 / -1;
+    margin-top: 0 !important;
+  }
+
+  .cb-grid-chart {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cb-grid-chart > :nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-chart > :nth-child(5) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+
+  .cb-grid-test-expect {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .cb-grid-test-expect > :nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .cb-grid-test-expect > :nth-child(4) {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
 }

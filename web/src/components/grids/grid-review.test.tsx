@@ -142,3 +142,85 @@ it("moves with the arrow keys and closes with Escape, but not while typing", asy
   await key("Escape");
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("filters and steps across flagged questions needing a look", async () => {
+  const flaggedRows = [
+    {
+      row_id: "r0",
+      artifact_id: "art_0",
+      name: "A.pdf",
+      kind: "pdf",
+      text_state: "ready",
+      cells: {
+        c_Revenue: { state: "answered", stated: true, text: "$3,420m", confidence: "high", where: "p. 1" },
+        c_Debt: {
+          state: "answered",
+          stated: true,
+          text: "$910m",
+          confidence: "low",
+          flag: "check",
+          flag_reason: "Figure not found in quote",
+          where: "p. 2",
+        },
+      },
+    },
+  ] as unknown as GridRow[];
+
+  vi.spyOn(gridsApi, "getCell").mockImplementation(async (_g, r, c) => {
+    const base = detail(r, c);
+    if (c === "c_Debt") {
+      return {
+        ...base,
+        flag: "check",
+        flag_reason: "Figure not found in quote",
+        answer: { ...base.answer!, confidence: "low", display: "$910m", reasons: ["Figure not found in quote"] },
+      };
+    }
+    return {
+      ...base,
+      answer: { ...base.answer!, confidence: "high", reasons: ["Quoted verbatim on page 2."] },
+    };
+  });
+
+  function FlaggedPage() {
+    const [rows, setRows] = useState(flaggedRows);
+    const [place, setPlace] = useState<ReviewPlace | null>({ rowId: "r0", columnId: "c_Revenue" });
+    return (
+      <GridReview
+        grid={grid}
+        me="ana"
+        rows={rows}
+        place={place}
+        onPlace={setPlace}
+        onClose={() => {}}
+        onRowsUpdated={(up) => setRows((all) => all.map((r) => up.find((u) => u.row_id === r.row_id) ?? r))}
+        onAskAgain={async () => {}}
+      />
+    );
+  }
+
+  render(<FlaggedPage />);
+  await screen.findByText("Revenue?");
+  // Passing verified cell shows calibrated Verified pill and keeps check notes collapsed by default
+  expect(screen.getAllByText("Verified").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByText(/Why verified/)).toBeTruthy();
+  expect(screen.queryByText("Quoted verbatim on page 2.")).toBeNull();
+  // Stepper shows 1 needs a look and jumps straight to the flagged Debt cell
+  expect(screen.getByText("1 needs a look")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Next flagged question" }));
+  await screen.findByText("Debt?");
+  expect(screen.getByText("Issue 1 of 1")).toBeTruthy();
+  expect(screen.getAllByText("Check failed").length).toBeGreaterThanOrEqual(1);
+  expect(screen.getAllByText("Figure not found in quote").length).toBeGreaterThan(0);
+  // Switching to "Needs a look" filter keeps Debt and hides clean Revenue
+  fireEvent.click(screen.getByRole("button", { name: /Needs a look/ }));
+  expect(screen.queryByText("Revenue")).toBeNull();
+  expect(screen.getByText("Debt")).toBeTruthy();
+
+  // Confirming the only flagged item shows the empty state with a "Show all questions" reset button
+  await settle();
+  await key("Enter");
+  await screen.findByText("Nothing needs a look in this file");
+  fireEvent.click(screen.getByRole("button", { name: "Show all questions" }));
+  expect(screen.getByText("Revenue")).toBeTruthy();
+});

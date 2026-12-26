@@ -808,12 +808,12 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
                 time.sleep(0.15)
             js("Array.from(document.querySelectorAll('button.chip')).find(b => b.textContent.trim() === 'ana')?.click()")
 
-            # Click "Data rooms" in sidebar
+            # Click "Data rooms" in sidebar (Whisper Rail icon button on desktop or drawer row)
             for _ in range(40):
-                if js("Array.from(document.querySelectorAll('nav.nav button.ri')).some(b => b.textContent.includes('Data rooms'))"):
+                if js("Array.from(document.querySelectorAll('nav.nav button')).some(b => (b.getAttribute('aria-label') || b.textContent || '').includes('Data rooms'))"):
                     break
                 time.sleep(0.15)
-            js("Array.from(document.querySelectorAll('nav.nav button.ri')).find(b => b.textContent.includes('Data rooms'))?.click()")
+            js("Array.from(document.querySelectorAll('nav.nav button')).find(b => (b.getAttribute('aria-label') || b.textContent || '').includes('Data rooms'))?.click()")
 
             for _ in range(40):
                 if js("document.body.textContent.includes('Atlas Credit Diligence')"):

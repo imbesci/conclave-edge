@@ -1,0 +1,208 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Artifact, RoomMemory, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
+import { FeaturesProvider } from "@/lib/feature-flags";
+import { SpaceAside } from "./SpaceAside";
+
+vi.mock("@/lib/grids", () => ({
+  gridsApi: {
+    listRoomFiles: vi.fn(async () => ({ files: [] })),
+  },
+}));
+
+const mockSettingState = {
+  setting: {
+    space_id: "sp_1",
+    mode: "off" as "off" | "on" | "required",
+    floor: "off" as "off" | "on" | "required",
+    effective: "off" as "off" | "on" | "required",
+    can_change: true,
+  },
+  loading: false,
+  error: null as string | null,
+};
+
+vi.mock("@/lib/verification", () => ({
+  MODE_LABELS: { off: "Off", on: "Every answer", required: "Before send" },
+  useRoomVerificationSetting: () => ({
+    setting: mockSettingState.setting,
+    loading: mockSettingState.loading,
+    error: mockSettingState.error,
+    reload: vi.fn(),
+    saveMode: vi.fn(async (mode: string) => ({
+      space_id: "sp_1",
+      mode,
+      floor: mockSettingState.setting.floor,
+      effective: mode,
+      can_change: mockSettingState.setting.can_change,
+    })),
+  }),
+}));
+
+const space = {
+  space_id: "sp_1",
+  kind: "personal",
+  name: "Q4 Covenant Analysis",
+  current_epoch: 1,
+  member: true,
+  members: ["ana"],
+  people: [{ principal_id: "ana", display_name: "Ana Reyes" }],
+} as unknown as SpaceDetail;
+
+const files: Artifact[] = [
+  {
+    artifact_id: "a1",
+    name: "Northwind_Credit_Agr.pdf",
+    kind: "pdf",
+    size_bytes: 120000,
+    created_at: "2026-12-25T00:00:00Z",
+    task_id: null,
+  },
+  {
+    artifact_id: "a2",
+    name: "Covenant Headroom",
+    kind: "scenario",
+    size_bytes: 4000,
+    created_at: "2026-12-25T00:00:00Z",
+    task_id: null,
+    meta: {
+      kind: "scenario",
+      headline: [{ label: "Pro-forma", text: "4.13x" }],
+    },
+  },
+];
+
+const memories: RoomMemory[] = [
+  {
+    memory_id: "mem_1",
+    title: "EBITDA definition",
+    body: "Use LTM adjusted EBITDA excluding one-time restructuring costs.",
+    created_by: "ana",
+    created_at: "2026-12-25T00:00:00Z",
+  } as RoomMemory,
+];
+
+const tasks: SpaceTaskSummary[] = [
+  {
+    task_id: "t_1",
+    status: "done",
+    prompt: "Compare Q4 net leverage against maintenance covenant",
+    requested_by: "ana",
+    thread_root_id: null,
+  },
+];
+
+function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}) {
+  return render(
+    <FeaturesProvider features={{}}>
+      <SpaceAside
+        space={space}
+        files={files}
+        memories={memories}
+        tasks={tasks}
+        approvals={[]}
+        presence={[]}
+        bindings={[]}
+        onOpenArtifact={vi.fn()}
+        onCompareFiles={vi.fn()}
+        onAttachArtifactToSandbox={vi.fn()}
+        onOpenTask={vi.fn()}
+        onUploadFiles={vi.fn()}
+        onOpenInvite={vi.fn()}
+        onMemoriesChanged={vi.fn()}
+        onBindingsChanged={vi.fn()}
+        onApprovalsChanged={vi.fn()}
+        {...overrides}
+      />
+    </FeaturesProvider>,
+  );
+}
+
+describe("Tabbed Floating Sidecard (SpaceAside)", () => {
+  it("shows Overview with sources, calculators, pinned notes, and bottom Answer checking, and switches to Files and Runs tabs", () => {
+    const onOpenTask = vi.fn();
+    renderAside({ onOpenTask });
+
+    // Overview shows files (with link-btn for E2E compatibility), calculators separately, pinned notes, and bottom-docked verification switch
+    expect(screen.getByTestId("conclave-aside-files").textContent).toContain("Northwind_Credit_Agr.pdf");
+    expect(screen.getByTestId("conclave-aside-files").querySelector("button.aside-file-main.link-btn")).toBeTruthy();
+    expect(screen.getByTestId("conclave-aside-files").textContent).not.toContain("Covenant Headroom");
+    expect(screen.getByText("Covenant Headroom")).toBeTruthy();
+    expect(screen.getByText("4.13x")).toBeTruthy();
+    expect(screen.getByText("EBITDA definition")).toBeTruthy();
+    expect(screen.getByTestId("conclave-room-verification-setting")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Turn on automatic answer checking" })).toBeTruthy();
+
+    // Keyboard navigation across tablist (ArrowRight / End / Home)
+    const overviewTab = screen.getByRole("tab", { name: /Overview/i });
+    expect(overviewTab.getAttribute("aria-controls")).toBe("aside-panel-overview");
+    fireEvent.keyDown(overviewTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /Files/i }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Files/i }), { key: "End" });
+    expect(screen.getByRole("tab", { name: /Runs/i }).getAttribute("aria-selected")).toBe("true");
+
+    // Open a run from Runs tab
+    const runBtn = screen.getByText("Compare Q4 net leverage against maintenance covenant");
+    fireEvent.click(runBtn);
+    expect(onOpenTask).toHaveBeenCalledWith("t_1");
+
+    // Home returns to Overview
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Runs/i }), { key: "Home" });
+    expect(screen.getByRole("tab", { name: /Overview/i }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows a locked status pill instead of a fake switch when answer checking is required", () => {
+    mockSettingState.setting = {
+      space_id: "sp_1",
+      mode: "required",
+      floor: "required",
+      effective: "required",
+      can_change: false,
+    };
+    try {
+      renderAside();
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(screen.getByRole("button", { name: "Required" })).toBeTruthy();
+    } finally {
+      mockSettingState.setting = {
+        space_id: "sp_1",
+        mode: "off",
+        floor: "off",
+        effective: "off",
+        can_change: true,
+      };
+    }
+  });
+
+  it("auto-switches back to Overview when focusNoteId targets a pinned note", () => {
+    const { rerender } = renderAside();
+    fireEvent.click(screen.getByRole("tab", { name: /Runs/i }));
+    expect(screen.queryByText("EBITDA definition")).toBeNull();
+
+    rerender(
+      <FeaturesProvider features={{}}>
+        <SpaceAside
+          space={space}
+          files={files}
+          memories={memories}
+          focusNoteId="mem_1"
+          tasks={tasks}
+          approvals={[]}
+          presence={[]}
+          bindings={[]}
+          onOpenArtifact={vi.fn()}
+          onCompareFiles={vi.fn()}
+          onAttachArtifactToSandbox={vi.fn()}
+          onOpenTask={vi.fn()}
+          onUploadFiles={vi.fn()}
+          onOpenInvite={vi.fn()}
+          onMemoriesChanged={vi.fn()}
+          onBindingsChanged={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+        />
+      </FeaturesProvider>,
+    );
+    expect(screen.getByText("EBITDA definition")).toBeTruthy();
+  });
+});

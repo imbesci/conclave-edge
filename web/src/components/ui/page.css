@@ -258,9 +258,14 @@
   .page-filters > .at-end {
     margin-left: 0;
     width: 100%;
+    flex-wrap: wrap;
   }
   .page-search {
-    flex: 1 1 0;
+    flex: 1 1 180px;
+  }
+  .page-filters > .at-end > select {
+    flex: 1 1 140px;
+    max-width: 100%;
   }
 }
 
@@ -329,6 +334,12 @@
 .set-row select {
   width: 240px;
   max-width: 100%;
+}
+@media (max-width: 640px) {
+  .set-row select {
+    width: 100%;
+    max-width: none;
+  }
 }
 .set-row > input[type="password"] {
   flex: 1 1 240px;

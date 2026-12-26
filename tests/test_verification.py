@@ -1003,14 +1003,37 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
                 "Boolean(document.querySelector('[data-testid=\"conclave-approval-card\"] button[disabled]'))"
             ), "Approve button must be disabled while send-check fails"
 
-            # Click the in-text marked claim to open the verification panel
+            # Click the in-text marked claim to open the unified Proof drawer
             cdp.eval("document.querySelector('mark.verif-claim-mark')?.click()")
             for _ in range(30):
                 if cdp.eval("Boolean(document.querySelector('.verif-panel .verif-claim-row'))"):
                     break
                 time.sleep(0.1)
+            # Unsupported claim spotlight renders first; expand & select the verified claim to inspect its EvidenceLink
+            cdp.eval(
+                """(() => {
+                  const toggle = Array.from(document.querySelectorAll('.verif-panel button')).find(b => b.textContent?.includes('Verified'));
+                  toggle?.click();
+                })()"""
+            )
+            for _ in range(30):
+                if cdp.eval("Boolean(document.querySelector('.verif-panel .proof-claim-item.is-pass'))"):
+                    break
+                time.sleep(0.1)
+            cdp.eval("document.querySelector('.verif-panel .proof-claim-item.is-pass')?.click()")
+            for _ in range(30):
+                if cdp.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))"):
+                    break
+                time.sleep(0.1)
             assert cdp.eval("Boolean(document.querySelector('.verif-panel .evidence-link'))")
             cdp.shot(shot_dir, "01-space-light.png")
+
+            # Close Proof drawer to return to SpaceAside and open the Excel file
+            cdp.eval("document.querySelector('[data-testid=\"conclave-proof-drawer\"] button[aria-label=\"Close proof panel\"]')?.click()")
+            for _ in range(30):
+                if cdp.eval("Array.from(document.querySelectorAll('.aside-file-main')).some(b => b.textContent.includes('Northwind_Model.xlsx'))"):
+                    break
+                time.sleep(0.1)
 
             # Scroll to the blocked outgoing email approval card and capture it
             cdp.eval("document.querySelector('[data-testid=\"conclave-approval-card\"]')?.scrollIntoView({ block: 'center' })")

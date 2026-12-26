@@ -117,7 +117,7 @@ export function SignIn({
                 e.preventDefault();
                 pickDev(customUser);
               }}
-              style={{ display: "flex", gap: 8, marginTop: 12 }}
+              style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}
             >
               <input
                 value={customUser}
@@ -125,7 +125,8 @@ export function SignIn({
                 placeholder="Or enter a custom principal ID…"
                 aria-label="Person id"
                 style={{
-                  flex: 1,
+                  flex: "1 1 180px",
+                  minWidth: 0,
                   height: 36,
                   borderRadius: 8,
                   border: "1px solid var(--input)",

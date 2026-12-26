@@ -39,7 +39,7 @@ import {
   type QuestionSet,
 } from "@/lib/grids";
 import { valueFilter } from "@/lib/grid-filter";
-import { checkedCount, needsCheck, nextInFile } from "@/lib/grid-review";
+import { checkedCount, describeCellProof, needsCheck, nextInFile } from "@/lib/grid-review";
 import { cn } from "@/lib/utils";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Button } from "../ui/primitives";
@@ -60,14 +60,18 @@ const COL_OVERSCAN = 3;
 type QuickFilter = "all" | "unchecked" | "flagged" | "unanswered" | "failed";
 type SortState = { key: "file" | string; dir: "asc" | "desc" } | null;
 
-function confidenceTooltip(cell: GridCellBrief): string {
-  if (cell.checked_by_person === "correction") return "Corrected by a team member";
-  if (cell.checked_by_person === "confirmation") return "Confirmed by a team member";
-  if (cell.flag === "check") return cell.flag_reason || "Couldn't confirm this answer in the document";
-  if (cell.confidence === "high") return "High confidence — quote and figure checked in the document";
-  if (cell.confidence === "medium") return "Medium confidence — check the quoted passage to be sure";
-  if (cell.confidence === "low") return "Low confidence — open the source to verify";
-  return "";
+function cellProof(cell: GridCellBrief) {
+  return describeCellProof({
+    checkedByPerson: cell.checked_by_person,
+    flag: cell.flag,
+    flagReason: cell.flag_reason,
+    error: cell.error,
+    state: cell.state,
+    confidence: cell.confidence ?? null,
+    stated: cell.stated ?? null,
+    hasAnswer: cell.stated !== undefined,
+    checkFailed: Boolean(cell.check_failed),
+  });
 }
 
 function compareCells(
@@ -985,7 +989,7 @@ export function GridView({
       {/* Filter, Value-Filter & Progress bar */}
       <div className="grid-filterbar">
         <div className="grid-filter-group">
-          <div className="grids-input-wrap" style={{ maxWidth: 170, flex: "0 1 170px" }}>
+          <div className="grids-input-wrap grid-filter-search">
             <Search size={12} />
             <input
               className="grids-input with-icon"
@@ -1299,9 +1303,10 @@ export function GridView({
                           const cell = row.cells[col.column_id];
                           const isSelected =
                             selected?.rowId === row.row_id && selected?.columnId === col.column_id;
-                          const isCheckFlag = cell?.flag === "check";
+                          const isCheckFlag = cell?.flag === "check" || Boolean(cell?.check_failed);
                           const isFlagged = Boolean(cell?.flag) && !isCheckFlag;
-                          const tip = cell ? confidenceTooltip(cell) : "";
+                          const proof = cell ? cellProof(cell) : null;
+                          const tip = proof?.tip ?? "";
                           return (
                             <div
                               key={col.column_id}
@@ -1345,6 +1350,7 @@ export function GridView({
                                 {cell?.flag && (
                                   <Flag
                                     size={11}
+                                    role="img"
                                     className="shrink-0"
                                     style={{ color: isCheckFlag ? "var(--alert-ink)" : "var(--warn-ink)" }}
                                     aria-label={cell.flag_reason || "Flagged"}
@@ -1352,29 +1358,19 @@ export function GridView({
                                 )}
                               </div>
 
-                              {cell && (cell.where || cell.confidence || cell.checked_by_person) && (
+                              {cell && (cell.where || (proof && proof.shortLabel)) && (
                                 <div className="grid-cell-bottom">
                                   <span
-                                    style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                                    style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0 }}
                                     title={tip}
                                   >
                                     {cell.checked_by_person ? (
-                                      <Check size={11} style={{ color: "var(--ok)" }} />
-                                    ) : cell.confidence ? (
-                                      <span className={cn("grid-conf-dot", cell.confidence)} />
+                                      <Check size={11} style={{ color: "var(--ok)", flexShrink: 0 }} />
+                                    ) : proof && proof.tone !== "pending" ? (
+                                      <span className={cn("grid-conf-dot", proof.tone)} />
                                     ) : null}
-                                    <span>
-                                      {cell.checked_by_person === "correction"
-                                        ? "Corrected"
-                                        : cell.checked_by_person === "confirmation"
-                                          ? "Confirmed"
-                                          : cell.confidence === "high"
-                                            ? "High"
-                                            : cell.confidence === "medium"
-                                              ? "Medium"
-                                              : cell.confidence === "low"
-                                                ? "Low"
-                                                : ""}
+                                    <span className={cn("truncate", proof?.tone === "alert" && "is-alert", proof?.tone === "warn" && "is-warn")}>
+                                      {proof?.shortLabel ?? ""}
                                     </span>
                                   </span>
                                   {cell.where && (
@@ -1482,70 +1478,84 @@ export function GridView({
 
                       {columns.map((col) => {
                         const cell = phoneRow.cells[col.column_id];
+                        const proof = cell ? cellProof(cell) : null;
+                        const isAlertCard = cell?.flag === "check" || Boolean(cell?.check_failed);
+                        const isWarnCard = Boolean(cell?.flag) && !isAlertCard;
                         return (
-                          <button
+                          <div
                             key={col.column_id}
-                            type="button"
                             className={cn(
                               "grid-phone-card",
-                              cell?.flag === "check" && "check-flagged",
-                              cell?.flag && cell.flag !== "check" && "flagged",
+                              isAlertCard && "check-flagged",
+                              isWarnCard && "flagged",
                             )}
-                            onClick={() => setSelected({ rowId: phoneRow.row_id, columnId: col.column_id })}
                           >
-                            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%" }}>
-                              <span className="lbl" style={{ fontWeight: 600 }}>
-                                {col.title}
-                              </span>
+                            <div className="grid-phone-card-head">
+                              <button
+                                type="button"
+                                className="grid-phone-card-title"
+                                onClick={() => setSelected({ rowId: phoneRow.row_id, columnId: col.column_id })}
+                              >
+                                <span className="lbl" style={{ fontWeight: 600 }}>
+                                  {col.title}
+                                </span>
+                                {proof && proof.shortLabel && (
+                                  <span className="grid-phone-card-proof">
+                                    {cell?.checked_by_person ? (
+                                      <Check size={11} style={{ color: "var(--ok)" }} />
+                                    ) : proof.tone !== "pending" ? (
+                                      <span className={cn("grid-conf-dot", proof.tone)} />
+                                    ) : null}
+                                    <span className={cn(proof.tone === "alert" && "is-alert", proof.tone === "warn" && "is-warn")}>
+                                      {proof.shortLabel}
+                                    </span>
+                                  </span>
+                                )}
+                              </button>
                               {cell?.where && (
-                                <span
-                                  role="button"
-                                  tabIndex={0}
+                                <button
+                                  type="button"
                                   className="grid-source-chip"
                                   title={`Check it in the document, ${cell.where}`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    review({ rowId: phoneRow.row_id, columnId: col.column_id });
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" || e.key === " ") {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      e.currentTarget.click();
-                                    }
-                                  }}
+                                  onClick={() => review({ rowId: phoneRow.row_id, columnId: col.column_id })}
                                 >
                                   {cell.where}
-                                </span>
+                                </button>
                               )}
                             </div>
-                            <div
-                              style={{
-                                fontSize: 14,
-                                fontWeight: 500,
-                                color: cell?.stated === false ? "var(--muted-text)" : "var(--text)",
-                                fontStyle: cell?.stated === false ? "italic" : "normal",
-                                overflowWrap: "anywhere",
-                              }}
+                            <button
+                              type="button"
+                              className="grid-phone-card-body"
+                              onClick={() => setSelected({ rowId: phoneRow.row_id, columnId: col.column_id })}
                             >
-                              {cell?.text ||
-                                (cell?.state === "running"
-                                  ? "Reading…"
-                                  : cell?.state === "queued"
-                                    ? "Queued"
-                                    : cell?.error || "—")}
-                            </div>
-                            {cell?.flag_reason && (
                               <div
                                 style={{
-                                  fontSize: 12,
-                                  color: cell.flag === "check" ? "var(--alert-ink)" : "var(--warn-ink)",
+                                  fontSize: 14,
+                                  fontWeight: 500,
+                                  color: cell?.stated === false ? "var(--muted-text)" : "var(--text)",
+                                  fontStyle: cell?.stated === false ? "italic" : "normal",
+                                  overflowWrap: "anywhere",
                                 }}
                               >
-                                {cell.flag_reason}
+                                {cell?.text ||
+                                  (cell?.state === "running"
+                                    ? "Reading…"
+                                    : cell?.state === "queued"
+                                      ? "Queued"
+                                      : cell?.error || "—")}
                               </div>
-                            )}
-                          </button>
+                              {cell?.flag_reason && (
+                                <div
+                                  style={{
+                                    fontSize: 12,
+                                    color: isAlertCard ? "var(--alert-ink)" : "var(--warn-ink)",
+                                  }}
+                                >
+                                  {cell.flag_reason}
+                                </div>
+                              )}
+                            </button>
+                          </div>
                         );
                       })}
                     </>

@@ -11,6 +11,7 @@ import {
   Download,
   Lock,
   Mail,
+  Menu as MenuIcon,
   PanelRight,
   Pencil,
   ShieldCheck,
@@ -66,7 +67,7 @@ import {
   type StreamEvent,
   type ThreadModelPref,
 } from "@/lib/api";
-import type { RoomUnread } from "@/lib/notifications";
+import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
 import { useUserPreferences } from "@/lib/preferences";
 import { removeSent, roomDraftKey } from "@/lib/drafts";
 import {
@@ -98,7 +99,7 @@ import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 import { LineageModal } from "../viewers/LineageModal";
 import { ChatTurnRail } from "./ChatTurnRail";
 import { LiveStreamCard, MessageFeedList, OptimisticMessageRow, type MessageFeedHandle } from "./Feed";
-import { SpaceAside } from "./SpaceAside";
+import { SpaceAside, type AsideTab } from "./SpaceAside";
 import {
   SpaceComposer,
   type AgentRole,
@@ -109,6 +110,16 @@ import { ClosedBar } from "./ClosedBar";
 import { SpaceInviteModal } from "./SpaceInviteModal";
 import { SpaceShareDrawer } from "./SpaceShareDrawer";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
+import { indexCitations } from "@/lib/citations";
+import {
+  computeOutdatedSources,
+  ProofActionsContext,
+  ProofActiveContext,
+  ProofInspectorContext,
+  type ProofTab,
+  type ProofTarget,
+} from "../verification/ProofContext";
+import { ProofDrawer } from "../verification/ProofDrawer";
 import { ifDiscardable } from "@/lib/unsaved-guard";
 
 export type SpaceViewHandle = {
@@ -134,6 +145,11 @@ type SpaceViewProps = {
   allSpaces: Space[];
   modelsCatalog?: ModelsCatalog;
   roomUnread?: RoomUnread;
+  hasUnreadOtherRooms?: boolean;
+  notificationCount?: number;
+  unreadCap?: number;
+  onOpenMobileNav?: () => void;
+  onOpenNotifications?: () => void;
   onMarkRoomRead?: (spaceId: string, messageId?: string) => void;
   onMarkRoomUnread?: (spaceId: string, messageId?: string) => void;
   onToggleRoomMute?: (spaceId: string, muted: boolean) => void;
@@ -423,6 +439,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       allSpaces,
       modelsCatalog,
       roomUnread,
+      hasUnreadOtherRooms = false,
+      notificationCount = 0,
+      unreadCap = 100,
+      onOpenMobileNav,
+      onOpenNotifications,
       onMarkRoomRead,
       onMarkRoomUnread,
       onToggleRoomMute,
@@ -541,7 +562,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     // Right panels & modals
     const [asideOpen, setAsideOpen] = useState(true);
+    const [asideTab, setAsideTab] = useState<AsideTab>("overview");
     const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
+    useEffect(() => {
+      setAsideTab("overview");
+    }, [spaceId]);
     const [activeArtifact, setActiveArtifact] = useState<{
       id: string;
       page?: number | null;
@@ -561,6 +586,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       };
     });
     const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
+    const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
     const [shareMessage, setShareMessage] = useState<Message | null>(null);
     const [threadRoot, setThreadRoot] = useState<Message | null>(null);
     const [liveReviewTick, setLiveReviewTick] = useState(0);
@@ -751,6 +777,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 if (rootMsg) {
                   setActiveArtifact(null);
                   setCitationTarget(null);
+                  setProofTarget(null);
                   setShareMessage(null);
                   setThreadRoot(rootMsg);
                   setFocusThreadReplyId(page.focus_id ?? aroundId);
@@ -760,6 +787,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 if (rootMsg) {
                   setActiveArtifact(null);
                   setCitationTarget(null);
+                  setProofTarget(null);
                   setShareMessage(null);
                   setThreadRoot(rootMsg);
                   setFocusThreadReplyId(null);
@@ -1052,6 +1080,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           : null,
       );
       setCitationTarget(null);
+      setProofTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
       setDivergeMessage(null);
@@ -1104,6 +1133,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setThreadRoot(null);
           setActiveArtifact(null);
           setCitationTarget(null);
+          setProofTarget(null);
           setShareMessage(null);
           setDivergeMessage(null);
           setInviteOpen(false);
@@ -1351,6 +1381,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           if (targetMsg) {
             setActiveArtifact(null);
             setCitationTarget(null);
+            setProofTarget(null);
             setShareMessage(null);
             setThreadRoot(targetMsg);
             setFocusThreadReplyId(null);
@@ -1384,6 +1415,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             if (rootMsg) {
               setActiveArtifact(null);
               setCitationTarget(null);
+              setProofTarget(null);
               setShareMessage(null);
               setThreadRoot(rootMsg);
               setFocusThreadReplyId(page.focus_id ?? focusMessageId);
@@ -1394,6 +1426,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             if (rootMsg) {
               setActiveArtifact(null);
               setCitationTarget(null);
+              setProofTarget(null);
               setShareMessage(null);
               setThreadRoot(rootMsg);
               setFocusThreadReplyId(null);
@@ -1415,6 +1448,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       if (!focusNoteId) return;
       setActiveArtifact(null);
       setCitationTarget(null);
+      setProofTarget(null);
       setShareMessage(null);
       setThreadRoot(null);
       setAsideOpen(true);
@@ -1487,9 +1521,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           }
           return;
         }
+        if (proofTarget) {
+          if (e.target instanceof Element && e.target.closest(".proof-drawer") && typingInField(e.target)) return;
+          e.preventDefault();
+          closeProof();
+          return;
+        }
         if (citationTarget) {
           e.preventDefault();
-          setCitationTarget(null);
+          closeCitation();
           return;
         }
         if (shareMessage) {
@@ -1519,6 +1559,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       diffReq,
       lineageReq,
       inviteOpen,
+      proofTarget,
       citationTarget,
       shareMessage,
       threadRoot,
@@ -2374,6 +2415,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       const show = () => {
         closeEvidencePanel({ force: true });
         setCitationTarget(null);
+        setProofTarget(null);
         setShareMessage(null);
         setThreadRoot(null);
         setFocusThreadReplyId(null);
@@ -2390,11 +2432,87 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       onArtifactRouteChange?.(undefined, undefined, undefined, { confirmed: true });
     };
 
-    const openCitation = (target: CitationTarget) => {
+    const proofReturnFocusRef = useRef<HTMLElement | null>(null);
+    const activeArtifactRef = useRef(activeArtifact);
+    activeArtifactRef.current = activeArtifact;
+    const initialArtifactIdRef = useRef(initialArtifactId);
+    initialArtifactIdRef.current = initialArtifactId;
+    const closeArtifactRef = useRef(closeArtifact);
+    closeArtifactRef.current = closeArtifact;
+
+    const closeProof = useCallback(() => {
+      setProofTarget(null);
+      const prev = proofReturnFocusRef.current;
+      proofReturnFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => prev.focus({ preventScroll: true }));
+      }
+    }, []);
+
+    const openProof = useCallback((next: ProofTarget) => {
+      ifDiscardable(() => {
+        const cur = document.activeElement;
+        if (cur instanceof HTMLElement && !cur.closest(".proof-drawer")) {
+          proofReturnFocusRef.current = cur;
+        }
+        closeEvidencePanel({ force: true });
+        if (activeArtifactRef.current || initialArtifactIdRef.current) closeArtifactRef.current();
+        setCitationTarget(null);
+        setShareMessage(null);
+        setThreadRoot(null);
+        setFocusThreadReplyId(null);
+        setMobileAsideOpen(false);
+        setProofTarget(next);
+      });
+    }, []);
+
+    const proofActionsApi = useMemo(
+      () => ({
+        openProof,
+        closeProof,
+        setProofTab: (tab: ProofTab) =>
+          setProofTarget((prev) => (prev ? { ...prev, tab } : null)),
+        selectProofClaim: (n: number | null) =>
+          setProofTarget((prev) => (prev ? { ...prev, tab: "proof", focusedClaim: n } : null)),
+        selectProofCitation: (citation: CitationTarget | null) =>
+          setProofTarget((prev) => (prev ? { ...prev, tab: "sources", citation } : null)),
+      }),
+      [openProof, closeProof],
+    );
+
+    // Derive live ProofTarget against current messages & files so late uploads/edits stay fresh.
+    const liveProofTarget = useMemo<ProofTarget | null>(() => {
+      if (!proofTarget) return null;
+      const liveMsg =
+        messages.find((m) => m.message_id === proofTarget.message.message_id) ?? proofTarget.message;
+      const liveText = String(liveMsg.body?.text ?? "");
+      const liveSources = Array.isArray(liveMsg.body?.sources) ? liveMsg.body.sources : [];
+      const liveCitations = indexCitations(liveText, liveSources, files);
+      const liveOutdated = computeOutdatedSources(liveCitations, files, liveMsg.created_at);
+      return {
+        ...proofTarget,
+        message: liveMsg,
+        citations: liveCitations,
+        outdatedFiles: liveOutdated,
+      };
+    }, [proofTarget, messages, files]);
+
+    const returnThreadAfterCitationRef = useRef<Message | null>(null);
+
+    const closeCitation = useCallback(() => {
+      setCitationTarget(null);
+      const restore = returnThreadAfterCitationRef.current;
+      returnThreadAfterCitationRef.current = null;
+      if (restore) setThreadRoot(restore);
+    }, []);
+
+    const openCitation = (target: CitationTarget, opts?: { fromThread?: Message | null }) => {
       ifDiscardable(() => {
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
+        setProofTarget(null);
         setShareMessage(null);
+        returnThreadAfterCitationRef.current = opts?.fromThread ?? null;
         setThreadRoot(null);
         setFocusThreadReplyId(null);
         setMobileAsideOpen(false);
@@ -2407,6 +2525,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
         setCitationTarget(null);
+        setProofTarget(null);
         setThreadRoot(null);
         setFocusThreadReplyId(null);
         setMobileAsideOpen(false);
@@ -2419,6 +2538,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
         setCitationTarget(null);
+        setProofTarget(null);
         setShareMessage(null);
         setMobileAsideOpen(false);
         setFocusThreadReplyId(null);
@@ -2538,11 +2658,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const starters = STARTERS[space?.kind ?? "personal"];
     const enabledSkills = skills.filter((s) => s.enabled).slice(0, 5);
     const hasCustomRightDrawer = Boolean(
-      citationTarget || activeArtifact || shareMessage || threadRoot,
+      proofTarget || citationTarget || activeArtifact || shareMessage || threadRoot,
     );
 
     return (
       <SpaceContext value={roomContext}>
+      <ProofActionsContext value={proofActionsApi}>
+      <ProofActiveContext value={liveProofTarget}>
       <div
         className={cn("space-shell", dragOver && "is-dragover")}
         onDragOver={(e) => {
@@ -2575,12 +2697,33 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         <main className="space-main drop-host" inert={artifactFull || undefined}>
           {/* Header */}
           <header className="space-head head">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-              {kindIcon}
+            <div className="space-head-lead">
+              {onOpenMobileNav && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="mobile-menu-btn hidden max-[960px]:inline-flex"
+                  aria-label="Open navigation"
+                  onClick={onOpenMobileNav}
+                >
+                  <MenuIcon size={17} />
+                  {hasUnreadOtherRooms && (
+                    <>
+                      <span className="mobile-menu-dot" aria-hidden="true" />
+                      <span className="sr-only">Unread chats</span>
+                    </>
+                  )}
+                </Button>
+              )}
+              {space?.kind !== "personal" && (
+                <span className="space-kind-ico">
+                  {kindIcon}
+                </span>
+              )}
               {renaming && space ? (
                 <form
                   onSubmit={(e) => void savePersonalRename(e)}
-                  style={{ display: "flex", alignItems: "center", gap: 6 }}
+                  style={{ display: "flex", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}
                 >
                   <input
                     autoFocus
@@ -2588,6 +2731,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                     onChange={(e) => setRenameDraft(e.target.value)}
                     onBlur={() => setRenaming(false)}
                     style={{
+                      flex: 1,
+                      minWidth: 0,
+                      width: "100%",
                       height: 28,
                       borderRadius: 6,
                       border: "1px solid var(--ring)",
@@ -2609,8 +2755,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               )}
 
               {space?.label_mode === "strict" && (
-                <span title="Information here may only flow to people cleared for all of it">
-                  <Badge variant="outline">Restricted</Badge>
+                <span className="space-restricted-badge" title="Information here may only flow to people cleared for all of it">
+                  <Badge variant="outline" className="max-[640px]:px-1.5 max-[640px]:py-0.5">
+                    <ShieldCheck size={11} className="hidden max-[640px]:inline" aria-hidden="true" />
+                    <span className="max-[640px]:hidden">Restricted</span>
+                    <span className="sr-only min-[641px]:hidden">Restricted</span>
+                  </Badge>
                 </span>
               )}
               {roomUnread?.muted && (
@@ -2618,11 +2768,34 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               )}
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div className="space-head-acts">
+              {onOpenNotifications && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="mobile-head-bell hidden max-[960px]:inline-flex"
+                  aria-label="Open notifications"
+                  onClick={onOpenNotifications}
+                >
+                  <Bell size={15} />
+                  {notificationCount > 0 && (
+                    <span className="ri-badge mention mobile-bell-badge">
+                      {formatBadgeCount(notificationCount, unreadCap)}
+                    </span>
+                  )}
+                </Button>
+              )}
               {space?.kind === "private" && !closed && (
-                <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="space-invite-btn max-[640px]:w-[30px] max-[640px]:h-[30px] max-[640px]:px-0"
+                  aria-label="Invite"
+                  title="Invite people"
+                  onClick={() => setInviteOpen(true)}
+                >
                   <UserPlus size={13} />
-                  Invite
+                  <span className="max-[640px]:hidden">Invite</span>
                 </Button>
               )}
               {space && (
@@ -2685,6 +2858,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   } else if (hasCustomRightDrawer) {
                     const showAside = () => {
                       closeArtifact();
+                      setProofTarget(null);
                       setCitationTarget(null);
                       setShareMessage(null);
                       setThreadRoot(null);
@@ -3030,12 +3204,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
         {/* Mobile overlay scrim for right drawers */}
         {(mobileAsideOpen ||
-          Boolean(citationTarget || shareMessage || liveThreadRoot)) && (
+          Boolean(proofTarget || citationTarget || shareMessage || liveThreadRoot)) && (
           <div
             className="mobile-nav-scrim show-mobile-only"
             aria-hidden="true"
             onClick={() => {
               setMobileAsideOpen(false);
+              setProofTarget(null);
               setCitationTarget(null);
               setShareMessage(null);
               setThreadRoot(null);
@@ -3043,13 +3218,32 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         )}
 
-        {/* Right contextual panel (priority: Citation > Artifact > Share > Thread > SpaceAside) */}
-        {citationTarget ? (
+        {/* Right contextual panel (priority: Proof > Citation > Artifact > Share > Thread > SpaceAside) */}
+        {liveProofTarget ? (
+          <ProofDrawer
+            target={liveProofTarget}
+            onClose={closeProof}
+            onTabChange={proofActionsApi.setProofTab}
+            onSelectClaim={proofActionsApi.selectProofClaim}
+            onSelectCitation={proofActionsApi.selectProofCitation}
+            onOpenArtifact={(id, opts) =>
+              openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)
+            }
+            onOpenLineage={(mid) => {
+              setProofTarget(null);
+              setLineageReq({ messageId: mid });
+            }}
+          />
+        ) : citationTarget ? (
           <CitationDrawer
             target={citationTarget}
-            onClose={() => setCitationTarget(null)}
-            onOpenArtifact={(id, opts) => openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)}
+            onClose={closeCitation}
+            onOpenArtifact={(id, opts) => {
+              returnThreadAfterCitationRef.current = null;
+              openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null);
+            }}
             onOpenLineage={(mid) => {
+              returnThreadAfterCitationRef.current = null;
               setCitationTarget(null);
               setLineageReq({ messageId: mid });
             }}
@@ -3072,6 +3266,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 lineageReq ||
                 inviteOpen ||
                 divergeMessage ||
+                proofTarget ||
                 citationTarget ||
                 shareMessage ||
                 liveThreadRoot,
@@ -3106,44 +3301,50 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             }}
           />
         ) : liveThreadRoot ? (
-          <SpaceThreadDrawer
-            readOnly={closed}
-            key={liveThreadRoot.message_id}
-            spaceId={spaceId}
-            me={me}
-            spaceKind={space?.kind}
-            spaceEpoch={space?.current_epoch}
-            rootMessage={liveThreadRoot}
-            focusMessageId={focusThreadReplyId}
-            replyCountHint={liveThreadRoot.reply_count ?? 0}
-            liveMessageTick={liveMessageTick}
-            people={space?.people ?? []}
-            files={files}
-            approvals={approvals}
-            taskStatuses={taskStatusMap}
-            modelsCatalog={modelsCatalog}
-            pinnedByMessageId={pinnedByMessageId}
-            typingInThread={threadTyping}
-            modelPref={modelPref}
-            streams={threadStreams}
-            startOf={startOf}
-            onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
-            onClose={() => {
-              setThreadRoot(null);
-              setFocusThreadReplyId(null);
-            }}
-            onReplied={() => void refreshSpaceData(spaceId)}
-            onThreadSeen={markThreadSeen}
-            onOpenArtifact={(id) => openArtifact(id)}
-            onInspectCitation={openCitation}
-            onOpenTask={onOpenTask}
-            onCancelTask={(tid) => void handleCancelTask(tid)}
-            onPin={closed ? undefined : stablePin}
-            onUnpin={closed ? undefined : stableUnpin}
-            onShare={stableShare}
-            onLineage={stableLineage}
-            onApprovalDecided={stableApprovalDecided}
-          />
+          <ProofActionsContext value={null}>
+          <ProofActiveContext value={null}>
+          <ProofInspectorContext value={null}>
+            <SpaceThreadDrawer
+              readOnly={closed}
+              key={liveThreadRoot.message_id}
+              spaceId={spaceId}
+              me={me}
+              spaceKind={space?.kind}
+              spaceEpoch={space?.current_epoch}
+              rootMessage={liveThreadRoot}
+              focusMessageId={focusThreadReplyId}
+              replyCountHint={liveThreadRoot.reply_count ?? 0}
+              liveMessageTick={liveMessageTick}
+              people={space?.people ?? []}
+              files={files}
+              approvals={approvals}
+              taskStatuses={taskStatusMap}
+              modelsCatalog={modelsCatalog}
+              pinnedByMessageId={pinnedByMessageId}
+              typingInThread={threadTyping}
+              modelPref={modelPref}
+              streams={threadStreams}
+              startOf={startOf}
+              onTypingChange={(t) => liveRef.current?.sendTyping(t, liveThreadRoot.message_id)}
+              onClose={() => {
+                setThreadRoot(null);
+                setFocusThreadReplyId(null);
+              }}
+              onReplied={() => void refreshSpaceData(spaceId)}
+              onThreadSeen={markThreadSeen}
+              onOpenArtifact={(id) => openArtifact(id)}
+              onInspectCitation={(t) => openCitation(t, { fromThread: liveThreadRoot })}
+              onOpenTask={onOpenTask}
+              onCancelTask={(tid) => void handleCancelTask(tid)}
+              onPin={closed ? undefined : stablePin}
+              onUnpin={closed ? undefined : stableUnpin}
+              onShare={stableShare}
+              onLineage={stableLineage}
+              onApprovalDecided={stableApprovalDecided}
+            />
+          </ProofInspectorContext>
+          </ProofActiveContext>
+          </ProofActionsContext>
         ) : space && (asideOpen || mobileAsideOpen) ? (
           <SpaceAside
             space={space}
@@ -3155,6 +3356,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             presence={presence}
             bindings={bindings}
             mobileOpen={mobileAsideOpen}
+            tab={asideTab}
+            onTabChange={setAsideTab}
             onCloseMobile={() => setMobileAsideOpen(false)}
             onOpenArtifact={(id) => openArtifact(id)}
             onCompareFiles={(leftId, rightId) =>
@@ -3365,6 +3568,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           />
         )}
       </div>
+      </ProofActiveContext>
+      </ProofActionsContext>
       </SpaceContext>
     );
   },

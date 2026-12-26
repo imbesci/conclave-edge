@@ -1,6 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Brain, Check, ChevronDown } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   formatModelShortName,
@@ -19,6 +19,10 @@ type ModelPickerPopoverProps = {
   catalog?: ModelsCatalog;
   pref: ThreadModelPref;
   onChange: (next: ThreadModelPref) => void;
+  /** Compact mobile layout: combines model and thinking effort into one sleek trigger & popover. */
+  compact?: boolean;
+  /** Optional textarea ref so opening/closing the compact popover keeps the mobile keyboard open. */
+  returnFocusTo?: React.RefObject<HTMLTextAreaElement | null>;
 };
 
 export function ModelPickerPopover({
@@ -26,9 +30,12 @@ export function ModelPickerPopover({
   catalog,
   pref,
   onChange,
+  compact = false,
+  returnFocusTo,
 }: ModelPickerPopoverProps) {
   const [modelOpen, setModelOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
+  const hadTextareaFocusRef = useRef(false);
   const [customInput, setCustomInput] = useState("");
   const [customErr, setCustomErr] = useState<string | null>(null);
   const [recentCustom, setRecentCustom] = useState<string[]>(() =>
@@ -116,30 +123,56 @@ export function ModelPickerPopover({
   };
 
   return (
-    <div className="model-picker-group">
+    <div className={cn("model-picker-group", compact && "is-compact")}>
       {/* Model Selector Popover */}
-      <Popover.Root open={modelOpen} onOpenChange={setModelOpen}>
+      <Popover.Root
+        open={modelOpen}
+        onOpenChange={(next) => {
+          if (next) {
+            hadTextareaFocusRef.current = Boolean(
+              compact && returnFocusTo?.current && document.activeElement === returnFocusTo.current,
+            );
+          }
+          setModelOpen(next);
+        }}
+      >
         <Popover.Trigger asChild>
           <button
             type="button"
-            className="model-trigger"
+            className={cn("model-trigger", compact && "is-compact")}
             title={`${effectiveLabel} — choose model for this thread`}
             aria-label="Choose model for this thread"
           >
             <span className="truncate model-trigger-lbl">
               {effectiveLabel.replace(/^Default · /, "")}
             </span>
+            {compact && thinkingChoices.length > 0 && pref.thinkingLevel && (
+              <span className="model-think-chip" aria-label={`Thinking: ${THINKING_LABELS[pref.thinkingLevel]}`}>
+                {THINKING_LABELS[pref.thinkingLevel]}
+              </span>
+            )}
             <ChevronDown size={12} className="opacity-65 shrink-0" />
           </button>
         </Popover.Trigger>
 
         <Popover.Portal>
           <Popover.Content
-            align="end"
+            align={compact ? "start" : "end"}
             side="top"
             sideOffset={8}
+            collisionPadding={10}
             className="model-popover"
             data-testid="conclave-model-popover"
+            onOpenAutoFocus={(e) => {
+              if (hadTextareaFocusRef.current) e.preventDefault();
+            }}
+            onCloseAutoFocus={(e) => {
+              if (hadTextareaFocusRef.current) {
+                e.preventDefault();
+                hadTextareaFocusRef.current = false;
+                returnFocusTo?.current?.focus();
+              }
+            }}
           >
             <div className="model-pop-head">
               <div style={{ fontWeight: 600, fontSize: 12.5 }}>
@@ -149,6 +182,48 @@ export function ModelPickerPopover({
                 Persists independently for this conversation
               </div>
             </div>
+
+            {compact && thinkingChoices.length > 0 && (
+              <div className="model-pop-think">
+                <div className="model-pop-think-head">
+                  <Brain size={12} />
+                  <span>Thinking effort</span>
+                </div>
+                <div className="model-pop-think-pills" role="group" aria-label="Thinking effort">
+                  <button
+                    type="button"
+                    className={cn("model-think-opt", pref.thinkingLevel === null && "is-on")}
+                    aria-pressed={pref.thinkingLevel === null}
+                    onClick={() =>
+                      onChange({
+                        ...pref,
+                        provider: catalog.provider,
+                        thinkingLevel: null,
+                      })
+                    }
+                  >
+                    Auto
+                  </button>
+                  {thinkingChoices.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={cn("model-think-opt", pref.thinkingLevel === lvl && "is-on")}
+                      aria-pressed={pref.thinkingLevel === lvl}
+                      onClick={() =>
+                        onChange({
+                          ...pref,
+                          provider: catalog.provider,
+                          thinkingLevel: lvl,
+                        })
+                      }
+                    >
+                      {THINKING_LABELS[lvl]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="model-pop-list">
               <button
@@ -238,8 +313,8 @@ export function ModelPickerPopover({
         </Popover.Portal>
       </Popover.Root>
 
-      {/* Separate Thinking Level Popover (hidden cleanly on non-reasoning models) */}
-      {thinkingChoices.length > 0 && (
+      {/* Separate Thinking Level Popover (desktop; folded into model popover in compact mode) */}
+      {!compact && thinkingChoices.length > 0 && (
         <Popover.Root open={thinkOpen} onOpenChange={setThinkOpen}>
           <Popover.Trigger asChild>
             <button

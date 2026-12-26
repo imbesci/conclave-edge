@@ -136,4 +136,34 @@ describe("InboxView approval deep-link request loop (A74)", () => {
     expect(detailCalls).toBe(1);
     expect(unreadCalls).toBe(1);
   });
+
+  it("omits routine finished chat replies from the Inbox view", async () => {
+    window.history.replaceState(null, "", "/inbox");
+    vi.spyOn(api, "inbox").mockResolvedValue({
+      approvals: [],
+      alerts: [],
+      finished: [
+        {
+          message_id: "msg_1",
+          space_id: "sp_1",
+          space_name: "Hi",
+          space_kind: "personal",
+          author: "agent:lead",
+          task_id: "tsk_1",
+          text: "Hi Frank! Good to see you again.",
+          note: null,
+          created_at: new Date().toISOString(),
+        },
+      ],
+      mentions: [],
+    });
+
+    const { findByText, queryByText } = render(
+      <InboxView onOpenSpace={vi.fn()} onOpenTask={vi.fn()} />,
+    );
+
+    expect(await findByText("All caught up")).toBeTruthy();
+    expect(queryByText("Finished")).toBeNull();
+    expect(queryByText("Hi Frank! Good to see you again.")).toBeNull();
+  });
 });

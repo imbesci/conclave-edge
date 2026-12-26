@@ -749,7 +749,7 @@ export function CalculatorBuilderView({
         </div>
 
         {/* Split workspace: Editor (left) + Live Preview & Validation (right) */}
-        <div className="sc-layout" style={{ gridTemplateColumns: "minmax(0, 1.35fr) minmax(300px, 0.9fr)" }}>
+        <div className="sc-layout sc-builder-layout">
           {/* LEFT: Editor */}
           <section className="sc-panel" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             {/* 1. BASICS */}
@@ -769,7 +769,7 @@ export function CalculatorBuilderView({
                   />
                 </div>
                 {!scenarioId && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div className="cb-grid-2">
                     <div className="sc-field">
                       <label htmlFor="cb-slug">Slug</label>
                       <Input
@@ -904,7 +904,7 @@ export function CalculatorBuilderView({
                     </label>
                   </div>
                   {periodsCount > 0 && (
-                    <div style={{ display: "grid", gridTemplateColumns: "120px 1fr", gap: 10, marginTop: 10 }}>
+                    <div className="cb-grid-period" style={{ marginTop: 10 }}>
                       <div className="sc-field">
                         <label htmlFor="cb-pcount">Period count</label>
                         <Input
@@ -966,7 +966,7 @@ export function CalculatorBuilderView({
             {/* 2. INPUTS */}
             {section === "inputs" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span className="lbl">Define inputs users and agents pass into this calculator.</span>
                   <Button
                     size="sm"
@@ -1003,7 +1003,7 @@ export function CalculatorBuilderView({
                     }));
                   return (
                     <div key={idx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 120px auto", gap: 8, alignItems: "end" }}>
+                      <div className="cb-grid-3-act">
                         <div className="sc-field">
                           <label>Label</label>
                           <Input
@@ -1059,7 +1059,7 @@ export function CalculatorBuilderView({
                         </Button>
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8 }}>
+                      <div className="cb-grid-4">
                         <div className="sc-field">
                           <label>Default</label>
                           {inp.type === "switch" ? (
@@ -1127,7 +1127,7 @@ export function CalculatorBuilderView({
                           </>
                         )}
                         {inp.type === "choice" && (
-                          <div className="sc-field" style={{ gridColumn: "span 3" }}>
+                          <div className="sc-field cb-span-rest">
                             <label>Options (comma-separated)</label>
                             <Input
                               value={(inp.options ?? []).join(", ")}
@@ -1140,7 +1140,7 @@ export function CalculatorBuilderView({
                         )}
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "100px 140px 1fr auto", gap: 8, alignItems: "center" }}>
+                      <div className="cb-grid-meta">
                         <div className="sc-field">
                           <label>Unit</label>
                           <Input
@@ -1193,7 +1193,7 @@ export function CalculatorBuilderView({
             {/* 3. LOOKUP TABLES */}
             {section === "tables" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span className="lbl">
                     Reference tables for tiered fees, spreads, or rating schedules. Use <code>lookup(table_name, key)</code> in formulas.
                   </span>
@@ -1236,7 +1236,7 @@ export function CalculatorBuilderView({
                   const isTextKeys = typeof tbl.keys[0] === "string";
                   return (
                     <div key={tidx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 110px auto", gap: 8, alignItems: "end" }}>
+                      <div className="cb-grid-3-act">
                         <div className="sc-field">
                           <label>Label</label>
                           <Input value={tbl.label} onChange={(e) => setTbl({ label: e.target.value })} />
@@ -1278,7 +1278,7 @@ export function CalculatorBuilderView({
 
                       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                         {tbl.keys.map((k, ridx) => (
-                          <div key={ridx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6 }}>
+                          <div key={ridx} className="cb-grid-2-act">
                             <Input
                               value={String(k)}
                               placeholder="Key (text or ascending number)"
@@ -1338,7 +1338,7 @@ export function CalculatorBuilderView({
             {/* 4. FORMULAS */}
             {section === "formulas" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span className="lbl">
                     Percent &amp; bps inputs are automatically fractions inside formulas (<code>debt * rate</code> needs no <code>/ 100</code>).
                   </span>
@@ -1435,7 +1435,7 @@ export function CalculatorBuilderView({
                       }}
                       onClick={() => setActiveFormulaIdx(idx)}
                     >
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 120px 80px auto", gap: 8, alignItems: "end" }}>
+                      <div className="cb-grid-formula">
                         <div className="sc-field">
                           <label>Label</label>
                           <Input value={f.label} onChange={(e) => setF({ label: e.target.value })} />
@@ -1508,7 +1508,7 @@ export function CalculatorBuilderView({
             {/* 5. OUTPUTS */}
             {section === "outputs" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span className="lbl">Pick formulas to display as KPI results and set optional target thresholds.</span>
                   <Button
                     size="sm"
@@ -1547,7 +1547,7 @@ export function CalculatorBuilderView({
                   const isBool = out.format === "yes_no";
                   return (
                     <div key={idx} className="aside-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 120px auto", gap: 8, alignItems: "end" }}>
+                      <div className="cb-grid-3-act">
                         <div className="sc-field">
                           <label>Formula</label>
                           <select
@@ -1598,7 +1598,7 @@ export function CalculatorBuilderView({
                           <Trash2 size={13} />
                         </Button>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                      <div className="cb-grid-out-opts">
                         <div className="sc-field">
                           <label>Good threshold (e.g. &gt;= 10)</label>
                           <Input
@@ -1712,7 +1712,7 @@ export function CalculatorBuilderView({
                     </label>
                   </div>
                   {doc.sensitivity && (
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                    <div className="cb-grid-3">
                       <div className="sc-field">
                         <label>Output</label>
                         <select
@@ -1798,7 +1798,7 @@ export function CalculatorBuilderView({
                     </Button>
                   </div>
                   {(doc.charts ?? []).map((ch, idx) => (
-                    <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 90px 140px 140px auto", gap: 8, alignItems: "end" }}>
+                    <div key={idx} className="cb-grid-chart">
                       <div className="sc-field">
                         <label>Title</label>
                         <Input
@@ -1886,7 +1886,7 @@ export function CalculatorBuilderView({
             {/* 7. GOLDEN TEST CASES */}
             {section === "tests" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                   <span className="lbl">
                     Golden test cases prove known benchmark inputs match your group&apos;s expected outputs before promotion approval.
                   </span>
@@ -1986,7 +1986,7 @@ export function CalculatorBuilderView({
                           );
                         };
                         return (
-                          <div key={expectKey} style={{ display: "grid", gridTemplateColumns: "1fr 120px 115px auto", gap: 8, alignItems: "end" }}>
+                          <div key={expectKey} className="cb-grid-test-expect">
                             <div className="sc-field">
                               <label>Expected output</label>
                               <select

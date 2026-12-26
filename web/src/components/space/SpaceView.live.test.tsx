@@ -283,3 +283,33 @@ it("serializes rapid questions and queues the second as a follow-up steer instea
   expect(sendCalls).toHaveLength(1);
   expect(steerCalls[0]!.body).toContain("follow_up");
 });
+
+it("keeps mobile hamburger and notification bell hidden on desktop via Tailwind utilities", async () => {
+  tasks = [];
+  render(
+    <SpaceContext value={{ spaceId: "s1", me: "ana" }}>
+      <SpaceView
+        spaceId="s1"
+        me="ana"
+        allSpaces={[]}
+        onSelectSpace={() => {}}
+        onRefreshSpaces={() => {}}
+        onOpenTask={() => {}}
+        onLeftSpace={() => {}}
+        onAuthExpired={() => {}}
+        onOpenMobileNav={() => {}}
+        onOpenNotifications={() => {}}
+        hasUnreadOtherRooms
+        notificationCount={3}
+      />
+    </SpaceContext>,
+  );
+  const menuBtn = await screen.findByRole("button", { name: /Open navigation/i });
+  const bellBtn = screen.getByRole("button", { name: /Open notifications/i });
+  for (const btn of [menuBtn, bellBtn]) {
+    const classes = btn.className.split(/\s+/);
+    expect(classes).toContain("hidden");
+    expect(classes).toContain("max-[960px]:inline-flex");
+    expect(classes).not.toContain("inline-flex");
+  }
+});

@@ -1,11 +1,11 @@
 /* Controls look and measure the same on every page: 32px high, 13px text, 8px corners. */
 :root {
-  --seg: #dfe2e7;
-  --seg-on: #fcfcfd;
+  --seg: #e8e6e0;
+  --seg-on: #ffffff;
 }
 .dark {
-  --seg: #1a1a1f;
-  --seg-on: #2e2e35;
+  --seg: #1c1c23;
+  --seg-on: #2a2a34;
 }
 
 select:not([multiple]):not([size]) {

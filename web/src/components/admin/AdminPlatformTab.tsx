@@ -395,7 +395,7 @@ export function AdminPlatformTab({
               )}
             </div>
             {may.safety && (
-              <div style={{ display: "flex", gap: 6, maxWidth: 420 }}>
+              <div style={{ display: "flex", gap: 6, maxWidth: 420, flexWrap: "wrap" }}>
                 <input
                   aria-label="Add blocked tool pattern"
                   value={newToolPat}
@@ -408,7 +408,8 @@ export function AdminPlatformTab({
                   }}
                   placeholder="e.g. sandbox.export or actions.*"
                   style={{
-                    flex: 1,
+                    flex: "1 1 180px",
+                    minWidth: 0,
                     height: 32,
                     borderRadius: 6,
                     border: "1px solid var(--input)",
@@ -697,8 +698,8 @@ export function AdminPlatformTab({
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Audit reason for config change (optional)…"
                     style={{
-                      flex: 1,
-                      minWidth: 200,
+                      flex: "1 1 180px",
+                      minWidth: 0,
                       height: 34,
                       borderRadius: 8,
                       border: "1px solid var(--input)",
@@ -749,8 +750,8 @@ export function AdminPlatformTab({
               onChange={(e) => setOpenrouterKey(e.target.value)}
               placeholder="sk-or-v1-…"
               style={{
-                flex: 1,
-                minWidth: 220,
+                flex: "1 1 180px",
+                minWidth: 0,
                 height: 34,
                 borderRadius: 8,
                 border: "1px solid var(--input)",

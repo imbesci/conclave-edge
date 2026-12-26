@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Stamp,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
@@ -28,6 +28,7 @@ import { InMenu, MenuItem } from "../ui/Menu";
 import { Badge, Button } from "../ui/primitives";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
 import { useMessageVerificationScope } from "./ClaimHighlightContext";
+import { useProofInspector } from "./ProofContext";
 import "./verification.css";
 
 function verdictVariant(
@@ -50,6 +51,7 @@ function scoreLabel(passed: number, total: number): string {
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
   const scope = useMessageVerificationScope();
+  const inspector = useProofInspector();
   const fallback = useAnswerVerification(
     scope ? "" : spaceId,
     scope ? "" : message.message_id,
@@ -68,29 +70,36 @@ export function MessageVerification({ message }: { message: Message }) {
 
   const [loadingClaims, setLoadingClaims] = useState(false);
   const [startingCheck, setStartingCheck] = useState(false);
-  // Set when this person pressed "Check this answer", so an answer without figures gets a reply instead of silence.
   const [askedToCheck, setAskedToCheck] = useState(false);
+  const [showInlineVerified, setShowInlineVerified] = useState(false);
 
-  // Desk-approval inline form
+  // Inline fallback sign-off & report forms (used only when ProofDrawer isn't mounted, e.g. thread drawer)
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveNote, setApproveNote] = useState("");
   const [approving, setApproving] = useState(false);
   const [approvalsExpanded, setApprovalsExpanded] = useState(false);
-
-  // Bad-citation report inline form per claim
   const [reportingClaim, setReportingClaim] = useState<number | null>(null);
   const [reportReason, setReportReason] = useState("");
   const [submittingReport, setSubmittingReport] = useState(false);
 
   const claimRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
-  // Scroll focused claim into view when user clicks a marked claim in the answer text
   useEffect(() => {
-    if (panelOpen && focusedClaim != null) {
+    if (!inspector && panelOpen && focusedClaim != null) {
       const el = claimRefs.current[focusedClaim];
       if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
-  }, [panelOpen, focusedClaim, state?.claims]);
+  }, [inspector, panelOpen, focusedClaim, state?.claims]);
+
+  const claims: VerifiedClaim[] = state?.claims ?? [];
+  const flaggedInline = useMemo(
+    () => claims.filter((c) => !c.passes && !c.waiting),
+    [claims],
+  );
+  const passingInline = useMemo(
+    () => claims.filter((c) => c.passes && !c.waiting),
+    [claims],
+  );
 
   if (!state) return null;
 
@@ -104,8 +113,13 @@ export function MessageVerification({ message }: { message: Message }) {
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = state.can_approve && !myApproval;
   const nothingToCheck = askedToCheck && state.status === "done" && state.total === 0;
+  const outdatedFiles = scope?.outdatedFiles ?? [];
+  const hasSources = Boolean(
+    scope?.citations &&
+      (scope.citations.cited.length > 0 || scope.citations.others.length > 0),
+  );
+  const pendingCount = state.pending ?? 0;
 
-  // Keep answers with nothing to check quiet unless someone signed off or reported a citation.
   const hasAnythingToShow =
     hasCheckedClaims ||
     isWorking ||
@@ -115,11 +129,33 @@ export function MessageVerification({ message }: { message: Message }) {
     nothingToCheck ||
     approvals.length > 0 ||
     reports.length > 0 ||
+    outdatedFiles.length > 0 ||
     canSignOff;
 
   if (!hasAnythingToShow) return null;
 
-  const togglePanel = async () => {
+  const openInspectorOrToggle = async (focusClaimN: number | null = null) => {
+    if (inspector) {
+      if (
+        inspector.activeProof?.message.message_id === message.message_id &&
+        inspector.activeProof.tab === "proof" &&
+        focusClaimN === null
+      ) {
+        inspector.closeProof();
+        return;
+      }
+      inspector.openProof({
+        message,
+        tab: "proof",
+        focusedClaim: focusClaimN,
+        citations: scope?.citations,
+        outdatedFiles: scope?.outdatedFiles,
+      });
+      if (!state.claims && (hasCheckedClaims || isWorking || isFailed)) {
+        void refreshFull().catch(() => undefined);
+      }
+      return;
+    }
     const next = !panelOpen;
     setPanelOpen(next);
     if (next && !state.claims && (hasCheckedClaims || isWorking || isFailed)) {
@@ -169,7 +205,16 @@ export function MessageVerification({ message }: { message: Message }) {
   };
 
   const handleWithdraw = async (deskApprovalId: string) => {
-    if (!(await confirmDialog({ title: "Withdraw your desk approval?", body: "This answer will no longer show your approval.", confirm: "Withdraw", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: "Withdraw your desk approval?",
+        body: "This answer will no longer show your approval.",
+        confirm: "Withdraw",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     try {
       await verificationApi.withdrawDeskApproval(deskApprovalId);
       updateLocal({
@@ -205,8 +250,11 @@ export function MessageVerification({ message }: { message: Message }) {
     }
   };
 
-  const claims: VerifiedClaim[] = state.claims ?? [];
   const allPassed = hasCheckedClaims && state.passed === state.total;
+  const inspectorOpenForThis = Boolean(
+    inspector?.activeProof?.message.message_id === message.message_id &&
+      inspector.activeProof.tab === "proof",
+  );
 
   return (
     <div className="verif-wrap" data-testid="conclave-message-verification">
@@ -214,31 +262,39 @@ export function MessageVerification({ message }: { message: Message }) {
         {hasCheckedClaims && (
           <button
             type="button"
-            className={cn("verif-trigger", allPassed ? "is-ok" : "is-warn")}
-            aria-expanded={panelOpen}
-            onClick={() => void togglePanel()}
+            className={cn(
+              "verif-trigger",
+              allPassed ? "is-ok" : "is-warn",
+              inspectorOpenForThis && "is-active",
+            )}
+            aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
+            onClick={() => void openInspectorOrToggle()}
           >
             {allPassed ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
             <span>{scoreLabel(state.passed, state.total)}</span>
-            {panelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {!inspector && (panelOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
           </button>
         )}
 
         {nothingToCheck && (
           <span className="lbl" role="status">
-            There are no figures in this answer to check.
+            No verifiable figures in this answer.
           </span>
         )}
 
         {isWorking && (
           <button
             type="button"
-            className="verif-trigger"
-            aria-expanded={panelOpen}
-            onClick={() => void togglePanel()}
+            className={cn("verif-trigger", inspectorOpenForThis && "is-active")}
+            aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
+            onClick={() => void openInspectorOrToggle()}
           >
             <Loader2 size={12} className="animate-spin" />
-            <span>Checking claims against sources…</span>
+            <span>
+              {state.total > 0 && pendingCount > 0
+                ? `${state.passed} verified · checking ${pendingCount} more…`
+                : "Checking claims against sources…"}
+            </span>
           </button>
         )}
 
@@ -282,17 +338,52 @@ export function MessageVerification({ message }: { message: Message }) {
           </>
         )}
 
+        {/* Direct 1-click Verify pill on unchecked answers with checkable claims */}
         {canManualCheck && (
-          <InMenu>
-            <MenuItem
-              icon={<ShieldCheck size={14} />}
-              title="Check every figure against its source"
+          <>
+            <button
+              type="button"
+              className="verif-trigger is-subtle"
               disabled={startingCheck}
+              title={
+                hasSources
+                  ? "Check figures, dates, and quotes against cited sources"
+                  : "No sources were read — verify figures independently or run a check"
+              }
               onClick={() => void handleCheckNow()}
             >
-              {startingCheck ? "Starting…" : "Check this answer"}
-            </MenuItem>
-          </InMenu>
+              <ShieldCheck size={12} />
+              <span>
+                {startingCheck
+                  ? "Verifying…"
+                  : hasSources
+                    ? "Verify"
+                    : "No sources · Verify"}
+              </span>
+            </button>
+            <InMenu>
+              <MenuItem
+                icon={<ShieldCheck size={14} />}
+                title="Check every figure against its source"
+                disabled={startingCheck}
+                onClick={() => void handleCheckNow()}
+              >
+                {startingCheck ? "Starting…" : "Check this answer"}
+              </MenuItem>
+            </InMenu>
+          </>
+        )}
+
+        {/* File version drift indicator */}
+        {outdatedFiles.length > 0 && (
+          <button
+            type="button"
+            className="verif-trigger is-warn"
+            title={`${outdatedFiles[0]!.name} has a newer version (v${outdatedFiles[0]!.latestVersion}) in this room`}
+            onClick={() => void openInspectorOrToggle()}
+          >
+            <span>Based on v{outdatedFiles[0]!.citedVersion}</span>
+          </button>
         )}
 
         {/* Desk-approved indicator */}
@@ -300,8 +391,11 @@ export function MessageVerification({ message }: { message: Message }) {
           <button
             type="button"
             className="verif-signoff-pill"
-            aria-expanded={approvalsExpanded}
-            onClick={() => setApprovalsExpanded((o) => !o)}
+            aria-expanded={inspector ? inspectorOpenForThis : approvalsExpanded}
+            onClick={() => {
+              if (inspector) void openInspectorOrToggle();
+              else setApprovalsExpanded((o) => !o);
+            }}
           >
             <Stamp size={11} />
             <span>
@@ -313,7 +407,13 @@ export function MessageVerification({ message }: { message: Message }) {
 
         {canSignOff && (
           <InMenu>
-            <MenuItem icon={<Stamp size={14} />} onClick={() => setApproveOpen((o) => !o)}>
+            <MenuItem
+              icon={<Stamp size={14} />}
+              onClick={() => {
+                if (inspector) void openInspectorOrToggle();
+                else setApproveOpen((o) => !o);
+              }}
+            >
               Desk-approve
             </MenuItem>
           </InMenu>
@@ -324,7 +424,7 @@ export function MessageVerification({ message }: { message: Message }) {
             type="button"
             className="verif-quiet-btn"
             style={{ color: "var(--warn-ink)" }}
-            onClick={() => void togglePanel()}
+            onClick={() => void openInspectorOrToggle()}
           >
             <Flag size={11} />
             {reports.length} citation{reports.length === 1 ? "" : "s"} reported
@@ -332,8 +432,8 @@ export function MessageVerification({ message }: { message: Message }) {
         )}
       </div>
 
-      {/* Desk approval details popover/drawer inline */}
-      {approvalsExpanded && approvals.length > 0 && (
+      {/* Inline fallback forms & panel when ProofDrawer is not mounted (e.g. inside ThreadDrawer) */}
+      {!inspector && approvalsExpanded && approvals.length > 0 && (
         <div className="verif-inline-form">
           {approvals.map((a) => (
             <div
@@ -349,16 +449,10 @@ export function MessageVerification({ message }: { message: Message }) {
               <div style={{ fontSize: 12 }}>
                 <strong>{a.approved_by_name}</strong>{" "}
                 <span className="lbl">{dateTime(a.created_at)}</span>
-                {a.note && (
-                  <div style={{ color: "var(--soft)", marginTop: 2 }}>{a.note}</div>
-                )}
+                {a.note && <div style={{ color: "var(--soft)", marginTop: 2 }}>{a.note}</div>}
               </div>
               {a.mine && !closed && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void handleWithdraw(a.desk_approval_id)}
-                >
+                <Button size="sm" variant="ghost" onClick={() => void handleWithdraw(a.desk_approval_id)}>
                   Withdraw
                 </Button>
               )}
@@ -367,8 +461,7 @@ export function MessageVerification({ message }: { message: Message }) {
         </div>
       )}
 
-      {/* Inline desk-approve form */}
-      {approveOpen && canSignOff && (
+      {!inspector && approveOpen && canSignOff && (
         <form className="verif-inline-form" onSubmit={(e) => void handleDeskApprove(e)}>
           <label className="lbl" htmlFor={`desk-note-${message.message_id}`}>
             Mark this answer as desk-approved (optional note)
@@ -382,12 +475,7 @@ export function MessageVerification({ message }: { message: Message }) {
             placeholder="e.g. Checked figures against Q4 filing…"
           />
           <div className="verif-inline-actions">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setApproveOpen(false)}
-            >
+            <Button type="button" size="sm" variant="ghost" onClick={() => setApproveOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" size="sm" variant="accent" disabled={approving}>
@@ -398,8 +486,7 @@ export function MessageVerification({ message }: { message: Message }) {
         </form>
       )}
 
-      {/* Expandable claims & citation reports panel */}
-      {panelOpen && (
+      {!inspector && panelOpen && (
         <div className="verif-panel" role="region" aria-label="Claim verification details">
           <div className="verif-panel-head">
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -410,27 +497,16 @@ export function MessageVerification({ message }: { message: Message }) {
                     ? "Checking claims…"
                     : "Verification details"}
               </strong>
-              {state.finished_at && (
-                <span className="lbl">Checked {dateTime(state.finished_at)}</span>
-              )}
+              {state.finished_at && <span className="lbl">Checked {dateTime(state.finished_at)}</span>}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               {state.can_check && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={startingCheck}
-                  onClick={() => void handleCheckNow()}
-                >
+                <Button size="sm" variant="ghost" disabled={startingCheck} onClick={() => void handleCheckNow()}>
                   <RotateCcw size={11} />
                   Re-check
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setPanelOpen(false)}
-              >
+              <Button size="sm" variant="ghost" onClick={() => setPanelOpen(false)}>
                 Hide
               </Button>
             </div>
@@ -442,10 +518,10 @@ export function MessageVerification({ message }: { message: Message }) {
             </div>
           )}
 
-          {claims.length > 0 && (
+          {/* Exceptions first */}
+          {flaggedInline.length > 0 && (
             <div className="verif-claim-list">
-              {claims.map((c) => {
-                const isFlagged = !c.passes && !c.waiting;
+              {flaggedInline.map((c) => {
                 const isUnsupported = c.verdict === "unsupported";
                 const claimReports = reports.filter((r) => r.claim_n === c.n);
                 return (
@@ -456,21 +532,14 @@ export function MessageVerification({ message }: { message: Message }) {
                     }}
                     className={cn(
                       "verif-claim-row",
-                      isFlagged && (isUnsupported ? "is-unsupported" : "is-flagged"),
+                      isUnsupported ? "is-unsupported" : c.verdict === "partial" ? "is-flagged" : "is-unchecked",
                       focusedClaim === c.n && "is-focused",
                     )}
                   >
                     <div className="verif-claim-top">
                       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <span className="lbl" style={{ fontWeight: 600 }}>
-                          #{c.n}
-                        </span>
-                        <Badge variant={c.waiting ? "outline" : verdictVariant(c.verdict)}>
-                          {c.waiting ? "Checking…" : VERDICT_LABELS[c.verdict]}
-                        </Badge>
-                        {c.context && (
-                          <span className="verif-claim-context">{c.context}</span>
-                        )}
+                        <Badge variant={verdictVariant(c.verdict)}>{VERDICT_LABELS[c.verdict]}</Badge>
+                        {c.context && <span className="verif-claim-context">{c.context}</span>}
                       </div>
                       {!closed && (
                         <button
@@ -482,43 +551,12 @@ export function MessageVerification({ message }: { message: Message }) {
                           }}
                         >
                           <Flag size={11} />
-                          Report bad citation
+                          Report
                         </button>
                       )}
                     </div>
-
                     <div className="verif-claim-text">{c.text}</div>
-
                     {c.note && <div className="verif-claim-note">{c.note}</div>}
-
-                    {c.calculations && c.calculations.length > 0 && (
-                      <div className="verif-calc-box">
-                        {c.calculations.map((calc, idx) => (
-                          <div key={idx} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                            <div className="verif-calc-expr">
-                              {calc.expression}
-                              {calc.result !== undefined ? ` = ${calc.result}` : ""}
-                            </div>
-                            <div className="verif-calc-inputs">
-                              {calc.inputs.map((inp, iIdx) => (
-                                <span key={iIdx} className="verif-calc-inp">
-                                  <span>
-                                    {inp.name}: <strong>{inp.value}</strong>
-                                  </span>
-                                  {inp.evidence && (
-                                    <EvidenceLink
-                                      evidence={inp.evidence}
-                                      context={{ spaceId, messageId: message.message_id }}
-                                    />
-                                  )}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
                     {c.evidence && c.evidence.length > 0 && (
                       <div className="verif-evidence-row">
                         {c.evidence.map((ev, idx) => (
@@ -530,7 +568,6 @@ export function MessageVerification({ message }: { message: Message }) {
                         ))}
                       </div>
                     )}
-
                     {claimReports.length > 0 && (
                       <div className="lbl" style={{ color: "var(--warn-ink)" }}>
                         {claimReports.map((r) => (
@@ -540,12 +577,8 @@ export function MessageVerification({ message }: { message: Message }) {
                         ))}
                       </div>
                     )}
-
                     {reportingClaim === c.n && (
-                      <form
-                        className="verif-inline-form"
-                        onSubmit={(e) => void handleReportSubmit(e, c)}
-                      >
+                      <form className="verif-inline-form" onSubmit={(e) => void handleReportSubmit(e, c)}>
                         <input
                           className="verif-inline-input"
                           required
@@ -557,12 +590,7 @@ export function MessageVerification({ message }: { message: Message }) {
                           aria-label={`Reason citation on claim ${c.n} is wrong`}
                         />
                         <div className="verif-inline-actions">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setReportingClaim(null)}
-                          >
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setReportingClaim(null)}>
                             Cancel
                           </Button>
                           <Button
@@ -582,21 +610,65 @@ export function MessageVerification({ message }: { message: Message }) {
             </div>
           )}
 
-          {/* Citation reports not tied to a specific claim */}
-          {reports.some((r) => r.claim_n == null) && (
-            <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-              <div className="lbl" style={{ fontWeight: 600, marginBottom: 4 }}>
-                Reported citations
-              </div>
-              {reports
-                .filter((r) => r.claim_n == null)
-                .map((r) => (
-                  <div key={r.report_id} className="lbl" style={{ marginBottom: 4 }}>
-                    <strong>{r.reported_by_name}</strong> ({dateTime(r.created_at)}): “{r.reason}”
-                    {r.object_ref ? ` — ${r.object_ref}` : ""}
-                  </div>
-                ))}
-            </div>
+          {passingInline.length > 0 && (
+            <>
+              {flaggedInline.length > 0 && (
+                <button
+                  type="button"
+                  className="verif-quiet-btn"
+                  aria-expanded={showInlineVerified}
+                  onClick={() => setShowInlineVerified((v) => !v)}
+                >
+                  {showInlineVerified ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  <span>
+                    {showInlineVerified ? "Hide" : "Show"} {passingInline.length} verified claim
+                    {passingInline.length === 1 ? "" : "s"}
+                  </span>
+                </button>
+              )}
+              {(flaggedInline.length === 0 || showInlineVerified) && (
+                <div className="verif-claim-list">
+                  {passingInline.map((c) => (
+                    <div
+                      key={c.n}
+                      ref={(el) => {
+                        claimRefs.current[c.n] = el;
+                      }}
+                      className={cn("verif-claim-row", focusedClaim === c.n && "is-focused")}
+                    >
+                      <div className="verif-claim-top">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <Badge variant="success">{VERDICT_LABELS[c.verdict]}</Badge>
+                          {c.context && <span className="verif-claim-context">{c.context}</span>}
+                        </div>
+                      </div>
+                      <div className="verif-claim-text">{c.text}</div>
+                      {c.calculations && c.calculations.length > 0 && (
+                        <div className="verif-calc-box">
+                          {c.calculations.map((calc, idx) => (
+                            <div key={idx} className="verif-calc-expr">
+                              {calc.expression}
+                              {calc.result !== undefined ? ` = ${calc.result}` : ""}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {c.evidence && c.evidence.length > 0 && (
+                        <div className="verif-evidence-row">
+                          {c.evidence.map((ev, idx) => (
+                            <EvidenceLink
+                              key={`${ev.server}:${ev.object_ref}:${idx}`}
+                              evidence={ev}
+                              context={{ spaceId, messageId: message.message_id }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

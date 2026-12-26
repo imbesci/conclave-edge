@@ -6,6 +6,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Keep the thinking/steps/status lines tightly grouped and closely attached to the response below. */
@@ -73,15 +75,24 @@
 }
 
 /* Single tool step — quiet inline row, no card chrome or icon box */
-.run-trace .ui-tcl {
+.run-trace .ui-tcl,
+.run-trace .ui-tcl-group {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.run-trace .ui-tcl__body {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .run-trace .ui-tcl__head {
   width: auto;
   max-width: 100%;
+  min-width: 0;
   min-height: 28px;
   padding: 3px 7px;
   margin-left: -7px;
@@ -113,11 +124,15 @@
 
 .run-trace .ui-tcl__main {
   flex: 0 1 auto;
+  min-width: 0;
   gap: 6px;
 }
 
 .run-trace .ui-tcl__name {
-  max-width: none;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: inherit;
   font-size: 13px;
   font-weight: 450;
@@ -174,6 +189,9 @@
 
 /* Grouped tool steps — same quiet inline row, no shimmer or stacked tiles */
 .run-trace .ui-tcl-group__head {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
   min-height: 28px;
   padding: 3px 7px;
   margin-left: -7px;
@@ -204,11 +222,16 @@
 
 .run-trace .ui-tcl-group__title {
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   animation: none;
 }
 
 .run-trace .ui-tcl-group__label {
   font-weight: 450;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .run-trace .ui-tcl__shine::after {

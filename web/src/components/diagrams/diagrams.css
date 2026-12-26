@@ -66,7 +66,7 @@
 
 .dg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(248px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -334,6 +334,8 @@
 .dg-modal {
   width: 100%;
   max-width: 560px;
+  max-height: 90dvh;
+  overflow-y: auto;
   background: var(--popover, var(--card));
   color: var(--text);
   border: 1px solid var(--line-strong);
@@ -343,4 +345,133 @@
   flex-direction: column;
   gap: 14px;
   box-shadow: var(--shadow-float, 0 18px 50px rgba(0, 0, 0, 0.35));
+}
+
+.dg-saved-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 440px;
+  min-width: 0;
+}
+
+.dg-side-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.dg-side-close {
+  display: none;
+}
+
+@media (max-width: 740px) {
+  .dg-inner {
+    padding: 16px 14px 40px;
+    gap: 14px;
+  }
+
+  .dg-topbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .dg-topbar-left {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .dg-back-label {
+    display: none;
+  }
+
+  .dg-title-input {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    padding: 3px 5px;
+    text-overflow: ellipsis;
+  }
+
+  .dg-live-label {
+    display: none;
+  }
+
+  .dg-live-pill {
+    padding: 4px 6px;
+    flex-shrink: 0;
+  }
+
+  .dg-collab-stack {
+    display: none;
+  }
+
+  .dg-topbar-right {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding-bottom: 1px;
+  }
+
+  .dg-topbar-right::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dg-topbar-right > * {
+    flex-shrink: 0;
+  }
+
+  .dg-agent-bar {
+    padding: 8px 10px;
+  }
+
+  .dg-side-panel {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100vw;
+    z-index: 70;
+    border-left: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .dg-side-close {
+    display: inline-flex;
+  }
+
+  .dg-modal-backdrop {
+    padding: 12px;
+  }
+
+  .dg-modal {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .dg-saved-filters {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .dg-saved-filters > .page-search {
+    flex: 1 1 180px;
+  }
+
+  .dg-saved-filters > select {
+    flex: 1 1 140px !important;
+    max-width: 100%;
+  }
 }

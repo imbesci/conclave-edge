@@ -1,12 +1,15 @@
+import * as Popover from "@radix-ui/react-popover";
 import {
   AlertTriangle,
   ArrowUp,
   Bot,
+  Check,
+  ChevronDown,
   Code2,
   FileSearch,
   Cloud,
-  Laptop,
   Paperclip,
+  Plus,
   ShieldCheck,
   Sparkles,
   Square,
@@ -48,11 +51,31 @@ import { useUserPreferences } from "@/lib/preferences";
 import { useFeature } from "@/lib/feature-flags";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
-import { Menu, MenuItem } from "../ui/Menu";
 import { FileSourcePicker } from "../sources/FileSourcePicker";
 import { useFileSources } from "../sources/useFileSources";
-import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
+import { useRoomVerificationSetting } from "@/lib/verification";
 import { ModelPickerPopover } from "./ModelPickerPopover";
+
+function useIsCompactComposer(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 740px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 740px)");
+    const sync = () => setCompact(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", sync);
+      return () => mq.removeEventListener("change", sync);
+    }
+    mq.addListener?.(sync);
+    return () => mq.removeListener?.(sync);
+  }, []);
+  return compact;
+}
 
 export type AgentRole = "lead" | "analyst" | "researcher" | "reviewer";
 
@@ -175,6 +198,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const canSkills = useFeature("automations.skills");
     const canVerification = useFeature("verification");
     const canModelPicker = useFeature("model_picker");
+    const isCompact = useIsCompactComposer();
+    const { setting: verifySetting } = useRoomVerificationSetting(
+      canVerification ? space?.space_id : undefined,
+    );
+    const autoVerifyOn =
+      verifySetting?.effective === "on" || verifySetting?.effective === "required";
 
     const isPersonal = space?.kind === "personal";
     const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
@@ -186,6 +215,10 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     );
     const [role, setRole] = useState<AgentRole>("lead");
     const [checkAnswer, setCheckAnswer] = useState(false);
+    const [toolsOpen, setToolsOpen] = useState(false);
+    const [modeOpen, setModeOpen] = useState(false);
+    const hadTextareaFocusRef = useRef(false);
+    const skipFocusRestoreRef = useRef(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
     /** The room that what is in the box belongs to. */
@@ -302,8 +335,10 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       const el = textareaRef.current;
       if (!el) return;
       el.style.height = "auto";
-      el.style.height = `${Math.min(240, Math.max(56, el.scrollHeight))}px`;
-    }, []);
+      const minH = isCompact ? 24 : 28;
+      const maxH = isCompact ? 132 : 220;
+      el.style.height = `${Math.min(maxH, Math.max(minH, el.scrollHeight))}px`;
+    }, [isCompact]);
 
     useEffect(() => {
       autoGrow();
@@ -444,12 +479,20 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         setSuggest(null);
         return true;
       }
+      if (toolsOpen) {
+        setToolsOpen(false);
+        return true;
+      }
+      if (modeOpen) {
+        setModeOpen(false);
+        return true;
+      }
       if (activeSkill) {
         setActiveSkill(null);
         return true;
       }
       return false;
-    }, [suggest, activeSkill]);
+    }, [suggest, toolsOpen, modeOpen, activeSkill]);
 
     useImperativeHandle(
       ref,
@@ -789,17 +832,99 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     };
 
     const activeMode = modeLabel(effectiveRole);
+    const ActiveModeIcon = MODE_ICONS[effectiveRole];
+    const hasEnabledSkills = canSkills && skills.some((s) => s.enabled);
     const hasInput = Boolean(draft.trim() || stagedFiles.length > 0);
-    const placeholder =
-      activeTaskId && willAskAgent
+    const hasCompactMenuExtras =
+      (canExternalSources && sources.length > 0) ||
+      (willAskAgent && hasEnabledSkills) ||
+      (willAskAgent && canVerification && !activeTaskId);
+
+    // Reset mobile composer popovers when leaving compact mode or switching away from agent mode.
+    useEffect(() => {
+      if (!isCompact) {
+        setToolsOpen(false);
+        setModeOpen(false);
+      }
+    }, [isCompact]);
+
+    useEffect(() => {
+      if (!willAskAgent) {
+        setToolsOpen(false);
+        setModeOpen(false);
+      }
+    }, [willAskAgent]);
+
+    const handlePopoverOpenChange = (setter: (open: boolean) => void) => (next: boolean) => {
+      if (next) {
+        hadTextareaFocusRef.current = document.activeElement === textareaRef.current;
+        skipFocusRestoreRef.current = false;
+      }
+      setter(next);
+    };
+
+    const handlePopoverOpenAutoFocus = (e: Event) => {
+      if (hadTextareaFocusRef.current) e.preventDefault();
+    };
+
+    const handlePopoverCloseAutoFocus = (e: Event) => {
+      if (hadTextareaFocusRef.current) {
+        e.preventDefault();
+        hadTextareaFocusRef.current = false;
+        if (!skipFocusRestoreRef.current) {
+          textareaRef.current?.focus();
+        }
+        skipFocusRestoreRef.current = false;
+      }
+    };
+    const placeholder = isCompact
+      ? activeTaskId && willAskAgent
+        ? steerMode === "follow_up"
+          ? "Queue a follow-up…"
+          : "Steer the agent…"
+        : willAskAgent
+          ? "Ask anything…"
+          : "Message teammates…"
+      : activeTaskId && willAskAgent
         ? steerMode === "follow_up"
           ? "Queue a follow-up for after this run…"
           : "Steer the live agent…"
         : isPersonal
-          ? "Ask the agent anything, type / for a skill, or # to attach a file…"
+          ? "Ask anything, / for skills, or # for files…"
           : willAskAgent
-            ? "Ask the agent, type / for a skill, or # to attach a file…"
-            : "Message teammates, @ to notify someone or @agent to ask the agent…";
+            ? "Ask the agent, / for skills, or # for files…"
+            : "Message teammates, or @agent to ask…";
+
+    const openSlashSkills = () => {
+      const trimmed = draft.trim();
+      if (trimmed === "/") {
+        if (draft !== "/") setDraft("/");
+        setSuggest((prev) =>
+          prev?.kind === "skill" ? null : { kind: "skill", start: 0, query: "" },
+        );
+        setSuggestIdx(0);
+        textareaRef.current?.focus();
+        return;
+      }
+      if (/(?:^|\s)\/\s*$/.test(draft)) {
+        const normalized = draft.replace(/\/\s+$/, "/");
+        if (normalized !== draft) setDraft(normalized);
+        const slashIdx = normalized.lastIndexOf("/");
+        setSuggest((prev) =>
+          prev?.kind === "skill"
+            ? null
+            : { kind: "skill", start: slashIdx, query: "" },
+        );
+        setSuggestIdx(0);
+        textareaRef.current?.focus();
+        return;
+      }
+      const next = trimmed ? `${draft.trimEnd()} /` : "/";
+      setDraft(next);
+      setSuggest({ kind: "skill", start: next.length - 1, query: "" });
+      setSuggestIdx(0);
+      textareaRef.current?.focus();
+    };
 
     const audienceStatus = useMemo(() => {
       if (effectiveAudience.triggeredByMention) {
@@ -904,12 +1029,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           </div>
         )}
 
-        {/* Main unified composer form */}
+        {/* Main unified Open Paper pill composer */}
         <form
           className={cn(
-            "composer",
+            "composer is-pill",
+            isCompact && "is-compact",
             !isPersonal && "is-shared",
             !willAskAgent && "is-people-mode",
+            activeTaskId && willAskAgent && "is-run-live",
           )}
           onSubmit={(e) => {
             e.preventDefault();
@@ -1010,144 +1137,236 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             onKeyDown={handleKeyDown}
           />
 
-          <div className="composer-foot">
-            <div className="composer-left-tools">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  if (e.target.files?.length) stageFiles(e.target.files);
-                  e.target.value = "";
+          <div className={cn("composer-foot is-pill", isCompact && "is-compact")}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={(e) => {
+                if (e.target.files?.length) stageFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            {canExternalSources && picking && space && (
+              <FileSourcePicker
+                spaceId={space.space_id}
+                sources={sources}
+                onSourcesChanged={reloadSources}
+                onClose={() => setPicking(false)}
+                onBrought={(brought) => {
+                  for (const f of brought)
+                    stageArtifactForSandbox({
+                      artifact_id: f.artifact_id,
+                      name: f.name,
+                      kind: "",
+                      size_bytes: null,
+                      created_at: "",
+                      task_id: null,
+                    });
+                  onFilesBrought?.();
                 }}
               />
-              {canExternalSources && sources.length ? (
-                <Menu label="Attach files" triggerClassName="icon-tool-btn attach-btn" trigger={<Paperclip size={15} />}>
-                  <MenuItem icon={<Laptop size={14} />} onClick={() => fileInputRef.current?.click()}>
-                    From this computer
-                  </MenuItem>
-                  <MenuItem icon={<Cloud size={14} />} onClick={() => setPicking(true)}>
-                    {sources.length === 1 ? `From ${sources[0]!.name}` : "From other places"}
-                  </MenuItem>
-                </Menu>
+            )}
+
+            <div className="composer-compact-left">
+              {hasCompactMenuExtras ? (
+                <Popover.Root open={toolsOpen} onOpenChange={handlePopoverOpenChange(setToolsOpen)}>
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        "compact-plus-btn attach-btn",
+                        toolsOpen && "is-open",
+                        willAskAgent && checkAnswer && !autoVerifyOn && "has-active",
+                      )}
+                      aria-label="Attachments and options"
+                      title="Attachments and options"
+                    >
+                      <Plus size={16} />
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      collisionPadding={10}
+                      aria-label="Composer tools"
+                      className="composer-sheet-pop"
+                      data-testid="composer-mobile-tools"
+                      onOpenAutoFocus={handlePopoverOpenAutoFocus}
+                      onCloseAutoFocus={handlePopoverCloseAutoFocus}
+                    >
+                      <button
+                        type="button"
+                        className="composer-sheet-item"
+                        onClick={() => {
+                          skipFocusRestoreRef.current = true;
+                          setToolsOpen(false);
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        <Paperclip size={15} />
+                        <span className="composer-sheet-lbl">Attach file</span>
+                      </button>
+                      {canExternalSources && sources.length > 0 && (
+                        <button
+                          type="button"
+                          className="composer-sheet-item"
+                          onClick={() => {
+                            skipFocusRestoreRef.current = true;
+                            setToolsOpen(false);
+                            setPicking(true);
+                          }}
+                        >
+                          <Cloud size={15} />
+                          <span className="composer-sheet-lbl">
+                            {sources.length === 1 ? `From ${sources[0]!.name}` : "From other places"}
+                          </span>
+                        </button>
+                      )}
+                      {willAskAgent && hasEnabledSkills && (
+                        <button
+                          type="button"
+                          className="composer-sheet-item"
+                          onClick={() => {
+                            skipFocusRestoreRef.current = true;
+                            setToolsOpen(false);
+                            openSlashSkills();
+                          }}
+                        >
+                          <Wand2 size={15} />
+                          <span className="composer-sheet-lbl">Browse skills</span>
+                          <span className="composer-sheet-meta">/</span>
+                        </button>
+                      )}
+                      {willAskAgent && canVerification && !activeTaskId && (
+                        <>
+                          <div className="composer-sheet-sep" />
+                          {autoVerifyOn ? (
+                            <div className="composer-sheet-item is-static">
+                              <ShieldCheck size={15} />
+                              <span className="composer-sheet-lbl">Auto-checked</span>
+                              <span className="composer-sheet-pill is-muted">Room</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className={cn("composer-sheet-item", checkAnswer && "is-on")}
+                              aria-pressed={checkAnswer}
+                              disabled={sending || uploading}
+                              onClick={() => setCheckAnswer((v) => !v)}
+                            >
+                              <ShieldCheck size={15} />
+                              <span className="composer-sheet-lbl">Check this answer</span>
+                              <span className={cn("composer-sheet-pill", checkAnswer && "is-on")}>
+                                {checkAnswer ? "On" : "Off"}
+                              </span>
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               ) : (
                 <button
                   type="button"
-                  className="icon-tool-btn attach-btn"
-                  title="Attach files to this room"
-                  aria-label="Attach files"
+                  className="compact-plus-btn attach-btn"
+                  aria-label="Attach file"
+                  title="Attach file"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <Paperclip size={15} />
+                  <Plus size={16} />
                 </button>
               )}
-              {canExternalSources && picking && space && (
-                <FileSourcePicker
-                  spaceId={space.space_id}
-                  sources={sources}
-                  onSourcesChanged={reloadSources}
-                  onClose={() => setPicking(false)}
-                  onBrought={(brought) => {
-                    for (const f of brought)
-                      stageArtifactForSandbox({
-                        artifact_id: f.artifact_id,
-                        name: f.name,
-                        kind: "",
-                        size_bytes: null,
-                        created_at: "",
-                        task_id: null,
-                      });
-                    onFilesBrought?.();
-                  }}
-                />
+
+              {willAskAgent && canAgentModes && !(isCompact && activeTaskId && hasInput) && (
+                <Popover.Root open={modeOpen} onOpenChange={handlePopoverOpenChange(setModeOpen)}>
+                  <Popover.Trigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        "compact-mode-trigger",
+                        (!isCompact || effectiveRole !== "lead") && "is-active",
+                      )}
+                      aria-label={`Agent mode: ${activeMode}`}
+                      title={`Agent mode: ${activeMode}`}
+                    >
+                      <ActiveModeIcon size={13} className="shrink-0" />
+                      <span>{activeMode}</span>
+                      <ChevronDown size={11} className="opacity-65 shrink-0" />
+                    </button>
+                  </Popover.Trigger>
+                  <Popover.Portal>
+                    <Popover.Content
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      collisionPadding={10}
+                      aria-label="Choose agent mode"
+                      className="composer-sheet-pop mode-sheet-pop"
+                      data-testid="composer-mobile-modes"
+                      onOpenAutoFocus={handlePopoverOpenAutoFocus}
+                      onCloseAutoFocus={handlePopoverCloseAutoFocus}
+                    >
+                      <div className="composer-sheet-head">Agent mode</div>
+                      {AGENT_MODES.map((m) => {
+                        const Icon = MODE_ICONS[m.id];
+                        const selected = effectiveRole === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={cn("composer-sheet-item is-mode", selected && "is-on")}
+                            aria-pressed={selected}
+                            onClick={() => {
+                              setRole(m.id);
+                              setModeOpen(false);
+                            }}
+                          >
+                            <Icon size={15} className="shrink-0" />
+                            <span className="composer-sheet-col">
+                              <span className="composer-sheet-lbl">{m.label}</span>
+                              <span className="composer-sheet-hint">{m.hint}</span>
+                            </span>
+                            {selected && <Check size={14} className="shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </Popover.Content>
+                  </Popover.Portal>
+                </Popover.Root>
               )}
 
-              {/* What the agent should focus on */}
-              {willAskAgent && canAgentModes && (
-                <SegmentedControl<AgentRole>
-                  size="sm"
-                  variant="tray"
-                  aria-label="Agent mode"
-                  value={effectiveRole}
-                  onChange={(next) => setRole(next)}
-                  options={AGENT_MODES.map((r) => {
-                    const Icon = MODE_ICONS[r.id];
-                    return {
-                      value: r.id,
-                      label: r.label,
-                      icon: <Icon size={12} />,
-                    };
-                  })}
-                />
-              )}
-
-              {willAskAgent && canSkills && skills.filter((s) => s.enabled).length > 0 && (
-                <button
-                  type="button"
-                  className="icon-tool-btn wand-btn"
-                  title="Browse slash skills (/)"
-                  aria-label="Insert slash skill"
-                  onClick={() => {
-                    const trimmed = draft.trim();
-                    if (trimmed === "/") {
-                      if (draft !== "/") setDraft("/");
-                      setSuggest((prev) =>
-                        prev?.kind === "skill" ? null : { kind: "skill", start: 0, query: "" },
-                      );
-                      setSuggestIdx(0);
-                      textareaRef.current?.focus();
-                      return;
-                    }
-                    if (/(?:^|\s)\/\s*$/.test(draft)) {
-                      const normalized = draft.replace(/\/\s+$/, "/");
-                      if (normalized !== draft) setDraft(normalized);
-                      const slashIdx = normalized.lastIndexOf("/");
-                      setSuggest((prev) =>
-                        prev?.kind === "skill"
-                          ? null
-                          : { kind: "skill", start: slashIdx, query: "" },
-                      );
-                      setSuggestIdx(0);
-                      textareaRef.current?.focus();
-                      return;
-                    }
-                    const next = trimmed ? `${draft.trimEnd()} /` : "/";
-                    setDraft(next);
-                    setSuggest({ kind: "skill", start: next.length - 1, query: "" });
-                    setSuggestIdx(0);
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  <Wand2 size={14} />
-                </button>
-              )}
-            </div>
-
-            <div className="composer-right-tools">
-              {willAskAgent && canVerification && (
-                <div className="composer-verify-slot" data-slot="composer-verify">
-                  {!activeTaskId && (
-                    <CheckAnswerToggle
-                      spaceId={space?.space_id}
-                      checked={checkAnswer}
-                      onChange={setCheckAnswer}
-                      disabled={sending || uploading}
-                    />
-                  )}
-                </div>
-              )}
-              {willAskAgent && canModelPicker && (
+              {willAskAgent && canModelPicker && !(isCompact && activeTaskId && hasInput) && (
                 <ModelPickerPopover
                   me={me}
                   catalog={modelsCatalog}
                   pref={modelPref}
                   onChange={onModelPrefChange}
+                  compact
+                  returnFocusTo={textareaRef}
                 />
+              )}
+            </div>
+
+            <div className="composer-compact-right">
+              {willAskAgent && canVerification && !activeTaskId && checkAnswer && !autoVerifyOn && (
+                <button
+                  type="button"
+                  className="compact-verify-pill"
+                  title="Checking this answer — click to turn off"
+                  aria-label="Check this answer enabled"
+                  onClick={() => setCheckAnswer(false)}
+                >
+                  <ShieldCheck size={13} />
+                </button>
               )}
 
               <div className="composer-submit-group">
-                {activeTaskId && willAskAgent && (
+                {activeTaskId && willAskAgent && (!isCompact || hasInput) && (
                   <SegmentedControl<"steer" | "follow_up">
                     className="steer-mode-switch"
                     size="sm"
@@ -1164,26 +1383,24 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 {activeTaskId && !hasInput && onCancelActive ? (
                   <button
                     type="button"
-                    className="send-btn is-stop"
+                    className="send-btn is-icon is-stop"
                     aria-label="Stop running agent"
                     title="Stop running agent"
                     onClick={onCancelActive}
                   >
-                    <Square size={11} />
-                    <span>Stop</span>
+                    <Square size={12} />
                   </button>
                 ) : (
                   <>
                     {activeTaskId && onCancelActive && (
                       <button
                         type="button"
-                        className="btn small"
+                        className="icon-tool-btn compact-stop-btn"
                         aria-label="Stop running agent"
                         title="Stop running agent"
                         onClick={onCancelActive}
                       >
                         <Square size={11} />
-                        Stop
                       </button>
                     )}
                     <button

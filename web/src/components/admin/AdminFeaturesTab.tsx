@@ -254,8 +254,8 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }} data-testid="admin-features-tab">
       {/* Firm-wide customizable private-room policy */}
       <div className="policy-card">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-          <div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: "1 1 240px" }}>
             <strong style={{ fontSize: 13.5, display: "flex", alignItems: "center", gap: 6 }}>
               <Sliders size={14} /> Private rooms with mixed entitlements
             </strong>
@@ -263,7 +263,7 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
               Choose how in-room features behave when room members have different flags. Can also be overridden per feature.
             </p>
           </div>
-          <div className="seg" role="group" aria-label="Private room mixed-entitlement policy">
+          <div className="seg" role="group" aria-label="Private room mixed-entitlement policy" style={{ maxWidth: "100%" }}>
             <button
               type="button"
               className={cn(catalog.settings.private_room_policy === "acting_user" && "on")}
@@ -1042,7 +1042,7 @@ function GovernanceModal({
           Allow feature owner to self-approve single-stage requests
         </label>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div className="form-row-2">
           <label className="lbl" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             Reminder every (hours)
             <input type="number" min="1" max="720" className="admin-search-input" style={{ paddingLeft: 8 }} value={reminderHours} onChange={(e) => setReminderHours(e.target.value)} />

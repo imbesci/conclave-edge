@@ -481,9 +481,19 @@
     gap: 4px;
   }
 
+  .ntf-card {
+    padding: 13px 12px;
+  }
+
+  .ntf-matrix th,
+  .ntf-matrix td {
+    padding: 8px 6px;
+  }
+
   .ntf-matrix th:not(:first-child),
   .ntf-matrix td:not(:first-child) {
-    width: 76px;
-    padding: 8px 6px;
+    width: 52px;
+    padding: 8px 4px;
+    font-size: 11px;
   }
 }

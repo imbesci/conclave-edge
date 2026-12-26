@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   CheckCircle2,
   Code2,
   FileText,
@@ -11,6 +12,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+
+import "./aside.css";
 
 import { modeLabel } from "@/lib/agent-modes";
 import {
@@ -30,19 +33,22 @@ import { cn, formatBytes } from "@/lib/utils";
 import { TemplatePickerModal } from "../scenarios/TemplatePickerModal";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import { RoomVerificationSetting } from "../verification/RoomVerificationSetting";
-import { AsideSection } from "./AsideSection";
 import { ApprovalCard } from "./Feed";
 
 const ASIDE_WIDTH_KEY = "conclave.asideWidth";
 
+export type AsideTab = "overview" | "files" | "runs";
+
+const ASIDE_TABS: AsideTab[] = ["overview", "files", "runs"];
+
 function readAsideWidth(): number {
   try {
     const raw = Number(localStorage.getItem(ASIDE_WIDTH_KEY));
-    if (Number.isFinite(raw) && raw >= 240 && raw <= 520) return raw;
+    if (Number.isFinite(raw) && raw >= 256 && raw <= 520) return raw;
   } catch {
     /* ignore */
   }
-  return 296;
+  return 304;
 }
 
 /** What the run was asked, which is how people remember it. */
@@ -69,6 +75,8 @@ type SpaceAsideProps = {
   presence: PresenceViewer[];
   bindings: ChannelBinding[];
   mobileOpen?: boolean;
+  tab?: AsideTab;
+  onTabChange?: (tab: AsideTab) => void;
   onCloseMobile?: () => void;
   onOpenArtifact: (artifactId: string) => void;
   onCompareFiles: (leftId: string, rightId: string) => void;
@@ -92,6 +100,8 @@ export function SpaceAside({
   presence,
   bindings,
   mobileOpen = false,
+  tab: controlledTab,
+  onTabChange,
   onCloseMobile,
   onOpenArtifact,
   onCompareFiles,
@@ -113,19 +123,61 @@ export function SpaceAside({
   const canVerification = useFeature("verification");
   const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
   const [resizing, setResizing] = useState(false);
+  const [internalTab, setInternalTab] = useState<AsideTab>("overview");
+  const tab = controlledTab ?? internalTab;
+  const setTab = useCallback(
+    (next: AsideTab) => {
+      if (onTabChange) onTabChange(next);
+      else setInternalTab(next);
+    },
+    [onTabChange],
+  );
+  const tabRefs = useRef<Record<AsideTab, HTMLButtonElement | null>>({
+    overview: null,
+    files: null,
+    runs: null,
+  });
   const asideScrollRef = useRef<HTMLDivElement>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!onTabChange) setInternalTab("overview");
+    setCompareMode(false);
+    setCompareLeft("");
+    setCompareRight("");
+    setPinFormOpen(false);
+  }, [space.space_id, onTabChange]);
+
+  useEffect(() => {
     if (!focusNoteId || !memories.some((m) => m.memory_id === focusNoteId)) return;
+    setTab("overview");
     setHighlightedNoteId(focusNoteId);
-    const el = asideScrollRef.current?.querySelector<HTMLElement>(
-      `[data-note-id="${CSS.escape(focusNoteId)}"]`,
-    );
-    el?.scrollIntoView({ block: "center" });
+    const raf = window.requestAnimationFrame(() => {
+      const el = asideScrollRef.current?.querySelector<HTMLElement>(
+        `[data-note-id="${CSS.escape(focusNoteId)}"]`,
+      );
+      el?.scrollIntoView({ block: "center" });
+    });
     const timer = window.setTimeout(() => setHighlightedNoteId(null), 3500);
-    return () => window.clearTimeout(timer);
-  }, [focusNoteId, memories]);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [focusNoteId, memories, setTab]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, current: AsideTab) => {
+    const idx = ASIDE_TABS.indexOf(current);
+    let nextIdx = -1;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % ASIDE_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + ASIDE_TABS.length) % ASIDE_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = ASIDE_TABS.length - 1;
+    if (nextIdx < 0) return;
+    e.preventDefault();
+    const nextTab = ASIDE_TABS[nextIdx]!;
+    setTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
 
   // Pin note form
   const [pinFormOpen, setPinFormOpen] = useState(false);
@@ -202,7 +254,7 @@ export function SpaceAside({
   }, [anyFileReading, loadFileStates]);
 
   const persistWidth = useCallback((w: number) => {
-    const clamped = Math.max(240, Math.min(520, Math.round(w)));
+    const clamped = Math.max(256, Math.min(520, Math.round(w)));
     setAsideWidth(clamped);
     try {
       localStorage.setItem(ASIDE_WIDTH_KEY, String(clamped));
@@ -233,7 +285,7 @@ export function SpaceAside({
   const activeTasks = tasks.filter(
     (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
   );
-  const recentTasks = tasks.slice(0, 6);
+  const allRecentTasks = tasks.slice(0, 30);
 
   const createPin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,10 +331,184 @@ export function SpaceAside({
     }
   };
 
+  const renderFileRow = (f: Artifact) => {
+    const rf = fileTextStates.get(f.artifact_id);
+    const state = rf?.text_state;
+    const ext = fileKind(f.name, f.kind);
+    return (
+      <div key={f.artifact_id} className="sidecard-file-row">
+        <button
+          type="button"
+          className="aside-file-main link-btn"
+          onClick={() => onOpenArtifact(f.artifact_id)}
+        >
+          <FileText size={13} className="shrink-0" />
+          <div className="sidecard-file-text">
+            <div className="sidecard-file-name truncate">{f.title || f.name}</div>
+            {(state === "waiting" || state === "reading" || state === "no_text" || state === "failed" || (f.version ?? 1) > 1) && (
+              <div className="lbl aside-file-meta">
+                {(f.version ?? 1) > 1 && <span>v{f.version}</span>}
+                {state === "waiting" && (
+                  <Badge variant="secondary" title="Waiting to read text">
+                    Waiting
+                  </Badge>
+                )}
+                {state === "reading" && (
+                  <Badge variant="accent" title="Reading text in the background">
+                    <Loader2 size={10} className="animate-spin" />
+                    Reading{rf?.pages_read ? ` p. ${rf.pages_read}` : "…"}
+                  </Badge>
+                )}
+                {state === "no_text" && (
+                  <Badge
+                    variant="warning"
+                    title={rf?.notice || "No readable text was found in this file"}
+                  >
+                    No text found
+                  </Badge>
+                )}
+                {state === "failed" && (
+                  <Badge
+                    variant="destructive"
+                    title={rf?.error || "File text could not be read"}
+                  >
+                    Couldn&apos;t read
+                  </Badge>
+                )}
+              </div>
+            )}
+          </div>
+          <span
+            className="sidecard-file-sub"
+            title={f.size_bytes ? `${ext} · ${formatBytes(f.size_bytes)}` : ext}
+          >
+            {ext}
+          </span>
+        </button>
+        {!closed && canSandboxPython && (
+          <button
+            type="button"
+            className="icon-tiny sidecard-row-act"
+            title="Attach to next prompt for Python sandbox analysis"
+            aria-label={`Use ${f.name} in sandbox`}
+            onClick={() => onAttachArtifactToSandbox(f)}
+          >
+            <Code2 size={12} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderFilesSection = (limit?: number) => {
+    const shownFiles = limit ? latestFiles.slice(0, limit) : latestFiles;
+    const moreCount = limit ? Math.max(0, latestFiles.length - limit) : 0;
+    return (
+      <section className="sidecard-sec" data-testid="conclave-aside-files" aria-label="Files">
+        <div className="sidecard-head">
+          <span className="sidecard-title">{limit ? "Active sources" : "Files"}</span>
+          <div className="sidecard-head-acts">
+            {canDiff && nonScenarioFiles.length >= 2 && (
+              <button
+                type="button"
+                className={cn("icon-tiny", compareMode && "is-on")}
+                title="Compare two files"
+                aria-label="Compare two files"
+                onClick={() => {
+                  setCompareMode((m) => !m);
+                  if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
+                  if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
+                }}
+              >
+                <GitCompare size={13} />
+              </button>
+            )}
+            {!closed && (
+              <label className="icon-tiny" title="Upload files" aria-label="Upload files">
+                <Plus size={14} />
+                <input
+                  type="file"
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => {
+                    if (e.target.files?.length) onUploadFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
+        {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
+          <div className="sidecard-form-card">
+            <select
+              value={compareLeft}
+              onChange={(e) => setCompareLeft(e.target.value)}
+              className="version-select"
+            >
+              {nonScenarioFiles.map((f) => (
+                <option key={f.artifact_id} value={f.artifact_id}>
+                  {f.title || f.name}
+                  {f.version ? ` (v${f.version})` : ""}
+                </option>
+              ))}
+            </select>
+            <select
+              value={compareRight}
+              onChange={(e) => setCompareRight(e.target.value)}
+              className="version-select"
+            >
+              {nonScenarioFiles.map((f) => (
+                <option key={f.artifact_id} value={f.artifact_id}>
+                  {f.title || f.name}
+                  {f.version ? ` (v${f.version})` : ""}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="accent"
+              disabled={!compareLeft || !compareRight || compareLeft === compareRight}
+              onClick={() => {
+                onCompareFiles(compareLeft, compareRight);
+                setCompareMode(false);
+              }}
+            >
+              Compare selected
+            </Button>
+          </div>
+        )}
+
+        {shownFiles.length > 0 ? (
+          <div className="sidecard-list">
+            {shownFiles.map(renderFileRow)}
+            {moreCount > 0 && (
+              <button
+                type="button"
+                className="sidecard-more-btn"
+                onClick={() => {
+                  setTab("files");
+                  window.requestAnimationFrame(() => tabRefs.current.files?.focus());
+                }}
+              >
+                View all {latestFiles.length} files →
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="sidecard-empty">
+            {closed ? "No files in this room." : "Drop files here or tap + to add sources."}
+          </div>
+        )}
+      </section>
+    );
+  };
+
   return (
     <aside
       className={cn(
-        "aside",
+        "aside is-sidecard",
         resizing && "sidebar-resizing",
         mobileOpen && "mobile-open",
       )}
@@ -298,496 +524,407 @@ export function SpaceAside({
         onPointerDown={startResize}
       />
 
-      {mobileOpen && onCloseMobile && (
-        <div className="drawer-head">
-          <strong>Details</strong>
-          <Button size="icon" variant="ghost" onClick={onCloseMobile} aria-label="Close panel">
-            <X size={14} />
-          </Button>
-        </div>
-      )}
-
-      <div ref={asideScrollRef} className="aside-scroll">
-        {/* Pending approvals */}
-        {pendingApprovals.length > 0 && (
-          <AsideSection id="approvals" title="Waiting for approval" count={pendingApprovals.length}>
-            <div className="aside-list">
-              {pendingApprovals.map((a) => (
-                <ApprovalCard
-                  key={a.approval_id}
-                  approval={{ ...a, space_id: a.space_id || space.space_id }}
-                  compact
-                  onDecided={() => onApprovalsChanged()}
-                />
-              ))}
-            </div>
-          </AsideSection>
+      <div className="aside-card-shell">
+        {mobileOpen && onCloseMobile && (
+          <div className="drawer-head">
+            <strong>Details</strong>
+            <Button size="icon" variant="ghost" onClick={onCloseMobile} aria-label="Close panel">
+              <X size={14} />
+            </Button>
+          </div>
         )}
 
-        {/* Files & artifacts */}
-        <AsideSection
-          id="files"
-          title="Files"
-          count={latestFiles.length}
-          testId="conclave-aside-files"
-          forceOpen={compareMode}
-          actions={
+        <div className="aside-tabs" role="tablist" aria-label="Room context tabs">
+          <button
+            ref={(el) => {
+              tabRefs.current.overview = el;
+            }}
+            id="aside-tab-overview"
+            type="button"
+            role="tab"
+            tabIndex={tab === "overview" ? 0 : -1}
+            aria-selected={tab === "overview"}
+            aria-controls="aside-panel-overview"
+            className={cn("aside-tab", tab === "overview" && "is-on")}
+            onKeyDown={(e) => handleTabKeyDown(e, "overview")}
+            onClick={() => setTab("overview")}
+          >
+            {pendingApprovals.length > 0 && (
+              <span
+                className="aside-tab-dot is-warn"
+                aria-hidden="true"
+                title={`${pendingApprovals.length} pending approval${pendingApprovals.length === 1 ? "" : "s"}`}
+              />
+            )}
+            <span>Overview</span>
+            {pendingApprovals.length > 0 && (
+              <span className="sr-only">
+                {`, ${pendingApprovals.length} waiting for approval`}
+              </span>
+            )}
+          </button>
+          <button
+            ref={(el) => {
+              tabRefs.current.files = el;
+            }}
+            id="aside-tab-files"
+            type="button"
+            role="tab"
+            tabIndex={tab === "files" ? 0 : -1}
+            aria-selected={tab === "files"}
+            aria-controls="aside-panel-files"
+            className={cn("aside-tab", tab === "files" && "is-on")}
+            onKeyDown={(e) => handleTabKeyDown(e, "files")}
+            onClick={() => setTab("files")}
+          >
+            <span>Files</span>
+            {latestFiles.length > 0 && <span className="aside-tab-ct">· {latestFiles.length}</span>}
+          </button>
+          <button
+            ref={(el) => {
+              tabRefs.current.runs = el;
+            }}
+            id="aside-tab-runs"
+            type="button"
+            role="tab"
+            tabIndex={tab === "runs" ? 0 : -1}
+            aria-selected={tab === "runs"}
+            aria-controls="aside-panel-runs"
+            className={cn("aside-tab", tab === "runs" && "is-on")}
+            onKeyDown={(e) => handleTabKeyDown(e, "runs")}
+            onClick={() => setTab("runs")}
+          >
+            {activeTasks.length > 0 && <span className="dot running aside-tab-dot" aria-hidden="true" />}
+            <span>Runs</span>
+            {tasks.length > 0 && <span className="aside-tab-ct">· {tasks.length}</span>}
+          </button>
+        </div>
+
+        <div
+          ref={asideScrollRef}
+          id={`aside-panel-${tab}`}
+          className="aside-scroll"
+          role="tabpanel"
+          aria-labelledby={`aside-tab-${tab}`}
+          tabIndex={0}
+        >
+          {tab === "overview" && (
             <>
-              {canDiff && nonScenarioFiles.length >= 2 && (
-                <button
-                  type="button"
-                  className="icon-tiny"
-                  title="Compare two files"
-                  aria-label="Compare two files"
-                  onClick={() => {
-                    setCompareMode((m) => !m);
-                    if (!compareLeft && nonScenarioFiles[0]) setCompareLeft(nonScenarioFiles[0].artifact_id);
-                    if (!compareRight && nonScenarioFiles[1]) setCompareRight(nonScenarioFiles[1].artifact_id);
-                  }}
-                >
-                  <GitCompare size={13} />
-                </button>
+              {/* Pending approvals */}
+              {pendingApprovals.length > 0 && (
+                <section className="sidecard-sec" aria-label="Waiting for approval">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title sidecard-title-warn">
+                      Waiting for approval · {pendingApprovals.length}
+                    </span>
+                  </div>
+                  <div className="sidecard-list">
+                    {pendingApprovals.map((a) => (
+                      <ApprovalCard
+                        key={a.approval_id}
+                        approval={{ ...a, space_id: a.space_id || space.space_id }}
+                        compact
+                        onDecided={() => onApprovalsChanged()}
+                      />
+                    ))}
+                  </div>
+                </section>
               )}
-              {!closed && (
-                <label className="icon-tiny" title="Upload files" aria-label="Upload files">
-                  <Plus size={14} />
-                  <input
-                    type="file"
-                    multiple
-                    className="sr-only"
-                    onChange={(e) => {
-                      if (e.target.files?.length) onUploadFiles(e.target.files);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
+
+              {/* Active sources (latest 5 + jump to Files tab for more) */}
+              {renderFilesSection(5)}
+
+              {/* Calculators (Scenario models) */}
+              {canCalculators && (
+                <section className="sidecard-sec" aria-label="Calculators">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title">
+                      {roomScenarios.length === 1 ? "Linked calculator" : "Calculators"}
+                    </span>
+                    {!closed && (
+                      <button
+                        type="button"
+                        className="icon-tiny"
+                        title="New calculator"
+                        aria-label="New calculator"
+                        onClick={() => setScenarioPickerOpen(true)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {roomScenarios.length > 0 ? (
+                    <div className="sidecard-list">
+                      {roomScenarios.map((sc) => {
+                        const hl = Array.isArray(sc.meta?.headline)
+                          ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
+                          : [];
+                        return (
+                          <button
+                            key={sc.artifact_id}
+                            type="button"
+                            className="sidecard-calc-card"
+                            onClick={() => navigateToScenario(sc.artifact_id)}
+                          >
+                            <div className="sidecard-calc-top">
+                              <strong className="truncate">{sc.title || sc.name}</strong>
+                              <span className="sidecard-calc-open">
+                                {sc.version ? <span className="lbl">v{sc.version}</span> : null}
+                                <ArrowUpRight size={13} />
+                              </span>
+                            </div>
+                            {hl.length > 0 && (
+                              <div className="sidecard-calc-nums">
+                                {hl.map((h, i) => (
+                                  <div key={i} className="sidecard-calc-stat">
+                                    <span className="sidecard-calc-k">{h.label}</span>
+                                    <strong className="sidecard-calc-v">{h.text}</strong>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="sidecard-empty">
+                      {closed ? "No calculators linked." : "Add a calculator model with +."}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Pinned context notes */}
+              {canPinnedMemory && (
+                <section className="sidecard-sec" aria-label="Pinned for agents">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title">Pinned for agents</span>
+                    {!closed && (
+                      <button
+                        type="button"
+                        className="icon-tiny"
+                        title="Add a note the agents always keep in mind"
+                        aria-label="Add a pinned note"
+                        onClick={() => setPinFormOpen((o) => !o)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {pinFormOpen && (
+                    <form onSubmit={(e) => void createPin(e)} className="sidecard-form-card">
+                      <input
+                        value={pinTitle}
+                        onChange={(e) => setPinTitle(e.target.value)}
+                        placeholder="Note title"
+                        className="sidecard-input"
+                      />
+                      <textarea
+                        rows={3}
+                        required
+                        value={pinBody}
+                        onChange={(e) => setPinBody(e.target.value)}
+                        placeholder="Key assumption, thesis, or constraint for agents in this space…"
+                        className="sidecard-textarea"
+                      />
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
+                        <Button size="sm" variant="ghost" onClick={() => setPinFormOpen(false)}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" variant="accent" type="submit" disabled={pinning}>
+                          Save
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+
+                  {memories.length > 0 ? (
+                    <div className="sidecard-list">
+                      {memories.map((m) => (
+                        <div
+                          key={m.memory_id}
+                          data-note-id={m.memory_id}
+                          data-highlighted={highlightedNoteId === m.memory_id ? "true" : undefined}
+                          className={cn(
+                            "sidecard-pin-card",
+                            highlightedNoteId === m.memory_id && "is-search-focus",
+                          )}
+                        >
+                          <div className="sidecard-pin-top">
+                            <strong className="sidecard-pin-title">{m.title}</strong>
+                            {!closed && (
+                              <button
+                                type="button"
+                                className="icon-tiny sidecard-row-act"
+                                title="Remove pinned note"
+                                aria-label="Remove pinned note"
+                                onClick={() => void deletePin(m.memory_id)}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="sidecard-pin-body">
+                            {m.body.slice(0, 200)}
+                            {m.body.length > 200 ? "…" : ""}
+                          </div>
+                          {m.agent_visible === false && (
+                            <div className="lbl" style={{ marginTop: 4, color: "var(--warn-ink)" }}>
+                              Pre-join epoch · hidden from agents
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : !pinFormOpen ? (
+                    <div className="sidecard-empty">
+                      {closed ? "No pinned notes." : "Pin key assumptions or rules for agents."}
+                    </div>
+                  ) : null}
+                </section>
+              )}
+
+              {/* People & live presence (shared spaces only) */}
+              {space.kind !== "personal" && (
+                <section className="sidecard-sec" aria-label="People">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title">People · {space.people.length}</span>
+                    {space.kind === "private" && !closed && (
+                      <button
+                        type="button"
+                        className="icon-tiny"
+                        title="Invite people"
+                        aria-label="Invite people"
+                        onClick={onOpenInvite}
+                      >
+                        <UserPlus size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="sidecard-list">
+                    {space.people.map((p) => (
+                      <div key={p.principal_id} className="aside-person-row">
+                        <Avatar pid={p.principal_id} name={p.display_name} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
+                            {p.display_name}
+                          </div>
+                        </div>
+                        {onlineIds.has(p.principal_id) && (
+                          <span className="dot done" title="Viewing now" aria-label="Online" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Connected channel bridges */}
+              {canChatBridges && bindings.length > 0 && (
+                <section className="sidecard-sec" aria-label="Linked channels">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title">Linked channels</span>
+                  </div>
+                  <div className="sidecard-list">
+                    {bindings.map((b) => (
+                      <div key={b.binding_id} className="sidecard-bridge-card">
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <Badge variant="outline" className="shrink-0">
+                            {b.provider}
+                          </Badge>
+                          <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>
+                            {b.external_channel_name || b.external_channel_id}
+                          </strong>
+                        </div>
+                        {!closed &&
+                          (b.my_pending_links ?? []).map((extId) => (
+                            <div
+                              key={extId}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 6,
+                                marginTop: 6,
+                              }}
+                            >
+                              <span className="lbl">Confirm link: {extId}</span>
+                              <Button
+                                size="sm"
+                                variant="accent"
+                                onClick={() => void confirmLink(b.binding_id, extId)}
+                              >
+                                <CheckCircle2 size={12} /> Confirm
+                              </Button>
+                            </div>
+                          ))}
+                      </div>
+                    ))}
+                  </div>
+                </section>
               )}
             </>
-          }
-        >
-
-          {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
-            <div
-              className="aside-card"
-              style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
-            >
-              <select
-                value={compareLeft}
-                onChange={(e) => setCompareLeft(e.target.value)}
-                className="version-select"
-              >
-                {nonScenarioFiles.map((f) => (
-                  <option key={f.artifact_id} value={f.artifact_id}>
-                    {f.title || f.name}
-                    {f.version ? ` (v${f.version})` : ""}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={compareRight}
-                onChange={(e) => setCompareRight(e.target.value)}
-                className="version-select"
-              >
-                {nonScenarioFiles.map((f) => (
-                  <option key={f.artifact_id} value={f.artifact_id}>
-                    {f.title || f.name}
-                    {f.version ? ` (v${f.version})` : ""}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                variant="accent"
-                disabled={!compareLeft || !compareRight || compareLeft === compareRight}
-                onClick={() => {
-                  onCompareFiles(compareLeft, compareRight);
-                  setCompareMode(false);
-                }}
-              >
-                Compare selected
-              </Button>
-            </div>
           )}
 
-          {nonScenarioFiles.length > 0 && (
-            <div className="aside-list">
-              {latestFiles.map((f) => {
-                const rf = fileTextStates.get(f.artifact_id);
-                const state = rf?.text_state;
-                return (
-                  <div key={f.artifact_id} className="aside-file-row">
-                    <button
-                      type="button"
-                      className="aside-file-main link-btn"
-                      onClick={() => onOpenArtifact(f.artifact_id)}
-                    >
-                      <FileText size={13} className="text-muted-foreground shrink-0" />
-                      <div style={{ minWidth: 0, textAlign: "left" }}>
-                        <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                          {f.title || f.name}
-                        </div>
-                        <div
-                          className="lbl aside-file-meta"
-                        >
-                          <span>
-                            {[
-                              fileKind(f.name, f.kind),
-                              (f.version ?? 1) > 1 && `v${f.version}`,
-                              f.size_bytes && formatBytes(f.size_bytes),
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                          {state === "waiting" && (
-                            <Badge variant="secondary" title="Waiting to read text">
-                              Waiting
-                            </Badge>
-                          )}
-                          {state === "reading" && (
-                            <Badge variant="accent" title="Reading text in the background">
-                              <Loader2 size={10} className="animate-spin" />
-                              Reading{rf?.pages_read ? ` p. ${rf.pages_read}` : "…"}
-                            </Badge>
-                          )}
-                          {state === "no_text" && (
-                            <Badge
-                              variant="warning"
-                              title={rf?.notice || "No readable text was found in this file"}
-                            >
-                              No text found
-                            </Badge>
-                          )}
-                          {state === "failed" && (
-                            <Badge
-                              variant="destructive"
-                              title={rf?.error || "File text could not be read"}
-                            >
-                              Couldn&apos;t read
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                    {!closed && canSandboxPython && (
-                    <button
-                      type="button"
-                      className="icon-tiny"
-                      title="Attach to next prompt for Python sandbox analysis"
-                      aria-label={`Use ${f.name} in sandbox`}
-                      onClick={() => onAttachArtifactToSandbox(f)}
-                    >
-                      <Code2 size={12} />
-                    </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </AsideSection>
+          {tab === "files" && renderFilesSection()}
 
-        {/* Calculators (Scenario models) */}
-        {canCalculators && (
-        <AsideSection
-          id="calculators"
-          title="Calculators"
-          count={roomScenarios.length}
-          actions={
-            closed ? undefined : (
-              <button
-                type="button"
-                className="icon-tiny"
-                title="New calculator"
-                aria-label="New calculator"
-                onClick={() => setScenarioPickerOpen(true)}
-              >
-                <Plus size={14} />
-              </button>
-            )
-          }
-        >
-          {roomScenarios.length > 0 && (
-            <div className="aside-list">
-              {roomScenarios.map((sc) => {
-                const hl = Array.isArray(sc.meta?.headline)
-                  ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
-                  : [];
-                return (
-                  <button
-                    key={sc.artifact_id}
-                    type="button"
-                    className="aside-card"
-                    style={{ textAlign: "left", cursor: "pointer", width: "100%" }}
-                    onClick={() => navigateToScenario(sc.artifact_id)}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <strong className="truncate" style={{ fontSize: 12.5 }}>
-                        {sc.title || sc.name}
-                      </strong>
-                      {sc.version ? <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${sc.version}`}</Badge> : null}
-                    </div>
-                    {hl.length > 0 && (
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                        {hl.map((h, i) => (
-                          <span key={i} className="lbl" style={{ fontVariantNumeric: "tabular-nums" }}>
-                            {h.label}: <strong style={{ color: "var(--text)" }}>{h.text}</strong>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </AsideSection>
-        )}
-
-        {/* Pinned context notes */}
-        {canPinnedMemory && (
-        <AsideSection
-          id="pinned"
-          title="Pinned for the agents"
-          count={memories.length}
-          forceOpen={pinFormOpen || Boolean(highlightedNoteId)}
-          actions={
-            closed ? undefined : (
-              <button
-                type="button"
-                className="icon-tiny"
-                title="Add a note the agents always keep in mind"
-                aria-label="Add a pinned note"
-                onClick={() => setPinFormOpen((o) => !o)}
-              >
-                <Plus size={14} />
-              </button>
-            )
-          }
-        >
-
-          {pinFormOpen && (
-            <form
-              onSubmit={(e) => void createPin(e)}
-              className="aside-card"
-              style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}
-            >
-              <input
-                value={pinTitle}
-                onChange={(e) => setPinTitle(e.target.value)}
-                placeholder="Note title"
-                style={{
-                  height: 30,
-                  borderRadius: 6,
-                  border: "1px solid var(--input)",
-                  background: "var(--card)",
-                  color: "var(--text)",
-                  padding: "0 8px",
-                  fontSize: 12,
-                }}
-              />
-              <textarea
-                rows={3}
-                required
-                value={pinBody}
-                onChange={(e) => setPinBody(e.target.value)}
-                placeholder="Key assumption, thesis, or constraint for agents in this space…"
-                style={{
-                  borderRadius: 6,
-                  border: "1px solid var(--input)",
-                  background: "var(--card)",
-                  color: "var(--text)",
-                  padding: "6px 8px",
-                  fontSize: 12,
-                  fontFamily: "inherit",
-                }}
-              />
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 6 }}>
-                <Button size="sm" variant="ghost" onClick={() => setPinFormOpen(false)}>
-                  Cancel
-                </Button>
-                <Button size="sm" variant="accent" type="submit" disabled={pinning}>
-                  Save
-                </Button>
+          {tab === "runs" && (
+            <section className="sidecard-sec" aria-label="Runs">
+              <div className="sidecard-head">
+                <span className="sidecard-title">Recent runs</span>
+                {activeTasks.length > 0 && (
+                  <span className="lbl" style={{ color: "var(--accent-ink)" }}>
+                    {activeTasks.length} running
+                  </span>
+                )}
               </div>
-            </form>
-          )}
-
-          {memories.length > 0 && (
-            <div className="aside-list">
-              {memories.map((m) => (
-                <div
-                  key={m.memory_id}
-                  data-note-id={m.memory_id}
-                  data-highlighted={highlightedNoteId === m.memory_id ? "true" : undefined}
-                  className={cn("aside-card", highlightedNoteId === m.memory_id && "is-search-focus")}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      gap: 6,
-                    }}
-                  >
-                    <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>{m.title}</strong>
-                    {!closed && (
-                    <button
-                      type="button"
-                      className="icon-tiny"
-                      style={{ flex: "none" }}
-                      title="Remove pinned note"
-                      aria-label="Remove pinned note"
-                      onClick={() => void deletePin(m.memory_id)}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: "var(--soft)",
-                      marginTop: 3,
-                      whiteSpace: "pre-wrap",
-                    }}
-                  >
-                    {m.body.slice(0, 200)}
-                    {m.body.length > 200 ? "…" : ""}
-                  </div>
-                  {m.agent_visible === false && (
-                    <div className="lbl" style={{ marginTop: 4, color: "var(--warn-ink)" }}>
-                      Pre-join epoch · hidden from agents
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </AsideSection>
-        )}
-
-        {/* Agent runs / tasks */}
-        {recentTasks.length > 0 && (
-          <AsideSection
-            id="runs"
-            title="Runs"
-            count={tasks.length}
-            note={activeTasks.length > 0 ? `${activeTasks.length} running` : undefined}
-          >
-            <div className="aside-list">
-              {recentTasks.map((t) => {
-                const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(
-                  t.status,
-                );
-                return (
-                  <button
-                    key={t.task_id}
-                    type="button"
-                    className="aside-task-row"
-                    title={t.prompt ?? undefined}
-                    onClick={() => onOpenTask(t.task_id)}
-                  >
-                    <span
-                      className={cn(
-                        "dot",
-                        live ? "running" : t.status === "failed" ? "failed" : "done",
-                      )}
-                    />
-                    <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
-                      {runTitle(t)}
-                    </span>
-                    {(live || t.status === "failed") && <span className="lbl">{live ? "running" : "failed"}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          </AsideSection>
-        )}
-
-        {/* People & live presence */}
-        {space.kind !== "personal" && (
-          <AsideSection
-            id="people"
-            title="People"
-            count={space.people.length}
-            actions={
-              space.kind === "private" && !closed ? (
-                <button
-                  type="button"
-                  className="icon-tiny"
-                  title="Invite people"
-                  aria-label="Invite people"
-                  onClick={onOpenInvite}
-                >
-                  <UserPlus size={13} />
-                </button>
-              ) : undefined
-            }
-          >
-            <div className="aside-list">
-              {space.people.map((p) => (
-                <div key={p.principal_id} className="aside-person-row">
-                  <Avatar pid={p.principal_id} name={p.display_name} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="truncate" style={{ fontSize: 12.5, fontWeight: 500 }}>
-                      {p.display_name}
-                    </div>
-                    
-                  </div>
-                  {onlineIds.has(p.principal_id) && (
-                    <span
-                      className="dot done"
-                      title="Viewing now"
-                      aria-label="Online"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
-          </AsideSection>
-        )}
-        {/* Connected channel bridges */}
-        {canChatBridges && bindings.length > 0 && (
-          <AsideSection id="bridges" title="Linked channels" count={bindings.length}>
-            <div className="aside-list">
-              {bindings.map((b) => (
-                <div key={b.binding_id} className="aside-card">
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                    <Badge variant="outline" className="shrink-0">{b.provider}</Badge>
-                    <strong style={{ fontSize: 12.5, minWidth: 0, overflowWrap: "anywhere" }}>
-                      {b.external_channel_name || b.external_channel_id}
-                    </strong>
-                  </div>
-                  {!closed && (b.my_pending_links ?? []).map((extId) => (
-                    <div
-                      key={extId}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 6,
-                        marginTop: 6,
-                      }}
-                    >
-                      <span className="lbl">Confirm link: {extId}</span>
-                      <Button
-                        size="sm"
-                        variant="accent"
-                        onClick={() => void confirmLink(b.binding_id, extId)}
+              {allRecentTasks.length > 0 ? (
+                <div className="sidecard-list">
+                  {allRecentTasks.map((t) => {
+                    const live = !["done", "completed", "failed", "cancelled", "canceled"].includes(
+                      t.status,
+                    );
+                    return (
+                      <button
+                        key={t.task_id}
+                        type="button"
+                        className="sidecard-run-row"
+                        title={t.prompt ?? undefined}
+                        onClick={() => onOpenTask(t.task_id)}
                       >
-                        <CheckCircle2 size={12} /> Confirm
-                      </Button>
-                    </div>
-                  ))}
+                        <span
+                          className={cn(
+                            "dot",
+                            live ? "running" : t.status === "failed" ? "failed" : "done",
+                          )}
+                        />
+                        <span className="truncate" style={{ flex: 1, textAlign: "left" }}>
+                          {runTitle(t)}
+                        </span>
+                        {(live || t.status === "failed") && (
+                          <span className="lbl">{live ? "running" : "failed"}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-          </AsideSection>
-        )}
+              ) : (
+                <div className="sidecard-empty">No agent runs in this space yet.</div>
+              )}
+            </section>
+          )}
+        </div>
 
-        {/* Answer checking mode for this room */}
-        {!closed && canVerification && <RoomVerificationSetting spaceId={space.space_id} />}
+        {/* Bottom-docked Answer Checking footer */}
+        {!closed && canVerification && (
+          <div className="aside-foot">
+            <RoomVerificationSetting spaceId={space.space_id} variant="footer" />
+          </div>
+        )}
       </div>
+
       {canCalculators && scenarioPickerOpen && (
         <TemplatePickerModal
           spaceId={space.space_id}
