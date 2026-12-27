@@ -19,12 +19,14 @@
   }
 }
 
+/* The gradient is three labels wide and repeats, and 75% to -75% moves it by exactly those three widths, so the end of
+   a cycle is the start of the next. Any other pairing shows a second highlight that is cut off when the loop restarts. */
 @keyframes ui-ts-shimmer {
   0% {
-    background-position: 120% 0;
+    background-position: 75% 0;
   }
   100% {
-    background-position: -120% 0;
+    background-position: -75% 0;
   }
 }
 
@@ -57,13 +59,15 @@
   background-image: linear-gradient(
     110deg,
     var(--ts-shimmer-base) 0%,
-    var(--ts-shimmer-base) 32%,
+    var(--ts-shimmer-base) 36%,
     var(--ts-shimmer-peak) 50%,
-    var(--ts-shimmer-base) 68%,
+    var(--ts-shimmer-base) 64%,
     var(--ts-shimmer-base) 100%
   );
-  background-size: 240% 100%;
-  background-position: 120% 0;
+  background-size: 300% 100%;
+  background-position: 75% 0;
+  /* A live count in the label must not change its width, or the highlight shifts with every digit. */
+  font-variant-numeric: tabular-nums;
   -webkit-background-clip: text;
   background-clip: text;
   animation: ui-ts-shimmer 2.1s linear infinite;
