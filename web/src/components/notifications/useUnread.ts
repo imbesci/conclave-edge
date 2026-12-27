@@ -18,6 +18,8 @@ type UseUnreadOptions = {
   reauthOverlay: boolean;
   onAuthExpired: () => void;
   onRoomsChanged: () => void;
+  /** Something may have been asked of this person, or decided. */
+  onPendingChanged?: () => void;
   onFeaturesChanged?: (features?: Record<string, boolean>) => void;
   navigate: (route: AppRoute, replace?: boolean) => void;
 };
@@ -27,6 +29,7 @@ export function useUnread({
   reauthOverlay,
   onAuthExpired,
   onRoomsChanged,
+  onPendingChanged,
   onFeaturesChanged,
   navigate,
 }: UseUnreadOptions) {
@@ -41,8 +44,8 @@ export function useUnread({
   const probeTimesRef = useRef<number[]>([]);
   const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
-  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, onFeaturesChanged, navigate });
-  callbacksRef.current = { onAuthExpired, onRoomsChanged, onFeaturesChanged, navigate };
+  const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate });
+  callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
 
   const principalId = me?.principal_id ?? "";
 
@@ -145,6 +148,7 @@ export function useUnread({
       }
       if (u.reconnected) {
         void refreshUnread();
+        callbacksRef.current.onPendingChanged?.();
         callbacksRef.current.onFeaturesChanged?.(undefined);
         setLiveVersion((v) => v + 1);
         return;
@@ -159,7 +163,9 @@ export function useUnread({
         callbacksRef.current.onFeaturesChanged?.(u.features);
       }
       if (what.includes("rooms")) {
-        callbacksRef.current.onRoomsChanged();
+        callbacksRef.current.onRoomsChanged(); // which also asks what is pending
+      } else if (what.includes("notifications") || what.includes("features")) {
+        callbacksRef.current.onPendingChanged?.();
       }
       if (what.includes("notifications") || what.includes("read") || what.includes("all")) {
         setLiveVersion((v) => v + 1);

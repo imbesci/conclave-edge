@@ -196,12 +196,14 @@ function withKnown<T extends object>(next: T, known: T | undefined): T {
   return { ...next, ...Object.fromEntries(missing) };
 }
 
-/** What core says of a subagent takes the place of what was known of it, except that one that ended stays that way. */
+/** What core says of a subagent takes the place of what was known of it, except that one that ended stays that way until its lead
+ * calls it again, which is another step of the lead's. */
 function withSubagent(subagents: StreamSubagent[], said: StreamSubagent): StreamSubagent[] {
   const known = subagents.find((s) => s.task_id === said.task_id);
   if (!known) return [...subagents, said];
   let next = withKnown(said, known);
-  if (SUBAGENT_ENDED.includes(known.status)) {
+  const again = Boolean(known.spawned_from_step_id) && next.spawned_from_step_id !== known.spawned_from_step_id;
+  if (SUBAGENT_ENDED.includes(known.status) && !again) {
     next = { ...next, status: known.status, ended_at: known.ended_at ?? said.ended_at };
     if (!SUBAGENT_ENDED.includes(said.status)) next = { ...next, detail: known.detail, error: known.error };
   }

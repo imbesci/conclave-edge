@@ -155,6 +155,9 @@ function readNavWidth(): number {
   return 272;
 }
 
+const SPACES_POLL_MS = 5_000;
+const PENDING_POLL_MS = 60_000;
+
 export function App() {
   configureToastDefaults();
   const {
@@ -424,30 +427,36 @@ export function App() {
     }
   }, [mobileNavOpen]);
 
+  /** What waits for this person's decision. */
+  const refreshPending = useCallback(async () => {
+    const session = sessionRef.current;
+    const [apprList, featCount, calcPromoCount] = await Promise.all([
+      api.approvals().catch(() => null),
+      featureFlagsApi.pendingCount().catch(() => null),
+      calculatorsEnabledRef.current
+        ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
+        : Promise.resolve({ count: 0 }),
+    ]);
+    if (sessionRef.current !== session) return;
+    // Preserve the last known count for whichever list failed to load.
+    if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
+    if (featCount) lastFeatRequestsRef.current = featCount.count;
+    if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
+    if (apprList || featCount || calcPromoCount) {
+      setPendingApprovals(
+        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current,
+      );
+    }
+  }, []);
+
   const refreshSpaces = useCallback(
-    async (archived = showArchived) => {
+    async (archived = showArchived, withPending = true) => {
       const session = sessionRef.current;
       try {
-        const [spList, apprList, featCount, calcPromoCount] = await Promise.all([
-          api.spaces(archived),
-          api.approvals().catch(() => null),
-          featureFlagsApi.pendingCount().catch(() => null),
-          calculatorsEnabledRef.current
-            ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
-            : Promise.resolve({ count: 0 }),
-        ]);
+        const [spList] = await Promise.all([api.spaces(archived), withPending ? refreshPending() : undefined]);
         if (sessionRef.current !== session) return null;
         // The same list again must not redraw the whole app every few seconds.
         setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
-        // Preserve the last known count for whichever list failed to load.
-        if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
-        if (featCount) lastFeatRequestsRef.current = featCount.count;
-        if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
-        if (apprList || featCount || calcPromoCount) {
-          setPendingApprovals(
-            lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current,
-          );
-        }
         return spList;
       } catch (err: any) {
         if (sessionRef.current === session && err?.status === 401) {
@@ -456,7 +465,7 @@ export function App() {
         return null;
       }
     },
-    [showArchived],
+    [showArchived, refreshPending],
   );
 
   const handleAuthExpired = useCallback(() => {
@@ -570,6 +579,7 @@ export function App() {
     reauthOverlay,
     onAuthExpired: handleAuthExpired,
     onRoomsChanged: handleRoomsChanged,
+    onPendingChanged: refreshPending,
     onFeaturesChanged: handleFeaturesChanged,
     navigate,
   });
@@ -801,13 +811,23 @@ export function App() {
     if (me) void refreshSpaces(showArchived);
   }, [me, showArchived, refreshSpaces]);
 
-  // 5-second background polling
+  // Background polling, only while somebody can see the page. What waits for a decision also comes with the live stream
+  // of this person's notifications, so it is asked for less often.
   useEffect(() => {
     if (!me || reauthOverlay) return;
-    const timer = window.setInterval(() => {
-      void refreshSpaces(showArchived);
-    }, 5000);
-    return () => window.clearInterval(timer);
+    let pendingAt = Date.now();
+    const poll = () => {
+      if (document.hidden) return;
+      const withPending = Date.now() - pendingAt >= PENDING_POLL_MS;
+      if (withPending) pendingAt = Date.now();
+      void refreshSpaces(showArchived, withPending);
+    };
+    const timer = window.setInterval(poll, SPACES_POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
   }, [me, reauthOverlay, showArchived, refreshSpaces]);
 
   useEffect(() => {
