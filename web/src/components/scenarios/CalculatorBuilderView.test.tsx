@@ -108,7 +108,7 @@ it("switches to the map, keeps the same item open, and remembers the choice", as
   open();
   await settled();
   fireEvent.click(within(steps()[1]!).getByRole("button", { expanded: false }));
-  fireEvent.click(screen.getByTestId("builder-layout-map"));
+  fireEvent.click(screen.getByRole("radio", { name: "Map" }));
   expect(screen.getByTestId("builder-map")).toBeTruthy();
   expect(screen.queryByTestId("builder-worksheet")).toBeNull();
   expect((within(screen.getByTestId("builder-step-editor")).getByLabelText("Name") as HTMLInputElement).value).toBe("Carry drag");

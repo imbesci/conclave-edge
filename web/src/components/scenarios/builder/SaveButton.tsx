@@ -2,6 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Save } from "lucide-react";
 import { useState } from "react";
 
+import { Spinner } from "@/components/affectui/spinner";
 import { Button, Input } from "../../ui/primitives";
 
 /**
@@ -22,7 +23,7 @@ export function SaveButton({
   const [note, setNote] = useState("");
   const button = (
     <Button size="default" variant="accent" disabled={disabled || saving} data-testid={testId} onClick={askNote ? undefined : () => onSave("")}>
-      <Save size={13} /> {saving ? "Saving…" : label}
+      {saving ? <Spinner size={13} /> : <Save size={13} />} {saving ? "Saving…" : label}
     </Button>
   );
   if (!askNote) return button;

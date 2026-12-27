@@ -4,13 +4,15 @@ import { cn } from "@/lib/utils";
 export type NumberTickerProps = {
   value: number;
   format?: Intl.NumberFormatOptions;
+  /** Writes the number out instead of `format`, for values with their own units, such as "4.5x" or "325 bps". */
+  write?: (value: number) => string;
   locale?: string;
   duration?: number;
   delay?: number;
   className?: string;
 };
 
-export function NumberTicker({ value, format, locale, duration = 600, delay = 0, className }: NumberTickerProps) {
+export function NumberTicker({ value, format, write, locale, duration = 600, delay = 0, className }: NumberTickerProps) {
   const fmtKey = JSON.stringify(format ?? {});
   const fmt = useMemo(() => new Intl.NumberFormat(locale, format), [locale, fmtKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const valid = Number.isFinite(value);
@@ -47,8 +49,9 @@ export function NumberTicker({ value, format, locale, duration = 600, delay = 0,
     };
   }, [value, valid, duration, delay]);
 
-  const finalText = valid ? fmt.format(value) : "–";
-  const displayText = valid ? fmt.format(shown) : "–";
+  const text = write ?? fmt.format;
+  const finalText = valid ? text(value) : "–";
+  const displayText = valid ? text(shown) : "–";
   return (
     <span className={cn("tabular-nums font-mono", className)} aria-live="polite" aria-label={finalText}>
       <span aria-hidden="true">{displayText}</span>

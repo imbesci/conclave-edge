@@ -1,10 +1,11 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 
+import { NumberTicker } from "@/components/affectui/number-ticker";
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
-import { formatInput, snap } from "@/lib/scenario-engine";
+import { formatInput, formatValue, snap } from "@/lib/scenario-engine";
 import type { ScenarioInputDoc } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
-import { Input } from "../../ui/primitives";
+import { Badge, Input } from "../../ui/primitives";
 
 import { Select, Switch } from "./controls";
 import { useBuilder } from "./context";
@@ -63,14 +64,21 @@ export function PreviewRail({ onOpenTests }: { onOpenTests: () => void }) {
   return (
     <aside className="flex min-w-0 flex-col gap-3" data-testid="builder-rail">
       <div className={cn("grid grid-cols-1 gap-2.5 max-[920px]:grid-cols-2", invalid && "opacity-60")}>
-        {b.results.map((r) => (
-          <div key={r.name} className="cb-kpi">
-            <span className="text-[12.5px] text-[var(--muted-text)] [overflow-wrap:anywhere]">{r.label}</span>
-            <span className={cn("cb-kpi-value", r.tone === "bad" && "text-[var(--alert-ink)]")}>{r.text}</span>
-            {r.tone && <span className={cn("cb-tag self-start", r.tone === "good" ? "is-good" : "is-bad")}>{r.tone === "good" ? "Good" : "Needs attention"}</span>}
-            {r.reason && <span className="text-[12px] leading-snug text-[var(--alert-ink)]">{r.reason}</span>}
-          </div>
-        ))}
+        {b.results.map((r) => {
+          const out = b.engine?.doc.outputs.find((o) => o.name === r.name);
+          // A number glides to its new value as a slider moves. A date, a yes or no, or a failure is just written.
+          const glides = out && typeof r.value === "number" && out.format !== "date";
+          return (
+            <div key={r.name} className="cb-kpi">
+              <span className="text-[12.5px] text-[var(--muted-text)] [overflow-wrap:anywhere]">{r.label}</span>
+              <span className={cn("cb-kpi-value", r.tone === "bad" && "text-[var(--alert-ink)]")}>
+                {glides ? <NumberTicker className="font-sans" duration={220} value={r.value as number} write={(v) => formatValue(v, out.format, out.unit, out.decimals)} /> : r.text}
+              </span>
+              {r.tone && <Badge className="self-start" variant={r.tone === "good" ? "success" : "destructive"}>{r.tone === "good" ? "Good" : "Needs attention"}</Badge>}
+              {r.reason && <span className="text-[12px] leading-snug text-[var(--alert-ink)]">{r.reason}</span>}
+            </div>
+          );
+        })}
       </div>
       {invalid && b.results.length > 0 && <p className="m-0 -mt-1 text-[12px] text-[var(--muted-text)]">Showing the last version that worked.</p>}
 

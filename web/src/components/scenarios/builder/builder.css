@@ -30,9 +30,6 @@
 .cb-cols { display: grid; align-items: center; gap: 12px; padding: 7px 14px; font-size: 11.5px; font-weight: 600; color: var(--muted-text); }
 .cb-editor { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; }
 .cb-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--destructive); }
-.cb-tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; background: var(--accent-bg); color: var(--accent-ink); font-size: 11px; font-weight: 500; line-height: 18px; white-space: nowrap; }
-.cb-tag.is-good { background: var(--ok-bg); color: var(--ok-ink); }
-.cb-tag.is-bad { background: var(--alert-bg); color: var(--alert-ink); }
 .cb-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted-text); }
 .cb-name { height: 26px; width: 190px; font-family: var(--font-mono); font-size: 12px; }
 

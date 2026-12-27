@@ -2,10 +2,10 @@ import { List, Plus, Send, Workflow } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
 import { calculatorLibraryApi, type CalculatorTargetsResponse } from "@/lib/scenarios";
-import { cn } from "@/lib/utils";
 import { Page, Tabs } from "../ui/Page";
 import { Button } from "../ui/primitives";
 import { BuilderContext, type Builder } from "./builder/context";
@@ -25,10 +25,10 @@ type Tab = "build" | "tests" | "details";
 type Layout = "worksheet" | "map";
 
 const LAYOUT_KEY = "conclave.calculator-builder.layout";
-const LAYOUTS = [
-  { id: "worksheet", label: "Worksheet", icon: List },
-  { id: "map", label: "Map", icon: Workflow },
-] as const;
+const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
+  { value: "worksheet", label: "Worksheet", icon: <List size={13} /> },
+  { value: "map", label: "Map", icon: <Workflow size={13} /> },
+];
 
 /** Where calculators are made and changed: a worksheet or a map of the same steps, with tests and details beside them. */
 export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, navigate }: FeatureViewProps & BuilderSource) {
@@ -139,13 +139,7 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
           <div className="flex min-w-0 flex-col gap-4">
             {tab === "build" && (
               <>
-                <div className="seg self-start" role="radiogroup" aria-label="How to show the calculator">
-                  {LAYOUTS.map(({ id, label, icon: Icon }) => (
-                    <button key={id} type="button" role="radio" aria-checked={layout === id} className={cn(layout === id && "on")} data-testid={`builder-layout-${id}`} onClick={() => setLayout(id)}>
-                      <Icon size={13} /> {label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl<Layout> className="self-start" aria-label="How to show the calculator" options={LAYOUTS} value={layout} onChange={setLayout} />
                 {layout === "map" ? <FlowMap /> : <Worksheet />}
               </>
             )}

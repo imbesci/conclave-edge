@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { formatInput } from "@/lib/scenario-engine";
 import type { ScenarioInputDoc } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
+import { Badge } from "../../ui/primitives";
 
 import { Section } from "./controls";
 import { useBuilder } from "./context";
@@ -103,7 +104,7 @@ export function Worksheet() {
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium">{step.label || step.name}</span>
-                    {result && <span className="cb-tag">{result.headline && <Star size={10} fill="currentColor" />}{result.headline ? "Headline result" : "Result"}</span>}
+                    {result && <Badge variant="accent">{result.headline && <Star size={10} fill="currentColor" />}{result.headline ? "Headline result" : "Result"}</Badge>}
                   </span>
                   {!open && <span><span className="text-[var(--muted-text)]">= </span><FormulaChips formula={step.formula} names={names} /></span>}
                   {!open && problem && <span className="text-[12.5px] text-[var(--alert-ink)]">{problem}</span>}
