@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CalculatorTestCase } from "@/lib/scenarios";
 
 import {
-  addStep, adoptYesNo, cleanName, coerceDocument, followingNames, inputOfType, layoutMap, patchItem, placeIssues, relabelItem,
+  addStep, adoptYesNo, cleanName, coerceDocument, followingNames, inputOfType, layoutMap, lostWith, nameFromLabel, patchItem, placeIssues,
   removeItem, renameItem, setPeriodCount, setPerPeriod, setResult, starterDocument, toIdentifier, uniqueName, usedBy,
 } from "./model";
 
@@ -41,16 +41,15 @@ describe("names", () => {
     expect(b.doc.sensitivity).toEqual({ output: "carry_cost", rows: { input: "gross", values: [] }, columns: { input: "carry_rate", values: [] } });
   });
 
-  it("renames with the label only while the name still follows it", () => {
+  it("makes the formula name from a finished label", () => {
     const ref = { kind: "input", index: 1 } as const;
-    const followed = relabelItem(draft(), ref, "Mgmt fee", true);
+    const labelled = (label: string) => nameFromLabel(patchItem(draft(), ref, { label }), ref);
+    const followed = labelled("Mgmt fee");
     expect(followed.doc.inputs[1]).toMatchObject({ label: "Mgmt fee", name: "mgmt_fee" });
     expect(followed.doc.formulas[0]!.formula).toBe("gross_return - mgmt_fee");
-    const kept = relabelItem(draft(), ref, "Mgmt fee", false);
-    expect(kept.doc.inputs[1]).toMatchObject({ label: "Mgmt fee", name: "management_fee" });
     // A label that would collide gets a number, and an empty one keeps the name.
-    expect(relabelItem(draft(), ref, "Carry rate", true).doc.inputs[1]!.name).toBe("carry_rate_2");
-    expect(relabelItem(draft(), ref, "", true).doc.inputs[1]!.name).toBe("management_fee");
+    expect(labelled("Carry rate").doc.inputs[1]!.name).toBe("carry_rate_2");
+    expect(labelled("").doc.inputs[1]!.name).toBe("management_fee");
   });
 
   it("cleans a typed name and keeps it unlike the others", () => {
@@ -66,6 +65,11 @@ describe("steps and results", () => {
     const ref = { kind: "step", index: 2 } as const;
     const relabelled = patchItem(draft(), ref, { label: "Net return", decimals: 1 });
     expect(relabelled.doc.outputs[0]).toMatchObject({ label: "Net return", decimals: 1, good: { op: ">=", value: 10 } });
+    // How the number is written follows the step even when the result had its own.
+    const own = draft();
+    own.doc.outputs[0]!.decimals = 4;
+    expect(patchItem(own, ref, { decimals: 0 }).doc.outputs[0]!.decimals).toBe(0);
+    expect(patchItem(own, ref, { decimals: undefined }).doc.outputs[0]!.decimals).toBeUndefined();
     const reformatted = patchItem(draft(), ref, { format: "number" }).doc.outputs[0]!;
     expect(reformatted.format).toBe("number");
     expect(reformatted.good).toBeUndefined();
@@ -104,6 +108,16 @@ describe("steps and results", () => {
     expect(after.doc.outputs.map((o) => o.name)).toEqual(["net_lp_return"]);
     expect(Object.keys(after.tests[0]!.expect)).toEqual(["net_lp_return"]);
     expect(removeItem(start, { kind: "input", index: 0 }).tests[0]!.inputs).toEqual({});
+  });
+
+  it("says what else goes with an item before it is removed", () => {
+    const start = draft();
+    start.tests.push({ name: "Drag only", inputs: {}, expect: { carry_drag: { value: 0.9 } } });
+    start.doc.charts = [{ title: "c", type: "line", over: "gross_return", show: ["carry_drag"] }];
+    start.doc.sensitivity = { output: "carry_drag", rows: { input: "gross_return", values: [] }, columns: { input: "carry_rate", values: [] } };
+    expect(lostWith(start, { kind: "step", index: 1 })).toEqual(["1 test that checks only this", "1 test check", "1 chart", "the two-way table"]);
+    expect(lostWith(start, { kind: "input", index: 0 })).toEqual(["1 value set in a test", "1 chart", "the two-way table"]);
+    expect(lostWith(start, { kind: "step", index: 0 })).toEqual([]);
   });
 
   it("adds a step with a name nothing else has", () => {
@@ -186,7 +200,42 @@ describe("problems", () => {
   });
 });
 
-it("accepts an imported document only when it is an object, and fills in its lists", () => {
-  expect(coerceDocument([])).toBeNull();
-  expect(coerceDocument({ title: 3, tables: "x" })).toEqual({ format: 1, title: "Untitled calculator", description: "", inputs: [], formulas: [], outputs: [] });
+describe("an imported document", () => {
+  it("is refused only when it is not an object", () => {
+    expect(coerceDocument([])).toBeNull();
+    expect(coerceDocument("x")).toBeNull();
+    expect(coerceDocument({ title: 3, tables: "x" })).toEqual({ format: 1, title: "Untitled calculator", description: "", inputs: [], formulas: [], outputs: [] });
+  });
+
+  it("gets everything the screens read, however little it says", () => {
+    const doc = coerceDocument({
+      title: "Bare",
+      periods: { count: 3 },
+      inputs: [{ name: "debt" }, { name: "rating", type: "choice", options: ["A", "B"] }, 7],
+      tables: [{ name: "spreads", keys: ["A", "B"], values: [1] }],
+      formulas: [{ name: "interest_cost", formula: "debt * 5%" }, { name: "empty" }],
+      outputs: ["interest_cost", { name: "empty", label: "Nothing" }],
+      charts: [{ show: "x" }],
+      sensitivity: { output: "interest_cost", rows: {} },
+    })!;
+    expect(doc.periods).toEqual({ count: 3, labels: ["Period 1", "Period 2", "Period 3"] });
+    expect(doc.inputs).toEqual([
+      { name: "debt", label: "Debt", type: "number", default: 0 },
+      { name: "rating", label: "Rating", type: "choice", options: ["A", "B"], default: "A" },
+    ]);
+    expect(doc.tables![0]).toMatchObject({ label: "Spreads", type: "number", keys: ["A", "B"], values: [1, 0] });
+    expect(doc.formulas[1]).toEqual({ name: "empty", label: "Empty", formula: "", format: "number" });
+    expect(doc.outputs).toEqual([
+      { name: "interest_cost", label: "Interest cost", format: "number" },
+      { name: "empty", label: "Nothing", format: "number" },
+    ]);
+    expect(doc.charts).toEqual([{ title: "", type: "line", over: "periods", show: [] }]);
+    expect(doc.sensitivity).toBeUndefined();
+    // Every screen's own reading of it holds up.
+    expect(layoutMap(doc).nodes).toHaveLength(5);
+  });
+
+  it("is left as it is when it is already whole", () => {
+    expect(coerceDocument(starterDocument())).toEqual(starterDocument());
+  });
 });

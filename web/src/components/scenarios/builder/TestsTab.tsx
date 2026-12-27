@@ -4,13 +4,26 @@ import type { Values } from "@/lib/scenario-engine";
 import type { CalculatorTestCase, CalculatorTestExpect, ScenarioInputDoc, ScenarioOutputDoc } from "@/lib/scenarios";
 import { Button, Input } from "../../ui/primitives";
 
-import { NumberBox, Section, Select, Switch } from "./controls";
+import { CommitBox, NumberBox, Section, Select, Switch } from "./controls";
 import { useBuilder } from "./context";
 
 const SHOWN: Record<string, number> = { percent: 100, bps: 10_000 };
 
 /** A value to hold fixed in a test, with the control its input calls for. */
-function ValueBox({ input, value, onChange }: { input: ScenarioInputDoc; value: Values[string]; onChange: (v: number | string | boolean) => void }) {
+function ValueBox({ input, value, onChange }: { input: ScenarioInputDoc; value: Values[string]; onChange: (v: Values[string]) => void }) {
+  if (Array.isArray(value)) {
+    // One value for each period, typed as a list. A short list is finished with its last value.
+    return (
+      <CommitBox
+        value={value.join(", ")}
+        aria-label={`${input.label}, a value for each period`}
+        onCommit={(text) => {
+          const typed = text.split(",").map((s) => s.trim()).filter(Boolean).map((s) => (input.type === "date" ? s : Number(s)));
+          if (typed.length && typed.every((v) => typeof v === "string" || Number.isFinite(v))) onChange(value.map((_, k) => typed[Math.min(k, typed.length - 1)]!) as Values[string]);
+        }}
+      />
+    );
+  }
   if (input.type === "switch") return <Switch checked={Boolean(value)} label={value ? "On" : "Off"} onChange={onChange} />;
   if (input.type === "choice") return <Select value={String(value)} options={(input.options ?? []).map((o) => ({ value: o, label: o }))} onChange={onChange} />;
   if (input.type === "date") return <Input type="date" value={String(value)} onChange={(e) => e.target.value && onChange(e.target.value)} />;
@@ -20,7 +33,7 @@ function ValueBox({ input, value, onChange }: { input: ScenarioInputDoc; value: 
 function TestCard({ test, index }: { test: CalculatorTestCase; index: number }) {
   const b = useBuilder();
   const outcome = b.validation?.test_results?.cases?.[index];
-  const inputs = b.doc.inputs.filter((i) => !i.per_period);
+  const inputs = b.doc.inputs;
   const set = (patch: Partial<CalculatorTestCase>) => b.changeTests((all) => all.map((t, i) => (i === index ? { ...t, ...patch } : t)));
   const setInput = (name: string, value: Values[string] | undefined, was = name) => {
     const next = Object.fromEntries(Object.entries(test.inputs).filter(([k]) => k !== was));
@@ -32,7 +45,7 @@ function TestCard({ test, index }: { test: CalculatorTestCase; index: number }) 
   };
   const freeInputs = inputs.filter((i) => !(i.name in test.inputs));
   const freeResults = b.doc.outputs.filter((o) => !(o.name in test.expect));
-  const startOf = (i: ScenarioInputDoc) => b.tryValues[i.name] ?? (Array.isArray(i.default) ? (i.default[0] ?? 0) : i.default);
+  const startOf = (i: ScenarioInputDoc) => b.tryValues[i.name] ?? i.default;
 
   return (
     <div className="cb-card flex flex-col gap-3.5" data-testid="builder-test">
@@ -47,13 +60,12 @@ function TestCard({ test, index }: { test: CalculatorTestCase; index: number }) 
         {Object.keys(test.inputs).length === 0 && <span className="text-[13px] text-[var(--muted-text)]">Every input at its starting value.</span>}
         {Object.entries(test.inputs).map(([name, value]) => {
           const input = inputs.find((i) => i.name === name);
-          const eachPeriod = b.doc.inputs.some((i) => i.name === name && i.per_period);
           return (
-            <div key={name} className="grid grid-cols-[minmax(0,1fr)_150px_32px] items-center gap-2">
+            <div key={name} className="grid grid-cols-[minmax(0,1fr)_minmax(150px,1fr)_32px] items-center gap-2">
               <Select
                 value={name}
                 ariaLabel="Input"
-                options={[...(input ? [] : [{ value: name, label: eachPeriod ? `${name} (a value for each period)` : `${name} (no longer an input)` }]), ...inputs.filter((i) => i.name === name || !(i.name in test.inputs)).map((i) => ({ value: i.name, label: i.label }))]}
+                options={[...(input ? [] : [{ value: name, label: `${name} (no longer an input)` }]), ...inputs.filter((i) => i.name === name || !(i.name in test.inputs)).map((i) => ({ value: i.name, label: i.label }))]}
                 onChange={(next) => setInput(next, startOf(inputs.find((i) => i.name === next)!), name)}
               />
               {input ? <ValueBox input={input} value={value} onChange={(v) => setInput(name, v)} /> : <span />}

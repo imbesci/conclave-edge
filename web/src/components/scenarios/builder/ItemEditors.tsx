@@ -11,7 +11,7 @@ import { useBuilder } from "./context";
 import { FormulaField } from "./FormulaField";
 import { namesUsed } from "./formula-text";
 import {
-  cleanName, findItem, FORMATS, INPUT_TYPES, inputOfType, isNumeric, isUnnamed, itemAt, itemKey, moveAt, namedItems, patchItem,
+  cleanName, findItem, FORMATS, INPUT_TYPES, inputOfType, isNumeric, isUnnamed, itemAt, itemKey, lostWith, moveAt, namedItems, patchItem,
   patchResult, removeAt, removeItem, resultOf, RULE_WORDS, setPerPeriod, setResult, TABLE_TYPES, takesUnit, usedBy,
   type ItemRef,
 } from "./model";
@@ -23,9 +23,25 @@ export function ItemEditor({ item }: { item: ItemRef }) {
   return <StepEditor index={item.index} />;
 }
 
-/** Something just added opens with its name selected, so the first thing typed replaces "Step 4". */
-const typeOver = (label: string) =>
-  isUnnamed(label) ? { autoFocus: true, onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select() } : {};
+/**
+ * What an item is called. Something just added opens with its name selected, so the first thing typed replaces
+ * "Step 4". The formula name is made from the label once the box is left, not letter by letter.
+ */
+function LabelBox({ item, label }: { item: ItemRef; label: string }) {
+  const b = useBuilder();
+  const fresh = isUnnamed(label);
+  return (
+    <Input
+      value={label}
+      maxLength={80}
+      autoFocus={fresh}
+      onFocus={(e) => fresh && e.currentTarget.select()}
+      onChange={(e) => b.change((d) => patchItem(d, item, { label: e.target.value }))}
+      onBlur={() => b.settleName(item)}
+      onKeyDown={(e) => e.key === "Enter" && b.settleName(item)}
+    />
+  );
+}
 
 /** The bottom line of every editor: the name formulas use, and taking the item out. */
 function EditorFoot({ item, children }: { item: ItemRef; children?: React.ReactNode }) {
@@ -36,20 +52,28 @@ function EditorFoot({ item, children }: { item: ItemRef; children?: React.ReactN
   const onlyOne = item.kind !== "table" && (item.kind === "input" ? b.doc.inputs : b.doc.formulas).length <= 1;
 
   const remove = async () => {
-    if (readers.length) {
+    const before = { doc: b.doc, tests: b.tests };
+    const lost = lostWith(before, item);
+    if (readers.length || lost.length) {
       const names = readers.map((r) => `“${r.label}”`).join(", ");
       const ok = await confirmDialog({
         title: `Remove “${it.label}”?`,
-        body: `${names} ${readers.length === 1 ? "uses" : "use"} it and will show an error until changed.`,
+        body: [
+          readers.length ? `${names} ${readers.length === 1 ? "uses" : "use"} it and will show an error until changed.` : "",
+          lost.length ? `This also removes ${lost.join(", ")}.` : "",
+        ].filter(Boolean).join(" "),
         confirm: "Remove",
         danger: true,
       });
       if (!ok) return;
     }
-    const before = { doc: b.doc, tests: b.tests };
+    const after = removeItem(before, item);
     b.select(null);
-    b.change((d) => removeItem(d, item));
-    toast(`Removed “${it.label}”`, { action: { label: "Undo", onClick: () => b.change(() => before) } });
+    b.change((d) => (d.doc === before.doc && d.tests === before.tests ? after : removeItem(d, item)));
+    // Undo puts back what was there, but only while nothing else has changed since.
+    toast(`Removed “${it.label}”`, {
+      action: { label: "Undo", onClick: () => b.change((d) => (d.doc === after.doc && d.tests === after.tests ? before : d)) },
+    });
   };
 
   return (
@@ -100,7 +124,7 @@ function InputEditor({ index }: { index: number }) {
     <div className="cb-editor" data-testid="builder-input-editor">
       <div className="grid grid-cols-[minmax(0,1fr)_170px] gap-2.5 max-sm:grid-cols-1">
         <Field label="Name">
-          <Input value={input.label} maxLength={80} {...typeOver(input.label)} onChange={(e) => b.relabel(item, e.target.value)} />
+          <LabelBox item={item} label={input.label} />
         </Field>
         <Field label="Type">
           <Select<InputType> value={input.type} options={INPUT_TYPES} onChange={(type) => replace(inputOfType(input, type, periods))} />
@@ -172,7 +196,7 @@ function TableEditor({ index }: { index: number }) {
   return (
     <div className="cb-editor" data-testid="builder-table-editor">
       <div className="grid grid-cols-[minmax(0,1fr)_170px] gap-2.5 max-sm:grid-cols-1">
-        <Field label="Name"><Input value={table.label} maxLength={80} {...typeOver(table.label)} onChange={(e) => b.relabel(item, e.target.value)} /></Field>
+        <Field label="Name"><LabelBox item={item} label={table.label} /></Field>
         <Field label="Values are"><Select<InputType> value={table.type} options={TABLE_TYPES} onChange={(type) => set({ type })} /></Field>
       </div>
 
@@ -241,7 +265,7 @@ function StepEditor({ index }: { index: number }) {
   return (
     <div className="cb-editor" data-testid="builder-step-editor">
       <Field label="Name">
-        <Input value={step.label} maxLength={80} {...typeOver(step.label)} onChange={(e) => b.relabel(item, e.target.value)} />
+        <LabelBox item={item} label={step.label} />
       </Field>
       <div className="flex flex-col gap-1.5">
         <span className="text-[11.5px] font-medium text-[var(--muted-text)]">Worked out as</span>

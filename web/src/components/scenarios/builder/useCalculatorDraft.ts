@@ -14,7 +14,7 @@ import {
 import { registerUnsavedSource } from "@/lib/unsaved-guard";
 
 import {
-  addInput, addStep, addTable, adoptYesNo, followingNames, itemAt, placeIssues, relabelItem, renameItem, starterDocument, toSlug,
+  addInput, addStep, addTable, adoptYesNo, followingNames, itemAt, nameFromLabel, placeIssues, renameItem, starterDocument, toSlug,
   type Draft, type ItemKind, type ItemRef,
 } from "./model";
 
@@ -80,6 +80,7 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
   const isDirty = Boolean(savedSig) && signature(work, details) !== savedSig;
   dirty.current = isDirty && !saving;
 
+  /** Take a loaded or just-saved calculator as the one on screen. `fresh` is one nobody has stored yet. */
   const adopt = useCallback((next: Loaded, fresh: boolean) => {
     setWork({ doc: next.doc, tests: next.tests, following: fresh ? followingNames(next.doc) : new Set() });
     loadedCalc.current = next.calc?.calc_id ?? "";
@@ -87,7 +88,8 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
     setCalc(next.calc);
     setRoomVersion(next.roomVersion);
     setSavedSig(signature(next, next.details));
-    slugTouched.current = !fresh;
+    // The short name follows the title until it is typed, or until the calculator is stored under it.
+    slugTouched.current = next.calc?.scope === "personal";
   }, []);
 
   useEffect(() => {
@@ -96,6 +98,8 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
     setLoading(true);
     setFailed("");
     setValidation(null);
+    setLastValid(null);
+    setTryValues({});
     load({ calcId, scenarioId, fromCalcId })
       .then((next) => alive && adopt(next, !calcId && !scenarioId && !fromCalcId))
       .catch((err) => alive && setFailed((err as Error).message || "Could not load the calculator."))
@@ -185,6 +189,8 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
   const notes = useMemo(() => placeIssues(validation?.warnings ?? [], doc), [validation, doc]);
   const reads = useMemo(() => new Map((validation?.working ?? lastValid?.working ?? []).map((w) => [w.name, w.plain])), [validation, lastValid]);
 
+  const perPeriod = useMemo(() => new Set(validation?.per_period ?? lastValid?.per_period ?? []), [validation, lastValid]);
+
   const change = useCallback((fn: (draft: Draft) => Draft) => setWork((w) => ({ ...w, ...fn(w) })), []);
   const changeDoc = useCallback((fn: (doc: ScenarioDocument) => ScenarioDocument) => setWork((w) => ({ ...w, doc: fn(w.doc) })), []);
   const changeTests = useCallback(
@@ -210,12 +216,14 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
     setWork((w) => ({ ...w, doc: added.doc, following: new Set([...w.following, name]) }));
     return added.ref;
   };
-  const relabel = useCallback((ref: ItemRef, label: string) => {
+  /** Once a label is finished, make the formula name from it again, if the name still follows the label. */
+  const settleName = useCallback((ref: ItemRef) => {
     setWork((w) => {
       const before = itemAt(w.doc, ref)?.name ?? "";
-      const next = relabelItem(w, ref, label, w.following.has(before));
+      if (!w.following.has(before)) return w;
+      const next = nameFromLabel(w, ref);
       const after = itemAt(next.doc, ref)?.name ?? "";
-      if (after === before) return { ...w, ...next };
+      if (after === before) return w;
       return { ...next, following: new Set([...w.following].map((n) => (n === before ? after : n))) };
     });
   }, []);
@@ -225,6 +233,21 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
       return { ...renameItem(w, before, name), following: new Set([...w.following].filter((n) => n !== before)) };
     });
   }, []);
+
+  /**
+   * What the server stored becomes what is on screen, unless something was typed while it was saving: then the
+   * typing stays, and still counts as unsaved.
+   */
+  const stored = (saved: LibraryCalculatorDetail) => {
+    const sent = work;
+    const next = { doc: saved.document, tests: saved.test_cases || [] };
+    loadedCalc.current = saved.calc_id;
+    slugTouched.current = true;
+    setCalc(saved);
+    setDetails(detailsOf(saved, true));
+    setSavedSig(signature(next, detailsOf(saved, true)));
+    setWork((w) => (w.doc === sent.doc && w.tests === sent.tests ? { ...next, following: new Set() } : { ...w, following: new Set() }));
+  };
 
   const savePersonal = async (note: string) => {
     if (saving) return;
@@ -242,7 +265,7 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         const saved = await calculatorLibraryApi.saveVersion(calc.calc_id, {
           ...shared, slug: details.slug.trim() || calc.slug, change_note: note.trim() || "Updated model",
         });
-        adopt({ doc: saved.document, tests: saved.test_cases || [], details: detailsOf(saved, true), calc: saved, roomVersion: null }, false);
+        stored(saved);
         toast.success(`Saved “${saved.title}” as version ${saved.active_version}`);
         return;
       }
@@ -253,7 +276,7 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         description: doc.description || "",
         change_note: note.trim() || (mode === "copy" && calc ? `Copied from ${calc.slug}` : "Initial version"),
       });
-      adopt({ doc: created.document, tests: created.test_cases || [], details: detailsOf(created, true), calc: created, roomVersion: null }, false);
+      stored(created);
       dirty.current = false;
       toast.success(`Saved “${created.title}” to your calculators`);
       navigate({ view: "calculator-builder", calcId: created.calc_id }, true);
@@ -290,9 +313,9 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
 
   return {
     loading, failed, saving, mode, calc, isDirty, doc, tests, details,
-    validation, validating, issues, notes, reads, engine, results, valueOf, failureOf,
+    validation, validating, issues, notes, reads, perPeriod, engine, results, valueOf, failureOf,
     tryValues, setTryValues,
-    change, changeDoc, changeTests, replaceDoc, setTitle, patchDetails, add, relabel, rename,
+    change, changeDoc, changeTests, replaceDoc, setTitle, patchDetails, add, settleName, rename,
     savePersonal, saveRoom, refreshCalc,
   };
 }

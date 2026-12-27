@@ -1,5 +1,5 @@
 import { List, Plus, Send, Workflow } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
@@ -50,10 +50,13 @@ export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, 
     setTab("build");
     setSelected(ref);
   }, []);
-  const builder = useMemo<Builder>(
-    () => ({ ...draft, selected: selected && itemAt(doc, selected) ? selected : null, select: setSelected, reveal, inRoom }),
-    [draft, selected, doc, reveal, inRoom],
-  );
+  // Another calculator starts closed, on the first tab.
+  useEffect(() => {
+    if (!draft.loading) return;
+    setSelected(null);
+    setTab("build");
+  }, [draft.loading]);
+  const builder: Builder = { ...draft, selected: selected && itemAt(doc, selected) ? selected : null, select: setSelected, reveal, inRoom };
 
   const back = inRoom
     ? { label: "Back to the calculator", onClick: () => navigate({ view: "scenario", scenarioId: scenarioId! }) }

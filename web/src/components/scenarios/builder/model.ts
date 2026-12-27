@@ -126,17 +126,12 @@ export function renameItem({ doc, tests }: Draft, from: string, to: string): Dra
   };
 }
 
-/**
- * Set what something is called. While its formula name still follows its label (`follow`), the name is made again
- * from the new label and changed everywhere.
- */
-export function relabelItem(draft: Draft, ref: ItemRef, label: string, follow: boolean): Draft {
+/** Make an item's formula name again from its label, and change it everywhere. Done once the label is finished. */
+export function nameFromLabel(draft: Draft, ref: ItemRef): Draft {
   const item = itemAt(draft.doc, ref);
-  if (!item) return draft;
-  const relabelled = patchItem(draft, ref, { label });
-  if (!follow || !label.trim()) return relabelled;
+  if (!item || !item.label.trim()) return draft;
   const others = allNames(draft.doc).filter((n) => n !== item.name);
-  return renameItem(relabelled, item.name, uniqueName(toIdentifier(label, item.name), others));
+  return renameItem(draft, item.name, uniqueName(toIdentifier(item.label, item.name), others));
 }
 
 /** The formula name someone typed, made valid and unlike any other. Empty when nothing usable was typed. */
@@ -171,8 +166,8 @@ export function patchItem(draft: Draft, ref: ItemRef, patch: AnyPatch): Draft {
     if (o.name !== before.name) return o;
     const next = { ...o };
     for (const key of ["label", "format", "unit", "decimals"] as const) {
-      // The format always follows the step. Wording someone gave the result itself is left alone.
-      if (key !== "format" && o[key] !== before[key]) continue;
+      // How the number is written always follows the step. A label someone gave the result itself is left alone.
+      if (key === "label" && o.label !== before.label) continue;
       if (after[key] === undefined) delete next[key];
       else (next as Record<string, unknown>)[key] = after[key];
     }
@@ -253,6 +248,21 @@ export function removeItem({ doc, tests }: Draft, ref: ItemRef): Draft {
       .map((t) => ({ ...t, inputs: without(t.inputs), expect: without(t.expect) }))
       .filter((t) => Object.keys(t.expect).length > 0),
   };
+}
+
+/** What else goes when an item is removed, in words for the question that asks first. Empty when nothing does. */
+export function lostWith(draft: Draft, ref: ItemRef): string[] {
+  const name = itemAt(draft.doc, ref)?.name ?? "";
+  const after = removeItem(draft, ref);
+  const count = (n: number, one: string, many = `${one}s`) => (n > 0 ? [`${n} ${n === 1 ? one : many}`] : []);
+  const whole = draft.tests.length - after.tests.length;
+  return [
+    ...count(whole, "test that checks only this", "tests that check only this"),
+    ...count(draft.tests.filter((t) => name in t.expect).length - whole, "test check"),
+    ...count(after.tests.length ? draft.tests.filter((t) => name in t.inputs).length : 0, "value set in a test", "values set in tests"),
+    ...count((draft.doc.charts?.length ?? 0) - (after.doc.charts?.length ?? 0), "chart"),
+    ...(draft.doc.sensitivity && !after.doc.sensitivity ? ["the two-way table"] : []),
+  ];
 }
 
 /**
@@ -444,21 +454,78 @@ export const namedItems = (doc: ScenarioDocument, valueOf: (name: string) => str
   ...doc.formulas.map((f): Named => ({ name: f.name, label: f.label, kind: "step", value: valueOf(f.name) })),
 ];
 
-/** A document someone pasted or imported, with the lists every screen relies on in place. Null when it is not one. */
+const isRecord = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+const fromName = (name: string): string => name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * A document someone pasted or imported, with everything the screens read in place: every item has a name and a
+ * label, every step a formula, every table its rows. What is wrong with it is left for the server to say. Null when
+ * it is not a calculator at all.
+ */
 export function coerceDocument(raw: unknown): ScenarioDocument | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  const list = <T,>(key: string): T[] => (Array.isArray(obj[key]) ? (obj[key] as T[]) : []);
-  const doc: ScenarioDocument = {
-    ...(obj as ScenarioDocument),
-    format: 1,
-    title: typeof obj.title === "string" ? obj.title : "Untitled calculator",
-    description: typeof obj.description === "string" ? obj.description : "",
-    inputs: list("inputs"),
-    formulas: list("formulas"),
-    outputs: list("outputs"),
+  if (!isRecord(raw)) return null;
+  const items = (key: string): Record<string, unknown>[] => {
+    const list = raw[key];
+    return Array.isArray(list) ? list.map((x) => (typeof x === "string" ? { name: x } : x)).filter(isRecord) : [];
   };
-  for (const key of ["tables", "charts", "cases"] as const) if (!Array.isArray(obj[key])) delete doc[key];
+  const named = (x: Record<string, unknown>, k: number, what: string) => {
+    const name = typeof x.name === "string" ? x.name : `${what}_${k + 1}`;
+    return { ...x, name, label: typeof x.label === "string" ? x.label : fromName(name) };
+  };
+  const doc = {
+    ...raw,
+    format: 1,
+    title: typeof raw.title === "string" ? raw.title : "Untitled calculator",
+    description: typeof raw.description === "string" ? raw.description : "",
+    inputs: items("inputs").map((x, k) => {
+      const type = typeof x.type === "string" ? x.type : "number";
+      const options = Array.isArray(x.options) ? x.options.map(String) : undefined;
+      const start = type === "switch" ? false : type === "choice" ? (options?.[0] ?? "") : type === "date" ? "2026-12-31" : 0;
+      return { ...named(x, k, "input"), type, default: x.default ?? start, ...(options ? { options } : {}) };
+    }),
+    formulas: items("formulas").map((x, k) => ({
+      ...named(x, k, "step"),
+      formula: typeof x.formula === "string" ? x.formula : "",
+      format: typeof x.format === "string" ? x.format : "number",
+    })),
+    outputs: items("outputs").map((x, k) => {
+      const out = named(x, k, "result");
+      return { ...out, format: typeof x.format === "string" ? x.format : "number" };
+    }),
+  } as unknown as ScenarioDocument;
+  const tables = items("tables").map((x, k) => {
+    const keys = Array.isArray(x.keys) ? x.keys.filter((v) => typeof v === "string" || typeof v === "number") : [];
+    const values = Array.isArray(x.values) ? x.values.map((v) => (typeof v === "number" ? v : 0)) : [];
+    return { ...named(x, k, "table"), type: typeof x.type === "string" ? x.type : "number", keys, values: keys.map((_, i) => values[i] ?? 0) };
+  }) as unknown as ScenarioTableDoc[];
+  if (tables.length) doc.tables = tables;
+  else delete doc.tables;
+  // A result looks like its step unless it says otherwise, as the server reads it.
+  doc.outputs = doc.outputs.map((o) => {
+    const step = doc.formulas.find((f) => f.name === o.name);
+    const given = items("outputs").find((x) => x.name === o.name) ?? {};
+    return step ? { ...o, label: typeof given.label === "string" ? o.label : step.label, format: typeof given.format === "string" ? o.format : step.format } : o;
+  });
+  const periods = raw.periods;
+  const count = isRecord(periods) && typeof periods.count === "number" ? Math.max(1, Math.min(60, Math.round(periods.count))) : 0;
+  if (count && isRecord(periods)) {
+    const labels = Array.isArray(periods.labels) ? periods.labels : [];
+    doc.periods = { count, labels: Array.from({ length: count }, (_, k) => (typeof labels[k] === "string" && labels[k] ? (labels[k] as string) : `Period ${k + 1}`)) };
+  } else delete doc.periods;
+  doc.charts = items("charts").map((x) => ({
+    title: typeof x.title === "string" ? x.title : "",
+    type: x.type === "bar" ? "bar" : "line",
+    over: typeof x.over === "string" ? x.over : "periods",
+    show: Array.isArray(x.show) ? x.show.map(String) : [],
+  }));
+  if (!doc.charts.length) delete doc.charts;
+  if (!Array.isArray(raw.cases)) delete doc.cases;
+  else doc.cases = raw.cases.filter(isRecord).map((c) => ({ ...c, name: typeof c.name === "string" ? c.name : "Case", values: isRecord(c.values) ? c.values : {} })) as ScenarioDocument["cases"];
+  const s = raw.sensitivity;
+  const side = (x: unknown) => (isRecord(x) && typeof x.input === "string" ? { ...x, input: x.input } : null);
+  if (isRecord(s) && typeof s.output === "string" && side(s.rows) && side(s.columns)) {
+    doc.sensitivity = { output: s.output, rows: side(s.rows), columns: side(s.columns) } as ScenarioDocument["sensitivity"];
+  } else delete doc.sensitivity;
   return doc;
 }
 

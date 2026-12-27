@@ -62,6 +62,9 @@ it("renames a new step's formula name with its label, everywhere it is read", as
   fireEvent.click(within(steps()[1]!).getByRole("button", { expanded: false }));
   const editor = screen.getByTestId("builder-step-editor");
   fireEvent.change(within(editor).getByLabelText("Name"), { target: { value: "Carry cost" } });
+  // The formula name waits for the label to be finished, so half a word never renames anything.
+  expect((within(editor).getByLabelText("Name in formulas") as HTMLInputElement).value).toBe("carry_drag");
+  fireEvent.blur(within(editor).getByLabelText("Name"));
   expect((within(editor).getByLabelText("Name in formulas") as HTMLInputElement).value).toBe("carry_cost");
   expect(within(steps()[2]!).getByText("Carry cost")).toBeTruthy();
   await waitFor(() => expect(api.validate.mock.lastCall![0].formulas[2].formula).toBe("return_after_fee - carry_cost"));
@@ -92,6 +95,21 @@ it("offers names while a formula is typed and puts the chosen one in", async () 
   expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["Carry rateinput · 20%", "Carry dragstep · 0.90%"]);
   fireEvent.keyDown(box, { key: "Enter" });
   expect(box.value).toBe("gross_return - carry_rate");
+});
+
+it("asks before removing something that takes a test with it, and names what goes", async () => {
+  open();
+  await settled();
+  fireEvent.click(screen.getByRole("tab", { name: /Tests/ }));
+  fireEvent.click(screen.getByTestId("builder-add-test"));
+  fireEvent.click(screen.getByRole("tab", { name: "Build" }));
+  fireEvent.click(within(steps()[2]!).getByRole("button", { expanded: false }));
+  fireEvent.click(screen.getByTestId("builder-remove-item"));
+  const dialog = await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog"));
+  expect(dialog.textContent).toContain("This also removes 1 test check.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(steps()).toHaveLength(2));
+  expect(screen.getByRole("tab", { name: /Tests/ }).textContent).toBe("Tests1");
 });
 
 it("turns a step into a result and adds a step", async () => {

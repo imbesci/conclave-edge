@@ -11,7 +11,7 @@ export function FormulaChips({ formula, names, onOpen }: { formula: string; name
   return (
     <span className="cb-chips">
       {formulaPieces(formula).map((p, i) => {
-        if (!p.name) return <span key={i} className={p.fn ? "cb-fn" : undefined}>{p.fn ? p.text : prettySigns(p.text)}</span>;
+        if (!p.name) return <span key={i} className={p.fn ? "cb-fn" : undefined}>{p.fn || p.fixed ? p.text : prettySigns(p.text)}</span>;
         const known = byName.get(p.name);
         if (!known) return <span key={i} className="cb-chip is-unknown">{p.text}</span>;
         return onOpen ? (
@@ -109,6 +109,8 @@ export function FormulaField({
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               setPick((chosen + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+            } else if (e.key === "Tab" && word && kinds.has(word.word.toLowerCase())) {
+              // The word is already a whole name, so Tab moves on instead of turning `fee` into `fee_cap`.
             } else if (e.key === "Enter" || e.key === "Tab") {
               e.preventDefault();
               accept(options[chosen]!);

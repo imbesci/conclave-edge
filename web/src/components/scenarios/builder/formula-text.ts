@@ -1,6 +1,7 @@
 /** A calculator formula as text: the names it reads, renaming one of them, and what to offer while someone types. */
 
-export type FormulaPiece = { text: string; name?: string; fn?: boolean };
+/** `name`: something the calculator may define. `fn`: a function or a word of the language. `fixed`: quoted text or a number. */
+export type FormulaPiece = { text: string; name?: string; fn?: boolean; fixed?: boolean };
 export type NamedKind = "input" | "table" | "step";
 export type Named = { name: string; label: string; kind: NamedKind; value?: string };
 export type Suggestion = { insert: string; label: string; hint: string; kind: NamedKind | "function" };
@@ -41,12 +42,14 @@ export const FUNCTIONS: Record<string, string> = {
   edate: "edate(date, months)",
   yearfrac: "yearfrac(from, to)",
 };
-const WORDS = new Set([...Object.keys(FUNCTIONS), "true", "false", "period", "periods"]);
-/** A word the language keeps for itself, so nothing in a calculator can be called it. */
-export const isReserved = (word: string): boolean => WORDS.has(word.toLowerCase());
+// The words nothing can be called. Any other function name is only a function when a bracket follows it, so a
+// calculator can have an input called `year` beside the function `year(…)`.
+const KEYWORDS = new Set(["and", "or", "not", "true", "false", "if", "prev", "period", "periods"]);
+/** A word a new name should stay clear of: a keyword, or a function it would be confused with. */
+export const isReserved = (word: string): boolean => KEYWORDS.has(word.toLowerCase()) || word.toLowerCase() in FUNCTIONS;
 
 // Text in quotes, a number with its unit, or a word. Everything between them is copied as it is.
-const PIECE = /"[^"]*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*%|\s?bps\b)?|[A-Za-z_][A-Za-z0-9_]*/g;
+const PIECE = /"[^"]*"|'[^']*'|“[^”]*”|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*%|\s?bps\b)?|[A-Za-z_][A-Za-z0-9_]*/g;
 const WORD = /^[A-Za-z_]/;
 
 /** The formula cut into pieces. A piece with `name` is something the calculator may define. */
@@ -57,8 +60,8 @@ export function formulaPieces(formula: string): FormulaPiece[] {
     if (m.index > at) out.push({ text: formula.slice(at, m.index) });
     at = m.index + m[0].length;
     const low = m[0].toLowerCase();
-    if (!WORD.test(m[0])) out.push({ text: m[0] });
-    else if (WORDS.has(low)) out.push({ text: m[0], fn: true });
+    if (!WORD.test(m[0])) out.push({ text: m[0], fixed: true });
+    else if (KEYWORDS.has(low) || (low in FUNCTIONS && /^\s*\(/.test(formula.slice(at)))) out.push({ text: m[0], fn: true });
     else out.push({ text: m[0], name: low });
   }
   if (at < formula.length) out.push({ text: formula.slice(at) });
@@ -82,9 +85,16 @@ export const prettySigns = (text: string): string => SIGNS.reduce((t, [from, to]
 export function wordAt(text: string, caret: number): { start: number; word: string } | null {
   const m = /[A-Za-z_][A-Za-z0-9_]*$/.exec(text.slice(0, caret));
   if (!m || /[A-Za-z0-9_]/.test(text[caret] ?? "")) return null;
-  // Not inside quotes: an odd number of quote marks before the word means it is text.
-  if ((text.slice(0, m.index).match(/"/g)?.length ?? 0) % 2 === 1) return null;
-  return { start: m.index, word: m[0] };
+  // Part of a number, such as the "bp" of 25bp or the "e" of 1e5.
+  if (/[\d.]/.test(text[m.index - 1] ?? "")) return null;
+  // Inside quotes that are still open, it is text.
+  let quote = "";
+  for (const ch of text.slice(0, m.index)) {
+    if (quote) quote = ch === quote ? "" : quote;
+    else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "“") quote = "”";
+  }
+  return quote ? null : { start: m.index, word: m[0] };
 }
 
 /** What could be meant by the letters typed so far: the calculator's own names first, then functions. */
