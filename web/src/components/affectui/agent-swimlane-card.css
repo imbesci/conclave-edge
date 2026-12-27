@@ -405,12 +405,15 @@
 
 /* ---------- Compact Active Agent Name Shimmer ---------- */
 
+/* The gradient is three labels wide and repeats, and 75% to -75% moves it by exactly those three widths, so the end
+   of a cycle is the start of the next. Any other pairing shows a second highlight that is cut off when the loop
+   restarts. As in thinking-state.css. */
 @keyframes ui-asc-shimmer {
   0% {
-    background-position: 135% 0;
+    background-position: 75% 0;
   }
   100% {
-    background-position: -135% 0;
+    background-position: -75% 0;
   }
 }
 
@@ -419,13 +422,15 @@
   background-image: linear-gradient(
     105deg,
     var(--asc-shimmer-base) 0%,
-    var(--asc-shimmer-base) 34%,
+    var(--asc-shimmer-base) 36%,
     var(--asc-shimmer-peak) 50%,
-    var(--asc-shimmer-base) 66%,
+    var(--asc-shimmer-base) 64%,
     var(--asc-shimmer-base) 100%
   );
-  background-size: 260% 100%;
-  background-position: 135% 0;
+  background-size: 300% 100%;
+  background-position: 75% 0;
+  /* A name with a count in it keeps its width, or the highlight would shift with every digit. */
+  font-variant-numeric: tabular-nums;
   -webkit-background-clip: text;
   background-clip: text;
   animation: ui-asc-shimmer 2.2s linear infinite;
