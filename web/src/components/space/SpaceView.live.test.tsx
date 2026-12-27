@@ -449,6 +449,12 @@ it("keeps a subagent's title, times and place in the run, whatever a later frame
   expect(frames(...ended).subagents).toMatchObject([done]);
   expect(frames(...ended, { ...lead, status: "done" }).subagents).toMatchObject([done]);
 
+  // Its lead gives it more to do: another call, which core shows as the same subagent at work again.
+  const more = { ...lead, step_id: "d2", subagent: { ...sub, spawned_from_step_id: "d2", status: "running" } } as Partial<StreamEvent>;
+  expect(frames(...ended, more).subagents).toMatchObject([{ task_id: "one", status: "running", spawned_from_step_id: "d2" }]);
+  expect(frames(...ended, more).subagents![0]!.ended_at).toBeUndefined();
+  expect(frames(...ended, { ...more, step_id: "d1", subagent: { ...sub, status: "running" } } as Partial<StreamEvent>).subagents).toMatchObject([done]);
+
   // A snapshot has it all, and one that doesn't takes nothing away.
   const full: Partial<StreamEvent> = { kind: "snapshot", role: "lead", started_at: T0, activities: live.activities, subagents: live.subagents };
   expect(frames(full)).toMatchObject({ started_at: T0, activities: live.activities, subagents: live.subagents });
