@@ -6,7 +6,6 @@ import { Button, Input } from "../../ui/primitives";
 
 import { NumberBox, Section, Select, Switch } from "./controls";
 import { useBuilder } from "./context";
-import { isNumeric } from "./model";
 
 const SHOWN: Record<string, number> = { percent: 100, bps: 10_000 };
 
@@ -48,12 +47,13 @@ function TestCard({ test, index }: { test: CalculatorTestCase; index: number }) 
         {Object.keys(test.inputs).length === 0 && <span className="text-[13px] text-[var(--muted-text)]">Every input at its starting value.</span>}
         {Object.entries(test.inputs).map(([name, value]) => {
           const input = inputs.find((i) => i.name === name);
+          const eachPeriod = b.doc.inputs.some((i) => i.name === name && i.per_period);
           return (
             <div key={name} className="grid grid-cols-[minmax(0,1fr)_150px_32px] items-center gap-2">
               <Select
                 value={name}
                 ariaLabel="Input"
-                options={[...(input ? [] : [{ value: name, label: `${name} (no longer an input)` }]), ...inputs.filter((i) => i.name === name || !(i.name in test.inputs)).map((i) => ({ value: i.name, label: i.label }))]}
+                options={[...(input ? [] : [{ value: name, label: eachPeriod ? `${name} (a value for each period)` : `${name} (no longer an input)` }]), ...inputs.filter((i) => i.name === name || !(i.name in test.inputs)).map((i) => ({ value: i.name, label: i.label }))]}
                 onChange={(next) => setInput(next, startOf(inputs.find((i) => i.name === next)!), name)}
               />
               {input ? <ValueBox input={input} value={value} onChange={(v) => setInput(name, v)} /> : <span />}
@@ -130,9 +130,8 @@ export function TestsTab() {
   const b = useBuilder();
   const add = () => {
     // The values being tried in the side panel, and what every result comes to with them.
-    const inputs = Object.fromEntries(Object.entries(b.tryValues).filter(([name]) => b.doc.inputs.some((i) => i.name === name && isNumeric(i.type) === (typeof b.tryValues[name] === "number"))));
     const expect = Object.fromEntries(b.doc.outputs.map((o) => [o.name, expected(b.results, o)]));
-    b.changeTests((all) => [...all, { name: all.length ? `Case ${all.length + 1}` : "Base case", inputs, expect }]);
+    b.changeTests((all) => [...all, { name: all.length ? `Case ${all.length + 1}` : "Base case", inputs: { ...b.tryValues }, expect }]);
   };
   return (
     <Section

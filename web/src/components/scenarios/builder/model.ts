@@ -171,7 +171,8 @@ export function patchItem(draft: Draft, ref: ItemRef, patch: AnyPatch): Draft {
     if (o.name !== before.name) return o;
     const next = { ...o };
     for (const key of ["label", "format", "unit", "decimals"] as const) {
-      if (o[key] !== before[key]) continue; // someone gave the result its own wording: leave it
+      // The format always follows the step. Wording someone gave the result itself is left alone.
+      if (key !== "format" && o[key] !== before[key]) continue;
       if (after[key] === undefined) delete next[key];
       else (next as Record<string, unknown>)[key] = after[key];
     }
@@ -254,7 +255,22 @@ export function removeItem({ doc, tests }: Draft, ref: ItemRef): Draft {
   };
 }
 
-/** Labels of the steps that read `name`. */
+/**
+ * Steps the server worked out to be yes/no answers, marked as such here too. It decides this from the formula, and
+ * a result's targets depend on it.
+ */
+export function adoptYesNo(draft: Draft, checked: ScenarioDocument): Draft {
+  const yesNo = new Set(checked.formulas.filter((f) => f.format === "yes_no").map((f) => f.name));
+  return draft.doc.formulas.reduce(
+    (d, f, index) => (yesNo.has(f.name) && f.format !== "yes_no" ? patchItem(d, { kind: "step", index }, { format: "yes_no" }) : d),
+    draft,
+  );
+}
+
+/** Whether an item still has the name it was given when added, so its editor opens ready to be typed over. */
+export const isUnnamed = (label: string): boolean => /^(Input|Table|Step) \d+$/.test(label);
+
+/** The steps that read `name`. */
 export const usedBy = (doc: ScenarioDocument, name: string): ScenarioFormulaDoc[] =>
   doc.formulas.filter((f) => f.name !== name && namesUsed(f.formula).includes(name));
 

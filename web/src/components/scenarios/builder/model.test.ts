@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CalculatorTestCase } from "@/lib/scenarios";
 
 import {
-  addStep, cleanName, coerceDocument, followingNames, inputOfType, layoutMap, patchItem, placeIssues, relabelItem,
+  addStep, adoptYesNo, cleanName, coerceDocument, followingNames, inputOfType, layoutMap, patchItem, placeIssues, relabelItem,
   removeItem, renameItem, setPeriodCount, setPerPeriod, setResult, starterDocument, toIdentifier, uniqueName, usedBy,
 } from "./model";
 
@@ -69,6 +69,16 @@ describe("steps and results", () => {
     const reformatted = patchItem(draft(), ref, { format: "number" }).doc.outputs[0]!;
     expect(reformatted.format).toBe("number");
     expect(reformatted.good).toBeUndefined();
+  });
+
+  it("marks a step yes/no when the server says its formula is a test, and drops number targets", () => {
+    const start = draft();
+    const checked = { ...start.doc, formulas: start.doc.formulas.map((f, k) => (k === 2 ? { ...f, format: "yes_no" as const } : f)) };
+    const after = adoptYesNo(start, checked);
+    expect(after.doc.formulas[2]!.format).toBe("yes_no");
+    expect(after.doc.outputs[0]).toMatchObject({ format: "yes_no" });
+    expect(after.doc.outputs[0]!.good).toBeUndefined();
+    expect(adoptYesNo(after, checked)).toBe(after);
   });
 
   it("leaves a result's own wording alone", () => {

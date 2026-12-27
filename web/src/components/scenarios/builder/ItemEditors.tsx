@@ -11,7 +11,7 @@ import { useBuilder } from "./context";
 import { FormulaField } from "./FormulaField";
 import { namesUsed } from "./formula-text";
 import {
-  cleanName, findItem, FORMATS, INPUT_TYPES, inputOfType, isNumeric, itemAt, itemKey, moveAt, namedItems, patchItem,
+  cleanName, findItem, FORMATS, INPUT_TYPES, inputOfType, isNumeric, isUnnamed, itemAt, itemKey, moveAt, namedItems, patchItem,
   patchResult, removeAt, removeItem, resultOf, RULE_WORDS, setPerPeriod, setResult, TABLE_TYPES, takesUnit, usedBy,
   type ItemRef,
 } from "./model";
@@ -22,6 +22,10 @@ export function ItemEditor({ item }: { item: ItemRef }) {
   if (item.kind === "table") return <TableEditor index={item.index} />;
   return <StepEditor index={item.index} />;
 }
+
+/** Something just added opens with its name selected, so the first thing typed replaces "Step 4". */
+const typeOver = (label: string) =>
+  isUnnamed(label) ? { autoFocus: true, onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select() } : {};
 
 /** The bottom line of every editor: the name formulas use, and taking the item out. */
 function EditorFoot({ item, children }: { item: ItemRef; children?: React.ReactNode }) {
@@ -96,7 +100,7 @@ function InputEditor({ index }: { index: number }) {
     <div className="cb-editor" data-testid="builder-input-editor">
       <div className="grid grid-cols-[minmax(0,1fr)_170px] gap-2.5 max-sm:grid-cols-1">
         <Field label="Name">
-          <Input value={input.label} maxLength={80} autoFocus onChange={(e) => b.relabel(item, e.target.value)} />
+          <Input value={input.label} maxLength={80} {...typeOver(input.label)} onChange={(e) => b.relabel(item, e.target.value)} />
         </Field>
         <Field label="Type">
           <Select<InputType> value={input.type} options={INPUT_TYPES} onChange={(type) => replace(inputOfType(input, type, periods))} />
@@ -168,7 +172,7 @@ function TableEditor({ index }: { index: number }) {
   return (
     <div className="cb-editor" data-testid="builder-table-editor">
       <div className="grid grid-cols-[minmax(0,1fr)_170px] gap-2.5 max-sm:grid-cols-1">
-        <Field label="Name"><Input value={table.label} maxLength={80} autoFocus onChange={(e) => b.relabel(item, e.target.value)} /></Field>
+        <Field label="Name"><Input value={table.label} maxLength={80} {...typeOver(table.label)} onChange={(e) => b.relabel(item, e.target.value)} /></Field>
         <Field label="Values are"><Select<InputType> value={table.type} options={TABLE_TYPES} onChange={(type) => set({ type })} /></Field>
       </div>
 
@@ -237,7 +241,7 @@ function StepEditor({ index }: { index: number }) {
   return (
     <div className="cb-editor" data-testid="builder-step-editor">
       <Field label="Name">
-        <Input value={step.label} maxLength={80} autoFocus={!step.formula} onChange={(e) => b.relabel(item, e.target.value)} />
+        <Input value={step.label} maxLength={80} {...typeOver(step.label)} onChange={(e) => b.relabel(item, e.target.value)} />
       </Field>
       <div className="flex flex-col gap-1.5">
         <span className="text-[11.5px] font-medium text-[var(--muted-text)]">Worked out as</span>
@@ -265,7 +269,10 @@ function StepEditor({ index }: { index: number }) {
           )}
         </div>
         {result && (
-          <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
+          <div className="grid grid-cols-3 gap-2.5 max-sm:grid-cols-1">
+            <Field label="Called, among the results">
+              <Input value={result.label} maxLength={80} onChange={(e) => b.changeDoc((d) => patchResult(d, step.name, { label: e.target.value }))} />
+            </Field>
             {(["good", "bad"] as const).map((tone) => (
               <Field key={tone} label={tone === "good" ? "Good when it is" : "Needs attention when it is"}>
                 <RulePicker rule={result[tone]} format={result.format} onChange={(rule) => b.changeDoc((d) => patchResult(d, step.name, { [tone]: rule }))} />
@@ -310,14 +317,14 @@ function RulePicker({ rule, format, onChange }: { rule: Rule | undefined; format
   return (
     <div className="flex items-center gap-1.5">
       <Select
-        className="!w-[132px] flex-none"
+        className={rule ? "!w-[112px] flex-none" : undefined}
         value={rule ? rule.op : NOT_SET}
         options={[{ value: NOT_SET, label: "Not set" }, ...RULE_WORDS.map((w) => ({ value: w.op as string, label: w.label }))]}
         onChange={(op) => onChange(op === NOT_SET ? undefined : { op: op as Rule["op"], value })}
       />
       {rule && (
         <>
-          <NumberBox value={value} aria-label="Value" className="max-w-[96px]" onChange={(v) => v !== undefined && onChange({ op: rule.op, value: v })} />
+          <NumberBox value={value} aria-label="Value" className="min-w-0" onChange={(v) => v !== undefined && onChange({ op: rule.op, value: v })} />
           {UNIT[format] && <span className="text-[12.5px] text-[var(--muted-text)]">{UNIT[format]}</span>}
         </>
       )}

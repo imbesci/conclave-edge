@@ -14,7 +14,7 @@ import {
 import { registerUnsavedSource } from "@/lib/unsaved-guard";
 
 import {
-  addInput, addStep, addTable, followingNames, itemAt, placeIssues, relabelItem, renameItem, starterDocument, toSlug,
+  addInput, addStep, addTable, adoptYesNo, followingNames, itemAt, placeIssues, relabelItem, renameItem, starterDocument, toSlug,
   type Draft, type ItemKind, type ItemRef,
 } from "./model";
 
@@ -115,7 +115,10 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         .then((res) => {
           if (validateSeq.current !== seq) return;
           setValidation(res);
-          if (res.valid) setLastValid(res);
+          if (!res.valid) return;
+          setLastValid(res);
+          const checked = res.document;
+          if (checked) setWork((w) => (w.doc === doc ? { ...w, ...adoptYesNo(w, checked) } : w));
         })
         .catch(() => undefined)
         .finally(() => validateSeq.current === seq && setValidating(false));
@@ -124,7 +127,15 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
   }, [doc, tests, loading, failed]);
 
   useEffect(() => {
-    setTryValues((prev) => Object.fromEntries(doc.inputs.filter((i) => i.name in prev && !i.per_period).map((i) => [i.name, prev[i.name]!])));
+    // A value being tried is dropped when its input goes, or becomes another kind of thing.
+    setTryValues((prev) =>
+      Object.fromEntries(
+        doc.inputs
+          .filter((i) => i.name in prev && !i.per_period && typeof prev[i.name] === typeof i.default)
+          .filter((i) => i.type !== "choice" || i.options?.includes(String(prev[i.name])))
+          .map((i) => [i.name, prev[i.name]!]),
+      ),
+    );
   }, [doc.inputs]);
 
   // Values come from the last version the server accepted, so they stay on screen while a formula is half typed.
