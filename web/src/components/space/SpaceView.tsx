@@ -797,18 +797,15 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             : "";
         const providerMatches = !savedProvider || savedProvider === provider;
         if (providerMatches) {
-          if (provider === "openrouter") {
-            if (rawDefault.includes("/")) fallbackModel = rawDefault;
-          } else if (provider === "bedrock") {
-            if (modelsCatalog?.models.some((m) => m.id === rawDefault)) {
-              fallbackModel = rawDefault;
-            }
-          }
+          fallbackModel = rawDefault;
         }
       }
+      // An admin may have turned a model off since it was picked. Until the list is here, the server decides.
+      const enabled = (id: string | null) =>
+        id && (!modelsCatalog || modelsCatalog.models.some((m) => m.id === id)) ? id : null;
       return {
         provider,
-        modelId: saved.modelId ?? fallbackModel,
+        modelId: enabled(saved.modelId) ?? enabled(fallbackModel),
         thinkingLevel:
           saved.thinkingLevel ?? (userPrefs.default_thinking || null),
       };
@@ -816,7 +813,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       me,
       spaceId,
       provider,
-      modelsCatalog?.models,
+      modelsCatalog,
       userPrefs.default_model,
       userPrefs.default_thinking,
       userPrefs.extras?.default_model_provider,

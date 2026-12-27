@@ -49,7 +49,7 @@ register_proxy_routes(
 
 @router.get("/api/models")
 async def list_models(user: str = Depends(current_user)) -> dict:
-    """Return active provider's curated models and supported thinking levels for all signed-in users."""
+    """Return the active provider's enabled models and supported thinking levels for all signed-in users."""
     await _require_active_user(user)
     try:
         return await svc.agents_call("GET", "/v1/models")
@@ -58,12 +58,12 @@ async def list_models(user: str = Depends(current_user)) -> dict:
             "provider": "scripted",
             "default_model": "planner",
             "specialist_model": "planner",
-            "allow_custom": False,
             "models": [
                 {
                     "id": "planner",
                     "name": "Offline Demo Planner",
                     "group": "Demo",
+                    "note": "Scripted demo that needs no model.",
                     "reasoning": False,
                     "thinking_levels": ["off"],
                 }

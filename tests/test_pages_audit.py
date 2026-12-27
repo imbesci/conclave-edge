@@ -64,7 +64,6 @@ _DEFAULT_GETS: dict[str, Any] = {
         "provider": "mock",
         "default_model": "mock/model",
         "specialist_model": "mock/model",
-        "allow_custom": False,
         "models": [{"id": "mock/model", "name": "Mock Model", "group": "Mock", "reasoning": False}],
     },
 }

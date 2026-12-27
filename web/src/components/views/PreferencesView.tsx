@@ -234,7 +234,7 @@ export function PreferencesView({
                   Workspace default{modelsCatalog?.default_model ? ` (${modelsCatalog.default_model})` : ""}
                 </option>
                 {modelChoices.cur && !modelChoices.hasCur && (
-                  <option value={modelChoices.cur}>{modelChoices.cur}</option>
+                  <option value={modelChoices.cur}>{modelChoices.cur} (not available now)</option>
                 )}
                 {modelChoices.list.map((m) => (
                   <option key={m.id} value={m.id}>

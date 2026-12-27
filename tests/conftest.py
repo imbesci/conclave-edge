@@ -89,7 +89,6 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
             "provider": "openrouter",
             "default_model": "anthropic/claude-sonnet-4.5",
             "specialist_model": "anthropic/claude-sonnet-4.5",
-            "allow_custom": True,
             "models": [
                 {
                     "id": "anthropic/claude-opus-4.6",

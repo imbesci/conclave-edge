@@ -1425,7 +1425,7 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
     - Non-admin users can read GET /api/models (200) and pass model_id/thinking_level to runs (422 on invalid level).
     - Choosing a model + thinking level persists per thread independently across sessions & rooms.
     - Selecting a non-reasoning model hides the thinking pill cleanly and omits thinking_level.
-    - Custom OpenRouter IDs work and forward exact model_id + thinking_level to agents /v1/runs."""
+    - A picked model's exact model_id + thinking_level are forwarded to agents /v1/runs."""
     from edge_api.app import app as edge_app
 
     # 1. API checks as non-admin user `chloe`.
@@ -1434,7 +1434,6 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
     assert r_models.status_code == 200
     cat = r_models.json()
     assert cat["provider"] == "openrouter"
-    assert cat["allow_custom"] is True
     assert any(m["id"] == "anthropic/claude-opus-4.6" and "max" in m["thinking_levels"] for m in cat["models"])
 
     sp_api = client.post("/api/personal/sessions", headers=h_chloe, json={"name": "Model API Check"}).json()["space_id"]
@@ -1457,7 +1456,7 @@ def test_thread_model_and_thinking_switcher_e2e(client, stack):
     assert sent["model_id"] == "openai/gpt-5.4"
     assert sent["thinking_level"] == "xhigh"
 
-    # 2. Headless Chrome E2E: per-thread persistence, custom OpenRouter ID, and thinking clamping.
+    # 2. Headless Chrome E2E: per-thread persistence and thinking clamping.
     require_chrome()
 
     sp_a = client.post("/api/personal/sessions", headers=h_chloe, json={"name": "Thread Alpha"}).json()["space_id"]

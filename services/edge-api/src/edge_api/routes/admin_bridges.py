@@ -3,18 +3,49 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from ..auth import current_user
 from ..clients import Upstream
-from ..deps import _require_any_admin, _space_for, holds, post_run_card, svc
+from ..deps import ThinkingLevel, _require_any_admin, _space_for, holds, post_run_card, svc
 from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
+
+
+_MAX_MODELS_PER_PROVIDER = 10
+
+
+class EnabledModelBody(BaseModel):
+    id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/+-]*$")
+    name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+    note: str = Field(default="", max_length=200)
+
+
+def _pool_rules(pool: list[EnabledModelBody]) -> list[EnabledModelBody]:
+    if len(pool) > _MAX_MODELS_PER_PROVIDER:
+        raise ValueError(f"a provider can have at most {_MAX_MODELS_PER_PROVIDER} enabled models")
+    if len({m.id for m in pool}) != len(pool):
+        raise ValueError("the same model is listed twice")
+    return pool
+
+
+class PlatformConfigBody(BaseModel):
+    """The models and subagent limits are checked here too. Core checks the rest, and that the defaults are enabled."""
+
+    model_config = ConfigDict(extra="allow")
+
+    model_pools: (
+        dict[Literal["openrouter", "bedrock"], Annotated[list[EnabledModelBody], AfterValidator(_pool_rules)]] | None
+    ) = None
+    max_subagent_turns: int | None = Field(default=None, ge=5, le=80)
+    max_concurrent_subagents: int | None = Field(default=None, ge=1, le=10)
+    lead_thinking_level: ThinkingLevel | None = None
+    subagent_thinking_level: ThinkingLevel | None = None
 
 
 class ProviderSecretBody(BaseModel):
@@ -49,7 +80,7 @@ register_proxy_routes(
     [
         ProxySpec("GET", "/api/config/platform", guard="platform_reader"),
         ProxySpec("GET", "/api/config/platform/history", guard="platform_reader", response_model=list[dict]),
-        ProxySpec("POST", "/api/config/platform", body=dict, user_key="actor"),
+        ProxySpec("POST", "/api/config/platform", body=PlatformConfigBody, exclude_unset=True, user_key="actor"),
         ProxySpec("GET", "/api/admin/provider-secrets", core_path="/v1/config/provider-secrets", user_key="actor"),
         ProxySpec("GET", "/api/connectors", guard="platform_reader", response_model=list[dict]),
         ProxySpec("POST", "/api/connectors", body=dict, user_key="actor"),

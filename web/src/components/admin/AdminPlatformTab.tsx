@@ -2,12 +2,16 @@ import { AlertTriangle, Cpu, History, KeyRound, MessageSquareText, ShieldAlert }
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { api, ApiError, type ConnectorConfig, type PlatformConfig, type ProviderSecretStatus } from "@/lib/api";
+import {
+  api, ApiError, THINKING_LABELS, type ConnectorConfig, type ModelPoolProvider, type PlatformConfig, type PooledModel,
+  type ProviderSecretStatus,
+} from "@/lib/api";
 import { changedFields, rebaseForm, wholeNumberIn } from "@/lib/form-merge";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { KNOWN_SERVERS } from "./AdminConnectorsTab";
 import { AdminCard, AdminDetailsBox, AdminField, AdminSectionHead, AdminToggle, AdminToggleChip } from "./AdminPrimitives";
+import { ModelPoolEditor, POOL_PROVIDERS } from "./ModelPoolEditor";
 
 const MAX_SYSTEM_PROMPT_CHARS = 32_000;
 
@@ -27,6 +31,12 @@ type PromptRoleId = (typeof PROMPT_ROLES)[number]["id"];
 type PromptFieldKey = `prompt_${PromptRoleId}`;
 const promptKey = (role: PromptRoleId): PromptFieldKey => `prompt_${role}`;
 
+// A list is kept as text in the form, so its order counts as a change.
+type PoolFieldKey = `pool_${ModelPoolProvider}`;
+const poolKey = (provider: ModelPoolProvider): PoolFieldKey => `pool_${provider}`;
+const readPool = (form: PlatformForm, provider: ModelPoolProvider) => JSON.parse(form[poolKey(provider)]) as PooledModel[];
+const isPoolProvider = (p: string): p is ModelPoolProvider => POOL_PROVIDERS.some((x) => x.id === p);
+
 type PlatformForm = {
   actions_frozen: boolean;
   disabled_servers: string[];
@@ -39,7 +49,11 @@ type PlatformForm = {
   specialist_model: string;
   max_task_runtime_seconds: string;
   max_concurrent_tasks_per_room: string;
-} & Record<PromptFieldKey, string>;
+  max_subagent_turns: string;
+  max_concurrent_subagents: string;
+  lead_thinking_level: string;
+  subagent_thinking_level: string;
+} & Record<PromptFieldKey | PoolFieldKey, string>;
 
 const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
   actions_frozen: Boolean(p.actions_frozen),
@@ -53,6 +67,12 @@ const platformForm = (p: Partial<PlatformConfig>): PlatformForm => ({
   specialist_model: p.specialist_model ?? "",
   max_task_runtime_seconds: String(p.max_task_runtime_seconds ?? 300),
   max_concurrent_tasks_per_room: String(p.max_concurrent_tasks_per_room ?? 3),
+  max_subagent_turns: String(p.max_subagent_turns ?? 40),
+  max_concurrent_subagents: String(p.max_concurrent_subagents ?? 3),
+  lead_thinking_level: p.lead_thinking_level ?? "medium",
+  subagent_thinking_level: p.subagent_thinking_level ?? "medium",
+  pool_openrouter: JSON.stringify(p.model_pools?.openrouter ?? []),
+  pool_bedrock: JSON.stringify(p.model_pools?.bedrock ?? []),
   ...(Object.fromEntries(PROMPT_ROLES.map((r) => [promptKey(r.id), p.system_prompts?.[r.id] ?? ""])) as Record<PromptFieldKey, string>),
 });
 const EMPTY_PLATFORM = platformForm({});
@@ -60,6 +80,8 @@ const EMPTY_PLATFORM = platformForm({});
 const NUMBER_LIMITS: Partial<Record<keyof PlatformForm, { label: string; min: number; max: number }>> = {
   max_task_runtime_seconds: { label: "Max task runtime", min: 30, max: 14400 },
   max_concurrent_tasks_per_room: { label: "Max concurrent tasks per room", min: 1, max: 50 },
+  max_subagent_turns: { label: "Max turns per helper", min: 5, max: 80 },
+  max_concurrent_subagents: { label: "Helpers at once", min: 1, max: 10 },
 };
 
 const INLINE_INPUT_CLS =
@@ -85,6 +107,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   const [dlpTestSample, setDlpTestSample] = useState("");
   const [builtInModes, setBuiltInModes] = useState<Record<string, string>>({});
   const [activePromptRole, setActivePromptRole] = useState<PromptRoleId>("lead");
+  const [poolTab, setPoolTab] = useState<ModelPoolProvider | null>(null);
   const [reason, setReason] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [openrouterKey, setOpenrouterKey] = useState("");
@@ -110,6 +133,21 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   }, []);
 
   useEffect(() => { if (platform && takeOver(platform)) setOthersChanged(true); }, [platform, takeOver]);
+
+  /** One provider's models don't exist on another: move both defaults into the new provider's list. */
+  const chooseProvider = (next: string) => {
+    setPoolTab(null);
+    setForm((f) => {
+      const form = { ...f, model_provider: next };
+      if (!isPoolProvider(next)) return form;
+      const ids = readPool(f, next).map((m) => m.id);
+      const saved = baseRef.current?.form;
+      const back = saved?.model_provider === next ? saved : f;
+      const lead = [f.lead_model, back.lead_model].find((id) => ids.includes(id)) ?? ids[0] ?? "";
+      const specialist = [f.specialist_model, back.specialist_model].find((id) => ids.includes(id)) ?? "";
+      return { ...form, lead_model: lead, specialist_model: specialist };
+    });
+  };
 
   const allServerChoices = useMemo(
     () => [...new Set([...KNOWN_SERVERS, ...connectors.map((c) => c.server_id), ...form.disabled_servers])],
@@ -142,6 +180,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
 
     const body: Record<string, unknown> = {};
     const promptPatch: Record<string, string> = {};
+    const poolPatch: Partial<Record<ModelPoolProvider, PooledModel[]>> = {};
     for (const field of changed) {
       const value = form[field];
       if (field.startsWith("prompt_")) {
@@ -149,6 +188,14 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
         const textVal = String(value);
         if (textVal.length > MAX_SYSTEM_PROMPT_CHARS) return void toast.error(`${roleId} system prompt cannot exceed ${MAX_SYSTEM_PROMPT_CHARS.toLocaleString()} characters.`);
         promptPatch[roleId] = textVal.trim() ? textVal : "";
+        continue;
+      }
+      const poolOf = POOL_PROVIDERS.find((p) => poolKey(p.id) === field);
+      if (poolOf) {
+        const pool = readPool(form, poolOf.id).map((m) => ({ id: m.id, name: m.name.trim(), note: m.note.trim() }));
+        const unnamed = pool.find((m) => !m.name);
+        if (unnamed) return void toast.error(`Give ${unnamed.id} a name.`);
+        poolPatch[poolOf.id] = pool;
         continue;
       }
       const limit = NUMBER_LIMITS[field];
@@ -161,6 +208,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
       }
     }
     if (Object.keys(promptPatch).length > 0) body.system_prompts = promptPatch;
+    if (Object.keys(poolPatch).length > 0) body.model_pools = poolPatch;
 
     setSavingConfig(true);
     try {
@@ -200,6 +248,32 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   const activeField = promptKey(activeMeta.id);
   const activePromptVal = form[activeField];
   const orSecret = secrets?.openrouter;
+
+  // With no provider chosen, the environment decides which one runs, so a default may come from either list.
+  const choosing = POOL_PROVIDERS.filter((p) => !form.model_provider || p.id === form.model_provider);
+  const pools = choosing.map((p) => ({ ...p, models: readPool(form, p.id) }));
+  const shownPool = poolTab ?? (isPoolProvider(form.model_provider) ? form.model_provider : "openrouter");
+  const defaultPicker = (field: "lead_model" | "specialist_model", blank: string | null) => {
+    const value = form[field];
+    const listed = pools.some((p) => p.models.some((m) => m.id === value));
+    return (
+      <select disabled={!may.models || form.model_provider === "scripted"} value={value} onChange={(e) => set(field, e.target.value)}>
+        {blank !== null ? <option value="">{blank}</option> : !value && <option value="" disabled>Choose a model</option>}
+        {value && !listed && <option value={value}>{form.model_provider === "scripted" ? value : `${value} (not enabled)`}</option>}
+        {pools.map((p) => (
+          <optgroup key={p.id} label={p.label}>
+            {p.models.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    );
+  };
+
+  const thinkingPicker = (field: "lead_thinking_level" | "subagent_thinking_level") => (
+    <select disabled={!may.models} value={form[field]} onChange={(e) => set(field, e.target.value)}>
+      {Object.entries(THINKING_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  );
 
   return (
     <div data-testid="conclave-admin-platform-tab" className="flex flex-col gap-4">
@@ -279,7 +353,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
           <AdminSectionHead icon={<Cpu size={16} />} title="Model Routing & Runtime Limits" />
           <div className="form-row-3">
             <AdminField label="Model provider">
-              <select disabled={!may.models} value={form.model_provider} onChange={(e) => set("model_provider", e.target.value)}>
+              <select disabled={!may.models} value={form.model_provider} onChange={(e) => chooseProvider(e.target.value)}>
                 <option value="">Environment default</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="bedrock">AWS Bedrock</option>
@@ -287,10 +361,35 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
               </select>
             </AdminField>
             <AdminField label="Lead model">
-              <input disabled={!may.models} value={form.lead_model} onChange={(e) => set("lead_model", e.target.value)} placeholder="anthropic/claude-sonnet-4" />
+              {defaultPicker("lead_model", form.model_provider ? null : "Environment default")}
             </AdminField>
             <AdminField label="Specialist model">
-              <input disabled={!may.models} value={form.specialist_model} onChange={(e) => set("specialist_model", e.target.value)} placeholder="anthropic/claude-sonnet-4" />
+              {defaultPicker("specialist_model", "Same as lead model")}
+            </AdminField>
+          </div>
+          <ModelPoolEditor
+            provider={shownPool}
+            onProvider={setPoolTab}
+            pool={readPool(form, shownPool)}
+            onChange={(pool) => set(poolKey(shownPool), JSON.stringify(pool))}
+            lead={form.lead_model}
+            specialist={form.specialist_model}
+            disabled={!may.models}
+          />
+          <div className="form-row-2">
+            <AdminField label="Agent thinking level" hint="Used unless someone picks another in a chat.">
+              {thinkingPicker("lead_thinking_level")}
+            </AdminField>
+            <AdminField label="Helper thinking level" hint="For the helpers the agent hands work to.">
+              {thinkingPicker("subagent_thinking_level")}
+            </AdminField>
+          </div>
+          <div className="form-row-2">
+            <AdminField label="Max turns per helper">
+              <input type="number" required min={NUMBER_LIMITS.max_subagent_turns!.min} max={NUMBER_LIMITS.max_subagent_turns!.max} disabled={!may.models} value={form.max_subagent_turns} onChange={(e) => set("max_subagent_turns", e.target.value)} />
+            </AdminField>
+            <AdminField label="Helpers at once in one run">
+              <input type="number" required min={NUMBER_LIMITS.max_concurrent_subagents!.min} max={NUMBER_LIMITS.max_concurrent_subagents!.max} disabled={!may.models} value={form.max_concurrent_subagents} onChange={(e) => set("max_concurrent_subagents", e.target.value)} />
             </AdminField>
           </div>
           <div className="form-row-3">

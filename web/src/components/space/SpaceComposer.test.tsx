@@ -159,7 +159,6 @@ describe("compact mobile composer (iPhone viewport)", () => {
       const catalog = {
         provider: "openrouter" as const,
         default_model: "google/gemini-4-neon",
-        allow_custom: false,
         models: [
           {
             id: "google/gemini-4-neon",

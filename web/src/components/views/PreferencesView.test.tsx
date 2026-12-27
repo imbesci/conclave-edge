@@ -32,7 +32,6 @@ describe("PreferencesView and ThemeProvider persistence", () => {
     provider: "openrouter",
     default_model: "google/gemini-4-neon",
     specialist_model: "google/gemini-4-neon",
-    allow_custom: true,
     models: [
       {
         id: "google/gemini-4-neon",

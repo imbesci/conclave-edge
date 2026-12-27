@@ -24,6 +24,13 @@ describe("saving platform settings", () => {
     disabled_tools: [],
     export_deny_regex: "",
     verification_floor: "off",
+    model_pools: {
+      openrouter: [
+        { id: "vendor/one", name: "One", note: "Steady." },
+        { id: "vendor/two", name: "Two", note: "Quick." },
+      ],
+      bedrock: [{ id: "bed.rock-v1:0", name: "Rock", note: "" }],
+    },
     ...more,
   });
   const tab = (platform: PlatformConfig) => (
@@ -78,6 +85,95 @@ describe("saving platform settings", () => {
     await save();
     expect(bad).toHaveBeenCalledWith("Max task runtime must be a whole number from 30 to 14400.");
     expect(update).not.toHaveBeenCalled();
+  });
+
+  const saved = async (from: PlatformConfig = config()) => {
+    vi.spyOn(api, "platformConfig").mockResolvedValue(from);
+    const update = vi.spyOn(api, "updatePlatformConfig").mockResolvedValue({ ...from, version: 8 });
+    await save();
+    return update.mock.calls[0]?.[0];
+  };
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const options = (label: string) =>
+    [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.value);
+
+  it("edits, adds, reorders and removes models, and sends only the list that changed", async () => {
+    render(tab(config()));
+    fill("Name of vendor/one", "Uno");
+    fill("Note for vendor/two", "Fast and cheap.");
+    fill("New model ID", "vendor/three");
+    fill("New model name", "Three");
+    click("Add model");
+    click("Move Three up");
+    expect((await saved()).model_pools).toEqual({
+      openrouter: [
+        { id: "vendor/one", name: "Uno", note: "Steady." },
+        { id: "vendor/three", name: "Three", note: "" },
+        { id: "vendor/two", name: "Two", note: "Fast and cheap." },
+      ],
+    });
+  });
+
+  it("counts a new order alone as a change", async () => {
+    render(tab(config()));
+    click("Move Two up");
+    expect((await saved()).model_pools.openrouter.map((m: { id: string }) => m.id)).toEqual(["vendor/two", "vendor/one"]);
+  });
+
+  it("picks defaults only from the provider's list, and keeps a default in it", async () => {
+    render(tab(config()));
+    expect(options("Lead model")).toEqual(["vendor/one", "vendor/two"]);
+    expect(options("Specialist model")).toEqual(["", "vendor/one", "vendor/two"]);
+    const remove = (name: string) => screen.getByRole("button", { name: `Remove ${name}` }) as HTMLButtonElement;
+    expect([remove("One").disabled, remove("Two").disabled]).toEqual([true, false]);
+    fill("Lead model", "vendor/two");
+    click("Remove One");
+    expect(options("Lead model")).toEqual(["vendor/two"]);
+    expect(await saved()).toMatchObject({ lead_model: "vendor/two", model_pools: { openrouter: [{ id: "vendor/two" }] } });
+  });
+
+  it("moves the defaults over when the provider changes", async () => {
+    render(tab(config({ specialist_model: "vendor/two" })));
+    fill("Model provider", "bedrock");
+    expect(lead().value).toBe("bed.rock-v1:0");
+    expect(options("Lead model")).toEqual(["bed.rock-v1:0"]);
+    fill("Model provider", "openrouter");
+    expect(lead().value).toBe("vendor/one");
+    expect((screen.getByLabelText("Specialist model") as HTMLSelectElement).value).toBe("vendor/two");
+  });
+
+  it("stops at 10 models and refuses a bad or repeated ID", () => {
+    render(tab(config()));
+    fill("New model ID", "vendor/one");
+    click("Add model");
+    expect(screen.getByRole("alert").textContent).toContain("already in the list");
+    fill("New model ID", "no-slash");
+    click("Add model");
+    expect(screen.getByRole("alert").textContent).toContain("provider/model-name");
+    for (let i = 3; i <= 10; i++) {
+      fill("New model ID", `vendor/m${i}`);
+      click("Add model");
+    }
+    expect(screen.getByText("10 of 10")).toBeTruthy();
+    expect(screen.queryByLabelText("New model ID")).toBeNull();
+  });
+
+  it("saves the helper limits and thinking levels", async () => {
+    render(tab(config()));
+    fill("Max turns per helper", "81");
+    const bad = vi.spyOn(toast, "error");
+    const update = vi.spyOn(api, "updatePlatformConfig");
+    await save();
+    expect(bad).toHaveBeenCalledWith("Max turns per helper must be a whole number from 5 to 80.");
+    expect(update).not.toHaveBeenCalled();
+    fill("Max turns per helper", "20");
+    fill("Helpers at once in one run", "5");
+    fireEvent.change(screen.getByLabelText(/Agent thinking level/), { target: { value: "high" } });
+    fireEvent.change(screen.getByLabelText(/Helper thinking level/), { target: { value: "low" } });
+    expect(await saved()).toMatchObject({
+      max_subagent_turns: 20, max_concurrent_subagents: 5, lead_thinking_level: "high", subagent_thinking_level: "low",
+    });
   });
 
   it("saves and clears per-role system prompts sending only the changed role", async () => {

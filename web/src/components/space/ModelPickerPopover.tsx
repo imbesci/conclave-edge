@@ -4,8 +4,6 @@ import { useMemo, useRef, useState } from "react";
 
 import {
   formatModelShortName,
-  loadRecentCustomModels,
-  rememberCustomModel,
   THINKING_LABELS,
   type ModelOption,
   type ModelsCatalog,
@@ -15,7 +13,6 @@ import {
 import { cn } from "@/lib/utils";
 
 type ModelPickerPopoverProps = {
-  me: string;
   catalog?: ModelsCatalog;
   pref: ThreadModelPref;
   onChange: (next: ThreadModelPref) => void;
@@ -26,7 +23,6 @@ type ModelPickerPopoverProps = {
 };
 
 export function ModelPickerPopover({
-  me,
   catalog,
   pref,
   onChange,
@@ -36,11 +32,6 @@ export function ModelPickerPopover({
   const [modelOpen, setModelOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
   const hadTextareaFocusRef = useRef(false);
-  const [customInput, setCustomInput] = useState("");
-  const [customErr, setCustomErr] = useState<string | null>(null);
-  const [recentCustom, setRecentCustom] = useState<string[]>(() =>
-    loadRecentCustomModels(me),
-  );
 
   const effectiveModelId = pref.modelId || catalog?.default_model || "";
   const effectiveLabel = catalog
@@ -58,11 +49,8 @@ export function ModelPickerPopover({
     if (activeModelOption) {
       return activeModelOption.reasoning ? activeModelOption.thinking_levels : [];
     }
-    if (catalog?.provider === "openrouter" && pref.modelId) {
-      return ["off", "low", "medium", "high"];
-    }
     return [];
-  }, [activeModelOption, catalog?.provider, pref.modelId]);
+  }, [activeModelOption]);
 
   const grouped = useMemo(() => {
     const groups = new Map<string, ModelOption[]>();
@@ -83,13 +71,10 @@ export function ModelPickerPopover({
     const nextOption = catalog.models.find(
       (m) => m.id === (modelId || catalog.default_model),
     );
-    const supportsThinking = nextOption
-      ? nextOption.reasoning && nextOption.thinking_levels.length > 0
-      : catalog.provider === "openrouter" && Boolean(modelId);
     const keepThinking =
-      supportsThinking &&
+      nextOption?.reasoning &&
       pref.thinkingLevel &&
-      (!nextOption || nextOption.thinking_levels.includes(pref.thinkingLevel))
+      nextOption.thinking_levels.includes(pref.thinkingLevel)
         ? pref.thinkingLevel
         : null;
     onChange({
@@ -107,19 +92,6 @@ export function ModelPickerPopover({
       thinkingLevel: level,
     });
     setThinkOpen(false);
-  };
-
-  const applyCustomModel = (e: React.FormEvent) => {
-    e.preventDefault();
-    const id = customInput.trim();
-    if (!id.includes("/") || id.length < 4) {
-      setCustomErr("Use OpenRouter format: provider/model-name");
-      return;
-    }
-    setCustomErr(null);
-    setRecentCustom(rememberCustomModel(me, id));
-    setCustomInput("");
-    pickModel(id);
   };
 
   return (
@@ -259,7 +231,7 @@ export function ModelPickerPopover({
                               <span className="model-mini-badge">Reasoning</span>
                             )}
                           </div>
-                          <div className="lbl truncate">{m.id}</div>
+                          <div className="lbl truncate">{m.note || m.id}</div>
                         </div>
                         {selected && <Check size={14} className="text-blue-500 shrink-0" />}
                       </button>
@@ -268,47 +240,7 @@ export function ModelPickerPopover({
                 </div>
               ))}
 
-              {catalog.allow_custom && recentCustom.length > 0 && (
-                <div className="model-pop-group">
-                  <div className="model-pop-glabel">Recent custom models</div>
-                  {recentCustom.map((id) => {
-                    const selected = pref.modelId === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        className={cn("model-pop-item model-opt", selected && "is-on")}
-                        onClick={() => pickModel(id)}
-                      >
-                        <span className="truncate">{id}</span>
-                        {selected && <Check size={14} className="text-blue-500 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-
-            {catalog.allow_custom && (
-              <form className="model-custom-form" onSubmit={applyCustomModel}>
-                <input
-                  value={customInput}
-                  onChange={(e) => {
-                    setCustomInput(e.target.value);
-                    setCustomErr(null);
-                  }}
-                  placeholder="Custom OpenRouter ID (e.g. openai/o3)"
-                />
-                <button type="submit" className="btn small">
-                  Use
-                </button>
-                {customErr && (
-                  <div className="lbl" style={{ color: "var(--alert-ink)", width: "100%" }}>
-                    {customErr}
-                  </div>
-                )}
-              </form>
-            )}
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>

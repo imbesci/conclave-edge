@@ -463,6 +463,44 @@ def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
     assert r.status_code == 409 and sent[-1] == ("/v1/config/platform", {"base_version": 1, "actor": "ana"})
 
 
+def test_model_pool_and_limits_pass_through_checked(client, monkeypatch):
+    from edge_api.deps import svc
+
+    sent = []
+
+    async def core(_method, path, **kw):
+        sent.append((path, kw["json"]))
+        return {}
+
+    monkeypatch.setattr(svc, "core", core)
+    save = lambda **body: client.post("/api/config/platform", headers=ANA, json=body)
+    models = [{"id": f"lab/m{i}", "name": f"M{i}", "note": "Quick."} for i in range(11)]
+    good = {
+        "model_pools": {"openrouter": models[:10]},
+        "max_subagent_turns": 20,
+        "max_concurrent_subagents": 2,
+        "lead_thinking_level": "high",
+        "subagent_thinking_level": "off",
+        "reason": "tune",
+    }
+    assert save(**good).status_code == 200
+    assert sent == [("/v1/config/platform", {**good, "actor": "ana"})]
+    for bad in (
+        {"model_pools": {"openrouter": models}},
+        {"model_pools": {"openrouter": [models[0], models[0]]}},
+        {"model_pools": {"scripted": models[:1]}},
+        {"model_pools": {"bedrock": [{"id": "a b", "name": "x"}]}},
+        {"model_pools": {"bedrock": [{"id": "ab", "name": " "}]}},
+        {"max_subagent_turns": 4},
+        {"max_subagent_turns": 81},
+        {"max_concurrent_subagents": 11},
+        {"lead_thinking_level": "huge"},
+        {"subagent_thinking_level": ""},
+    ):
+        assert save(**bad).status_code == 422, bad
+    assert len(sent) == 1
+
+
 # ---------------------------------------------------------------- artifact Range streaming & GZip safety
 def test_artifact_content_supports_head_and_http_byte_ranges(client):
     sid = _room(client, name="Range streaming room")

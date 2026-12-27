@@ -1341,7 +1341,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
               {willAskAgent && canModelPicker && !(isCompact && activeTaskId && hasInput) && (
                 <ModelPickerPopover
-                  me={me}
                   catalog={modelsCatalog}
                   pref={modelPref}
                   onChange={onModelPrefChange}

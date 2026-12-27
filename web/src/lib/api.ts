@@ -51,12 +51,17 @@ export type Division = {
   label_mode: "per_person" | "strict"; token_budget_per_task: number;
   max_concurrent_tasks_per_room: number; allow_cross_division_rooms: boolean;
 };
+export type PooledModel = { id: string; name: string; note: string };
+export type ModelPoolProvider = "openrouter" | "bedrock";
 export type PlatformConfig = {
   version: number; model_provider?: "" | "scripted" | "bedrock" | "openrouter";
   lead_model: string; specialist_model: string; default_label_mode: "per_person" | "strict";
   max_task_runtime_seconds: number; max_concurrent_tasks_per_room: number; actions_frozen: boolean;
   disabled_servers: string[]; disabled_tools: string[]; export_deny_regex: string;
   verification_floor?: "off" | "on" | "required"; system_prompts?: Record<string, string>;
+  model_pools?: Partial<Record<ModelPoolProvider, PooledModel[]>>;
+  max_subagent_turns?: number; max_concurrent_subagents?: number;
+  lead_thinking_level?: ThinkingLevel; subagent_thinking_level?: ThinkingLevel;
   changed_by?: string; reason?: string; created_at?: string;
 };
 export type ConnectorCatalogTool = { name: string; description?: string };
@@ -444,10 +449,10 @@ export type DiffResult = {
   metric_diff: PlaybookDiff; hunks: DiffHunk[];
 };
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type ModelOption = { id: string; name: string; group: string; reasoning: boolean; thinking_levels: ThinkingLevel[] };
+export type ModelOption = { id: string; name: string; group: string; note?: string; reasoning: boolean; thinking_levels: ThinkingLevel[] };
 export type ModelsCatalog = {
   provider: "openrouter" | "bedrock" | "scripted"; default_model: string; specialist_model: string;
-  allow_custom: boolean; models: ModelOption[];
+  models: ModelOption[];
 };
 export type ThreadModelPref = {
   provider: "openrouter" | "bedrock" | "scripted"; modelId: string | null; thinkingLevel: ThinkingLevel | null;
@@ -492,22 +497,6 @@ export function saveThreadModelPref(me: string, spaceId: string, pref: ThreadMod
     if (!pref.modelId && !pref.thinkingLevel) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(pref));
   } catch { /* ignore storage errors */ }
-}
-
-export function loadRecentCustomModels(me: string): string[] {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(`conclave.customModels.${me}`) || "null");
-    return Array.isArray(parsed)
-      ? parsed.filter((x): x is string => typeof x === "string" && x.includes("/")).slice(0, 6)
-      : [];
-  } catch { return []; }
-}
-
-export function rememberCustomModel(me: string, modelId: string): string[] {
-  const id = modelId.trim();
-  const next = [id, ...loadRecentCustomModels(me).filter((x) => x !== id)].slice(0, 6);
-  try { localStorage.setItem(`conclave.customModels.${me}`, JSON.stringify(next)); } catch { /* ignore */ }
-  return next;
 }
 
 // ---- In-memory SWR cache & dwell-prefetch store (strictly scoped to signed-in principal & cacheEpoch) ----
