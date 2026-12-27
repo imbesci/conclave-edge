@@ -91,24 +91,11 @@ class _TokenBucket:
 async def list_my_space_resources(
     resource: str, user: str, *, q: str | None = None, limit: int = 100
 ) -> list[dict[str, Any]]:
-    """List room-scoped resources across every active space the signed-in person belongs to."""
-    bounded = max(1, min(limit, 200))
-    spaces = await svc.core("GET", "/v1/spaces", params={"principal_id": user})
-    member_spaces = [s for s in spaces if s.get("member") and not s.get("archived_at")]
-
-    async def _fetch(space_id: str) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {"viewer": user, "limit": 50}
-        if q:
-            params["q"] = q
-        try:
-            return await svc.core("GET", f"/v1/spaces/{space_id}/{resource}", params=params)
-        except Upstream:
-            return []
-
-    batches = await asyncio.gather(*(_fetch(s["space_id"]) for s in member_spaces))
-    merged = [item for batch in batches for item in batch]
-    merged.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
-    return merged[:bounded]
+    """List room-scoped resources across every active space the signed-in person belongs to, in one call to core."""
+    params: dict[str, Any] = {"viewer": user, "limit": max(1, min(limit, 200))}
+    if q:
+        params["q"] = q
+    return await svc.core("GET", f"/v1/{resource}", params=params)
 
 
 register_proxy_routes(

@@ -8,6 +8,7 @@ import os
 
 import duke_sheets
 import psycopg
+import pytest
 from openpyxl import load_workbook
 from session_svc import scenario_templates
 from session_svc.scenario_model import load
@@ -321,3 +322,24 @@ def test_edge_passes_base_version_overwrite_newer_and_409_conflict_body(client):
         headers=as_("ana"),
     )
     assert v3_r.status_code == 201 and v3_r.json()["version"] == 3
+
+
+@pytest.mark.parametrize("what", ["scenarios", "diagrams"])
+def test_the_list_across_rooms_asks_core_once(monkeypatch, what):
+    import asyncio
+
+    from edge_api.routes import diagrams
+
+    asked = []
+
+    async def core(method, path, **kw):
+        asked.append((method, path, kw["params"]))
+        return []
+
+    monkeypatch.setattr(diagrams.svc, "core", core)
+    asyncio.run(diagrams.list_my_space_resources(what, "ana", q="lbo", limit=999))
+    asyncio.run(diagrams.list_my_space_resources(what, "ana"))
+    assert asked == [
+        ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 200, "q": "lbo"}),
+        ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 100}),
+    ]
