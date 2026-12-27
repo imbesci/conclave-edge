@@ -79,3 +79,38 @@ it("forgets a room's monitors with the other caches", async () => {
   await getSpaceMonitorsCached("s1");
   expect(list).toHaveBeenCalledTimes(2);
 });
+
+it("polls only while the page can be seen, and hears of new approvals from the live stream", async () => {
+  let live: Parameters<typeof notifications.liveMe>[0] = () => undefined;
+  vi.spyOn(notifications, "liveMe").mockImplementation((on) => ((live = on), { close: vi.fn(), reconnect: vi.fn() }));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    render(<App />);
+    await screen.findByText("Project Falcon");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    const asked = () => [vi.mocked(api.spaces).mock.calls.length, vi.mocked(api.approvals).mock.calls.length] as const;
+    const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+    let [rooms, approvals] = asked();
+    await wait(20_000);
+    expect(asked()).toEqual([rooms + 4, approvals]);
+    await wait(45_000);
+    expect(asked()).toEqual([rooms + 13, approvals + 1]);
+
+    [rooms, approvals] = asked();
+    await act(async () => live({ what: ["notifications"] }));
+    expect(asked()).toEqual([rooms, approvals + 1]);
+
+    [rooms, approvals] = asked();
+    hidden.mockReturnValue(true);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await wait(120_000);
+    expect(asked()).toEqual([rooms, approvals]);
+    hidden.mockReturnValue(false);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(asked()).toEqual([rooms + 1, approvals + 1]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
