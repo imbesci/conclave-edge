@@ -43,26 +43,6 @@ export const SC_WORKING_ROW =
 export const SC_KPI =
   "bg-[var(--card)] border border-[var(--line)] rounded-[11px] px-3.5 py-[13px] shadow-[var(--shadow-card)] flex flex-col gap-1 min-w-0";
 
-export const CB_GRID = {
-  cols2: "grid grid-cols-2 max-sm:grid-cols-1 gap-2.5 [&>*]:min-w-0",
-  cols3: "grid grid-cols-3 max-sm:grid-cols-1 gap-2 [&>*]:min-w-0",
-  cols4: "grid grid-cols-4 max-sm:grid-cols-2 gap-2 [&>*]:min-w-0",
-  period: "grid grid-cols-[120px_minmax(0,1fr)] max-sm:grid-cols-1 gap-2.5 [&>*]:min-w-0",
-  twoAct: "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5 items-center [&>*]:min-w-0",
-  threeAct:
-    "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_auto] max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:[&>:nth-child(1)]:col-span-full max-sm:[&>:nth-child(2)]:col-span-full gap-2 items-end [&>*]:min-w-0",
-  meta:
-    "grid grid-cols-[100px_140px_minmax(0,1fr)_auto] max-sm:grid-cols-2 max-sm:[&>:nth-child(3)]:col-span-full max-sm:[&>:nth-child(4)]:col-span-full gap-2 items-center [&>*]:min-w-0",
-  formula:
-    "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_80px_auto] max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] max-sm:[&>:nth-child(1)]:col-span-full max-sm:[&>:nth-child(2)]:col-span-full gap-2 items-end [&>*]:min-w-0",
-  outOpts:
-    "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] max-sm:grid-cols-2 max-sm:[&>:nth-child(4)]:col-span-full gap-2 items-center [&>*]:min-w-0",
-  chart:
-    "grid grid-cols-[minmax(0,1fr)_90px_140px_140px_auto] max-sm:grid-cols-2 max-sm:[&>:nth-child(1)]:col-span-full max-sm:[&>:nth-child(5)]:col-span-full max-sm:[&>:nth-child(5)]:justify-self-end gap-2 items-end [&>*]:min-w-0",
-  testExpect:
-    "grid grid-cols-[minmax(0,1fr)_120px_115px_auto] max-sm:grid-cols-2 max-sm:[&>:nth-child(1)]:col-span-full max-sm:[&>:nth-child(4)]:col-span-full max-sm:[&>:nth-child(4)]:justify-self-end gap-2 items-end [&>*]:min-w-0",
-} as const;
-
 export function ScField({
   label,
   htmlFor,

@@ -63,7 +63,8 @@ const HUBS = {
 export type HubTab = "inbox" | "notifications" | "digest" | "brief" | "workflows" | "monitors" | "skills";
 
 type PageProps = {
-  title?: string;
+  /** Usually words. A page whose name can be changed in place passes the box to type it in. */
+  title?: ReactNode;
   /** Where a detail page came from, shown above its title. */
   back?: { label: string; onClick: () => void };
   /** One quiet line under the title: state, owner, dates. */
