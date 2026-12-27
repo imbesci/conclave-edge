@@ -3002,6 +3002,20 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   <span className="max-[640px]:hidden">Invite</span>
                 </Button>
               )}
+              <ChatRunSwimlane
+                // Each room has its own: what was open or chosen in one doesn't carry over to the next.
+                key={spaceId}
+                me={me}
+                tasks={tasks}
+                tasksFresh={freshTasksOf === spaceId}
+                messages={messages}
+                streams={mainStreams}
+                approvals={approvals}
+                files={files}
+                onOpenTask={onOpenTask}
+                onCancelTask={(tid) => void handleCancelTask(tid)}
+                onLineage={(tid) => setLineageReq({ taskId: tid })}
+              />
               {space && (
                 <Menu label="Room options" align="end" triggerClassName="head-icon-btn">
                   {onToggleRoomMute && (
@@ -3373,19 +3387,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             }}
           />
           </div>
-
-          <ChatRunSwimlane
-            me={me}
-            tasks={tasks}
-            tasksFresh={freshTasksOf === spaceId}
-            messages={messages}
-            streams={mainStreams}
-            approvals={approvals}
-            files={files}
-            onOpenTask={onOpenTask}
-            onCancelTask={(tid) => void handleCancelTask(tid)}
-            onLineage={(tid) => setLineageReq({ taskId: tid })}
-          />
 
           {/* Composer */}
           {space && closed ? (

@@ -616,23 +616,32 @@ it("ignores stale out-of-order renamed fetches so the latest session title alway
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("LLM Final Title");
 });
 
-const docked = () => screen.queryByLabelText("Run activity");
+const timeline = () => screen.queryByTestId("conclave-swimlane-trigger");
 
-it("shows the room's run above the message box, and leaves a thread's to its thread", async () => {
+it("has the room's run behind a button in its header, and leaves a thread's to its thread", async () => {
   tasks = [];
   open();
   await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
   const say = (stream: object) => act(async () => FakeSocket.last().receive({ stream: { type: "stream", space_id: "s1", kind: "thinking", delta: "Hm", ...stream } }));
   await say({ task_id: "t_thread", thread_root_id: "m1" });
-  expect(docked()).toBeNull();
+  expect(timeline()).toBeNull();
   await say({ task_id: "t_room" });
-  expect(docked()!.className).toBe("swimlane-dock");
-  expect(docked()!.nextElementSibling!.querySelector("textarea")).toBeTruthy();
+  // In the header's actions, right before the room's menu. Nothing of it stands between the chat and the message box.
+  expect(timeline()!.parentElement!.className).toBe("space-head-acts");
+  const next = timeline()!.nextElementSibling!;
+  expect(next.matches('[aria-label="Room options"]') || Boolean(next.querySelector('[aria-label="Room options"]'))).toBe(true);
+  expect(timeline()!.getAttribute("data-run-state")).toBe("running");
+  expect(screen.queryByTestId("agent-swimlane-card"), "not until it is asked for").toBeNull();
+  expect(document.querySelector(".swimlane-dock, .thread-swimlane-dock")).toBeNull();
+
+  fireEvent.click(timeline()!);
+  await act(async () => {});
+  expect(screen.getByLabelText("Run activity").contains(screen.getByTestId("agent-swimlane-card"))).toBe(true);
   expect(screen.queryByRole("group", { name: "Active runs" }), "only the one").toBeNull();
-  expect(screen.getByTestId("agent-swimlane-card").getAttribute("data-expanded")).toBe("true");
+  expect(screen.getByTestId("agent-swimlane-card").getAttribute("data-status")).toBe("running");
 });
 
-it("doesn't open the card for a run from the last visit before the room says that it goes on", async () => {
+it("doesn't say a run from the last visit goes on before the room says that it does", async () => {
   const task = { task_id: "t_old", status: "running", requested_by: "ana", thread_root_id: null, prompt: "Old" } as SpaceTaskSummary;
   tasks = [{ ...task }];
   setCachedSpace("s1", {
@@ -648,10 +657,10 @@ it("doesn't open the card for a run from the last visit before the room says tha
   });
   open();
   await act(async () => {});
-  const isOpen = () => screen.getByTestId("agent-swimlane-card").getAttribute("data-expanded");
-  expect(isOpen()).toBe("false");
+  const says = () => timeline()!.getAttribute("data-run-state");
+  expect(says()).toBe("idle");
   await act(async () => release());
-  await waitFor(() => expect(isOpen()).toBe("true"));
+  await waitFor(() => expect(says()).toBe("running"));
 });
 
 it("learns from the frames how far this computer's clock is off", () => {

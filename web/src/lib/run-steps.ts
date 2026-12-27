@@ -42,7 +42,8 @@ export const fromTaskStep = (s: TaskStep): RunStep => ({
 
 export type StepGroup = { id: string; title: string; steps: RunStep[]; running: boolean; failed: number };
 
-type Kind = "gather" | "make" | "code" | "delegate" | "other";
+export type StepKind = "gather" | "make" | "code" | "delegate" | "other";
+type Kind = StepKind;
 
 const MAKE = new Set([
   "sandbox.office_create",
@@ -134,7 +135,8 @@ export function mergeSteps(saved: RunStep[], live: RunStep[], rootTaskId?: strin
   return [...out.values()];
 }
 
-function kindOf(tool: string): Kind {
+/** What sort of work a tool does: steps of the same sort that follow each other are told as one. */
+export function kindOf(tool: string): Kind {
   if (MAKE.has(tool)) return "make";
   if (tool.startsWith("sandbox.")) return "code";
   if (tool.startsWith("delegate.")) return "delegate";
@@ -147,7 +149,8 @@ function list(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-function argOf(step: RunStep, key: string): string | undefined {
+/** One of the arguments a step was called with, as its short description lists them. */
+export function argOf(step: RunStep, key: string): string | undefined {
   return new RegExp(`(?:^| · )${key}=(.+?)(?= · |$)`).exec(step.args ?? "")?.[1];
 }
 
@@ -184,6 +187,7 @@ function titleOf(kind: Kind, steps: RunStep[], running: boolean): string {
     }
     if (steps.every((s) => s.tool === "sandbox.office_inspect")) return say("Checking the file", "Checked the file");
     if (steps.every((s) => s.tool === "sandbox.acquire")) return say("Starting a sandbox", "Started a sandbox");
+    if (steps.every((s) => s.tool === "sandbox.load_data")) return say("Loading data", "Loaded data");
     if (steps.length === 1) return humanToolName(first.tool);
     return say("Working in the sandbox", "Worked in the sandbox");
   }

@@ -100,6 +100,8 @@ export type SwimlaneTask = {
 };
 
 export type SwimlaneHandoffAnchor = "auto" | "end" | "bottom" | "top";
+/** `"edge"` joins the target pill from below or above, where the source ends, instead of running to its start. */
+export type SwimlaneHandoffTargetAnchor = "start" | "edge";
 
 export type SwimlaneHandoff = {
   id?: string;
@@ -111,6 +113,8 @@ export type SwimlaneHandoff = {
   sourceAnchor?: SwimlaneHandoffAnchor;
   /** Optional exact timestamp (seconds) where a mid-task spawn branches off the source pill. */
   atTime?: number;
+  /** Where the connector enters the target pill. Defaults to `"start"` (its left edge). */
+  targetAnchor?: SwimlaneHandoffTargetAnchor;
   /** Optional explicit connector state override. */
   status?: "pending" | "active" | "done" | "error";
 };
@@ -135,6 +139,9 @@ export type SwimlaneMetric = {
   /** Marks this metric as the runtime value that morphs into the collapsed card row. */
   isRuntime?: boolean;
 };
+
+/** The metrics of the default footer grid. */
+export type SwimlaneDefaultMetricId = "priority" | "handoffs" | "runtime" | "steps";
 
 export type SwimlaneMenuItem = {
   id: string;
@@ -202,6 +209,8 @@ export type AgentSwimlaneCardProps = {
   showProgress?: boolean;
   /** Show the numeric `%` readout in the header. Defaults to `true`. */
   showPercentage?: boolean;
+  /** Show the built-in "Paused" / "Idle" badge beside the title. Defaults to `true`. */
+  showStatusBadge?: boolean;
   /** Built-in dropdown items for the `...` menu button (rendered in a Radix portal). */
   menuItems?: SwimlaneMenuItem[];
   /** Direct callback when clicking the `...` button (if no `menuItems` are passed). */
@@ -256,6 +265,8 @@ export type AgentSwimlaneCardProps = {
   stepsMetric?: { completed: number; total: number } | string;
   /** Custom metadata items replacing the default footer grid. */
   metrics?: SwimlaneMetric[];
+  /** Default footer metrics to leave out (ignored when custom `metrics` are passed). */
+  hiddenMetrics?: readonly SwimlaneDefaultMetricId[];
   /** Show the footer metadata section in expanded mode. Defaults to `true`. */
   showFooter?: boolean;
   /** Optional custom footer content rendered instead of the default metrics grid. */
@@ -293,6 +304,20 @@ const PILL_HEIGHT = 32;
 const LEFT_ORIGIN_PAD = 26;
 const RIGHT_END_PAD = 64;
 const SUBTRACK_STEP = 38;
+/** Breathing room between two pills that follow each other on the same track. */
+const PILL_GAP = 3;
+/** The least a pill is squeezed to when the next one on its track starts before its minimum width ends. */
+const MIN_SQUEEZED_WIDTH = 6;
+/** About how wide a label is drawn, per character: a pill scrolled off to the left keeps all of it in view while it can. */
+const LABEL_CHAR_WIDTH = 7.2;
+/** A pill shows its label only if it has room for a few letters of it: otherwise its mark alone, or nothing. */
+const MIN_LABEL_ROOM = 34;
+/** An open-ended pill is never drawn as finished. */
+const OPEN_FILL_MAX = 0.999;
+/** Horizontal room the card itself takes beside the time line: its padding and the lane rail. */
+export const SWIMLANE_CHROME_WIDTH = 2 * 18 + 36;
+/** Room a fitted time line leaves before 0:00 and after its end. */
+export const SWIMLANE_FIT_INSET = LEFT_ORIGIN_PAD + 24;
 
 const DEFAULT_LABELS: SwimlaneLabels = {
   priority: "Priority",
@@ -445,8 +470,15 @@ export function computeTaskFillRatio(
   if (task.status === "pending") return 0;
   const start = Number.isFinite(task.start) ? Math.max(0, task.start) : 0;
   const now = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
-  if (task.end === Infinity || task.openEnded) {
+  if (task.end === Infinity) {
     return now <= start ? 0 : 0.65;
+  }
+  if (task.openEnded) {
+    // Normalized: `end` is the horizon, so the seam sits on the playhead and the rest stays upcoming.
+    if (now <= start) return 0;
+    const horizon = Number.isFinite(task.end) ? Math.max(start, task.end) : start;
+    if (horizon <= start) return 0.65;
+    return clampValue((now - start) / (horizon - start), 0, OPEN_FILL_MAX);
   }
   const end = Number.isFinite(task.end) ? Math.max(start, task.end) : start;
   const dur = end - start;
@@ -557,14 +589,17 @@ export type PackedLaneLayout = {
 };
 
 /**
- * Greedily packs overlapping concurrent tasks within the same lane into stacked sub-tracks
- * so labels never collide, while single-track lanes preserve the exact compact `baseLaneHeight`.
+ * Greedily packs tasks of the same lane that genuinely overlap in time into stacked sub-tracks,
+ * while single-track lanes preserve the exact compact `baseLaneHeight`. Tasks that only follow each
+ * other closely stay on one track: the renderer squeezes a short pill rather than dropping the next
+ * one a row down (see `computePillRightLimits`).
  */
 export function packLaneSubTracks(
   lanes: SwimlaneAgent[],
   tasks: NormalizedSwimlaneTask[],
   baseLaneHeight: number,
-  effectivePps: number,
+  /** Kept for callers of the earlier signature: the scale no longer decides the track. */
+  _effectivePps?: number,
 ): PackedLaneLayout {
   const taskSubTrack = new Map<string, number>();
   const laneTrackCount = new Map<string, number>();
@@ -572,8 +607,6 @@ export function packLaneSubTracks(
   const laneHeights: number[] = [];
   const laneIconCenters: number[] = [];
   const taskCenterY = new Map<string, number>();
-
-  const minVisualDur = MIN_TASK_WIDTH / Math.max(effectivePps, 1);
 
   let yCursor = 0;
   for (const lane of lanes) {
@@ -583,19 +616,18 @@ export function packLaneSubTracks(
 
     const trackEnds: number[] = [];
     for (const task of laneTasks) {
-      const visualEnd = Math.max(task.end, task.start + minVisualDur);
       let placed = -1;
       for (let i = 0; i < trackEnds.length; i++) {
         // Small 0.05s tolerance so back-to-back sequential tasks stay on the same track
         if (task.start >= trackEnds[i]! - 0.05) {
           placed = i;
-          trackEnds[i] = visualEnd;
+          trackEnds[i] = task.end;
           break;
         }
       }
       if (placed === -1) {
         placed = trackEnds.length;
-        trackEnds.push(visualEnd);
+        trackEnds.push(task.end);
       }
       taskSubTrack.set(task.id, placed);
     }
@@ -632,6 +664,39 @@ export function packLaneSubTracks(
     taskCenterY,
     totalLanesHeight: Math.max(baseLaneHeight, yCursor),
   };
+}
+
+/**
+ * Where each pill has to stop so that it leaves `PILL_GAP` before the next pill on its own track:
+ * the x of that pill's start, less the gap. Pills without a follower have no limit.
+ */
+export function computePillRightLimits(
+  tasks: NormalizedSwimlaneTask[],
+  taskSubTrack: Map<string, number>,
+  timeToX: (t: number) => number,
+): Map<string, number> {
+  const limits = new Map<string, number>();
+  const byTrack = new Map<string, NormalizedSwimlaneTask[]>();
+  for (const task of tasks) {
+    const key = `${task.laneId}\u0000${taskSubTrack.get(task.id) ?? 0}`;
+    const list = byTrack.get(key);
+    if (list) list.push(task);
+    else byTrack.set(key, [task]);
+  }
+  for (const list of byTrack.values()) {
+    list.sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let i = 0; i < list.length - 1; i++) {
+      limits.set(list[i]!.id, timeToX(list[i + 1]!.start) - PILL_GAP);
+    }
+  }
+  return limits;
+}
+
+/** The drawn width of a pill: at least `MIN_TASK_WIDTH`, unless the next pill on its track needs the room. */
+export function resolvePillWidth(left: number, naturalRight: number, rightLimit?: number): number {
+  const width = Math.max(MIN_TASK_WIDTH, naturalRight - left);
+  if (rightLimit === undefined) return width;
+  return Math.max(MIN_SQUEEZED_WIDTH, Math.min(width, rightLimit - left));
 }
 
 function chooseAutoTickInterval(pixelsPerSecond: number): number {
@@ -698,15 +763,20 @@ export function computeConnectors({
   taskCenterY,
   timeToX,
   pillHeight = PILL_HEIGHT,
+  taskRightX,
 }: {
   handoffs: SwimlaneHandoff[];
   tasks: NormalizedSwimlaneTask[];
   taskCenterY: Map<string, number>;
   timeToX: (t: number) => number;
   pillHeight?: number;
+  /** The drawn right edge of each pill, where that differs from its end time (squeezed or minimum-width pills). */
+  taskRightX?: Map<string, number>;
 }): ComputedConnector[] {
   const taskMap = new Map(tasks.map((t) => [t.id, t]));
   const halfPill = pillHeight / 2;
+  const rightOf = (t: NormalizedSwimlaneTask) =>
+    taskRightX?.get(t.id) ?? Math.max(timeToX(t.start) + MIN_TASK_WIDTH, timeToX(t.end));
 
   const incomingEndHandoffs = new Map<string, SwimlaneHandoff[]>();
   for (const h of handoffs) {
@@ -742,7 +812,7 @@ export function computeConnectors({
     if (fromY === undefined || toY === undefined) return;
 
     const fromStartX = timeToX(from.start);
-    const fromEndX = Math.max(fromStartX + MIN_TASK_WIDTH, timeToX(from.end));
+    const fromEndX = rightOf(from);
     const toStartX = timeToX(to.start);
     const sameRow = Math.abs(fromY - toY) < 1;
     const key = h.id ?? `${h.fromTaskId}->${h.toTaskId}-${idx}`;
@@ -757,7 +827,12 @@ export function computeConnectors({
       const anchorOnBottom = mode === "bottom" || (mode !== "top" && toY > fromY);
       const anchorY = anchorOnBottom ? fromY + halfPill : fromY - halfPill;
       const desiredX = h.atTime != null && Number.isFinite(h.atTime) ? timeToX(h.atTime) : toStartX - 18;
-      const anchorX = clampValue(desiredX, fromStartX + 14, Math.max(fromStartX + 14, fromEndX - 12));
+      // Never right of where the target begins, if the source has room: the branch drops, then runs into its start.
+      const anchorX = clampValue(
+        Math.min(desiredX, toStartX - 14),
+        fromStartX + 14,
+        Math.max(fromStartX + 14, fromEndX - 12),
+      );
 
       // If anchor is on the opposite edge from the target (e.g. bottom anchor with target above),
       // step outward slightly before routing past the pill instead of cutting through it.
@@ -845,6 +920,44 @@ export function computeConnectors({
     const anchorX = fromEndX;
     const anchorY = fromY;
 
+    // Join into the near edge of a pill that is under way where the source ends: no long run to its start.
+    if (h.targetAnchor === "edge") {
+      const lo = toStartX + 12;
+      const hi = Math.max(lo, rightOf(to) - 12);
+      const entryX = clampValue(anchorX + 12, lo, hi);
+      const entryY = toY < fromY ? toY + halfPill : toY - halfPill;
+      if (entryX >= anchorX + 4) {
+        const path = buildRoundedOrthoPath(
+          [
+            { x: anchorX, y: anchorY },
+            { x: entryX, y: anchorY },
+            { x: entryX, y: entryY },
+          ],
+          8,
+        );
+        out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
+        return;
+      }
+      // The target ends right where the source does: a short step out, then back in under its last corner,
+      // rather than a run all the way round to its start.
+      if (rightOf(to) >= anchorX - 2) {
+        const outX = anchorX + 8;
+        const midY = entryY + (toY < fromY ? 6 : -6);
+        const path = buildRoundedOrthoPath(
+          [
+            { x: anchorX, y: anchorY },
+            { x: outX, y: anchorY },
+            { x: outX, y: midY },
+            { x: entryX, y: midY },
+            { x: entryX, y: entryY },
+          ],
+          5,
+        );
+        out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
+        return;
+      }
+    }
+
     // Degenerate reverse-order (target starts before source finishes): route cleanly via mid-corridor without passing through target pill
     if (toStartX < anchorX + 6) {
       const midY = (anchorY + toY) / 2;
@@ -868,12 +981,7 @@ export function computeConnectors({
     const siblings = incomingEndHandoffs.get(to.id) ?? [h];
     let trunkX: number;
     if (siblings.length > 1) {
-      const maxFromEnd = Math.max(
-        ...siblings.map((s) => {
-          const ft = taskMap.get(s.fromTaskId)!;
-          return Math.max(timeToX(ft.start) + MIN_TASK_WIDTH, timeToX(ft.end));
-        }),
-      );
+      const maxFromEnd = Math.max(...siblings.map((s) => rightOf(taskMap.get(s.fromTaskId)!)));
       const gap = toStartX - maxFromEnd;
       trunkX =
         gap > 16
@@ -1021,7 +1129,7 @@ export function PriorityBarsIcon({
   );
 }
 
-function RuntimeClockIcon({ size = 16, className }: { size?: number; className?: string }) {
+export function RuntimeClockIcon({ size = 16, className }: { size?: number; className?: string }) {
   return (
     <svg
       width={size}
@@ -1042,7 +1150,7 @@ function RuntimeClockIcon({ size = 16, className }: { size?: number; className?:
   );
 }
 
-function HandoffsIcon({ size = 15, className }: { size?: number; className?: string }) {
+export function HandoffsIcon({ size = 15, className }: { size?: number; className?: string }) {
   return (
     <svg
       width={size}
@@ -1064,7 +1172,7 @@ function HandoffsIcon({ size = 15, className }: { size?: number; className?: str
   );
 }
 
-function StepsChecklistIcon({ size = 15, className }: { size?: number; className?: string }) {
+export function StepsChecklistIcon({ size = 15, className }: { size?: number; className?: string }) {
   return (
     <svg
       width={size}
@@ -1285,6 +1393,7 @@ export function AgentSwimlaneCard({
   progressVariant = "spectrum",
   showProgress = true,
   showPercentage = true,
+  showStatusBadge = true,
   menuItems,
   onMenuClick,
   showMenu: showMenuProp,
@@ -1312,6 +1421,7 @@ export function AgentSwimlaneCard({
   handoffsMetric,
   stepsMetric,
   metrics,
+  hiddenMetrics,
   showFooter = true,
   footer,
   renderSource,
@@ -1838,6 +1948,17 @@ export function AgentSwimlaneCard({
 
   const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
 
+  /** Drawn left edge and width of every pill: squeezed where the next one on its track needs the room. */
+  const pillBoxes = useMemo(() => {
+    const limits = computePillRightLimits(normalizedTasks, packed.taskSubTrack, timeToX);
+    const boxes = new Map<string, { left: number; width: number }>();
+    for (const task of normalizedTasks) {
+      const left = timeToX(task.start);
+      boxes.set(task.id, { left, width: resolvePillWidth(left, timeToX(task.end), limits.get(task.id)) });
+    }
+    return boxes;
+  }, [normalizedTasks, packed.taskSubTrack, timeToX]);
+
   const connectors = useMemo(
     () =>
       computeConnectors({
@@ -1846,8 +1967,9 @@ export function AgentSwimlaneCard({
         taskCenterY: packed.taskCenterY,
         timeToX,
         pillHeight: PILL_HEIGHT,
+        taskRightX: new Map([...pillBoxes].map(([id, box]) => [id, box.left + box.width])),
       }),
-    [handoffs, normalizedTasks, packed.taskCenterY, timeToX],
+    [handoffs, normalizedTasks, packed.taskCenterY, timeToX, pillBoxes],
   );
 
   /* ---- Windowed Time-Axis Ticks (Fixes M5) ---- */
@@ -1869,7 +1991,8 @@ export function AgentSwimlaneCard({
       totalDuration + safeInterval,
       (scrollLeft + viewportWidth - LEFT_ORIGIN_PAD) / effectivePps + safeInterval,
     );
-    const firstTick = Math.max(safeInterval, Math.floor(minSec / safeInterval) * safeInterval);
+    // From 0:00, so that the line visibly starts where the run did.
+    const firstTick = Math.max(0, Math.floor(minSec / safeInterval) * safeInterval);
     const maxCount = 60; // hard upper safety bound against degenerate props
     for (let t = firstTick, n = 0; t <= maxSec && n < maxCount; t += safeInterval, n += 1) {
       if (timeToX(t) <= canvasWidth - 10) out.push(t);
@@ -1970,6 +2093,7 @@ export function AgentSwimlaneCard({
   const resolvedFooterMetrics = useMemo<SwimlaneMetric[]>(() => {
     if (metrics) return metrics;
     const list: SwimlaneMetric[] = [];
+    const hidden = new Set<string>(hiddenMetrics ?? []);
 
     if (priority !== undefined) {
       const pCfg =
@@ -2029,8 +2153,8 @@ export function AgentSwimlaneCard({
       value: <span className="tabular-nums">{stepsText}</span>,
     });
 
-    return list;
-  }, [metrics, priority, handoffsMetric, stepsMetric, derivedMetrics, runtimeLabel, labels]);
+    return hidden.size ? list.filter((m) => !hidden.has(m.id)) : list;
+  }, [metrics, hiddenMetrics, priority, handoffsMetric, stepsMetric, derivedMetrics, runtimeLabel, labels]);
 
   /* ---- Compact Mode Avatar Stack ---- */
   const safeMaxAvatars = Math.max(1, Math.floor(maxCompactAvatars));
@@ -2135,7 +2259,7 @@ export function AgentSwimlaneCard({
                     <span className="truncate text-[15.5px] font-medium leading-[1.2] tracking-[-0.015em] text-[var(--asc-ink)]">
                       {title}
                     </span>
-                    {status === "paused" && (
+                    {showStatusBadge && status === "paused" && (
                       <span
                         data-testid="swimlane-status-badge"
                         className="inline-flex shrink-0 items-center rounded-full px-1.5 py-[1px] text-[10.5px] font-medium leading-tight"
@@ -2147,7 +2271,7 @@ export function AgentSwimlaneCard({
                         Paused
                       </span>
                     )}
-                    {status === "idle" && (
+                    {showStatusBadge && status === "idle" && (
                       <span
                         data-testid="swimlane-status-badge"
                         className="inline-flex shrink-0 items-center rounded-full px-1.5 py-[1px] text-[10.5px] font-medium leading-tight text-[var(--asc-muted)]"
@@ -2674,9 +2798,26 @@ export function AgentSwimlaneCard({
                                 ? "rose"
                                 : (task.tone ?? resolveLaneTone(lane, rowIdx));
 
-                              const left = timeToX(task.start);
-                              const width = Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
+                              const box = pillBoxes.get(task.id);
+                              const left = box?.left ?? timeToX(task.start);
+                              const width =
+                                box?.width ?? Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
                               const top = centerY - PILL_HEIGHT / 2;
+                              // A long pill whose start has scrolled away keeps its label in view, for as
+                              // long as all of the label fits what is left of it. After that the label leaves
+                              // with the pill, under the fade, rather than being cut down to a stub.
+                              const hiddenLeft = fitToWidth
+                                ? 0
+                                : scrollLeft + (fadeLeft ? 22 : 0) - left;
+                              const labelRoom =
+                                30 +
+                                (task.icon || task.source ? 21 : 0) +
+                                task.label.length * LABEL_CHAR_WIDTH;
+                              const labelShift = clampValue(
+                                hiddenLeft,
+                                0,
+                                Math.max(0, width - labelRoom),
+                              );
                               const isInProgress = fillRatio > 0.005 && fillRatio < 0.995;
                               const clipRightPct = (1 - fillRatio) * 100;
                               const statusWord = labels.statusSuffix[effStatus];
@@ -2684,9 +2825,19 @@ export function AgentSwimlaneCard({
                                 ? `${task.label}, ${statusWord} — ${task.meta}`
                                 : `${task.label}, ${statusWord}`;
 
+                              // A pill too narrow for a few letters shows its mark alone, never a stub of text.
+                              const hasMark = Boolean(task.icon || task.source);
+                              const showLabel = width - 20 - (hasMark ? 21 : 0) >= MIN_LABEL_ROOM;
+                              const showMark = hasMark && (showLabel || width >= MIN_TASK_WIDTH);
                               const renderPillInner = (muted: boolean) => (
-                                <span className="flex h-full w-full items-center gap-[7px] overflow-hidden px-[10px]">
-                                  {task.icon ? (
+                                <span
+                                  className={cn(
+                                    "flex h-full w-full items-center gap-[7px] overflow-hidden",
+                                    showLabel ? "pr-[10px]" : "justify-center",
+                                  )}
+                                  style={showLabel ? { paddingLeft: 10 + labelShift } : undefined}
+                                >
+                                  {!showMark ? null : task.icon ? (
                                     <span
                                       aria-hidden="true"
                                       className="inline-flex shrink-0 items-center"
@@ -2713,7 +2864,12 @@ export function AgentSwimlaneCard({
                                       />
                                     )
                                   ) : null}
-                                  <span className="truncate text-[13px] font-[480] leading-none tracking-[-0.01em]">
+                                  <span
+                                    className={cn(
+                                      "truncate text-[13px] font-[480] leading-none tracking-[-0.01em]",
+                                      !showLabel && "sr-only",
+                                    )}
+                                  >
                                     {task.label}
                                   </span>
                                 </span>
@@ -2730,6 +2886,7 @@ export function AgentSwimlaneCard({
                                   data-testid={`swimlane-task-${task.id}`}
                                   data-task-status={effStatus}
                                   data-tone={tone}
+                                  title={task.meta ? `${task.label} — ${task.meta}` : task.label}
                                   role={interactive ? "button" : undefined}
                                   tabIndex={interactive ? 0 : undefined}
                                   aria-label={interactive ? accessibleTaskName : undefined}
@@ -2803,7 +2960,10 @@ export function AgentSwimlaneCard({
                                       className="pointer-events-none absolute bottom-[2px] top-[2px] z-[8] w-[2.5px] rounded-full"
                                       style={{
                                         left: `calc(${(fillRatio * 100).toFixed(3)}% - 1.25px)`,
-                                        backgroundColor: "var(--asc-tone-pill-edge)",
+                                        backgroundColor:
+                                          effStatus === "paused"
+                                            ? "var(--asc-playhead-paused)"
+                                            : "var(--asc-tone-pill-edge)",
                                       }}
                                     />
                                   )}
@@ -2914,12 +3074,12 @@ export function AgentSwimlaneCard({
                     {showFooter && (footer || resolvedFooterMetrics.length > 0) && (
                       <div data-testid="swimlane-footer" className="mt-[14px]">
                         {footer ?? (
-                          <div className="grid grid-cols-2 gap-x-[24px] gap-y-[10px]">
+                          <div className="ui-asc-metrics grid grid-cols-2 gap-x-[24px] gap-y-[10px]">
                             {resolvedFooterMetrics.map((metric) => (
                               <div
                                 key={metric.id}
                                 data-testid={`swimlane-metric-${metric.id}`}
-                                className="grid grid-cols-[74px_minmax(0,1fr)] items-center gap-x-[10px]"
+                                className="ui-asc-metric grid grid-cols-[74px_minmax(0,1fr)] items-center gap-x-[10px]"
                               >
                                 <span className="truncate text-[13.5px] font-normal text-[var(--asc-muted)]">
                                   {metric.label}

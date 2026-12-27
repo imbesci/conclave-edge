@@ -1,23 +1,23 @@
-import {
-  formatSwimlaneRuntime,
-  MIN_TASK_WIDTH,
-  type AgentGlyphPreset,
-  type AgentSwimlaneCardProps,
-  type SwimlaneAgent,
-  type SwimlaneCardStatus,
-  type SwimlaneHandoff,
-  type SwimlaneTask,
-  type SwimlaneTaskStatus,
-  type SwimlaneTone,
+import type {
+  AgentGlyphPreset,
+  AgentSwimlaneCardProps,
+  SwimlaneAgent,
+  SwimlaneCardStatus,
+  SwimlaneHandoff,
+  SwimlaneTask,
+  SwimlaneTaskStatus,
+  SwimlaneTone,
 } from "@/components/affectui/agent-swimlane-card";
 import type { Artifact, StreamDraft } from "./api";
 import {
+  argOf,
   groupSteps,
   isStepRunning,
+  kindOf,
   nestSteps,
   phaseWords,
   type RunStep,
-  type StepGroup,
+  type StepKind,
   type SubagentInfo,
   type SubagentRun,
   type SubagentStatus,
@@ -50,15 +50,17 @@ export type RunSwimlaneInput = {
   nowMs?: number;
   /** How far the server's clock is ahead of this computer's. By default, what the live answer knows of it. */
   clockOffsetMs?: number;
-  /** About how wide the time line is on the page, in pixels. */
+  /** How wide the time line is on the page, in pixels: what a run that is shown at once is spread over. */
   fittedWidth?: number;
 };
 
 type Fraction = { completed: number; total: number };
 
-export type RunSwimlane = Pick<AgentSwimlaneCardProps, "subtitle" | "metrics" | "pixelsPerSecond"> & {
+export type RunSwimlane = Pick<AgentSwimlaneCardProps, "subtitle" | "pixelsPerSecond"> & {
   title: string;
   status: SwimlaneCardStatus;
+  /** How the run stands, for a word beside its title. */
+  statusLabel: "running" | "waiting" | "done" | "failed" | "stopped";
   lanes: SwimlaneAgent[];
   tasks: SwimlaneTask[];
   handoffs: SwimlaneHandoff[];
@@ -70,12 +72,9 @@ export type RunSwimlane = Pick<AgentSwimlaneCardProps, "subtitle" | "metrics" | 
   runtimeSeconds: number;
   /** Whether to show the whole run at once. Otherwise the card scrolls, at `pixelsPerSecond`. */
   fitToWidth: boolean;
-  /** Missing when the run had no subagents. */
+  /** How many subtasks are done, of how many. Missing when the run had none. */
   handoffsMetric?: Fraction;
-  stepsMetric: Fraction;
   activeLaneId: string;
-  /** Share of the known steps that are done: how long a live run will take isn't known. */
-  progress: number;
 };
 
 const TONES: SwimlaneTone[] = ["purple", "emerald", "amber", "cyan", "indigo", "rose", "slate"];
@@ -83,14 +82,37 @@ const GLYPHS: AgentGlyphPreset[] = ["bridge", "funnel", "diamond", "corners", "g
 
 /** Two times this close, in seconds, are the same moment. */
 const SAME = 0.05;
-/** How far the time line of a live run goes on past the present, in seconds. */
-const AHEAD = 3;
-const FITTED_WIDTH = 600;
-/** The most and least pixels for a second of a live run. The card doesn't scroll at less than 4. */
-const MOST_PPS = 22;
-const LEAST_PPS = 4;
-/** A live run longer than this, in seconds, is shown at once: hours of waiting would be a hundred thousand pixels wide. */
-const LONGEST_SCROLLED = 600;
+/**
+ * How far the time line of a live run goes on past the present, in pixels: what is going on runs off the right edge
+ * of the card, as something whose end nobody knows.
+ */
+const AHEAD_WIDTH = 200;
+/** The same for a live run that is shown at once: a share of its length. */
+const AHEAD_SHARE = 0.04;
+const FITTED_WIDTH = 438;
+/**
+ * How many pixels a second of a live run gets, by how long it has run: a short one is read step by step, a long one
+ * still fits a canvas that scrolls. Steps, not a slope: every change of scale puts the bars together anew.
+ */
+const LIVE_SCALES: readonly (readonly [upToSec: number, pixelsPerSecond: number])[] = [
+  [180, 16],
+  [480, 8],
+  [1200, 4],
+  [3600, 2],
+];
+/**
+ * A bar has to be wide enough for all of its label, up to this many pixels: what is shorter is put together with the
+ * bar beside it. So no bar is ever a stub with a letter and three dots.
+ */
+const LABEL_WIDTH = 208;
+/** About how wide a label is drawn: the bar's padding, its mark, and each character. */
+const LABEL_PADDING = 30;
+const LABEL_MARK = 21;
+const LABEL_CHAR = 7.2;
+/** Thinking between two steps for at least this long, in seconds, is a bar of its own. Less is part of the step before. */
+const LONG_THINK = 15;
+/** The longest a bar says in words. */
+const LABEL_LENGTH = 48;
 const WAITS = "Waiting for approval";
 
 const parseMs = (value?: string | number | null): number | undefined => {
@@ -132,6 +154,93 @@ const HANDOFF_STATUS: Record<SubagentStatus, SwimlaneHandoff["status"]> = {
   running: "active", waiting: "active", queued: "pending", done: "done", failed: "error",
 };
 
+/* ---- Which mark a bar gets ---- */
+
+const FILE_SOURCES: Record<string, string> = {
+  xlsx: "excel", xlsm: "excel", xls: "excel", csv: "csv", docx: "word", doc: "word",
+  pptx: "powerpoint", ppt: "powerpoint", pdf: "pdf", py: "python",
+};
+const fileSource = (name?: string | null): string | undefined => {
+  const ext = /\.([a-z0-9]{2,5})$/i.exec((name ?? "").trim())?.[1];
+  return ext ? FILE_SOURCES[ext.toLowerCase()] : undefined;
+};
+const KIND_SOURCES: Record<string, string> = {
+  pdf: "pdf", xlsx: "excel", spreadsheet: "excel", docx: "word", document: "word", pptx: "powerpoint",
+  presentation: "powerpoint", csv: "csv",
+};
+
+/** What a step worked with: the kind of file it names, or else the tool it called. A hand-over has none. */
+function stepSource(step: RunStep, files: Artifact[]): string | undefined {
+  const place = step.tool.split(".")[0]!;
+  if (place === "delegate") return undefined;
+  if (step.tool === "sandbox.python") return "python";
+  if (place !== "sandbox" && place !== "artifacts" && place !== "room_files") return place;
+  const named = files.find((f) => step.args?.includes(f.artifact_id));
+  const path = argOf(step, "path") ?? argOf(step, "output_path") ?? argOf(step, "title");
+  return (
+    fileSource(path) ?? fileSource(named?.name) ?? fileSource(named?.title) ?? KIND_SOURCES[named?.kind ?? ""] ?? place
+  );
+}
+
+/** The source most of the steps have, the earliest of those that tie. */
+function commonSource(steps: RunStep[], files: Artifact[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const source of known(steps.map((s) => stepSource(s, files)))) counts.set(source, (counts.get(source) ?? 0) + 1);
+  return [...counts].reduce<[string, number] | undefined>((best, c) => (!best || c[1] > best[1] ? c : best), undefined)?.[0];
+}
+
+const SAID_SOURCES: [RegExp, string][] = [
+  [/\b(power\s?point|pptx|slides?|deck)\b/i, "powerpoint"],
+  [/\b(excel|xlsx|spreadsheet|workbook)\b/i, "excel"],
+  [/\b(pdf)\b/i, "pdf"],
+  [/\b(word|docx)\b/i, "word"],
+];
+
+/** What a subtask makes: the file it writes, or what its name says, or else what it is at. */
+function subtaskSource(run: SubagentRun, files: Artifact[]): string | undefined {
+  const made = run.steps.filter((s) => kindOf(s.tool) === "make");
+  const written = known(made.map((s) => stepSource(s, files))).find((s) => s !== "sandbox" && s !== "artifacts");
+  const said = SAID_SOURCES.find(([words]) => words.test(run.title))?.[1];
+  return written ?? said ?? commonSource(run.steps.slice(-3), files);
+}
+
+/* ---- What an agent was at, piece by piece ---- */
+
+/** Steps that went on at the same time: the calls of one turn of the model. */
+type Burst = { steps: RunStep[]; start: number; /** Infinity while one of them goes on. */ end: number };
+
+type PartKind = "steps" | "think" | "coordinate" | "now" | "answer";
+
+/** One stretch of an agent's time. Stretches follow each other without a gap, and short ones are put together. */
+type Part = {
+  id: string;
+  kind: PartKind;
+  start: number;
+  /** Infinity while it goes on. */
+  end: number;
+  label: string;
+  steps: RunStep[];
+  status: SwimlaneTaskStatus;
+};
+
+/**
+ * Which of several things in one bar the bar is called after. What goes on now, then waiting for subtasks, then a
+ * file that was made; of the rest, whatever took the most steps. Thinking only names a bar with nothing else in it.
+ */
+const STEP_RANK: Record<StepKind, number> = { make: 4, delegate: 3, code: 2, gather: 1, other: 0 };
+const PART_WEIGHT: Record<Exclude<PartKind, "steps">, number> = { now: 1e6, coordinate: 1e5, think: 0, answer: 0 };
+const stepsWeight = (kind: StepKind, count: number) => (kind === "make" ? 1e4 : 0) + count * 10 + STEP_RANK[kind];
+
+/** What the model did before these steps, going by what it then called. */
+function thoughtBefore(steps: RunStep[]): string {
+  const first = steps[0];
+  if (!first) return "Reasoning";
+  if (first.tool === "sandbox.python" || first.tool === "sandbox.exec") return "Wrote code";
+  if (kindOf(first.tool) === "make" || first.tool === "sandbox.write_file") return "Wrote the file";
+  if (first.tool.startsWith("diagrams.")) return "Drew the diagram";
+  return "Reasoning";
+}
+
 /** A subagent's lane, with when it was asked for and when it ended. */
 type Branch = {
   run: SubagentRun;
@@ -139,16 +248,21 @@ type Branch = {
   laneId: string;
   pills: SwimlaneTask[];
   spawn: number;
-  /** When it ended, and where its last pill does: a short one is drawn longer than it took. */
+  /** When it ended. Infinity while it goes on. */
   over: number;
-  tail: number;
 };
 
-/** A run as the swimlane card draws it: a lane for the agent and one for each subtask, live or saved. */
+/**
+ * A run as the swimlane card draws it: a lane for the agent and one for each subtask, live or saved.
+ *
+ * The agent's lane has no holes: every moment of the run belongs to a bar, from 0:00 on. A bar is a turn of steps
+ * with the thinking that followed, long thinking is a bar of its own, and whatever is too short to carry a label
+ * at the present scale is part of its neighbour. A subtask is one bar with its name, from when it was handed over.
+ */
 export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
   const { rootTaskId, steps, subagents = [], draft, runStatus, hasPendingApproval = false, files = [] } = input;
   const live = runStatus === "running";
-  const fittedWidth = input.fittedWidth ?? FITTED_WIDTH;
+  const fittedWidth = Math.max(120, input.fittedWidth ?? FITTED_WIDTH);
   const pendingFor = new Set(live ? input.pendingApprovalTaskIds : []);
   const items = nestSteps(steps, rootTaskId, subagents);
 
@@ -174,51 +288,135 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
   const wallSec = endedMs !== undefined && endedMs >= originMs ? at(endedMs) : undefined;
   const finishedSec = wallSec ?? Math.max(0, (input.durationMs ?? 0) / 1000);
   const elapsed = Math.max(live ? at(serverNowMs) : finishedSec, ...heard.map(at));
-  /** About how long the time line gets: exactly how long is known only with all the pills. */
-  const span = Math.max(1, live ? elapsed + AHEAD : elapsed);
-  const isFitted = !live || span > LONGEST_SCROLLED;
-  const pixelsPerSecond = Math.max(LEAST_PPS, Math.min(MOST_PPS, fittedWidth / span));
-  /** How long the least width of a pill is. */
-  const leastSec = MIN_TASK_WIDTH / (isFitted ? fittedWidth / span : pixelsPerSecond);
+  const scale = live ? LIVE_SCALES.find(([upTo]) => elapsed <= upTo)?.[1] : undefined;
+  const isFitted = scale === undefined;
+  const ahead = !live ? 0 : scale ? AHEAD_WIDTH / scale : Math.max(3, elapsed * AHEAD_SHARE);
+  /** About how long the time line gets: exactly how long is known only with all the bars. */
+  const span = Math.max(1, elapsed + ahead);
+  const pixelsPerSecond = scale ?? fittedWidth / span;
+  /** How long a bar is that has room for a short label: less than that isn't worth a bar of its own. */
+  const leastSec = (LABEL_PADDING + 10 * LABEL_CHAR) / pixelsPerSecond;
 
-  /* ---- Pills ---- */
-  const groupStatus = (group: StepGroup): SwimlaneTaskStatus => {
-    if (group.running) {
-      if (!live) return runStatus === "done" ? "done" : "error";
-      if (group.steps.some((s) => s.status === "waiting")) return "paused";
-      return group.steps.some((s) => s.status === "running") ? "active" : "pending";
+  /* ---- Bursts: the steps of an agent, by when they went on ---- */
+  const burstsOf = (own: RunStep[], first: number): Burst[] => {
+    let cursor = first;
+    const timed = own.map((step) => {
+      const said = startMs(step);
+      const start = said === undefined ? cursor : at(said);
+      const ended = atTime(step.endedAt);
+      // Nobody said when: it takes its place in line, and a moment of its own.
+      const end = live && isStepRunning(step) ? Infinity : Math.max(start + (said === undefined ? 0.6 : 0), ended ?? 0);
+      cursor = Math.max(cursor, Number.isFinite(end) ? end : start);
+      return { step, start, end };
+    });
+    const bursts: Burst[] = [];
+    for (const t of [...timed].sort((a, b) => a.start - b.start)) {
+      const last = bursts[bursts.length - 1];
+      // At the same time, or one right after the other: the calls of one turn.
+      if (last && t.start <= last.end + SAME) {
+        last.steps.push(t.step);
+        last.end = Math.max(last.end, t.end);
+      } else bursts.push({ steps: [t.step], start: t.start, end: t.end });
     }
-    const last = group.steps[group.steps.length - 1]!;
+    return bursts;
+  };
+
+  const stepsStatus = (own: RunStep[], open: boolean): SwimlaneTaskStatus => {
+    if (open) return own.some((s) => s.status === "waiting") ? "paused" : "active";
+    // Once the run is over, so is a step whose end we never heard of.
+    if (own.some(isStepRunning)) return runStatus === "done" ? "done" : "error";
+    const last = own[own.length - 1]!;
     return last.status === "failed" || last.status === "cancelled" || last.error ? "error" : "done";
   };
-  const groupPill = (group: StepGroup, laneId: string, after: number): SwimlaneTask => {
-    const starts = known(group.steps.map(startMs));
-    const ends = known(group.steps.map((s) => parseMs(s.endedAt)));
-    const start = starts.length ? at(Math.min(...starts)) : after;
-    const named = files.filter((f) => group.steps.some((s) => s.args?.includes(f.artifact_id)));
-    const status = groupStatus(group);
-    const pill: SwimlaneTask = {
-      id: `${laneId}:${group.id}`,
-      laneId,
-      label: group.title,
-      start,
-      end: live && group.running ? Infinity : Math.max(start + 0.6, ends.length ? at(Math.max(...ends)) : 0),
-      status,
-      source: group.steps[0]!.tool.split(".")[0],
-      meta: named.map((f) => f.title || f.name).join(", ") || undefined,
+  const stepsPart = (burst: Burst, id: string, end: number): Part => ({
+    id,
+    kind: "steps",
+    start: burst.start,
+    end,
+    label: "",
+    steps: burst.steps,
+    status: stepsStatus(burst.steps, end === Infinity),
+  });
+
+  /** What several parts that follow each other are as one bar. */
+  const barOf = (group: Part[], laneId: string): SwimlaneTask => {
+    const last = group[group.length - 1]!;
+    const own = group.flatMap((p) => p.steps);
+    const told: { weight: number; label: string; steps: RunStep[]; kind?: StepKind }[] = [];
+    // One turn after another of the same kind reads as one line, as in the trace of the run.
+    let turns: RunStep[] = [];
+    const tell = (open: boolean) => {
+      // A step whose end we never heard of isn't still going in a bar that is closed.
+      const settled = open ? turns : turns.map((s) => (isStepRunning(s) ? { ...s, status: "done" } : s));
+      for (const g of groupSteps(settled)) {
+        const kind = kindOf(g.steps[0]!.tool);
+        told.push({ weight: stepsWeight(kind, g.steps.length), label: g.title, steps: g.steps, kind });
+      }
+      turns = [];
     };
-    if (status === "paused") makeWait(pill);
-    return pill;
+    for (const p of group) {
+      turns.push(...p.steps);
+      if (p.kind !== "steps") {
+        tell(false);
+        told.push({ weight: PART_WEIGHT[p.kind], label: p.label, steps: [] });
+      }
+    }
+    tell(last.kind === "steps" && last.end === Infinity);
+    const head = told.reduce((best, t) => (t.weight > best.weight ? t : best));
+    // A bar has room for the first place that was looked into. All of them are in its description.
+    const label = head.kind === "gather" ? head.label.split(/, | and /)[0]! : head.label;
+    const labels = [...new Set(told.map((t) => t.label))];
+    const named = files.filter((f) => own.some((s) => s.args?.includes(f.artifact_id))).map((f) => f.title || f.name);
+    const more = [
+      labels.length > 1 || label !== head.label ? labels.join(" · ") : undefined,
+      named.length > 3 ? `${named.slice(0, 3).join(", ")} +${named.length - 3}` : named.join(", "),
+    ].filter(Boolean);
+    const bar: SwimlaneTask = {
+      id: `${laneId}:${group[0]!.id}`,
+      laneId,
+      label: oneLine(label, LABEL_LENGTH),
+      start: group[0]!.start,
+      end: last.end,
+      status: last.status,
+      source: commonSource(head.steps, files),
+      meta: more.join(" · ") || undefined,
+    };
+    if (bar.status === "paused") makeWait(bar);
+    return bar;
   };
-  /** Where the next pill goes if nobody said when it started. */
-  const after = (pills: SwimlaneTask[], first = 0) => {
-    const last = pills[pills.length - 1];
-    return last ? (Number.isFinite(last.end) ? last.end : last.start + 0.6) : first;
+  /** How long a bar has to be for all of its label to be read, in seconds. */
+  const roomFor = (bar: SwimlaneTask) =>
+    Math.min(LABEL_WIDTH, LABEL_PADDING + (bar.source ? LABEL_MARK : 0) + bar.label.length * LABEL_CHAR) / pixelsPerSecond;
+
+  /** Parts as bars: one that is too short for its label takes in the next, and the last one goes into the one before. */
+  const barsOf = (parts: Part[], laneId: string): SwimlaneTask[] => {
+    const groups: Part[][] = [];
+    const tooShort = (group: Part[]) => {
+      const bar = barOf(group, laneId);
+      return bar.end - bar.start < roomFor(bar) - 1e-6;
+    };
+    for (const part of parts.filter((p) => p.end - p.start > SAME)) {
+      const cur = groups[groups.length - 1];
+      if (cur && tooShort(cur)) cur.push(part);
+      else groups.push([part]);
+    }
+    if (groups.length > 1 && tooShort(groups[groups.length - 1]!)) groups[groups.length - 2]!.push(...groups.pop()!);
+    return groups.map((group) => barOf(group, laneId));
+  };
+  /** Two bars in a row that say the same are one bar. */
+  const joined = (bars: SwimlaneTask[]): SwimlaneTask[] => {
+    const out: SwimlaneTask[] = [];
+    for (const bar of bars) {
+      const last = out[out.length - 1];
+      if (last && last.label === bar.label && last.status === bar.status && Number.isFinite(last.end)) {
+        last.end = bar.end;
+        last.meta = [...new Set([last.meta, bar.meta].filter(Boolean).join(" · ").split(" · "))].join(" · ") || undefined;
+      } else out.push(bar);
+    }
+    return out;
   };
 
-  /** Where a pill goes that shows what is going on now: not on top of the last ones, which have a least width. */
-  const nowAfter = (pills: SwimlaneTask[], first = 0) => Math.max(after(pills, first), ...pills.map((p) => p.start + leastSec));
-
+  /* ---- Subtasks: one bar each, from when the work was handed over ---- */
   const laneIds = new Set([rootTaskId]);
   const branchOf = (run: SubagentRun, leadAt: number): Branch => {
     // By the step that hands over the work, which is there from the start: a subagent in line has no task yet.
@@ -233,50 +431,64 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     const queued = atTime(run.queuedAt);
     const started = atTime(run.startedAt);
     const spawn = queued ?? started ?? leadAt;
-    // A shorter wait would only be a stub that pushes the next bar down.
+    // A shorter wait would only be a stub in front of the bar.
     const waited =
       status !== "queued" && queued !== undefined && started !== undefined && started - queued >= Math.max(1, leastSec);
     const pills: SwimlaneTask[] = waited
       ? [{ id: `${laneId}:queued`, laneId, label: "Queued", start: queued, end: started, status: "pending" }]
       : [];
     const from = waited ? started : spawn;
-    const ended = atTime(run.endedAt);
-    if (run.steps.length > 0) {
-      for (const group of groupSteps(run.steps)) pills.push(groupPill(group, laneId, after(pills, from)));
-      const open = pills.filter((p) => p.end === Infinity).pop();
-      if (status === "waiting" && !pills.some((p) => p.status === "paused")) {
-        if (open) makeWait(open);
-        else pills.push({ id: `${laneId}:waiting`, laneId, label: WAITS, start: nowAfter(pills, from), end: Infinity, status: "paused" });
-      } else if (live && status === "running" && !open) {
-        pills.push({ id: `${laneId}:thinking`, laneId, label: "Working", start: nowAfter(pills, from), end: Infinity, status: "active" });
-      }
-    } else {
-      pills.push({
-        id: `subpill:${laneId}`,
-        laneId,
-        label:
-          status === "queued" ? "Queued for slot"
-          : status === "waiting" ? WAITS
-          : oneLine(run.brief) || run.title,
-        start: from,
-        end: isOpen(status) ? Infinity : Math.max(from + 0.8, ended ?? 0),
-        status: PILL_STATUS[status],
-        meta: run.error,
-      });
+    const stepTimes = run.steps.flatMap((s) => known([startMs(s), parseMs(s.endedAt)]).map(at));
+    const lastHeard = Math.max(from, ...stepTimes);
+    const open = isOpen(status);
+    const end = open ? Infinity : Math.max(from + 0.8, atTime(run.endedAt) ?? lastHeard);
+    const title = run.title !== "Subtask" ? run.title : oneLine(run.brief, LABEL_LENGTH) || run.title;
+    const latest = groupSteps(run.steps).pop()?.title;
+    const count = run.stepCount > 0 ? `${run.stepCount} ${run.stepCount === 1 ? "step" : "steps"}` : undefined;
+    const bar: SwimlaneTask = {
+      id: `${laneId}:work`,
+      laneId,
+      label: oneLine(title, LABEL_LENGTH),
+      start: from,
+      end,
+      status: PILL_STATUS[status],
+      source: subtaskSource(run, files),
+      meta:
+        [status === "queued" ? "Queued for a slot" : status === "failed" ? run.error : open ? latest : undefined, count]
+          .filter(Boolean)
+          .join(" · ") || undefined,
+    };
+    pills.push(bar);
+    if (status === "waiting") {
+      // Its name stays on what it did so far, where that is long enough to carry it.
+      const asked = atTime(run.steps.find((s) => s.status === "waiting")?.startedAt) ?? lastHeard;
+      const since = Math.min(Math.max(asked, from), Math.max(from, elapsed));
+      if (since - from >= leastSec) {
+        bar.end = since;
+        bar.status = "active";
+        pills.push({ id: `${laneId}:waiting`, laneId, label: WAITS, start: since, end: Infinity, status: "paused", meta: bar.label });
+      } else makeWait(bar);
     }
-    const pillsEnd = Math.max(...pills.map((p) => p.end));
-    return { run, status, laneId, pills, spawn, over: ended ?? pillsEnd, tail: Math.max(ended ?? 0, pillsEnd) };
+    return { run, status, laneId, pills, spawn, over: end };
   };
 
-  const leadPills: SwimlaneTask[] = [];
+  /* ---- The agent's own lane ---- */
+  const ownSteps = items.flatMap((i) => (i.kind === "group" ? i.group.steps : []));
+  const bursts = burstsOf(ownSteps, 0);
   const branches: Branch[] = [];
-  for (const item of items) {
-    if (item.kind === "group") leadPills.push(groupPill(item.group, rootTaskId, after(leadPills)));
-    else branches.push(branchOf(item.run, after(leadPills)));
+  {
+    // Where a subtask with no time of its own goes: after the agent's steps that were listed before it.
+    let listed = 0;
+    for (const item of items) {
+      if (item.kind === "group") listed += item.group.steps.length;
+      else {
+        const before = bursts.filter((b) => b.steps.some((s) => ownSteps.indexOf(s) < listed));
+        const last = before[before.length - 1];
+        branches.push(branchOf(item.run, last ? (Number.isFinite(last.end) ? last.end : last.start) : 0));
+      }
+    }
   }
 
-  /* ---- What the lead does besides its steps: hand out work, think, write ---- */
-  const ownSteps = items.flatMap((i) => (i.kind === "group" ? i.group.steps : []));
   const working = branches.filter((b) => b.status === "running");
   const blocked = live ? branches.filter((b) => b.status === "waiting") : [];
   const leadWaits =
@@ -285,9 +497,7 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
       ownSteps.some((s) => s.status === "waiting") ||
       // Somebody waits, and we aren't told who.
       ((hasPendingApproval || pendingFor.size > 0) && blocked.length === 0));
-  const lastOpen = leadPills.filter((p) => p.end === Infinity).pop();
-  if (leadWaits && lastOpen && !leadPills.some((p) => p.status === "paused")) makeWait(lastOpen);
-  const leadBusy = Boolean(lastOpen);
+  const leadBusy = bursts.some((b) => b.end === Infinity);
   const speaking = ["token", "thinking", "writing"].includes(draft?.phase ?? "");
   const anyWaits = leadWaits || blocked.length > 0;
   /** Everything stands still until a person has decided: one that waits doesn't stop the others. */
@@ -298,96 +508,144 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     !isBusy(ownSteps, leadWaits) &&
     (leadWaits || !speaking);
 
-  if (branches.length > 0) {
-    const first = Math.min(...branches.map((b) => b.spawn));
-    if (!leadPills.some((p) => p.start <= first + SAME)) {
-      const start = Math.max(0, first - 0.5);
-      const next = Math.min(...leadPills.map((p) => p.start));
-      const dispatched = branches.some((b) => b.status !== "queued");
-      leadPills.unshift({
-        id: `${rootTaskId}:dispatch`,
-        laneId: rootTaskId,
-        label: dispatched ? "Delegated work" : "Coordinating",
-        start,
-        end: Math.max(start + 0.6, Math.min(start + 1.3, next)),
-        status: dispatched ? "done" : "active",
+  const allOver = branches.length > 0 && branches.every((b) => !isOpen(b.status));
+  const joinedAt = allOver ? Math.max(...branches.map((b) => b.over)) : Infinity;
+  const openAt = (t: number) => branches.some((b) => b.spawn <= t + SAME && t < b.over - SAME);
+  const quietSec = draft?.updatedAt ? (wallMs - draft.updatedAt) / 1000 : 0;
+  const answering = draft?.phase === "token" || Boolean(draft?.text) ? "Writing answer" : "Synthesizing answer";
+
+  type Mark = { t: number; burst?: Burst; spawn?: true; join?: true };
+  const marks: Mark[] = [
+    ...bursts.map((burst): Mark => ({ t: burst.start, burst })),
+    ...branches.map((b): Mark => ({ t: b.spawn, spawn: true })),
+    // What it does with their work, once all of it is back. A run that failed did nothing with it.
+    ...(allOver && (live || runStatus === "done") ? [{ t: joinedAt, join: true } as Mark] : []),
+  ].sort((a, b) => a.t - b.t);
+
+  /** Where the lane ends, if the run is over. */
+  const laneEnd = live ? Infinity : Math.max(elapsed, ...marks.map((m) => m.burst?.end ?? m.t));
+  const parts: Part[] = [];
+  const push = (part: Part) => {
+    const last = parts[parts.length - 1];
+    // Waiting for subtasks goes on through the next of them being handed over.
+    if (last && last.kind === "coordinate" && part.kind === "coordinate") last.end = part.end;
+    else if (part.end - part.start > SAME) parts.push(part);
+  };
+  /** What the agent is at where no step of its own is going on: waiting for its subtasks, or thinking. */
+  const between = (id: string, start: number, end: number, next: Mark | undefined): Part => {
+    const open = end === Infinity;
+    if (openAt(start)) {
+      const label = open ? (speaking ? phaseWords(draft, quietSec) : "Coordinating") : "Delegated work";
+      return { id, kind: "coordinate", start, end, label, steps: [], status: open ? "active" : "done" };
+    }
+    if (open) {
+      const label = start >= joinedAt - SAME && draft?.phase !== "writing" ? answering : phaseWords(draft, quietSec);
+      return { id, kind: "now", start, end, label, steps: [], status: "active" };
+    }
+    const label = next?.burst ? thoughtBefore(next.burst.steps) : next?.spawn ? "Planned subtasks" : "Reasoning";
+    return { id, kind: "think", start, end, label, steps: [], status: "done" };
+  };
+
+  let cursor = 0;
+  marks.forEach((mark, i) => {
+    const next = marks[i + 1];
+    const until = next ? Math.max(next.t, cursor) : laneEnd;
+    // Before the first step, and before whatever starts later than the last thing ended.
+    if (mark.t - cursor > SAME) {
+      push(between(i === 0 ? "start" : `gap${i}`, cursor, mark.t, mark));
+      cursor = mark.t;
+    }
+    if (mark.burst) {
+      const burst = mark.burst;
+      const id = burst.steps[0]!.id;
+      // From where the lane has got to: a turn that starts a moment after the last thing ended leaves no hole.
+      const start = cursor;
+      if (burst.end === Infinity) {
+        push({ ...stepsPart(burst, id, Infinity), start });
+        cursor = Infinity;
+        return;
+      }
+      // The steps took a moment; their bar is as long as its label, out of the thinking that followed.
+      const room = roomFor(barOf([stepsPart(burst, id, burst.end)], rootTaskId));
+      const stops = Math.max(burst.end, Math.min(start + room, until));
+      const quiet = until - burst.end;
+      if (!next && live) {
+        // What goes on now has a bar of its own once the last steps have theirs.
+        const now = Math.max(elapsed, burst.end);
+        if (now - start >= room) {
+          push({ ...stepsPart(burst, id, stops), start });
+          push(between("phase", stops, Infinity, undefined));
+        } else push({ ...between("phase", start, Infinity, undefined), id, steps: burst.steps });
+        cursor = Infinity;
+      } else if (!next) {
+        // It wrote the answer after its last step. Otherwise the end of the line would be empty.
+        const answered = runStatus === "done" && !openAt(stops) && quiet >= Math.max(1.5, leastSec) && until - stops >= leastSec;
+        push({ ...stepsPart(burst, id, answered ? stops : Math.max(until, start + 0.6)), start });
+        if (answered) push({ id: "answer", kind: "answer", start: stops, end: until, label: "Answered", steps: [], status: "done" });
+        cursor = until;
+      } else if (quiet >= LONG_THINK && until - stops >= leastSec) {
+        push({ ...stepsPart(burst, id, stops), start });
+        push(between(`${id}:after`, stops, until, next));
+        cursor = until;
+      } else {
+        push({ ...stepsPart(burst, id, until), start });
+        cursor = until;
+      }
+      return;
+    }
+    if (cursor === Infinity || until - cursor <= SAME) return;
+    if (mark.join) {
+      if (until === Infinity) push(between("phase", cursor, Infinity, undefined));
+      else if (next) push(between(`joined${i}`, cursor, until, next));
+      else {
+        push({
+          id: "answer", kind: "answer", start: cursor, end: Math.max(cursor + 1, until), label: "Synthesizing answer",
+          steps: [], status: "done",
+        });
+      }
+    } else push(between(`spawn${i}`, cursor, until, next));
+    cursor = until;
+  });
+  if (marks.length === 0) {
+    if (live) push(between("phase", 0, Infinity, undefined));
+    else {
+      push({
+        id: "answer", kind: "answer", start: 0, end: Math.max(1, finishedSec), steps: [],
+        label: runStatus === "failed" ? "Failed" : runStatus === "cancelled" ? "Stopped" : "Answered",
+        status: runStatus === "done" ? "done" : "error",
       });
     }
   }
-  /** What a subagent can have been started from: not the pill for what the lead is at now, which is gone afterwards. */
-  const spawners = [...leadPills];
 
-  const allOver = branches.length > 0 && branches.every((b) => !isOpen(b.status));
-  const joinedAt = allOver ? Math.max(...branches.map((b) => b.over)) : 0;
-  const tail = allOver ? Math.max(...branches.map((b) => b.tail)) : 0;
-  /** The subagents are back, and the lead hasn't taken a step since. */
-  const toSumUp = allOver && !leadPills.some((p) => p.start >= joinedAt - SAME);
-  const leadEnd = Math.max(0, ...leadPills.map((p) => p.end));
+  const leadPills = joined(barsOf(parts, rootTaskId));
+  const openPill = leadPills.filter((p) => p.end === Infinity).pop();
+  if (openPill && (waiting || leadWaits) && openPill.status !== "paused") makeWait(openPill);
 
-  if (live && !leadBusy) {
-    const quietSec = draft?.updatedAt ? (wallMs - draft.updatedAt) / 1000 : 0;
-    const label = waiting || leadWaits
-      ? WAITS
-      : toSumUp && draft?.phase !== "writing"
-        ? draft?.phase === "token" || draft?.text ? "Writing answer" : "Synthesizing answer"
-        : branches.some((b) => isOpen(b.status)) && !speaking
-          ? "Coordinating"
-          : phaseWords(draft, quietSec);
-    leadPills.push({
-      id: `${rootTaskId}:phase`,
-      laneId: rootTaskId,
-      label,
-      start: Math.max(leadEnd, nowAfter(leadPills), tail),
-      end: Infinity,
-      status: waiting || leadWaits ? "paused" : "active",
-    });
-  } else if (!live && (leadPills.length === 0 || (runStatus === "done" && toSumUp))) {
-    const start = Math.max(leadEnd, tail);
-    leadPills.push({
-      id: `${rootTaskId}:answer`,
-      laneId: rootTaskId,
-      label:
-        runStatus === "failed" ? "Failed"
-        : runStatus === "cancelled" ? "Stopped"
-        : branches.length > 0 ? "Synthesizing answer" : "Answered",
-      start,
-      end: Math.max(start + 1, finishedSec),
-      status: runStatus === "done" ? "done" : "error",
-    });
-  } else if (runStatus === "done" && finishedSec - leadEnd >= Math.max(1.5, leastSec)) {
-    // It wrote the answer after its last step. Otherwise the end of the line would be empty.
-    leadPills.push({
-      id: `${rootTaskId}:answer`,
-      laneId: rootTaskId,
-      label: "Answered",
-      start: Math.max(leadEnd, nowAfter(leadPills)),
-      end: finishedSec,
-      status: "done",
-    });
-  }
-
-  /* ---- Handoffs: only between pills that are there ---- */
+  /* ---- Handoffs: out of the bar the agent was at, back into the one it is at then ---- */
   const handoffs: SwimlaneHandoff[] = [];
   for (const b of branches) {
-    const from = spawners.filter((p) => p.start <= b.spawn + SAME).sort((x, y) => y.start - x.start)[0];
+    const earlier = leadPills.filter((p) => p.start < b.spawn - SAME);
+    const from = earlier[earlier.length - 1] ?? leadPills[0];
     if (from) {
       handoffs.push({
         id: `out:${b.laneId}`,
         fromTaskId: from.id,
         toTaskId: b.pills[0]!.id,
-        sourceAnchor: "auto",
+        sourceAnchor: "bottom",
         atTime: b.spawn,
         status: HANDOFF_STATUS[b.status],
       });
     }
     if (isOpen(b.status)) continue;
-    const to = leadPills.filter((p) => p.start >= b.over - SAME).sort((x, y) => x.start - y.start)[0];
-    if (to) {
+    const back = leadPills.filter((p) => p.start <= b.over + SAME);
+    const to = back[back.length - 1];
+    if (to && to.end > b.over + SAME) {
       handoffs.push({
         id: `in:${b.laneId}`,
         fromTaskId: b.pills[b.pills.length - 1]!.id,
         toTaskId: to.id,
         sourceAnchor: "end",
+        targetAnchor: "edge",
         status: b.status === "failed" ? "error" : "done",
       });
     }
@@ -415,48 +673,35 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     ),
   ];
   const tasks = [...leadPills, ...branches.flatMap((b) => b.pills)];
-
-  // A subagent may have taken more steps than are still listed.
-  const listed = [...ownSteps, ...branches.flatMap((b) => b.run.steps)];
-  const unlisted = branches.reduce((sum, b) => sum + b.run.stepCount - b.run.steps.length, 0);
-  const isUnfinished = (s: RunStep) => (isStepRunning(s) ? live || runStatus !== "done" : s.status !== "done" || Boolean(s.error));
-  const total = listed.length + unlisted;
-  const stepsMetric: Fraction =
-    total > 0
-      ? { completed: total - listed.filter(isUnfinished).length, total }
-      : { completed: tasks.filter((t) => t.status === "done").length, total: tasks.length };
   const handoffsMetric: Fraction | undefined =
     branches.length > 0
       ? { completed: branches.filter((b) => b.status === "done").length, total: branches.length }
       : undefined;
-  // Until the run ends there is always something left to do, also between two steps.
-  const stillToDo = live && total > 0 && !listed.some(isStepRunning) ? 1 : 0;
 
-  // On a line that doesn't scroll, there must be room for all of the last pill.
+  // On a line that doesn't scroll, there must be room for all of the last bar.
   const openSec = isFitted ? Math.max(1, leastSec) : 1;
   const lastEnd = Math.max(1, ...tasks.map((t) => (Number.isFinite(t.end) ? t.end : t.start + openSec)));
   const runtimeSeconds = live ? Math.floor(elapsed) : (wallSec ?? Math.max(finishedSec, lastEnd));
-  const totalDuration = Math.max(lastEnd, live ? elapsed + AHEAD : finishedSec);
+  const totalDuration = Math.max(lastEnd, live ? elapsed + ahead : finishedSec);
   const waitingCount = blocked.length + (leadWaits ? 1 : 0);
 
   return {
     title: oneLine(input.prompt) || "Agent run",
-    subtitle: waiting
-      ? WAITS
-      : runStatus === "failed"
-        ? "Failed"
-        : runStatus === "cancelled"
-          ? "Stopped"
-          : anyWaits
-            ? working.length > 0
-              ? `${waitingCount} waiting for approval · ${working.length} active`
-              : blocked.length > 0
-                ? `${blocked.length} ${blocked.length === 1 ? "subtask" : "subtasks"} waiting for approval`
-                : WAITS
-            : live && branches.length > 1 && working.length > 0
-              ? `${working.length} of ${branches.length} subtasks active`
-              : undefined,
+    // Only what the word for how the run stands doesn't say already.
+    subtitle:
+      !live || waiting
+        ? undefined
+        : anyWaits
+          ? working.length > 0
+            ? `${waitingCount} waiting for approval · ${working.length} active`
+            : blocked.length > 0
+              ? `${blocked.length} ${blocked.length === 1 ? "subtask" : "subtasks"} waiting for approval`
+              : WAITS
+          : branches.length > 1 && working.length > 0
+            ? `${working.length} of ${branches.length} subtasks active`
+            : undefined,
     status: live ? (waiting ? "paused" : "running") : runStatus === "done" ? "done" : "error",
+    statusLabel: live ? (waiting ? "waiting" : "running") : runStatus === "done" ? "done" : runStatus === "failed" ? "failed" : "stopped",
     lanes,
     tasks,
     handoffs,
@@ -464,21 +709,12 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
     currentTime: elapsed,
     totalDuration,
     runtimeSeconds,
-    fitToWidth: isFitted || totalDuration > LONGEST_SCROLLED,
-    pixelsPerSecond: live ? pixelsPerSecond : undefined,
+    fitToWidth: isFitted,
+    pixelsPerSecond: scale,
     handoffsMetric,
-    stepsMetric,
-    // Without subagents the card would show "Handoffs 0/0".
-    metrics: handoffsMetric
-      ? undefined
-      : [
-          { id: "runtime", label: "Runtime", value: formatSwimlaneRuntime(runtimeSeconds), isRuntime: true },
-          { id: "steps", label: "Steps", value: `${stepsMetric.completed}/${stepsMetric.total}` },
-        ],
     activeLaneId:
       live && !leadBusy && working.length > 0
-        ? working.reduce((a, b) => (b.pills[b.pills.length - 1]!.start >= a.pills[a.pills.length - 1]!.start ? b : a)).laneId
+        ? working.reduce((a, b) => (b.spawn >= a.spawn ? b : a)).laneId
         : rootTaskId,
-    progress: runStatus === "done" ? 100 : (stepsMetric.completed / (stepsMetric.total + stillToDo)) * 100,
   };
 }

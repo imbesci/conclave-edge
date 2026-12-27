@@ -57,18 +57,24 @@ async function open(props: Partial<Props> = {}) {
   await act(async () => {});
   return { again: async (next: Partial<Props>) => { view.rerender(element(next)); await act(async () => {}); } };
 }
-const dock = () => screen.queryByLabelText("Thread run activity");
+const dock = () => screen.queryByTestId("conclave-swimlane-trigger");
 const status = () => screen.getByTestId("agent-swimlane-card").getAttribute("data-status");
 
-it("shows the thread's run above its message box, closed, and by the room's word on how it stands", async () => {
+it("has the thread's run behind a button in its header, by the room's word on how it stands", async () => {
   const { again } = await open({ taskStatuses: { t1: "running" }, streams: [draft] });
-  expect(dock()!.className).toBe("thread-swimlane-dock");
-  expect(dock()!.compareDocumentPosition(document.querySelector(".thread-composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(screen.getByTestId("agent-swimlane-card").getAttribute("data-expanded")).toBe("false");
-  expect(dock()!.textContent).toContain("Check the covenants");
+  // Beside the thread's other buttons, and nothing above its message box.
+  expect(dock()!.closest(".drawer-head")).toBeTruthy();
+  expect(dock()!.getAttribute("aria-label")).toBe("Thread run timeline, run in progress");
+  expect(document.querySelector(".thread-swimlane-dock, .swimlane-dock")).toBeNull();
+  expect(screen.queryByTestId("agent-swimlane-card")).toBeNull();
+
+  fireEvent.click(dock()!);
+  await act(async () => {});
+  expect(screen.getByLabelText("Thread run activity").textContent).toContain("Check the covenants");
   expect(status()).toBe("running");
   await again({ taskStatuses: { t1: "done" } });
   expect(status()).toBe("done");
+  expect(dock()!.getAttribute("data-run-state")).toBe("idle");
 });
 
 it("shows no run where the thread can't be read", async () => {
@@ -93,7 +99,7 @@ it.each([
   await act(async () => { fireEvent.submit(box.form!); });
   await act(async () => vi.advanceTimersByTimeAsync(100));
 
-  // The dock, the prompt's own steps and the drawer all follow the same run.
+  // The header's button, the prompt's own steps and the drawer all follow the same run.
   vi.mocked(api.run).mockClear();
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(vi.mocked(api.run).mock.calls.length).toBe(4);

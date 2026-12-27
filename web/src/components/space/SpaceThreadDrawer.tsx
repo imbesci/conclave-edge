@@ -656,6 +656,20 @@ export function SpaceThreadDrawer({
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          {!loadError && (
+            <ChatRunSwimlane
+              inThread
+              me={me}
+              messages={replies}
+              streams={streams}
+              taskStatuses={taskStatuses}
+              approvals={approvals}
+              files={files}
+              onOpenTask={onOpenTask}
+              onCancelTask={onCancelTask}
+              onLineage={onTaskLineage}
+            />
+          )}
           <Button
             size="icon"
             variant="ghost"
@@ -845,21 +859,6 @@ export function SpaceThreadDrawer({
           </div>
         )}
       </div>
-
-      {!loadError && (
-        <ChatRunSwimlane
-          inThread
-          me={me}
-          messages={replies}
-          streams={streams}
-          taskStatuses={taskStatuses}
-          approvals={approvals}
-          files={files}
-          onOpenTask={onOpenTask}
-          onCancelTask={onCancelTask}
-          onLineage={onTaskLineage}
-        />
-      )}
 
       {!loadError && !readOnly && (
         <form

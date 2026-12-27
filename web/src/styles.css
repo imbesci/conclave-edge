@@ -563,14 +563,32 @@
   @keyframes caret-blink { 0%, 100% { opacity: 0.75; } 50% { opacity: 0.15; } }
 
   /* ---- Composer, Pill/Compact Bar, Popovers & Model Picker ---- */
-  /* Scrolls by itself, so a long run never takes the room from the chat. The space for the card's shadow lies behind the composer. */
-  .swimlane-dock { flex: none; width: 100%; max-width: 780px; max-height: min(48vh, 440px); max-height: min(48dvh, 440px); margin: 0 auto -12px; padding: 2px 20px 18px; overflow: hidden auto; isolation: isolate; }
-  .thread-swimlane-dock { flex: none; max-height: 42vh; max-height: 42dvh; padding: 6px 12px; border-top: 1px solid var(--line); overflow: hidden auto; isolation: isolate; }
-  .swimlane-switcher { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px 6px; }
-  .swimlane-switch { max-width: 100%; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted-text); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  /* The run's time line: a button in the chat's header, with a dot while a run goes on, and the card in a popover under it.
+     Above the drawers (70-75), below dialogs (85+). The card is the popover's surface, so the wrapper has none. */
+  .run-timeline-btn { position: relative; flex: none; }
+  .run-timeline-btn:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+  .run-timeline-btn[data-run-state="running"], .run-timeline-btn[data-run-state="waiting"] { color: var(--text); }
+  .run-timeline-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-accent); box-shadow: 0 0 0 2px var(--bg); }
+  .run-timeline-dot[data-state="waiting"] { background: #d97706; }
+  .dark .run-timeline-dot[data-state="waiting"] { background: #fbbf24; }
+  .run-timeline-dot[data-state="running"]::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: run-timeline-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+  @keyframes run-timeline-ping { 0% { transform: scale(1); opacity: 0.7; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+  .thread-drawer .run-timeline-dot { box-shadow: 0 0 0 2px var(--panel); }
+  .run-timeline-pop { z-index: 80; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 8px; outline: none; transform-origin: var(--radix-popover-content-transform-origin); animation: run-timeline-in 0.16s cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes run-timeline-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
+  .run-timeline-status { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 2px; font-size: 13px; line-height: 1; white-space: nowrap; color: var(--asc-muted); }
+  .run-timeline-status > i { width: 6px; height: 6px; border-radius: 50%; background: var(--asc-faint); }
+  .run-timeline-status[data-state="running"] > i { background: var(--asc-playhead); animation: run-timeline-breathe 1.6s ease-in-out infinite; }
+  .run-timeline-status[data-state="waiting"] > i { background: var(--asc-playhead-paused); }
+  .run-timeline-status[data-state="done"] > i { background: #16a34a; }
+  .run-timeline-status[data-state="failed"] > i { background: var(--asc-playhead-error); }
+  @keyframes run-timeline-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .swimlane-switcher { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--popover); box-shadow: var(--shadow-float); }
+  .swimlane-switch { max-width: 100%; padding: 3px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted-text); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   .swimlane-switch:hover { color: var(--text); background: var(--hover); }
-  .swimlane-switch.is-on { color: var(--text); background: var(--surface-subtle); border-color: var(--line-strong); }
+  .swimlane-switch.is-on { color: var(--text); background: var(--surface-subtle); }
   .swimlane-switch:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { .run-timeline-pop, .run-timeline-dot::after, .run-timeline-status > i { animation: none !important; } }
   .composer-wrap { position: relative; flex: none; width: 100%; max-width: 780px; margin: 0 auto; padding: 6px 20px max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; background: linear-gradient(to bottom, transparent, var(--bg) 34%); }
   .steer-bar { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--accent-line); background: var(--accent-bg); }
   .steer-bar input { flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--card); color: var(--text); padding: 0 10px; font-size: 12.5px; }
@@ -1139,8 +1157,6 @@
     .ai-act-btn { min-height: 30px; }
     .ai-act-btn.is-icon { min-width: 30px; min-height: 30px; }
     .form-row-2, .form-row-3 { grid-template-columns: 1fr; }
-    .swimlane-dock { max-height: 38vh; max-height: 38dvh; padding: 2px 10px 14px; }
-    .thread-swimlane-dock { max-height: 35vh; max-height: 35dvh; padding: 4px 10px; }
     .composer-wrap { padding: 4px 10px max(8px, env(safe-area-inset-bottom)); }
     .feed { padding: 10px 14px 12px; }
     .page-inner { padding: 20px 20px 48px; }

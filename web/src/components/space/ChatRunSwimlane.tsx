@@ -1,93 +1,58 @@
-import { Clock, EyeOff, GitBranch, ListChecks, ScrollText, Square } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { ChartNoAxesGantt, GitBranch, ScrollText, Square } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { AgentSwimlaneCard, type AgentSwimlaneCardProps, type SwimlaneMenuItem } from "@/components/affectui/agent-swimlane-card";
-import { resolveSourceProvider, SourceBadge } from "@/components/affectui/source-badge";
+import {
+  AgentSwimlaneCard,
+  SWIMLANE_CHROME_WIDTH,
+  SWIMLANE_FIT_INSET,
+  type AgentSwimlaneCardProps,
+  type SwimlaneDefaultMetricId,
+  type SwimlaneMenuItem,
+} from "@/components/affectui/agent-swimlane-card";
+import { SourceGlyph } from "@/components/affectui/source-badge";
 import {
   getServerClockOffsetMs,
   type Approval,
   type Artifact,
   type Message,
+  type RunState,
   type SpaceTaskSummary,
   type StreamDraft,
 } from "@/lib/api";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
 import { getRunSnapshot, isRunOver as isOver, useRunState } from "@/lib/run-store";
-import { buildRunSwimlane, oneLine } from "@/lib/swimlane-adapter";
+import { buildRunSwimlane, oneLine, type RunSwimlane } from "@/lib/swimlane-adapter";
 import { cn } from "@/lib/utils";
 
 /** So that a new piece of the answer, many times a second, doesn't draw the card again. */
 const SwimlaneCard = memo(AgentSwimlaneCard);
 
-/** How many runs we remember being put away, and how many being opened or closed. */
-const MAX_HIDDEN = 60;
-const MAX_TOGGLED = 32;
+/** How wide the card opens, where the window has the room: in a room, and in the narrower thread. */
+const ROOM_WIDTH = 560;
+const THREAD_WIDTH = 420;
+/** What the popover keeps clear of the window's edges. */
+const EDGE = 12;
 
-/** Finished runs each person has put away, until the tab is closed. Only here if the browser keeps nothing for us. */
-const hiddenRuns = new Map<string, { saved: string | null; ids: string[] }>();
-const hiddenKey = (me: string) => `conclave.hiddenSwimlanes.${me}`;
-
-function hiddenFor(me: string): string[] {
-  const had = hiddenRuns.get(me);
-  try {
-    const saved = sessionStorage.getItem(hiddenKey(me));
-    if (had && had.saved === saved) return had.ids;
-    const parsed: unknown = JSON.parse(saved ?? "[]");
-    const ids = Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-    hiddenRuns.set(me, { saved, ids });
-    return ids;
-  } catch {
-    return had?.ids ?? [];
-  }
+/** The window's size as "width x height": the card is laid out by it, and is told again when it changes. */
+const windowSize = () => (typeof window === "undefined" ? "1280x800" : `${window.innerWidth}x${window.innerHeight}`);
+function onResize(onChange: () => void) {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+}
+function useWindowSize(): { width: number; height: number } {
+  const [width, height] = useSyncExternalStore(onResize, windowSize, () => "1280x800").split("x").map(Number);
+  return { width: width!, height: height! };
 }
 
-function hideRun(me: string, id: string) {
-  const ids = [...hiddenFor(me).filter((x) => x !== id), id].slice(-MAX_HIDDEN);
-  const saved = JSON.stringify(ids);
-  try {
-    sessionStorage.setItem(hiddenKey(me), saved);
-    hiddenRuns.set(me, { saved, ids });
-  } catch {
-    // What is stored stays as it was, so what we know here goes for as long as that doesn't change.
-    hiddenRuns.set(me, { saved: hiddenRuns.get(me)?.saved ?? null, ids });
-  }
-}
-
-/** For tests: as if the page had just been loaded. */
-export const forgetHiddenRuns = () => hiddenRuns.clear();
-
-/** Where there is little room, the message box matters more than the open card. */
-const COMPACT = "(max-width: 768px), (max-height: 640px)";
-const compactQuery = () => (typeof window === "undefined" ? undefined : window.matchMedia?.(COMPACT));
-function onCompactChange(onChange: () => void) {
-  const query = compactQuery();
-  query?.addEventListener?.("change", onChange);
-  return () => query?.removeEventListener?.("change", onChange);
-}
-const useCompactViewport = () => useSyncExternalStore(onCompactChange, () => compactQuery()?.matches ?? false, () => false);
-
-const METRIC_ICONS: Record<string, ReactNode> = { runtime: <Clock size={15} />, steps: <ListChecks size={15} /> };
+/** A borderless mark in the bar's own colour: the bar is surface enough. */
 const renderSource: AgentSwimlaneCardProps["renderSource"] = (source, { muted }) => (
-  <SourceBadge
-    provider={resolveSourceProvider({ provider: source })}
-    size="xs"
-    className={muted ? "opacity-55 grayscale" : undefined}
-  />
+  <SourceGlyph provider={source} size={14} muted={muted} />
 );
-
-const FOCUSABLE = 'textarea, input, select, button, a[href], [tabindex]:not([tabindex="-1"])';
-
-/** Move the focus from the dock, which is about to go, to the message box under it, or to what is nearest. */
-function leaveDock(dock: HTMLElement) {
-  const parent = dock.parentElement;
-  const canFocus = (el: HTMLElement) => !dock.contains(el) && !el.matches(":disabled");
-  const boxes = [...(parent?.querySelectorAll<HTMLElement>("textarea") ?? [])].filter(canFocus);
-  const others = [...(parent?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(canFocus);
-  const isAfter = (el: HTMLElement) => Boolean(dock.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const next = boxes.find(isAfter) ?? others.find(isAfter) ?? others[others.length - 1];
-  // Once the menu has closed: it puts the focus back on its button, which is gone by then.
-  window.setTimeout(() => next?.focus({ preventScroll: true }), 0);
-}
+const LABELS: AgentSwimlaneCardProps["labels"] = { handoffs: "Subtasks", optionsButton: "Run options" };
+/** How many steps there will be is never known, so neither their count nor a share of them is shown. */
+const WITHOUT_SUBTASKS: SwimlaneDefaultMetricId[] = ["steps", "handoffs"];
+const WITH_SUBTASKS: SwimlaneDefaultMetricId[] = ["steps"];
 
 type ChatRun = {
   id: string;
@@ -155,37 +120,37 @@ function runsOf({ messages, streams, tasks = [], taskStatuses = {}, inThread }: 
     .sort((a, b) => when(b) - when(a));
 }
 
-/** What the agent is doing in this chat, or did last, above the message box. */
-export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
-  const { me, approvals, files, inThread = false, tasksFresh = true, onOpenTask, onCancelTask, onLineage } = props;
-  const [chosen, setChosen] = useState<string>();
-  /** What the reader opened or closed themselves, latest last. */
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
+const STATUS_WORDS: Record<RunSwimlane["statusLabel"], string> = {
+  running: "Running", waiting: "Needs approval", done: "Done", failed: "Failed", stopped: "Stopped",
+};
+
+type PanelProps = {
+  run: ChatRun;
+  state: RunState | undefined;
+  draft: StreamDraft | undefined;
+  /** The runs that go on, if there is more than this one. */
+  active: ChatRun[];
+  onChoose: (id: string) => void;
+  approvals?: Approval[];
+  files?: Artifact[];
+  inThread: boolean;
+  /** How wide the popover is, in pixels. */
+  width: number;
+  maxVisibleLanes: number;
+  onOpen?: () => void;
+  onLineage?: () => void;
+  onStop?: () => void;
+};
+
+/** The card of one run. Only there while the popover is open: nothing of it is worked out behind a closed button. */
+function RunTimelinePanel(props: PanelProps) {
+  const { run, state, draft, active, onChoose, approvals, files, inThread, width, maxVisibleLanes, onOpen, onLineage, onStop } = props;
+  const { id, prompt, status } = run;
+  const isActive = Boolean(status && !isOver(status));
   const [now, setNow] = useState(Date.now);
-  const dockRef = useRef<HTMLElement>(null);
-  const compact = useCompactViewport();
   // The room passes new functions each time it is drawn. That is no reason to draw the card again.
-  const handlers = useRef({ onOpenTask, onCancelTask, onLineage });
-  handlers.current = { onOpenTask, onCancelTask, onLineage };
-
-  const runs = runsOf(props);
-  const going = runs.filter((r) => r.status && !isOver(r.status));
-  const mine = going.filter((r) => r.requestedBy === me);
-  const active = [...mine, ...going.filter((r) => !mine.includes(r))];
-  const run: ChatRun | undefined = active.find((r) => r.id === chosen) ?? active[0] ?? runs[0];
-  const id = run?.id;
-  const over = isOver(run?.status);
-  const isActive = active.length > 0;
-  const streaming = Boolean(run?.draft);
-
-  // The live answer goes away when the run ends, before its saved steps are here.
-  const [lastDraft, setLastDraft] = useState(run?.draft);
-  if (run?.draft && run.draft !== lastDraft) setLastDraft(run.draft);
-  else if (lastDraft && lastDraft.task_id !== id) setLastDraft(undefined);
-  const draft = run?.draft ?? (lastDraft?.task_id === id ? lastDraft : undefined);
-
-  const state = useRunState(id, { active: !over, streaming, settle: over });
+  const handlers = useRef({ onOpen, onLineage, onStop });
+  handlers.current = { onOpen, onLineage, onStop };
 
   useEffect(() => {
     if (!isActive) return;
@@ -226,13 +191,15 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
   const updatedSec = Math.floor((draft?.updatedAt ?? 0) / 1000);
   const clockOffsetMs = draft?.serverClockOffsetMs ?? getServerClockOffsetMs();
 
-  const { prompt, status } = run ?? {};
-  const createdAt = run?.createdAt ?? state?.created_at;
-  const endedAt = run?.endedAt ?? state?.ended_at;
+  // When the run began, as it was saved: the same moment the live answer names, and still there when that is gone,
+  // so the line's 0:00 doesn't move when the room is left and come back to. Then the room's own word on it.
+  const createdAt = state?.created_at ?? run.createdAt;
+  const endedAt = run.endedAt ?? state?.ended_at;
   const durationMs = state?.usage?.latency_ms;
+  const fittedWidth = width - SWIMLANE_CHROME_WIDTH - SWIMLANE_FIT_INSET;
   const card = useMemo(() => {
-    if (!id || !status) return null;
-    const got = buildRunSwimlane({
+    if (!status) return null;
+    return buildRunSwimlane({
       rootTaskId: id,
       prompt,
       steps,
@@ -260,64 +227,50 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
       // A step may have come in since the clock last ticked. It isn't ahead of its time.
       nowMs: Math.max(now, Date.now()),
       clockOffsetMs,
-      fittedWidth: inThread ? 320 : 600,
+      fittedWidth,
     });
-    return { ...got, metrics: got.metrics?.map((m) => ({ ...m, icon: METRIC_ICONS[m.id] })) };
   }, [
     id, prompt, status, steps, subagents, phase, hasWriting, writingTool, writingLines, writingChars, hasText, draftStartedAt,
-    updatedSec, createdAt, endedAt, durationMs, pendingApprovalTaskIds, files, now, clockOffsetMs, inThread,
+    updatedSec, createdAt, endedAt, durationMs, pendingApprovalTaskIds, files, now, clockOffsetMs, fittedWidth,
   ]);
 
-  const canOpen = Boolean(onOpenTask);
+  const canOpen = Boolean(onOpen);
   const canTrace = Boolean(onLineage);
-  const canStop = isActive && Boolean(onCancelTask);
+  const canStop = isActive && Boolean(onStop);
   const menuItems = useMemo<SwimlaneMenuItem[]>(() => {
-    if (!id) return [];
     const items: (SwimlaneMenuItem | false)[] = [
       canOpen && {
         id: "details", label: "View run details", icon: <ScrollText size={14} />,
-        onSelect: () => handlers.current.onOpenTask?.(id),
+        onSelect: () => handlers.current.onOpen?.(),
       },
       canTrace && {
         id: "lineage", label: "How it was made", icon: <GitBranch size={14} />,
-        onSelect: () => handlers.current.onLineage?.(id),
+        onSelect: () => handlers.current.onLineage?.(),
       },
       canStop && {
         id: "stop", label: "Stop run", icon: <Square size={13} />, danger: true,
-        onSelect: () => handlers.current.onCancelTask?.(id),
-      },
-      !isActive && {
-        id: "hide", label: "Hide", icon: <EyeOff size={14} />,
-        onSelect: () => {
-          if (dockRef.current) leaveDock(dockRef.current);
-          hideRun(me, id);
-          redraw();
-        },
+        onSelect: () => handlers.current.onStop?.(),
       },
     ];
     return items.filter((i) => i !== false);
-  }, [id, me, isActive, canOpen, canTrace, canStop]);
-  const openRun = useCallback(() => {
-    if (id) handlers.current.onOpenTask?.(id);
-  }, [id]);
-  const setExpanded = useCallback(
-    (open: boolean) => {
-      if (!id) return;
-      setToggled(({ [id]: _, ...others }) => Object.fromEntries([...Object.entries(others), [id, open]].slice(-MAX_TOGGLED)));
-    },
-    [id],
+  }, [canOpen, canTrace, canStop]);
+  const openRun = useCallback(() => handlers.current.onOpen?.(), []);
+  const statusLabel = card?.statusLabel;
+  const headerActions = useMemo(
+    () =>
+      statusLabel && (
+        <span className="run-timeline-status" data-state={statusLabel} data-testid="conclave-swimlane-status">
+          <i aria-hidden="true" />
+          {STATUS_WORDS[statusLabel]}
+        </span>
+      ),
+    [statusLabel],
   );
 
-  if (!id || !card || (!isActive && hiddenFor(me).includes(id))) return null;
-  const opensByItself = isActive && !inThread && !compact && (tasksFresh || streaming);
-
+  if (!card) return null;
+  const { statusLabel: _, ...shown } = card;
   return (
-    <section
-      ref={dockRef}
-      className={inThread ? "thread-swimlane-dock" : "swimlane-dock"}
-      data-testid="conclave-swimlane-dock"
-      aria-label={inThread ? "Thread run activity" : "Run activity"}
-    >
+    <>
       {active.length > 1 && (
         <div className="swimlane-switcher" role="group" aria-label="Active runs">
           {active.map((r) => (
@@ -326,7 +279,7 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
               type="button"
               className={cn("swimlane-switch", r.id === id && "is-on")}
               aria-pressed={r.id === id}
-              onClick={() => setChosen(r.id)}
+              onClick={() => onChoose(r.id)}
             >
               {oneLine(r.prompt, 32) || "Agent run"}
             </button>
@@ -335,18 +288,122 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
       )}
       <SwimlaneCard
         key={id}
-        {...card}
+        {...shown}
         live={isActive}
         // A paused run stands where the server's clock says it is. One that goes on moves by itself, from `startedAt`.
         currentTime={isActive && card.status === "paused" ? card.currentTime : undefined}
-        maxVisibleLanes={4}
-        variant={inThread ? "flat" : "elevated"}
-        expanded={toggled[id] ?? opensByItself}
-        onExpandedChange={setExpanded}
+        maxVisibleLanes={maxVisibleLanes}
+        showProgress={false}
+        showPercentage={false}
+        showStatusBadge={false}
+        headerActions={headerActions}
+        hiddenMetrics={card.handoffsMetric ? WITH_SUBTASKS : WITHOUT_SUBTASKS}
+        labels={LABELS}
         renderSource={renderSource}
         onTaskClick={canOpen ? openRun : undefined}
         menuItems={menuItems}
       />
-    </section>
+    </>
+  );
+}
+
+/**
+ * What the agent is doing in this chat, or did last: a button in the chat's header that opens the run's time line.
+ * Nothing is shown in a chat without runs, and a dot on the button says that one goes on or waits for a person.
+ */
+export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
+  const { approvals, files, inThread = false, tasksFresh = true, onOpenTask, onCancelTask, onLineage } = props;
+  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<string>();
+  const size = useWindowSize();
+
+  const runs = runsOf(props);
+  const going = runs.filter((r) => r.status && !isOver(r.status));
+  const mine = going.filter((r) => r.requestedBy === props.me);
+  const active = [...mine, ...going.filter((r) => !mine.includes(r))];
+  const run: ChatRun | undefined = active.find((r) => r.id === chosen) ?? active[0] ?? runs[0];
+  const id = run?.id;
+  const over = isOver(run?.status);
+  const streaming = Boolean(run?.draft);
+
+  // The live answer goes away when the run ends, before its saved steps are here.
+  const [lastDraft, setLastDraft] = useState(run?.draft);
+  if (run?.draft && run.draft !== lastDraft) setLastDraft(run.draft);
+  else if (lastDraft && lastDraft.task_id !== id) setLastDraft(undefined);
+  const draft = run?.draft ?? (lastDraft?.task_id === id ? lastDraft : undefined);
+
+  // Kept up with also while the button is closed: the run's steps are here by the time it is opened, and stay
+  // through leaving the room and coming back.
+  const state = useRunState(id, { active: !over, streaming, settle: over });
+
+  // What the button says without being opened. A run that only the last visit knows of may have ended since.
+  const live = active.filter((r) => tasksFresh || r.draft);
+  const agents = new Set<string | null | undefined>([
+    ...live.map((r) => r.id),
+    ...live.flatMap((r) => (r.draft?.subagents ?? []).map((s) => s.task_id)),
+    ...live.flatMap((r) => (r.draft?.activities ?? []).map((a) => a.child_task_id ?? a.agent_task_id)),
+    ...(run && live.includes(run) ? (state?.workflow?.steps ?? []).map((s) => s.childTaskId ?? s.taskId) : []),
+  ]);
+  const asks = (approvals ?? []).some((a) => a.status === "pending" && agents.has(a.task_id));
+  const cue = live.length === 0 ? "idle" : asks ? "waiting" : "running";
+
+  // A chat without runs has no button, and so nothing open: nothing opens by itself when one comes.
+  if (!run && open) setOpen(false);
+  if (!run || !id) return null;
+  const width = Math.min(inThread ? THREAD_WIDTH : ROOM_WIDTH, size.width - 2 * EDGE);
+  // Header, lanes and footer have to fit under the button: the lanes scroll before the footer is cut off.
+  const maxVisibleLanes = Math.max(2, Math.min(6, Math.floor((size.height - 300) / 44)));
+  const name = inThread ? "Thread run timeline" : "Agent activity timeline";
+  const told = cue === "waiting" ? "waiting for approval" : cue === "running" ? "run in progress" : "";
+  const close = () => setOpen(false);
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className="head-icon-btn run-timeline-btn"
+          data-testid="conclave-swimlane-trigger"
+          data-run-state={cue}
+          aria-label={told ? `${name}, ${told}` : name}
+          title={name}
+        >
+          <ChartNoAxesGantt size={inThread ? 15 : 16} aria-hidden="true" />
+          {cue !== "idle" && <span className="run-timeline-dot" data-state={cue} aria-hidden="true" />}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={EDGE}
+          // The card isn't a form: opening it doesn't put a focus ring on its first button. Escape still closes it.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
+          }}
+          aria-label={inThread ? "Thread run activity" : "Run activity"}
+          data-testid="conclave-swimlane-popover"
+          className={cn("run-timeline-pop", inThread && "is-thread")}
+          style={{ width }}
+        >
+          <RunTimelinePanel
+            run={run}
+            state={state}
+            draft={draft}
+            active={active}
+            onChoose={setChosen}
+            approvals={approvals}
+            files={files}
+            inThread={inThread}
+            width={width}
+            maxVisibleLanes={maxVisibleLanes}
+            onOpen={onOpenTask && (() => { close(); onOpenTask(id); })}
+            onLineage={onLineage && (() => { close(); onLineage(id); })}
+            onStop={onCancelTask && (() => { close(); onCancelTask(id); })}
+          />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

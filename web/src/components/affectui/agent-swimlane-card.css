@@ -368,6 +368,17 @@
   }
 }
 
+/* A phone-wide card: the footer's values keep their room, so "5m 12s" is never cut. */
+@container (max-width: 400px) {
+  .ui-asc-metrics {
+    column-gap: 14px;
+  }
+  .ui-asc-metric {
+    grid-template-columns: 62px minmax(0, 1fr);
+    column-gap: 6px;
+  }
+}
+
 /* ---------- Animated 3x3 Agent Dot-Matrix Pulse ---------- */
 
 @keyframes ui-asc-dot-pulse {
