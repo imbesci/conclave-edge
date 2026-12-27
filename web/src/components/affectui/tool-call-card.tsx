@@ -1,7 +1,8 @@
-import { AlertCircle, Check, ChevronDown, Copy, Loader2, RotateCcw, Wrench } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, RotateCcw, Wrench } from "lucide-react";
 import { Children, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { TOKEN_COLOR, tokenizeLines } from "./code-block";
+import { MatrixLoader } from "./thinking-state";
 
 export type ToolCallStatus = "running" | "success" | "error";
 
@@ -229,7 +230,7 @@ export function ToolCallCard({
           {summary && <span className="ml-2 text-muted-foreground">{summary}</span>}
         </span>
         <span className="ui-tool__status inline-flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted-foreground tabular-nums">
-          {status === "running" && <Loader2 size={13} className="animate-spin text-blue-600 dark:text-blue-400" />}
+          {status === "running" && <MatrixLoader size={12} active />}
           {status === "success" && <Check size={13} className="ui-tool__ok text-emerald-600 dark:text-emerald-400" />}
           {status === "error" && <AlertCircle size={13} className="text-destructive" />}
           <span>{status === "error" ? "Failed" : formatMs(ms, status === "running")}</span>
@@ -320,7 +321,7 @@ export function ToolCallGroup({
       >
         <span className="inline-flex items-center gap-2 min-w-0 truncate">
           {running ? (
-            <Loader2 size={13} className="shrink-0 animate-spin text-blue-600 dark:text-blue-400" />
+            <MatrixLoader size={12} active />
           ) : failed ? (
             <AlertCircle size={13} className="shrink-0 text-destructive" />
           ) : (

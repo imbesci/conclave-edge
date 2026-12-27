@@ -99,6 +99,45 @@ def test_personal_sessions_lifecycle_and_owner_isolation(client, stack):
     assert sid in all_ids
 
 
+def test_personal_session_auto_title_streams_renamed_event_over_live_ws(client, stack):
+    from concurrent.futures import ThreadPoolExecutor
+
+    created = client.post("/api/personal/sessions", json={"name": "New session"}, headers=as_user("ana"))
+    assert created.status_code == 201, created.text
+    sid = created.json()["space_id"]
+
+    run = client.post(
+        f"/api/spaces/{sid}/runs",
+        json={"prompt": "Evaluate Northwind covenant headroom and debt maturity wall"},
+        headers=as_user("ana"),
+    )
+    assert run.status_code == 201, run.text
+    task_id = run.json()["task_id"]
+    assert stack["agents_seen"]["runs"][-1].get("title_prompt") == "Evaluate Northwind covenant headroom and debt maturity wall"
+
+    core, sess = stack["core"], stack["session"]
+    with client.websocket_connect(f"/api/spaces/{sid}/live?as=ana") as ws:
+        # Consume initial snapshot.
+        initial = ws.receive_json()
+        assert "messages" in initial
+
+        # Worker applies solo-LLM-generated title via core; live WS immediately relays renamed event.
+        res = core.post(f"{sess}/v1/tasks/{task_id}/auto-title", json={"title": "Northwind Covenant Headroom"})
+        assert res.status_code == 200 and res.json()["updated"] is True
+
+        def _wait_renamed() -> bool:
+            for _ in range(10):
+                frame = ws.receive_json()
+                if frame.get("space_event", {}).get("kind") == "renamed":
+                    return True
+            return False
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(_wait_renamed).result(timeout=5.0), "Expected renamed space_event over live WebSocket"
+
+    assert client.get(f"/api/spaces/{sid}", headers=as_user("ana")).json()["name"] == "Northwind Covenant Headroom"
+
+
 def test_admin_provider_secrets_write_only_and_model_provider(client):
     # Non-admin denied.
     assert client.get("/api/admin/provider-secrets", headers=as_user("ana")).status_code == 403
@@ -1215,10 +1254,10 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
                     "error": "office mutate failed: unsupported op",
                 },
             ).raise_for_status()
-            chrome.wait_for("Boolean(document.querySelector('.task-run .run-trace'))")
+            chrome.wait_for("Boolean(document.querySelector('.task-run .reasoning-panel'))")
             assert not chrome.eval("Boolean(document.querySelector('.task-run .activity-rail'))")
-            # Open the reasoning line and verify it renders real Markdown (<strong>, <em>, <li>)!
-            chrome.click(".task-run .reasoning-trigger")
+            # Open the reasoning panel and verify it renders real Markdown (<strong>, <em>, <li>)!
+            chrome.click(".task-run .reasoning-panel button[aria-expanded]")
             time.sleep(0.2)
             thinking_md_ok = chrome.eval(
                 """(() => {
@@ -1232,7 +1271,8 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
                 })()"""
             )
             assert thinking_md_ok is True, "Streaming reasoning state did not render as Markdown!"
-            # Failed step stays collapsed in chat (reports Failed without auto-expanding); click to expand and verify the exact error text!
+            # Expand the tool-call drilldown; the failed step itself stays collapsed until clicked, then reveals the error!
+            chrome.click_text(".task-run button", "Inspect 1 tool call")
             chrome.wait_for(
                 "Boolean(document.querySelector('.task-run .run-trace button[aria-expanded=\"false\"]'))"
             )

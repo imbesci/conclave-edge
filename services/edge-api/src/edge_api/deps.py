@@ -163,7 +163,13 @@ async def _launch_room_run(
         )
         effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
     clean_model = (model_id or "").strip() or None
+    title_prompt = display_prompt.strip()[:2000]
+    if attached and title_prompt:
+        file_names = ", ".join(a["name"] for a in attached[:5])
+        title_prompt = f"{title_prompt} (Files: {file_names})"[:2000]
     run_payload: dict = {"space_id": space_id, "requested_by": user, "prompt": effective_prompt, "role": role}
+    if title_prompt:
+        run_payload["title_prompt"] = title_prompt
     if thread_root_id:
         run_payload["thread_root_id"] = thread_root_id
     if attached:

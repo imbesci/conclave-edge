@@ -8,8 +8,8 @@ import {
 
 export {
   ApiError, authHeaders, bearerToken, clearClientCaches, downloadBlob, enc,
-  exportExcelFile, getCacheEpoch, graphToken, onClearClientCaches, openWsStream,
-  parseApiError, qs, req, reqForm, setBearerToken, setGraphToken, signedInAs,
+  exportExcelFile, getCacheEpoch, getServerClockOffsetMs, graphToken, observeServerTime, onClearClientCaches,
+  openWsStream, parseApiError, qs, req, reqForm, setBearerToken, setGraphToken, signedInAs,
   signInAs, wsAuthProtocols, type ExcelExportResult, type WsStreamHandle, type WsStreamHandlers,
 } from "./http";
 
@@ -246,12 +246,28 @@ export type FilePreview = {
 export type StreamActivity = {
   step_id: string; tool: string; label: string; role: string; status: string;
   args_preview?: string; detail?: string; error?: string;
+  /** The task of the agent that took the step. A subagent's also names the task that started it. */
+  agent_task_id?: string; parent_task_id?: string | null;
+  /** On a step that hands work over: the task of the subagent that does it. */
+  child_task_id?: string | null;
+  /** What the lead calls the subagent's work: on the step that hands it over, and on the subagent's own steps. */
+  title?: string;
+  queued_at?: string; started_at?: string; ended_at?: string;
+};
+/** How a subagent of a live run stands. */
+export type StreamSubagent = {
+  task_id: string; parent_task_id?: string | null; role: string; status: string; step_count: number;
+  brief?: string; detail?: string; error?: string; last_step_label?: string;
+  title?: string;
+  /** The lead's step that handed it the work. */
+  spawned_from_step_id?: string;
+  queued_at?: string; started_at?: string; ended_at?: string; first_step_id?: string; last_step_id?: string;
 };
 export type StreamSteer = {
   steer_id: string; author: string; text: string; mode?: "steer" | "follow_up"; applied: boolean;
 };
 export type StreamEvent = {
-  type: "stream"; kind: "snapshot" | "token" | "thinking" | "writing" | "activity" | "steer" | "clear";
+  type: "stream"; kind: "snapshot" | "token" | "thinking" | "writing" | "activity" | "subagent" | "steer" | "clear";
   task_id: string; space_id: string; epoch?: number; role?: string; thread_root_id?: string | null;
   seq?: number; text?: string; delta?: string; thinking?: string; reset?: boolean;
   step_id?: string; tool?: string; label?: string; status?: string; args_preview?: string; detail?: string;
@@ -259,19 +275,52 @@ export type StreamEvent = {
   activities?: StreamActivity[]; steers?: StreamSteer[]; lines?: number; chars?: number; preview?: string;
   /** In a snapshot: the kind of the last frame, and the tool call being written, if that is what is going on. */
   phase?: string; writing?: { tool: string; lines: number; chars?: number; preview?: string } | null;
+  /** As on an activity. A "subagent" frame says with `child_task_id` and `status` how one ended. */
+  agent_task_id?: string; parent_task_id?: string | null; child_task_id?: string | null;
+  subagents?: StreamSubagent[];
+  /** On a subagent's step: how many it has taken so far, also those too old to be listed. */
+  step_count?: number;
+  /** As on an activity. In a snapshot `started_at` is when the run began. */
+  title?: string; queued_at?: string; started_at?: string; ended_at?: string;
+  /** On a frame about a subagent: all that core knows of it, as a snapshot would say it. */
+  subagent?: StreamSubagent;
+  /** On every frame: when the run began. */
+  run_started_at?: string;
+  /** What time it is for the server as it sends this: on snapshots, and on frames about steps and subagents. */
+  server_time?: string;
 };
 export type StreamDraft = {
   task_id: string; role: string; thread_root_id?: string | null; text: string; thinking: string;
-  activities: StreamActivity[]; steers: StreamSteer[];
+  activities: StreamActivity[]; steers: StreamSteer[]; subagents?: StreamSubagent[];
+  /** By the task of its agent, every step heard of, also those no longer in `activities`: one that changes again isn't a new one. */
+  subagentStepIds?: Record<string, string[]>;
   /** The kind of the last frame: what the agent is doing right now. */
   phase?: string;
   /** The tool call the model is still writing. */
   writing?: { tool: string; lines: number; chars?: number; preview?: string } | null; seq: number; updatedAt?: number;
+  /** When the run began, as core says. */
+  started_at?: string;
+  /** How far the server's clock is ahead of this computer's, by the frames of this run. */
+  serverClockOffsetMs?: number;
 };
 export type TaskStep = {
   stepId: string; rootTaskId: string; taskId: string; role: string; tool: string; label: string;
-  replaySafe: boolean; status: "running" | "waiting" | "done" | "failed";
+  replaySafe: boolean;
+  /** "waiting" is for a person's approval, "queued" for its turn to start or go on. */
+  status: "running" | "waiting" | "queued" | "done" | "failed";
   argsPreview?: string; detail?: string; error?: string; createdAt?: string;
+  /** On a step that hands work over: the task of the subagent that does it. */
+  childTaskId?: string;
+  /** On such a step: what the lead calls the work. */
+  title?: string;
+  startedAt?: string; endedAt?: string;
+};
+export type SandboxEvent = {
+  event_id: string; task_id: string; root_task_id: string; session_id: string;
+  session_kind: "conversation" | "run" | "sub"; sandbox_id?: string | null; parent_session_id?: string | null;
+  event_kind: string; detail?: Record<string, any>;
+  /** When it happened, and when core heard of it. */
+  occurred_at: string; created_at: string;
 };
 export type TaskSteer = {
   steerId: string; rootTaskId: string; author: string; text: string;
@@ -302,6 +351,9 @@ export type BarrierConflict = {
 };
 export type RunState = {
   task_id: string; status: string; requested_by: string; role: string; usage?: TaskUsage;
+  created_at?: string; ended_at?: string | null;
+  /** What time it was for the server as it answered. */
+  server_time?: string;
   workflow: { phase: string; activations: number; pendingApprovals: number; steps?: TaskStep[]; steers?: TaskSteer[] } | null;
 };
 export type TaskDetails = {
@@ -310,9 +362,12 @@ export type TaskDetails = {
     scope: string[]; status: string; thread_root_id?: string | null; usage?: TaskUsage; created_at?: string;
   };
   prompt: string | null; space: { space_id: string; kind: string; name: string }; participants: string[];
-  children: { task_id: string; agent_role: string; status: string; scope: string[] }[];
+  children: {
+    task_id: string; agent_role: string; status: string; scope: string[]; parent_task_id?: string | null;
+    title?: string | null; created_at?: string; ended_at?: string | null;
+  }[];
   sources: SourceCitation[]; artifacts: Artifact[]; approvals: Approval[];
-  token_mints?: TokenMintRow[]; usage?: TaskUsage; workflow: RunState["workflow"];
+  token_mints?: TokenMintRow[]; sandbox_events?: SandboxEvent[]; usage?: TaskUsage; workflow: RunState["workflow"];
 };
 export type WallCrossing = {
   crossing_id: string; principal_id: string; principal_name?: string; space_id: string; space_name?: string;
@@ -459,6 +514,7 @@ export function rememberCustomModel(me: string, modelId: string): string[] {
 export type SpaceTaskSummary = {
   task_id: string; status: string; agent_role?: string; requested_by?: string;
   thread_root_id?: string | null; prompt?: string | null; usage?: TaskUsage; created_at?: string;
+  ended_at?: string | null;
 };
 export type SpaceCacheEntry = {
   space?: SpaceDetail; messages?: Message[]; olderCursor?: string | null; files?: Artifact[];

@@ -1,6 +1,8 @@
 import {
-  Brain,
-  ChevronRight,
+  AlertCircle,
+  Check,
+  ChevronDown,
+  Clock,
   Cpu,
   Database,
   FileCode2,
@@ -9,18 +11,31 @@ import {
   Shapes,
   ShieldCheck,
   Sparkles,
+  Square,
   Terminal,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
+import { resolveSourceProvider, SourceBadge } from "@/components/affectui/source-badge";
+import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import {
   ToolCallCard,
   ToolCallGroup,
   type ToolCallStatus,
 } from "@/components/affectui/tool-call-card";
-import { groupSteps, isStepRunning, type RunStep } from "@/lib/run-steps";
+import type { Artifact, StreamDraft } from "@/lib/api";
+import {
+  groupSteps,
+  isStepRunning,
+  nestSteps,
+  type RunStep,
+  type StepGroup,
+  type SubagentInfo,
+  type SubagentRun,
+  type SubagentStatus,
+} from "@/lib/run-steps";
+import { buildRunThinkingSteps, type RunOutcome } from "@/lib/thinking-adapter";
 import { cn, humanToolName } from "@/lib/utils";
 import { Markdown } from "../viewers/Markdown";
 
@@ -44,6 +59,13 @@ export function toolIconFor(tool: string): ReactNode {
   if (prefix === "delegate") return <GitBranch size={13} />;
   if (prefix === "memory") return <Sparkles size={13} />;
   if (prefix === "actions") return <ShieldCheck size={13} />;
+  // Only render a rich SourceBadge when the tool prefix resolves to a known brand/source (M9)
+  if (prefix && prefix !== "sandbox" && prefix !== "skills") {
+    const resolved = resolveSourceProvider({ provider: prefix });
+    if (resolved !== "web") {
+      return <SourceBadge provider={resolved} size="xs" className="h-[14px] w-[14px] p-[2px]" />;
+    }
+  }
   return <Cpu size={13} />;
 }
 
@@ -78,85 +100,393 @@ function StepCard({
   );
 }
 
-export function ThinkingLine({ text, live = false }: { text: string; live?: boolean }) {
-  const [open, setOpen] = useState(false);
+/** Collapsible model reasoning prose rendered with the unified ThinkingState header. */
+export function ThinkingLine({
+  text,
+  live = false,
+  nested = false,
+}: {
+  text: string;
+  live?: boolean;
+  /** Suppresses duplicate live loader/announcements when already inside RunThinkingTrace (M5, L3). */
+  nested?: boolean;
+}) {
+  const isLiveHeader = live && !nested;
   return (
     <div className="reasoning-panel" data-testid="conclave-thinking-line">
-      <button
-        type="button"
-        className="reasoning-trigger"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+      <ThinkingState
+        status={isLiveHeader ? "thinking" : "done"}
+        title="Thinking"
+        doneLabel="Thought process"
+        showTimer={false}
+        announce={isLiveHeader}
+        defaultOpen={false}
+        steps={[]}
       >
-        <Brain size={13} className="shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">
-          {live ? "Thinking" : "Thought process"}
-        </span>
-        <ChevronRight
-          size={13}
-          className={cn(
-            "shrink-0 text-muted-foreground transition-transform duration-150",
-            open && "rotate-90",
-          )}
-        />
-      </button>
-
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            key="reasoning-body"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            style={{ overflow: "hidden" }}
-          >
-            <div className="reasoning-body">
-              <Markdown content={text} streaming={live} />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        <div className="reasoning-body">
+          <Markdown content={text} streaming={live} />
+        </div>
+      </ThinkingState>
     </div>
   );
 }
 
-/** What the agent did — grouped into collapsible affectUI ToolCallCards with live timers and highlighted payloads. */
-export function RunTrace({ steps }: { steps: RunStep[] }) {
+type OpenSteps = {
+  isOpen: (id: string) => boolean;
+  setOpen: (id: string, open: boolean) => void;
+};
+
+function StepGroupView({ group: g, open }: { group: StepGroup; open: OpenSteps }) {
+  if (g.steps.length === 1) {
+    const step = g.steps[0]!;
+    return <StepCard step={step} open={open.isOpen(step.id)} onOpenChange={(next) => open.setOpen(step.id, next)} />;
+  }
+  return (
+    <ToolCallGroup
+      label={g.title}
+      runningLabel={`${g.title}…`}
+      failedCount={g.failed}
+      defaultOpen={g.steps.some((s) => open.isOpen(s.id))}
+    >
+      {g.steps.map((s) => (
+        <StepCard key={s.id} step={s} open={open.isOpen(s.id)} onOpenChange={(next) => open.setOpen(s.id, next)} />
+      ))}
+    </ToolCallGroup>
+  );
+}
+
+const SUBAGENT_STATUS: Record<SubagentStatus, { words: string; icon: ReactNode }> = {
+  running: { words: "Running", icon: <MatrixLoader size={12} active /> },
+  waiting: { words: "Waiting for approval", icon: <ShieldCheck size={13} className="text-amber-600 dark:text-amber-400" /> },
+  queued: { words: "Queued", icon: <Clock size={13} /> },
+  done: { words: "Done", icon: <Check size={13} className="ui-tool__ok" /> },
+  failed: { words: "Failed", icon: <AlertCircle size={13} className="text-destructive" /> },
+};
+
+/** A subagent's part of the run: one line with what it was asked and how it stands, and its own steps inside. */
+function SubagentCard({
+  run,
+  open,
+  silent = false,
+}: {
+  run: SubagentRun;
+  open: OpenSteps;
+  silent?: boolean;
+}) {
+  const panelId = useId();
+  const groups = useMemo(() => groupSteps(run.steps), [run.steps]);
+  const openIds = [run.delegate?.id, run.taskId].filter((id) => id !== undefined).map((id) => `subagent:${id}`);
+  const isOpen = openIds.some(open.isOpen);
+  const status = SUBAGENT_STATUS[run.status];
+  const brief = run.brief?.trim() === run.title ? undefined : run.brief;
+  return (
+    <div
+      className="ui-tool-group"
+      data-testid="conclave-subagent"
+      data-subagent-status={run.status}
+      data-open={isOpen || undefined}
+    >
+      {!silent && (
+        <span className="sr-only" role="status" aria-live="polite">
+          {`${run.title}: ${status.words}`}
+        </span>
+      )}
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? panelId : undefined}
+        onClick={() => openIds.forEach((id) => open.setOpen(id, !isOpen))}
+        className="ui-tool-group__head flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12.5px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+      >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="inline-flex shrink-0">{status.icon}</span>
+          <span className="ui-tool-group__label min-w-0 truncate">{run.title}</span>
+          {brief && <span className="min-w-0 flex-1 basis-0 truncate font-normal opacity-75">{brief}</span>}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] font-normal tabular-nums">
+          <span className={cn(run.status === "failed" && "text-destructive")}>{status.words}</span>
+          {run.stepCount > 0 && <span className="opacity-75">{`· ${run.stepCount} step${run.stepCount === 1 ? "" : "s"}`}</span>}
+          <ChevronDown size={13} className={cn("ui-tool__chevron shrink-0 transition-transform", isOpen && "rotate-180")} />
+        </span>
+      </button>
+      {isOpen && (
+        <div id={panelId} className="ui-tool-group__list flex flex-col gap-1.5 border-t border-border/60 p-2">
+          {brief && (
+            <div className="px-2.5 py-1 text-[12.5px] text-muted-foreground whitespace-pre-wrap break-words">{brief}</div>
+          )}
+          {run.error && (
+            <div className="px-2.5 py-1 text-[12.5px] text-destructive whitespace-pre-wrap break-words">{run.error}</div>
+          )}
+          {groups.map((g) => (
+            <StepGroupView key={g.id} group={g} open={open} />
+          ))}
+          {groups.length === 0 && <div className="px-2.5 py-1 text-[12px] text-muted-foreground">No steps yet</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Detailed tool-call & subagent trace: grouped into collapsible ToolCallCards with highlighted payloads.
+ * Steps of a subagent sit inside a card of their own, however they are mixed with others as they come in.
+ */
+export function RunTrace({
+  steps,
+  rootTaskId,
+  subagents,
+}: {
+  steps: RunStep[];
+  /** The run's own task. A step of any other task is a subagent's. */
+  rootTaskId?: string;
+  subagents?: SubagentInfo[];
+}) {
   const [openSteps, setOpenSteps] = useState<Record<string, boolean>>({});
-  const groups = useMemo(() => groupSteps(steps), [steps]);
-  if (groups.length === 0) return null;
-  const setStepOpen = (id: string, open: boolean) =>
-    setOpenSteps((prev) => (Boolean(prev[id]) === open ? prev : { ...prev, [id]: open }));
+  const items = useMemo(() => nestSteps(steps, rootTaskId, subagents), [steps, rootTaskId, subagents]);
+  if (items.length === 0) return null;
+  const open: OpenSteps = {
+    isOpen: (id) => Boolean(openSteps[id]),
+    setOpen: (id, next) => setOpenSteps((prev) => (Boolean(prev[id]) === next ? prev : { ...prev, [id]: next })),
+  };
   return (
     <div className="run-trace" data-testid="conclave-run-trace">
-      {groups.map((g) =>
-        g.steps.length === 1 ? (
-          <StepCard
-            key={g.id}
-            step={g.steps[0]!}
-            open={Boolean(openSteps[g.steps[0]!.id])}
-            onOpenChange={(next) => setStepOpen(g.steps[0]!.id, next)}
-          />
+      {items.map((item) =>
+        item.kind === "subagent" ? (
+          <SubagentCard key={item.id} run={item.run} open={open} />
         ) : (
-          <ToolCallGroup
-            key={g.id}
-            label={g.title}
-            runningLabel={`${g.title}…`}
-            failedCount={g.failed}
-            defaultOpen={g.steps.some((s) => Boolean(openSteps[s.id]))}
-          >
-            {g.steps.map((s) => (
-              <StepCard
-                key={s.id}
-                step={s}
-                open={Boolean(openSteps[s.id])}
-                onOpenChange={(next) => setStepOpen(s.id, next)}
-              />
-            ))}
-          </ToolCallGroup>
+          <StepGroupView key={item.id} group={item.group} open={open} />
         ),
       )}
+    </div>
+  );
+}
+
+/** Tracks when a live stream has been quiet for >= 5s without causing 1-second re-renders. */
+function useQuietFlag(isActive: boolean, updatedAt?: number): boolean {
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    if (!isActive || !updatedAt) {
+      setQuiet(false);
+      return;
+    }
+    const remaining = 5000 - (Date.now() - updatedAt);
+    if (remaining <= 0) {
+      setQuiet(true);
+      return;
+    }
+    setQuiet(false);
+    const id = window.setTimeout(() => setQuiet(true), remaining);
+    return () => window.clearTimeout(id);
+  }, [isActive, updatedAt]);
+  return quiet;
+}
+
+export type RunThinkingTraceProps = {
+  steps: RunStep[];
+  rootTaskId?: string;
+  subagents?: SubagentInfo[];
+  draft?: StreamDraft;
+  files?: Artifact[];
+  startedAt?: string;
+  durationMs?: number;
+  isActive: boolean;
+  runOutcome?: RunOutcome;
+  /** Non-null when a run ended as failed or stopped. */
+  stoppedLabel?: string | null;
+  onDetails?: () => void;
+  onCancel?: () => void;
+  extraActions?: ReactNode;
+};
+
+/**
+ * Unified, reusable ThinkingState-driven visualization for live and completed agent runs.
+ * Renders rich source chips, live elapsed clock, directional active shimmer, streaming code preview,
+ * parallel subagent cards, inline failure counts, and expandable tool-payload drill-down.
+ */
+export function RunThinkingTrace({
+  steps,
+  rootTaskId,
+  subagents,
+  draft,
+  files,
+  startedAt,
+  durationMs,
+  isActive,
+  runOutcome,
+  stoppedLabel,
+  onDetails,
+  onCancel,
+  extraActions,
+}: RunThinkingTraceProps) {
+  const [showToolDetails, setShowToolDetails] = useState(false);
+  const [openSubagentSteps, setOpenSubagentSteps] = useState<Record<string, boolean>>({});
+
+  // Narrow primitives so streamed text tokens don't rebuild the timeline (M1)
+  const draftPhase = draft?.phase;
+  const writingTool = draft?.writing?.tool;
+  const writingLines = draft?.writing?.lines;
+  const writingChars = draft?.writing?.chars;
+  const writingPreview = isActive && draftPhase === "writing" ? draft?.writing?.preview : undefined;
+  const thinkingText = draft?.thinking ?? "";
+  const quiet = useQuietFlag(isActive, draft?.updatedAt);
+
+  const nestedItems = useMemo(
+    () => nestSteps(steps, rootTaskId, subagents),
+    [steps, rootTaskId, subagents],
+  );
+  const subagentRuns = useMemo(
+    () =>
+      nestedItems
+        .filter((i): i is Extract<typeof i, { kind: "subagent" }> => i.kind === "subagent")
+        .map((i) => i.run),
+    [nestedItems],
+  );
+  const leadStepsOnly = useMemo(
+    () =>
+      nestedItems
+        .filter((i): i is Extract<typeof i, { kind: "group" }> => i.kind === "group")
+        .flatMap((i) => i.group.steps),
+    [nestedItems],
+  );
+  const hasSubagents = subagentRuns.length > 0;
+
+  const writingSummary = useMemo(
+    () =>
+      writingTool != null && writingLines != null
+        ? { tool: writingTool, lines: writingLines, chars: writingChars }
+        : null,
+    [writingTool, writingLines, writingChars],
+  );
+
+  const thinkingSteps = useMemo(
+    () =>
+      buildRunThinkingSteps(steps, {
+        rootTaskId,
+        subagents,
+        phase: draftPhase,
+        writing: writingSummary,
+        isActive,
+        runOutcome,
+        quietSec: quiet ? 5 : 0,
+        files,
+        omitSubagents: hasSubagents,
+      }),
+    [steps, rootTaskId, subagents, draftPhase, writingSummary, isActive, runOutcome, quiet, files, hasSubagents],
+  );
+
+  const failedStepCount = useMemo(
+    () => steps.filter((s) => !isStepRunning(s) && (s.status === "failed" || Boolean(s.error))).length,
+    [steps],
+  );
+
+  const hasThinkingText = Boolean(thinkingText.trim());
+  const status = isActive ? "thinking" : stoppedLabel ? "error" : "done";
+
+  if (!isActive && !stoppedLabel && thinkingSteps.length === 0 && !hasSubagents && !hasThinkingText) {
+    return null;
+  }
+
+  const subagentOpen: OpenSteps = {
+    isOpen: (id) => Boolean(openSubagentSteps[id]),
+    setOpen: (id, next) =>
+      setOpenSubagentSteps((prev) => (Boolean(prev[id]) === next ? prev : { ...prev, [id]: next })),
+  };
+
+  // Only render the actions container when at least one action is actually present (L6)
+  const showCancel = isActive && Boolean(onCancel);
+  const hasActions = Boolean(onDetails || showCancel || extraActions);
+  const headerActions = hasActions ? (
+    <div className="trace-foot flex flex-wrap items-center gap-2.5">
+      {onDetails && (
+        <button type="button" className="link-btn" onClick={onDetails}>
+          Run details
+        </button>
+      )}
+      {showCancel && (
+        <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
+          <Square size={10} />
+          Stop
+        </button>
+      )}
+      {extraActions}
+    </div>
+  ) : undefined;
+
+  // Surface inline failure count on the collapsed header even when the overall run succeeded (H2)
+  const headerMeta =
+    failedStepCount > 0 && !stoppedLabel ? (
+      <span className="shrink-0 text-[12px] font-medium tabular-nums text-destructive dark:text-red-400">
+        · {failedStepCount} failed
+      </span>
+    ) : undefined;
+
+  const inspectableSteps = hasSubagents ? leadStepsOnly : steps;
+  const hasExtraBody = Boolean(hasSubagents || writingPreview || hasThinkingText || inspectableSteps.length > 0);
+
+  return (
+    <div className="working-line-wrap">
+      <ThinkingState
+        status={status}
+        title="Thinking"
+        doneLabel="Thought"
+        errorLabel={stoppedLabel ?? "Stopped"}
+        startedAt={isActive ? startedAt : undefined}
+        durationMs={!isActive ? durationMs : undefined}
+        headerMeta={headerMeta}
+        announce={isActive}
+        steps={thinkingSteps}
+        variant="minimal"
+        defaultOpen={isActive}
+        collapseOnDone
+        actions={headerActions}
+      >
+        {hasExtraBody && (
+          <div className="flex flex-col gap-2">
+            {hasSubagents && (
+              <div className="run-trace" data-testid="conclave-run-trace">
+                {subagentRuns.map((run) => (
+                  <SubagentCard key={run.id} run={run} open={subagentOpen} silent />
+                ))}
+              </div>
+            )}
+
+            {writingPreview && (
+              <pre className="writing-preview" data-testid="conclave-writing-preview" aria-live="off">
+                <code>{writingPreview}</code>
+              </pre>
+            )}
+
+            {hasThinkingText && (
+              <ThinkingLine text={thinkingText} live={isActive && draftPhase === "thinking"} nested />
+            )}
+
+            {/* Always offer tool-payload drill-down for lead steps, even when subagents exist (H2) */}
+            {inspectableSteps.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  className="link-btn text-[12px] text-muted-foreground"
+                  aria-expanded={showToolDetails}
+                  onClick={() => setShowToolDetails((v) => !v)}
+                >
+                  {showToolDetails
+                    ? "Hide tool payloads"
+                    : `Inspect ${inspectableSteps.length} ${hasSubagents ? "lead " : ""}tool ${inspectableSteps.length === 1 ? "call" : "calls"}`}
+                </button>
+                {showToolDetails && (
+                  <div className="mt-1.5">
+                    <RunTrace
+                      steps={inspectableSteps}
+                      rootTaskId={rootTaskId}
+                      subagents={hasSubagents ? undefined : subagents}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </ThinkingState>
     </div>
   );
 }

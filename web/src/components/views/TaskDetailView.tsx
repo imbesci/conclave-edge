@@ -1,17 +1,15 @@
 import { Page } from "../ui/Page";
-import {
-  Download,
-  FileSearch,
-  Square,
-} from "lucide-react";
+import { Download, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { NumberTicker } from "@/components/affectui/number-ticker";
-import { Spinner } from "@/components/affectui/spinner";
-import { ThinkingLoader } from "@/components/affectui/thinking-loader";
+import { SourceChip } from "@/components/affectui/source-badge";
+import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { ToolCallCard } from "@/components/affectui/tool-call-card";
 import { api, type TaskDetails } from "@/lib/api";
+import { fromTaskStep, nestSteps, type RunStep } from "@/lib/run-steps";
+import { groupedCitationToSource } from "@/lib/thinking-adapter";
 import {
   cn,
   dateTime,
@@ -21,8 +19,8 @@ import {
 } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
 import { ResetPythonButton } from "../space/ResetPythonButton";
-import { toolIconFor } from "../space/RunTrace";
-import { Button } from "../ui/primitives";
+import { toolIconFor, toToolCallStatus } from "../space/RunTrace";
+import { Badge, Button } from "../ui/primitives";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 
@@ -95,6 +93,34 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
     [details?.sources, details?.artifacts],
   );
 
+  // A subagent's steps come right after the step that started it, however many worked at the same time.
+  const steps = useMemo(() => {
+    const saved = details?.workflow?.steps ?? [];
+    const rootTaskId = saved[0]?.rootTaskId ?? taskId;
+    const subagents = (details?.children ?? []).map((c) => ({
+      task_id: c.task_id,
+      parent_task_id: c.parent_task_id,
+      role: c.agent_role,
+      status: c.status,
+      title: c.title ?? undefined,
+      started_at: c.created_at,
+      ended_at: c.ended_at ?? undefined,
+    }));
+    return nestSteps(saved.map(fromTaskStep), rootTaskId, subagents).flatMap(
+      (item): { step: RunStep; subagent?: { title?: string } }[] =>
+        item.kind === "group"
+          ? item.group.steps.map((step) => ({ step }))
+          : [
+              ...(item.run.delegate ? [{ step: item.run.delegate }] : []),
+              // Named once: by the lead's step right above, or else on the first of its own.
+              ...item.run.steps.map((step, i) => ({
+                step,
+                subagent: { title: i === 0 && item.run.delegate?.label !== item.run.title ? item.run.title : undefined },
+              })),
+            ],
+    );
+  }, [details, taskId]);
+
   const status = details?.task.status ?? "";
   const isActive = Boolean(details) && !finished;
 
@@ -160,7 +186,14 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
     >
         {loading && !details && (
           <div style={{ padding: "8px 0" }}>
-            <ThinkingLoader size="sm" phases={["Loading agent telemetry", "Syncing execution trace"]} />
+            <ThinkingState
+              status="thinking"
+              title="Loading run"
+              showTimer={false}
+              variant="panel"
+              collapsible={false}
+              steps={[{ id: "telemetry", label: "Loading agent telemetry and execution trace…", status: "active" }]}
+            />
           </div>
         )}
         {error && <div className="alert-box">{error}</div>}
@@ -173,7 +206,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
 
             {isActive && (
               <form className="steer-bar" onSubmit={(e) => void sendSteer(e)}>
-                <Spinner size={13} className="text-blue-500 shrink-0" />
+                <MatrixLoader size={13} active />
                 <select
                   aria-label="Steer delivery mode"
                   className="version-select"
@@ -314,25 +347,34 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                 )}
               </div>
               <div className="inbox-stack">
-                {(details.workflow?.steps ?? []).map((s) => {
-                  const status =
-                    s.status === "running" || s.status === "waiting"
-                      ? "running"
-                      : s.status === "failed" || s.error
-                        ? "error"
-                        : "success";
-                  return (
+                {steps.map(({ step: s, subagent }) => {
+                  const card = (
                     <ToolCallCard
-                      key={s.stepId}
-                       name={s.label || humanToolName(s.tool)}
-                      summary={s.tool}
+                      key={s.id}
+                      name={s.label || humanToolName(s.tool)}
+                      summary={s.tool.startsWith("delegate.") ? undefined : s.tool}
                       icon={toolIconFor(s.tool)}
-                      status={status}
-                      args={s.argsPreview || undefined}
+                      status={toToolCallStatus(s)}
+                      args={s.args || undefined}
                       result={s.detail || undefined}
                       error={s.error || undefined}
                       openOnError
                     />
+                  );
+                  if (!subagent) return card;
+                  return (
+                    <div
+                      key={s.id}
+                      data-testid="conclave-subagent-step"
+                      style={{ marginLeft: 12, paddingLeft: 12, borderLeft: "1px solid var(--line)" }}
+                    >
+                      {subagent.title && (
+                        <div style={{ marginBottom: 6 }}>
+                          <Badge variant="outline">{subagent.title}</Badge>
+                        </div>
+                      )}
+                      {card}
+                    </div>
                   );
                 })}
               </div>
@@ -391,12 +433,11 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
             {groupedSources.length > 0 && (
               <section>
                 <h2 className="page-sec-title run-h">Sources</h2>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <div className="flex flex-wrap items-center gap-[7px]">
                   {groupedSources.map((g) => (
-                    <button
+                    <SourceChip
                       key={g.key}
-                      type="button"
-                      className="chip"
+                      source={groupedCitationToSource(g)}
                       onClick={() =>
                         setCitation({
                           source: g.items[0]!,
@@ -406,11 +447,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                           taskId,
                         })
                       }
-                    >
-                      <FileSearch size={11} />
-                      {g.label}
-                      <span className="lbl">{g.badge}</span>
-                    </button>
+                    />
                   ))}
                 </div>
               </section>

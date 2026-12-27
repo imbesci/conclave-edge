@@ -26,6 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { MatrixLoader } from "@/components/affectui/thinking-state";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
@@ -696,7 +697,9 @@ function SpaceRow({
         {(working || needsYou || space.kind === "division") && (
           <span className="ri-slot">
             {working ? (
-              <Loader2 size={13} className="animate-spin" aria-label="Working" style={{ color: "var(--brand-accent)" }} />
+              <span aria-label="Working" className="inline-flex items-center justify-center">
+                <MatrixLoader size={12} active />
+              </span>
             ) : needsYou ? (
               <span className="nav-needs-you" title="Waiting for you" aria-label="Waiting for you" />
             ) : (

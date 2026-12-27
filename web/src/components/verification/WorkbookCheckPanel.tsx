@@ -2,13 +2,13 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   RotateCcw,
   Sheet,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ThinkingState } from "@/components/affectui/thinking-state";
 import { cn, dateTime } from "@/lib/utils";
 import {
   verificationApi,
@@ -108,14 +108,23 @@ export function WorkbookCheckPanel({
   if (loading || running) {
     return (
       <div className="flex flex-col gap-3 p-3.5" data-testid="conclave-workbook-check">
-        <div className="office-loading">
-          <Loader2 size={15} className="animate-spin" />
-          <span>
-            {running
-              ? "Inspecting Excel formulas, references, and cached values…"
-              : "Loading formula check…"}
-          </span>
-        </div>
+        <ThinkingState
+          status="thinking"
+          title={running ? "Checking workbook" : "Loading check"}
+          showTimer={false}
+          variant="panel"
+          collapsible={false}
+          steps={[
+            {
+              id: "wb-check",
+              kind: running ? "search" : "default",
+              label: running
+                ? "Inspecting Excel formulas, references, and cached values…"
+                : "Loading formula check…",
+              status: "active",
+            },
+          ]}
+        />
       </div>
     );
   }

@@ -1,7 +1,9 @@
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
 
+import { SourceBadge } from "@/components/affectui/source-badge";
 import type { CitationIndex } from "@/lib/citations";
+import { sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
 import { cn, type GroupedCitation } from "@/lib/utils";
 
 const MAX_INLINE_SOURCES = 3;
@@ -54,6 +56,7 @@ export function CiteStrip({
           onClick={() => onOpen(g)}
         >
           <span className="cite-src-num">{i + 1}</span>
+          <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
           <span className="truncate">{g.label}</span>
           {g.items.length > 1 && <span className="cite-src-sec">{g.badge}</span>}
         </button>
@@ -67,6 +70,7 @@ export function CiteStrip({
           title={`${g.label}: inspect source`}
           onClick={() => onOpen(g)}
         >
+          <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
           <span className="truncate">{g.label}</span>
           {g.items.length > 1 && <span className="cite-src-sec">{g.badge}</span>}
         </button>

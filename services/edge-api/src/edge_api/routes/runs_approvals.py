@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import quote
 
@@ -129,7 +130,11 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
         "requested_by": task["requested_by"],
         "role": task["agent_role"],
         "usage": task.get("usage") or {},
+        "created_at": task.get("created_at"),
+        "ended_at": task.get("ended_at"),
         "workflow": await _progress_for(task_id, user, state),
+        # Last, so that it is the time at which the answer leaves: pages set their clocks by it.
+        "server_time": datetime.now(UTC).isoformat(),
     }
 
 

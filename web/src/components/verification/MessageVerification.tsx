@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import type { Message } from "@/lib/api";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
@@ -246,12 +247,12 @@ export function MessageVerification({ message }: { message: Message }) {
             aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
             onClick={() => void openInspectorOrToggle()}
           >
-            <Loader2 size={12} className="animate-spin" />
-            <span>
+            <MatrixLoader size={12} active />
+            <ShimmerText active>
               {state.total > 0 && pendingCount > 0
                 ? `${state.passed} verified · checking ${pendingCount} more…`
                 : "Checking claims against sources…"}
-            </span>
+            </ShimmerText>
           </button>
         )}
 
@@ -402,7 +403,7 @@ export function MessageVerification({ message }: { message: Message }) {
 
           {loadingClaims && claims.length === 0 && (
             <div className="lbl flex items-center gap-1.5">
-              <Loader2 size={12} className="animate-spin" /> Loading claims…
+              <MatrixLoader size={12} active /> <ShimmerText active>Loading claims…</ShimmerText>
             </div>
           )}
 

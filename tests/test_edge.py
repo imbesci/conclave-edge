@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -139,7 +140,10 @@ def test_runs_post_to_the_room_and_only_the_requester_stops_them(client, stack, 
     task_id = r.json()["task_id"]
     msgs = client.get(f"/api/spaces/{room}/messages", headers=as_user("ana")).json()
     assert any(m["kind"] == "task" and m["task_id"] == task_id for m in msgs)
-    assert client.get(f"/api/runs/{task_id}", headers=as_user("ana")).json()["workflow"]["phase"] == "running"
+    run = client.get(f"/api/runs/{task_id}", headers=as_user("ana")).json()
+    assert run["workflow"]["phase"] == "running"
+    now = datetime.fromisoformat(run["server_time"])
+    assert now.tzinfo and datetime.fromisoformat(run["created_at"]) <= now and run["ended_at"] is None
     assert client.get(f"/api/runs/{task_id}", headers=as_user("chloe")).status_code == 404
     assert client.post(f"/api/runs/{task_id}/cancel", headers=as_user("ana")).status_code == 403
     assert client.post(f"/api/runs/{task_id}/cancel", headers=as_user("ben")).status_code == 202
@@ -1214,7 +1218,10 @@ def test_governance_quick_wins_audit_explorer_walls_rationale_and_follow_up(clie
         f"{s}/v1/tasks/{run_id}/deliver",
         json={"body": {"text": "Done."}, "usage": {"total_tokens": 900, "cost_usd": 0.002}},
     ).raise_for_status()
-    assert client.get(f"/api/runs/{run_id}", headers=as_user("ben")).json()["usage"]["total_tokens"] == 900
+    run = client.get(f"/api/runs/{run_id}", headers=as_user("ben")).json()
+    assert run["usage"]["total_tokens"] == 900
+    created, ended, now = (datetime.fromisoformat(run[k]) for k in ("created_at", "ended_at", "server_time"))
+    assert created <= ended <= now
 
 
 def test_dynamic_connectors_edge_proxy_and_authz(client):

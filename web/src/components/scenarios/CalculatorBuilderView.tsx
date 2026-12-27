@@ -17,6 +17,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
 import { Engine, formatInput, type Format, type InputType, type Values } from "@/lib/scenario-engine";
@@ -1273,7 +1274,10 @@ export function CalculatorBuilderView({
             <div className="flex justify-between items-center gap-2">
               <strong className="text-sm">Live preview &amp; checks</strong>
               {validating ? (
-                <span className="lbl inline-flex items-center gap-[5px]"><Loader2 size={12} className="animate-spin" /> Checking…</span>
+                <span className="lbl inline-flex items-center gap-1.5">
+                  <MatrixLoader size={11} active />
+                  <ShimmerText active>Checking…</ShimmerText>
+                </span>
               ) : !validation ? (
                 <Badge variant="outline">Pending check…</Badge>
               ) : validation.valid ? (

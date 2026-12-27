@@ -18,7 +18,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { SourceBadge } from "@/components/affectui/source-badge";
+import { MatrixLoader, ShimmerText, ThinkingState } from "@/components/affectui/thinking-state";
 import { useSpace } from "@/lib/space-context";
+import { groupedCitationToSource, sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
 import { cn, dateTime, type GroupedCitation } from "@/lib/utils";
 import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
@@ -439,15 +442,29 @@ export function ProofDrawer({
               )}
 
               {isWorking && (
-                <div className="flex flex-col gap-2 rounded-[11px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5 text-[12px] text-[var(--text)]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Loader2 size={12} className="animate-spin text-blue-500" />
-                    <strong>
-                      {state.total > 0 && pendingCount > 0
-                        ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
-                        : "Checking figures and quotes against sources…"}
-                    </strong>
-                  </span>
+                <ThinkingState
+                  status="thinking"
+                  title="Verifying answer"
+                  showTimer={false}
+                  variant="panel"
+                  collapsible={false}
+                  steps={[
+                    {
+                      id: "verif-claims",
+                      kind: citedGroups.length > 0 ? "search" : "default",
+                      label:
+                        state.total > 0 && pendingCount > 0
+                          ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
+                          : "Checking figures and quotes against sources…",
+                      announcement:
+                        state.total > 0 && pendingCount > 0
+                          ? `${state.passed} of ${state.total} verified · checking ${pendingCount} more…`
+                          : "Checking figures and quotes against sources",
+                      status: "active",
+                      sources: citedGroups.length > 0 ? citedGroups.map(groupedCitationToSource) : undefined,
+                    },
+                  ]}
+                >
                   {state.total > 0 && (
                     <div className="h-1 overflow-hidden rounded-full bg-[var(--line)]">
                       <div
@@ -458,7 +475,7 @@ export function ProofDrawer({
                       />
                     </div>
                   )}
-                </div>
+                </ThinkingState>
               )}
 
               {(state?.status === "failed" || state?.status === "stale") && (
@@ -486,7 +503,7 @@ export function ProofDrawer({
 
               {!state ? (
                 <div className="lbl flex items-center gap-1.5">
-                  <Loader2 size={12} className="animate-spin" /> Loading verification…
+                  <MatrixLoader size={12} active /> <ShimmerText active>Loading verification…</ShimmerText>
                 </div>
               ) : state.status === "none" ? (
                 <div className={EMPTY_CARD_CLS}>
@@ -518,7 +535,7 @@ export function ProofDrawer({
 
               {loadingClaims && claims.length === 0 && (
                 <div className="lbl flex items-center gap-1.5">
-                  <Loader2 size={12} className="animate-spin" /> Loading claim proof…
+                  <MatrixLoader size={12} active /> <ShimmerText active>Loading claim proof…</ShimmerText>
                 </div>
               )}
 
@@ -674,7 +691,7 @@ export function ProofDrawer({
                 <section className="sidecard-sec" aria-label="Still checking">
                   <div className="sidecard-head">
                     <span className="sidecard-title inline-flex items-center gap-1.5">
-                      <Loader2 size={11} className="animate-spin text-blue-500" />
+                      <MatrixLoader size={11} active />
                       Still checking · {waitingClaims.length}
                     </span>
                   </div>
@@ -781,6 +798,7 @@ export function ProofDrawer({
                             >
                               {i + 1}
                             </span>
+                            <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
                             <span className="truncate">{g.label}</span>
                             {g.items.length > 1 && <span className="lbl shrink-0">{g.badge}</span>}
                           </button>
@@ -824,7 +842,7 @@ export function ProofDrawer({
                                 )}
                                 onClick={() => openGroup(g)}
                               >
-                                <FileText size={11} className="shrink-0 opacity-70" />
+                                <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
                                 <span className="truncate">{g.label}</span>
                                 {g.items.length > 1 && <span className="lbl shrink-0">{g.badge}</span>}
                               </button>

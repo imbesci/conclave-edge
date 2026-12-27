@@ -189,6 +189,10 @@ async def live(ws: WebSocket, space_id: str) -> None:
                     return False
         elif etype == "space_event":
             kind = ev.get("kind")
+            if kind == "renamed":
+                return await relay.send_safe(
+                    {"space_event": {"kind": "renamed", "epoch": ev.get("epoch")}}
+                )
             if kind in ("grid", "file_text", "epoch") and not await relay.send_safe(
                 {"space_event": {"kind": kind, "epoch": ev.get("epoch")}}
             ):

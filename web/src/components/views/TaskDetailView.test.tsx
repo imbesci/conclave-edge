@@ -59,3 +59,50 @@ it("offers a decision only on an approval this person can decide", async () => {
   expect(screen.getAllByText("pending")).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: /Approve/ })).toHaveLength(1);
 });
+
+it("puts a subagent's steps under the step that started it, and says whose they are", async () => {
+  const step = (stepId: string, taskId: string, over = {}) => ({
+    stepId, taskId, rootTaskId: "t1", role: "lead", tool: "docs.read", label: stepId, replaySafe: true, status: "done", ...over,
+  });
+  const steps = [
+    step("Delegate to researcher", "t1", { tool: "delegate.researcher", childTaskId: "one" }),
+    step("Delegate to reviewer", "t1", { tool: "delegate.reviewer", childTaskId: "two" }),
+    step("One A", "one", { role: "researcher" }),
+    step("Two A", "two", { role: "reviewer" }),
+    step("One B", "one", { role: "researcher" }),
+    step("Wrap up", "t1"),
+  ];
+  vi.spyOn(api, "taskDetails").mockResolvedValue({ ...details("t1", "done"), workflow: { phase: "done", activations: 1, pendingApprovals: 0, steps } } as unknown as TaskDetails);
+  const { container } = render(<TaskDetailView taskId="t1" onBack={() => {}} />);
+  await wait(10);
+  expect([...container.querySelectorAll(".ui-tool__name")].map((n) => n.textContent)).toEqual([
+    "Delegate to researcher", "One A", "One B", "Delegate to reviewer", "Two A", "Wrap up",
+  ]);
+  const nested = screen.getAllByTestId("conclave-subagent-step");
+  expect(nested).toHaveLength(3);
+  expect(nested.map((n) => /^(Research|Audit)/.exec(n.textContent!)?.[0])).toEqual(["Research", undefined, "Audit"]);
+});
+
+it("names a subagent's work once, above its steps", async () => {
+  const title = "Build Q4 Credit Deck";
+  const step = (stepId: string, taskId: string, over = {}) => ({
+    stepId, taskId, rootTaskId: "t1", role: "subagent", tool: "docs.read", label: stepId, replaySafe: true, status: "done", ...over,
+  });
+  const start = step("d1", "t1", { role: "lead", tool: "delegate.subagent", label: title, title, childTaskId: "one" });
+  const children = [{ task_id: "one", agent_role: "subagent", status: "done", scope: [], title }];
+  const show = async (steps: unknown[]) => {
+    const workflow = { phase: "done", activations: 1, pendingApprovals: 0, steps };
+    vi.spyOn(api, "taskDetails").mockResolvedValue({ ...details("t1", "done"), children, workflow } as unknown as TaskDetails);
+    const { container, unmount } = render(<TaskDetailView taskId="t1" onBack={() => {}} />);
+    await wait(10);
+    container.querySelectorAll(".sr-only").forEach((n) => n.remove());
+    const text = container.textContent!;
+    unmount();
+    return text;
+  };
+  const both = await show([start, step("One A", "one"), step("One B", "one")]);
+  expect(both.split(title)).toHaveLength(2);
+  expect(both).not.toMatch(/subagent/i);
+  // Its own steps alone, as when the lead's isn't saved yet.
+  expect((await show([step("One A", "one"), step("One B", "one")])).split(title)).toHaveLength(2);
+});

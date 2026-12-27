@@ -207,7 +207,8 @@ describe("Unified ProofDrawer", () => {
       </SpaceContext>,
     );
 
-    expect(screen.getByText(/1 of 2 verified · checking 1 more/i)).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/1 of 2 verified · checking 1 more/i);
+    expect(screen.getAllByText(/1 of 2 verified · checking 1 more/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it("strips raw internal citation slugs from claim text and skips version drift when latest version is already cited", () => {

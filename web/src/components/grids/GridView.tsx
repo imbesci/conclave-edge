@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { api, ApiError, live } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { FeatureViewProps } from "@/lib/features";
@@ -791,7 +792,17 @@ export function GridView({
   }
 
   if (loading) {
-    return <GridShell><div className="lbl flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> Loading review grid…</div></GridShell>;
+    return (
+      <GridShell>
+        <ThinkingState
+          status="thinking"
+          title="Loading review grid"
+          showTimer={false}
+          collapsible={false}
+          steps={[{ id: "grid-load", label: "Loading files and extracted answers…", status: "active" }]}
+        />
+      </GridShell>
+    );
   }
 
   if (error || !grid) {
@@ -992,7 +1003,7 @@ export function GridView({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-[var(--muted-text)] whitespace-nowrap" data-testid="grid-progress-summary">
-          {progress.open > 0 && <Loader2 size={12} className="animate-spin text-[var(--brand-accent)]" />}
+          {progress.open > 0 && <MatrixLoader size={12} active />}
           <span>
             {progress.files === 0 ? "No files yet" : `${progress.files_done.toLocaleString()} of ${progress.files.toLocaleString()} files done`}
             {progress.flagged > 0 ? ` · ${progress.flagged.toLocaleString()} flagged` : ""}

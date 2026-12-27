@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ThinkingState } from "@/components/affectui/thinking-state";
 import {
   api,
   ApiError,
@@ -27,6 +28,7 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import { onDraftSent, readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
+import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/run-store";
 import {
   addThreadPendingReply,
   failThreadPendingReply,
@@ -54,6 +56,7 @@ import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
+import { ChatRunSwimlane } from "./ChatRunSwimlane";
 import { LiveStreamCard, MessageRow, OptimisticMessageRow } from "./Feed";
 
 type SpaceThreadDrawerProps = {
@@ -90,6 +93,7 @@ type SpaceThreadDrawerProps = {
   onUnpin?: (memoryId: string) => void;
   onShare?: (message: Message) => void;
   onLineage?: (message: Message) => void;
+  onTaskLineage?: (taskId: string) => void;
   onApprovalDecided?: (updated: Approval) => void;
 };
 
@@ -126,6 +130,7 @@ export function SpaceThreadDrawer({
   onUnpin,
   onShare,
   onLineage,
+  onTaskLineage,
   onApprovalDecided,
 }: SpaceThreadDrawerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -360,38 +365,27 @@ export function SpaceThreadDrawer({
     return () => window.clearInterval(timer);
   }, [fetchReplies, hasActiveRun]);
 
-  // Poll pending task statuses so failed/cancelled runs stop spinning cleanly
+  const streamingIds = streams.map((s) => s.task_id).join(" ");
+  // Keep up with pending runs so failed/cancelled ones stop spinning cleanly
   useEffect(() => {
     if (pendingTaskIds.length === 0) return;
-    let active = true;
-    const check = async () => {
-      const doneIds = new Set<string>();
-      const failedIds: string[] = [];
-      await Promise.allSettled(
-        pendingTaskIds.map(async (tid) => {
-          try {
-            const st = await api.run(tid);
-            if (["done", "completed", "failed", "cancelled", "canceled"].includes(st.status)) {
-              doneIds.add(tid);
-              if (st.status === "failed") failedIds.push(tid);
-            }
-          } catch {
-            /* ignore transient */
-          }
-        }),
-      );
-      if (active && doneIds.size > 0) {
-        setPendingTaskIds((prev) => prev.filter((id) => !doneIds.has(id)));
-        await fetchReplies();
-        if (failedIds.length > 0) toast.error("Agent run in thread failed");
-      }
+    const settled = new Set<string>();
+    const check = (tid: string) => {
+      const status = getRunSnapshot(tid)?.status;
+      // One that can't be had never says that it ended.
+      if (settled.has(tid) || !(isRunOver(status) || isRunUnavailable(tid))) return;
+      settled.add(tid);
+      setPendingTaskIds((prev) => prev.filter((id) => id !== tid));
+      void fetchReplies();
+      if (status === "failed") toast.error("Agent run in thread failed");
     };
-    const timer = window.setInterval(() => void check(), 2000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [pendingTaskIds, fetchReplies]);
+    const live = new Set(streamingIds.split(" "));
+    const stops = pendingTaskIds.map((tid) =>
+      subscribeRunState(tid, { active: true, streaming: live.has(tid) }, () => check(tid)),
+    );
+    pendingTaskIds.forEach(check); // it may be known already
+    return () => stops.forEach((stop) => stop());
+  }, [pendingTaskIds, streamingIds, fetchReplies]);
 
   // Scroll to deep-linked reply if present, otherwise bottom on new replies
   useEffect(() => {
@@ -824,6 +818,7 @@ export function SpaceThreadDrawer({
           <LiveStreamCard
             key={draft.task_id}
             draft={draft}
+            files={files}
             startedAt={startOf?.(draft.task_id)}
             showSteps={!replies.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
             onOpenTask={onOpenTask}
@@ -832,9 +827,14 @@ export function SpaceThreadDrawer({
         ))}
 
         {unstreamedPendingIds.length > 0 && (
-          <div className="thread-msg is-agent" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Loader2 size={13} className="animate-spin text-blue-500" />
-            <span className="lbl">Agent is answering in this thread…</span>
+          <div className="thread-msg is-agent">
+            <ThinkingState
+              status="thinking"
+              title="Thinking"
+              showTimer={false}
+              collapsible={false}
+              steps={[{ id: "thread-answering", label: "Agent is answering in this thread…", status: "active" }]}
+            />
           </div>
         )}
 
@@ -845,6 +845,21 @@ export function SpaceThreadDrawer({
           </div>
         )}
       </div>
+
+      {!loadError && (
+        <ChatRunSwimlane
+          inThread
+          me={me}
+          messages={replies}
+          streams={streams}
+          taskStatuses={taskStatuses}
+          approvals={approvals}
+          files={files}
+          onOpenTask={onOpenTask}
+          onCancelTask={onCancelTask}
+          onLineage={onTaskLineage}
+        />
+      )}
 
       {!loadError && !readOnly && (
         <form

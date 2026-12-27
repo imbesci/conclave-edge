@@ -1,0 +1,90 @@
+/* ============================================================================
+   ThinkingState — Isolated micro-animations (matrix loader, active pulse, shimmer)
+   Self-contained so the component can be used anywhere without global CSS edits.
+   ============================================================================ */
+
+@keyframes ui-ts-matrix-cell {
+  0%,
+  100% {
+    opacity: 0.22;
+    transform: scale(0.92);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  72% {
+    opacity: 0.48;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes ui-ts-shimmer {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes ui-ts-active-dot {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand-accent, #3b82f6) 45%, transparent);
+  }
+  50% {
+    opacity: 0.72;
+    box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--brand-accent, #3b82f6) 0%, transparent);
+  }
+}
+
+.ui-ts-matrix-cell {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ui-ts-matrix-cell 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ui-ts-active-dot {
+  animation: ui-ts-active-dot 1.9s ease-in-out infinite;
+}
+
+.ui-ts-shimmer {
+  --ts-shimmer-base: var(--muted-foreground, #5c5e69);
+  --ts-shimmer-peak: var(--foreground, #121216);
+  color: transparent;
+  background-image: linear-gradient(
+    110deg,
+    var(--ts-shimmer-base) 0%,
+    var(--ts-shimmer-base) 32%,
+    var(--ts-shimmer-peak) 50%,
+    var(--ts-shimmer-base) 68%,
+    var(--ts-shimmer-base) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 120% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: ui-ts-shimmer 2.1s linear infinite;
+}
+
+.dark .ui-ts-shimmer {
+  --ts-shimmer-base: var(--muted-foreground, #9393a3);
+  --ts-shimmer-peak: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-ts-matrix-cell,
+  .ui-ts-active-dot,
+  .ui-ts-shimmer {
+    animation: none;
+  }
+
+  .ui-ts-shimmer {
+    color: var(--foreground, #121216);
+    background-image: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+  }
+}

@@ -1,3 +1,5 @@
+import { AGENT_MODES } from "./agent-modes";
+import type { StreamActivity, StreamSubagent, TaskStep } from "./api";
 import { humanToolName } from "./utils";
 
 /** One tool call, from the live stream or from the saved run. */
@@ -7,10 +9,36 @@ export type RunStep = {
   label: string;
   role?: string;
   status: string;
+  replaySafe?: boolean;
   args?: string;
   detail?: string;
   error?: string;
+  /** The task of the agent that took it. */
+  taskId?: string;
+  /** Set on a subagent's step. */
+  parentTaskId?: string;
+  /** On a step that hands work over: the task of the subagent that does it. */
+  childTaskId?: string;
+  /** What the lead calls the work of a subagent. On the subagent's own steps too, so it isn't what a step is about. */
+  title?: string;
+  queuedAt?: string;
+  startedAt?: string;
+  endedAt?: string;
 };
+
+export const fromActivity = (a: StreamActivity): RunStep => ({
+  id: a.step_id, tool: a.tool, label: a.label, role: a.role,
+  status: a.status, args: a.args_preview, detail: a.detail, error: a.error,
+  taskId: a.agent_task_id, parentTaskId: a.parent_task_id ?? undefined, childTaskId: a.child_task_id ?? undefined,
+  title: a.title, queuedAt: a.queued_at, startedAt: a.started_at, endedAt: a.ended_at,
+});
+
+export const fromTaskStep = (s: TaskStep): RunStep => ({
+  id: s.stepId, tool: s.tool, label: s.label, role: s.role,
+  status: s.status, replaySafe: s.replaySafe, args: s.argsPreview, detail: s.detail, error: s.error,
+  taskId: s.taskId, childTaskId: s.childTaskId,
+  title: s.title, queuedAt: s.createdAt, startedAt: s.startedAt, endedAt: s.endedAt,
+});
 
 export type StepGroup = { id: string; title: string; steps: RunStep[]; running: boolean; failed: number };
 
@@ -74,21 +102,32 @@ export function elapsedWords(sec: number): string {
 }
 
 export function isStepRunning(step: RunStep): boolean {
-  return step.status === "running" || step.status === "waiting";
+  return step.status === "running" || step.status === "waiting" || step.status === "queued";
 }
 
-/** Saved steps in order, updated by any live ones. A step that finished in either stays finished. */
-export function mergeSteps(saved: RunStep[], live: RunStep[]): RunStep[] {
-  const out = new Map(saved.map((s) => [s.id, s]));
+/**
+ * Saved steps in order, updated by any live ones. A step that finished in either stays finished. Two agents may have a
+ * step with the same id; one that doesn't say whose it is belongs to the lead, whose task is `rootTaskId`.
+ */
+export function mergeSteps(saved: RunStep[], live: RunStep[], rootTaskId?: string): RunStep[] {
+  const keyOf = (s: RunStep) => `${s.taskId ?? rootTaskId ?? ""}:${s.id}`;
+  const out = new Map(saved.map((s) => [keyOf(s), s]));
   for (const step of live) {
-    const known = out.get(step.id);
-    if (!known) out.set(step.id, step);
+    const key = keyOf(step);
+    const known = out.get(key);
+    if (!known) out.set(key, step);
     else if (isStepRunning(known)) {
-      out.set(step.id, {
+      out.set(key, {
         ...known,
         ...step,
         args: step.args || known.args,
         detail: step.detail || known.detail,
+        taskId: step.taskId ?? known.taskId,
+        parentTaskId: step.parentTaskId ?? known.parentTaskId,
+        childTaskId: step.childTaskId ?? known.childTaskId,
+        title: known.title || step.title,
+        queuedAt: known.queuedAt ?? step.queuedAt,
+        startedAt: known.startedAt ?? step.startedAt,
       });
     }
   }
@@ -131,6 +170,7 @@ function titleOf(kind: Kind, steps: RunStep[], running: boolean): string {
     return EDITS.has(first.tool) ? `${say("Editing", "Edited")} ${name}` : `${say("Creating", "Created")} ${name}`;
   }
   if (kind === "delegate") {
+    if (first.title) return first.title;
     const who = first.tool.slice("delegate.".length);
     if (who === "researcher") return say("Researching further", "Researched further");
     if (who === "reviewer") return say("Double-checking the work", "Double-checked the work");
@@ -171,4 +211,133 @@ export function groupSteps(steps: RunStep[]): StepGroup[] {
       failed: g.steps.filter((s) => !isStepRunning(s) && (s.status === "failed" || Boolean(s.error))).length,
     };
   });
+}
+
+export type SubagentStatus = "running" | "waiting" | "queued" | "done" | "failed";
+
+export type SubagentRun = {
+  id: string;
+  /** Missing while it waits for its turn to start. */
+  taskId?: string;
+  title: string;
+  brief?: string;
+  status: SubagentStatus;
+  error?: string;
+  stepCount: number;
+  steps: RunStep[];
+  /** The lead's step that handed it the work, unless that isn't known yet. */
+  delegate?: RunStep;
+  /** Where it belongs on a time line: that step, its times, and its own first and latest step. */
+  spawnedFromStepId?: string;
+  queuedAt?: string;
+  startedAt?: string;
+  endedAt?: string;
+  firstStepId?: string;
+  lastStepId?: string;
+};
+
+export type TraceItem = { kind: "group"; id: string; group: StepGroup } | { kind: "subagent"; id: string; run: SubagentRun };
+
+/** What is known about a subagent besides its steps. */
+export type SubagentInfo = Pick<StreamSubagent, "task_id" | "status"> & Partial<StreamSubagent>;
+
+/** The same words as for the agent's modes: people never see the names of roles. */
+export function subagentTitle(role?: string): string {
+  if (!role || role === "lead" || role === "subagent") return "Subtask";
+  return AGENT_MODES.find((m) => m.id === role)?.label ?? humanToolName(role);
+}
+
+function subagentStatus(delegate: RunStep | undefined, info: SubagentInfo | undefined, steps: RunStep[]): SubagentStatus {
+  if (delegate && !isStepRunning(delegate)) return delegate.status === "failed" || delegate.error ? "failed" : "done";
+  if (info?.status === "done") return "done";
+  if (info?.status === "failed" || info?.status === "cancelled") return "failed";
+  const stands = (delegate ?? info)?.status;
+  if (stands === "queued" || stands === "waiting") return stands;
+  if (steps.some((s) => s.status === "running")) return "running";
+  if (steps.some((s) => s.status === "waiting")) return "waiting";
+  return delegate || info ? "running" : "done";
+}
+
+/** What the lead called the work. Runs from before it had to only have "Delegate to <role>" on the step. */
+function givenTitle(delegate: RunStep | undefined, info: SubagentInfo | undefined): string | undefined {
+  const label = delegate?.label.startsWith("Delegate to ") ? undefined : delegate?.label;
+  return delegate?.title || info?.title || label || undefined;
+}
+
+/** A step whose end we never heard of isn't still going once its subagent is over. */
+function settle(step: RunStep, status: SubagentStatus): RunStep {
+  if (!isStepRunning(step) || (status !== "done" && status !== "failed")) return step;
+  return status === "done" ? { ...step, status: "done" } : { ...step, status: "failed", error: step.error || "Stopped before it finished." };
+}
+
+/**
+ * The run as people read it: the lead's own steps in groups, and each subagent as one item that holds its steps, where
+ * it was started. Steps of subagents that work at the same time arrive mixed, and may arrive before the lead's step.
+ */
+export function nestSteps(steps: RunStep[], rootTaskId?: string, subagents: SubagentInfo[] = []): TraceItem[] {
+  const delegates = new Map<string, RunStep>();
+  for (const s of steps) if (s.childTaskId && s.tool.startsWith("delegate.")) delegates.set(s.childTaskId, s);
+
+  /** Whose step it is; undefined for the lead's own. */
+  const ownerOf = (s: RunStep): string | undefined => {
+    if (s.taskId && s.taskId === rootTaskId) return undefined;
+    if (s.taskId && (s.parentTaskId || rootTaskId || delegates.has(s.taskId))) return s.taskId;
+    return s.parentTaskId ? `${s.parentTaskId}:${s.role ?? ""}` : undefined;
+  };
+  const owned = new Map<string, RunStep[]>();
+  for (const s of steps) {
+    const owner = ownerOf(s);
+    if (owner) owned.set(owner, [...(owned.get(owner) ?? []), s]);
+  }
+
+  const items: TraceItem[] = [];
+  let own: RunStep[] = [];
+  const flush = () => {
+    for (const group of groupSteps(own)) items.push({ kind: "group", id: group.id, group });
+    own = [];
+  };
+  const shown = new Set<string>();
+  const addSubagent = (taskId: string | undefined, delegate: RunStep | undefined) => {
+    if (taskId) {
+      if (shown.has(taskId)) return;
+      shown.add(taskId);
+    }
+    flush();
+    const theirs = (taskId && owned.get(taskId)) || [];
+    const info = subagents.find((s) => s.task_id === taskId);
+    const status = subagentStatus(delegate, info, theirs);
+    const id = delegate?.id ?? taskId!;
+    const over = status === "done" || status === "failed";
+    items.push({
+      kind: "subagent",
+      id,
+      run: {
+        id,
+        taskId,
+        title: givenTitle(delegate, info) ?? subagentTitle(delegate?.tool.slice("delegate.".length) || info?.role || theirs[0]?.role),
+        brief: delegate?.args || info?.brief,
+        status,
+        error: status === "failed" ? delegate?.error || info?.error : undefined,
+        stepCount: Math.max(theirs.length, info?.step_count ?? 0),
+        steps: theirs.map((s) => settle(s, status)),
+        delegate,
+        spawnedFromStepId: delegate?.id ?? info?.spawned_from_step_id,
+        queuedAt: info?.queued_at ?? delegate?.queuedAt,
+        startedAt: delegate?.startedAt ?? info?.started_at ?? theirs[0]?.startedAt,
+        endedAt: over ? (delegate?.endedAt ?? info?.ended_at) : undefined,
+        // The steps themselves go first: the live run starts counting anew after a wait for an approval.
+        firstStepId: theirs[0]?.id ?? info?.first_step_id,
+        lastStepId: theirs[theirs.length - 1]?.id ?? info?.last_step_id,
+      },
+    });
+  };
+  for (const s of steps) {
+    const owner = ownerOf(s);
+    if (owner) addSubagent(owner, delegates.get(owner));
+    // One that got no further than the line, or not even there, has no task. It has a title, which older runs don't.
+    else if (s.tool.startsWith("delegate.") && (s.childTaskId || s.status === "queued" || Boolean(s.title))) addSubagent(s.childTaskId, s);
+    else own.push(s);
+  }
+  flush();
+  return items;
 }

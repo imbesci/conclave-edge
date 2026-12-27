@@ -1,7 +1,7 @@
 import {
   AlertTriangle, Check, CheckCircle2, Clock, Copy, Download, FileText,
   GitBranch, GitFork, MessageSquare, Pin, RotateCcw, Share2,
-  ShieldAlert, ShieldCheck, ShieldX, Square, X,
+  ShieldAlert, ShieldCheck, ShieldX, X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
@@ -13,17 +13,19 @@ import { toast } from "sonner";
 
 import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
 import { Spinner } from "@/components/affectui/spinner";
+import { ThinkingState } from "@/components/affectui/thinking-state";
 import { modeLabel } from "@/lib/agent-modes";
 import {
   api, ApiError, formatModelShortName, THINKING_LABELS,
   type Approval, type Artifact, type ChartSpec, type Message, type ModelsCatalog,
-  type Person, type RoomMemory, type RunState, type SourceCitation,
-  type StreamActivity, type StreamDraft, type TaskStep, type ThinkingLevel,
+  type Person, type RoomMemory, type SourceCitation,
+  type StreamDraft, type ThinkingLevel,
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
 import { isDiagramArtifact } from "@/lib/diagrams";
-import { elapsedWords, groupSteps, isStepRunning, mergeSteps, phaseWords, type RunStep } from "@/lib/run-steps";
+import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
+import { useRunState } from "@/lib/run-store";
 import { isScenarioArtifact } from "@/lib/scenarios";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime, formatApprovalAction, formatBytes, nameOf, time, type GroupedCitation } from "@/lib/utils";
@@ -40,25 +42,9 @@ import { InlineChart } from "../viewers/InlineChart";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
 import { CiteStrip } from "./CiteStrip";
 import { ResetPythonButton } from "./ResetPythonButton";
-import { RunTrace, ThinkingLine } from "./RunTrace";
+import { RunThinkingTrace, ThinkingLine } from "./RunTrace";
 
 const TERMINAL = ["done", "completed", "failed", "cancelled", "canceled"];
-
-const fromActivity = (a: StreamActivity): RunStep => ({
-  id: a.step_id, tool: a.tool, label: a.label, role: a.role,
-  status: a.status, args: a.args_preview, detail: a.detail, error: a.error,
-});
-
-const fromTaskStep = (s: TaskStep): RunStep => ({
-  id: s.stepId, tool: s.tool, label: s.label, role: s.role,
-  status: s.status, args: s.argsPreview, detail: s.detail, error: s.error,
-});
-
-function runningStepPhase(steps: RunStep[]): { hasVisible: boolean; label?: string } {
-  const hasVisible = groupSteps(steps).some((g) => g.steps.length === 1 && isStepRunning(g.steps[0]!));
-  const running = [...steps].reverse().find(isStepRunning);
-  return { hasVisible, label: running && !hasVisible ? running.label || running.tool : undefined };
-}
 
 /* ---------- Inline Image Card ---------- */
 export function InlineImageCard({
@@ -94,17 +80,17 @@ export function InlineImageCard({
 
 /* ---------- Live answer ---------- */
 export function LiveStreamCard({
-  draft, startedAt, showSteps = true, onOpenTask, onCancel,
+  draft, startedAt, files, showSteps = true, onOpenTask, onCancel,
 }: {
   draft: StreamDraft;
   startedAt?: string;
+  files?: Artifact[];
   /** Off when the prompt above already shows this run's steps. */
   showSteps?: boolean;
   onOpenTask?: (taskId: string) => void;
   onCancel?: (taskId: string) => void;
 }) {
   const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
-  const phase = useMemo(() => runningStepPhase(steps), [steps]);
 
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
@@ -115,8 +101,20 @@ export function LiveStreamCard({
       className={cn("ai-turn", showSteps && "stream-live-shell")}
       data-testid="conclave-stream-card"
     >
-      {showSteps && draft.thinking && <ThinkingLine text={draft.thinking} live={draft.phase === "thinking"} />}
-      {showSteps && <RunTrace steps={steps} />}
+      {showSteps && (
+        <RunThinkingTrace
+          steps={steps}
+          rootTaskId={draft.task_id}
+          subagents={draft.subagents}
+          draft={draft}
+          files={files}
+          startedAt={startedAt ?? draft.started_at}
+          isActive
+          runOutcome="running"
+          onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
+          onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
+        />
+      )}
       {draft.text && (
         <div className="ai-body">
           <Markdown content={draft.text} streaming />
@@ -143,130 +141,74 @@ export function LiveStreamCard({
           ))}
         </div>
       )}
-      {showSteps && (
-        <WorkingLine
-          startedAt={startedAt}
-          stepLabel={phase.label}
-          draft={draft}
-          showSpinner={!phase.hasVisible}
-          onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
-          onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
-        />
-      )}
     </motion.div>
-  );
-}
-
-function WorkingLine({
-  startedAt, stepLabel, draft, showSpinner = true, onDetails, onCancel,
-}: {
-  startedAt?: string; stepLabel?: string; draft?: StreamDraft;
-  showSpinner?: boolean; onDetails?: () => void; onCancel?: () => void;
-}) {
-  const [opened] = useState(() => Date.now());
-  const [now, setNow] = useState(opened);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const secondsSince = (at: number) => Math.max(0, Math.floor((now - at) / 1000));
-  const elapsedSec = secondsSince((startedAt && Date.parse(startedAt)) || opened);
-  const phaseLabel = stepLabel ?? (showSpinner ? phaseWords(draft, secondsSince(draft?.updatedAt ?? now)) : undefined);
-  const writingPreview = draft?.phase === "writing" ? draft.writing?.preview : undefined;
-
-  return (
-    <div className="working-line-wrap">
-      <div className="trace-foot" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        {(showSpinner || phaseLabel) && (
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-            {showSpinner && <Spinner size={12} className="shrink-0 opacity-70" />}
-            {phaseLabel && <span>{phaseLabel}</span>}
-          </span>
-        )}
-        {elapsedSec > 2 && <span className="lbl font-mono text-[11.5px] tabular-nums">{elapsedWords(elapsedSec)}</span>}
-        {onDetails && <button type="button" className="link-btn" onClick={onDetails}>Run details</button>}
-        {onCancel && (
-          <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
-            <Square size={10} />
-            Stop
-          </button>
-        )}
-      </div>
-      {writingPreview && (
-        <pre className="writing-preview" data-testid="conclave-writing-preview" aria-live="off">
-          <code>{writingPreview}</code>
-        </pre>
-      )}
-    </div>
   );
 }
 
 /* ---------- What the agent did for a prompt ---------- */
 export function TaskRun({
-  taskId, startedAt, knownStatus, draft, inThread = false, threadRootId, onOpenTask, onCancel,
+  taskId, startedAt, knownStatus, draft, files, inThread = false, threadRootId, onOpenTask, onCancel,
 }: {
-  taskId: string; startedAt?: string; knownStatus?: string; draft?: StreamDraft;
+  taskId: string; startedAt?: string; knownStatus?: string; draft?: StreamDraft; files?: Artifact[];
   inThread?: boolean; threadRootId?: string | null;
   onOpenTask?: (taskId: string) => void; onCancel?: (taskId: string) => void;
 }) {
   const { spaceId } = useSpace();
-  const [run, setRun] = useState<RunState | null>(null);
   const [lastDraft, setLastDraft] = useState(draft);
   if (draft && draft !== lastDraft) setLastDraft(draft);
 
   const isKnownFinished = Boolean(knownStatus && TERMINAL.includes(knownStatus));
 
-  useEffect(() => {
-    let alive = true;
-    let poll: number | undefined;
-    const load = async () => {
-      try {
-        const state = await api.run(taskId);
-        if (!alive) return;
-        setRun(state);
-        if (!TERMINAL.includes(state.status)) poll = window.setTimeout(() => void load(), 2000);
-      } catch {
-        if (alive) poll = window.setTimeout(() => void load(), 4000);
-      }
-    };
-    if (isKnownFinished && !inThread) poll = window.setTimeout(() => void load(), 180);
-    else void load();
-    return () => { alive = false; window.clearTimeout(poll); };
-  }, [taskId, isKnownFinished, inThread]);
+  const run = useRunState(taskId, {
+    active: !isKnownFinished,
+    streaming: Boolean(draft),
+    settle: isKnownFinished,
+    initialDelayMs: isKnownFinished && !inThread ? 180 : undefined,
+  });
 
-  const status = run && TERMINAL.includes(run.status) ? run.status : (knownStatus ?? run?.status ?? "running");
-  const isActive = !TERMINAL.includes(status);
+  // Only treat a run as active when status is actually known or a live draft exists (H1)
+  const resolvedStatus =
+    run && TERMINAL.includes(run.status)
+      ? run.status
+      : (knownStatus ?? run?.status ?? (lastDraft ? "running" : undefined));
+  const isActive = Boolean(resolvedStatus) && !TERMINAL.includes(resolvedStatus!);
+  const savedSteps = run?.workflow?.steps;
+  const liveActivities = lastDraft?.activities;
   const steps = useMemo(
-    () => mergeSteps((run?.workflow?.steps ?? []).map(fromTaskStep), (lastDraft?.activities ?? []).map(fromActivity)),
-    [run, lastDraft],
+    () => mergeSteps((savedSteps ?? []).map(fromTaskStep), (liveActivities ?? []).map(fromActivity), taskId),
+    [savedSteps, liveActivities, taskId],
   );
-  const phase = useMemo(() => runningStepPhase(steps), [steps]);
-  const stopped = status === "failed" ? "Run failed" : status.startsWith("cancel") ? "Run stopped" : null;
+  if (!resolvedStatus) return null;
+
+  const stopped = resolvedStatus === "failed" ? "Run failed" : resolvedStatus.startsWith("cancel") ? "Run stopped" : null;
+  const runOutcome = isActive
+    ? "running"
+    : resolvedStatus === "failed"
+      ? "failed"
+      : resolvedStatus.startsWith("cancel")
+        ? "cancelled"
+        : "done";
+  const resetPython = !isActive && steps.some((s) => s.tool.startsWith("sandbox."))
+    ? <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
+    : undefined;
 
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
-      {lastDraft?.thinking && <ThinkingLine text={lastDraft.thinking} live={isActive && lastDraft.phase === "thinking"} />}
-      <RunTrace steps={steps} />
-      {isActive ? (
-        <WorkingLine
-          startedAt={startedAt}
-          stepLabel={phase.label}
-          draft={lastDraft}
-          showSpinner={!phase.hasVisible}
-          onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
-          onCancel={onCancel ? () => onCancel(taskId) : undefined}
-        />
-      ) : (
-        (stopped || steps.length > 0) && (
-          <div className="trace-foot" style={{ flexWrap: "wrap", gap: 10 }}>
-            {stopped && <span className="trace-failed">{stopped}</span>}
-            {onOpenTask && <button type="button" className="link-btn" onClick={() => onOpenTask(taskId)}>Run details</button>}
-            {steps.some((s) => s.tool.startsWith("sandbox.")) && (
-              <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
-            )}
-          </div>
-        )
-      )}
+      <RunThinkingTrace
+        steps={steps}
+        rootTaskId={taskId}
+        subagents={lastDraft?.subagents}
+        draft={lastDraft}
+        files={files}
+        startedAt={isActive ? (startedAt ?? lastDraft?.started_at) : undefined}
+        durationMs={!isActive ? run?.usage?.latency_ms : undefined}
+        isActive={isActive}
+        runOutcome={runOutcome}
+        stoppedLabel={stopped}
+        onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
+        onCancel={onCancel ? () => onCancel(taskId) : undefined}
+        extraActions={resetPython}
+      />
     </div>
   );
 }
@@ -862,11 +804,14 @@ export function OptimisticMessageRow({
           </div>
         )}
         {status !== "failed" && asAgent && showStartingIndicator && (
-          <div className="trace-foot" style={{ marginTop: 4 }}>
-            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-              <Spinner size={12} className="shrink-0 opacity-70" />
-              <span>{status === "uploading" ? "Uploading files…" : "Starting…"}</span>
-            </span>
+          <div className="trace-foot" style={{ marginTop: 6 }}>
+            <ThinkingState
+              status="thinking"
+              title={status === "uploading" ? "Uploading files" : "Starting"}
+              showTimer={false}
+              collapsible={false}
+              steps={[]}
+            />
           </div>
         )}
       </div>
@@ -968,6 +913,7 @@ export function MessageRow({
           startedAt={message.created_at}
           knownStatus={taskStatuses[message.task_id]}
           draft={draft}
+          files={files}
           inThread={inThread}
           threadRootId={message.thread_root_id}
           onOpenTask={onOpenTask}

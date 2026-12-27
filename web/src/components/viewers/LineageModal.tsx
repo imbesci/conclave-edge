@@ -9,6 +9,7 @@ import {
 } from "@xyflow/react";
 import {
   Bot,
+  Cpu,
   FileOutput,
   FileSearch,
   GitFork,
@@ -18,12 +19,13 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Terminal,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
-import { ThinkingLoader } from "@/components/affectui/thinking-loader";
+import { ThinkingState } from "@/components/affectui/thinking-state";
 import { api, type LineageGraph } from "@/lib/api";
 import { useTheme } from "@/lib/theme";
 import { Badge, Button } from "../ui/primitives";
@@ -32,17 +34,21 @@ const KIND_ICON: Record<string, ReactNode> = {
   space: <Layers size={11} />,
   source: <FileSearch size={11} />,
   task: <Bot size={11} />,
+  sandbox_session: <Terminal size={11} />,
+  sandbox: <Cpu size={11} />,
   artifact: <FileOutput size={11} />,
   approval: <ShieldCheck size={11} />,
   release: <Sparkles size={11} />,
   message: <MessageSquare size={11} />,
 };
 
-const ORDER = ["space", "source", "task", "artifact", "approval", "release", "message"];
+const ORDER = ["space", "source", "task", "sandbox_session", "sandbox", "artifact", "approval", "release", "message"];
 const LABELS: Record<string, string> = {
   space: "Space & epoch",
   source: "Source records",
   task: "Agent tasks",
+  sandbox_session: "Python sessions",
+  sandbox: "Sandboxes",
   artifact: "Exported artifacts",
   approval: "Approvals & actions",
   release: "Compliance release",
@@ -53,6 +59,8 @@ const KIND_ACCENT: Record<string, string> = {
   space: "#6366f1",
   source: "#059669",
   task: "#2563eb",
+  sandbox_session: "#0d9488",
+  sandbox: "#64748b",
   artifact: "#0891b2",
   approval: "#d97706",
   release: "#7c3aed",
@@ -130,7 +138,7 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
               ? `by ${n["requested_by"]}`
               : n["approver"]
                 ? `approver: ${n["approver"]}`
-                : n.kind;
+                : (n["session_id"] ?? n["sandbox_id"] ?? n.kind);
         nodes.push({
           id: n.id,
           position: { x: 24 + colIdx * colGap, y: 24 + rowIdx * rowGap },
@@ -364,6 +372,8 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
                             <span className="lbl">by {n["requested_by"]}</span>
                           ) : n["approver"] ? (
                             <span className="lbl">approver: {n["approver"]}</span>
+                          ) : n["session_id"] || n["sandbox_id"] ? (
+                            <span className="mono" style={{ fontSize: 11 }}>{n["session_id"] ?? n["sandbox_id"]}</span>
                           ) : null}
                         </div>
                       ))}
@@ -390,7 +400,14 @@ export function LineageModal({ messageId, artifactId, taskId, onClose }: Lineage
           </>
         ) : (
           <div style={{ padding: "8px 0" }}>
-            <ThinkingLoader size="sm" phases={["Tracing provenance", "Resolving lineage graph"]} />
+            <ThinkingState
+              status="thinking"
+              title="Tracing lineage"
+              showTimer={false}
+              variant="minimal"
+              collapsible={false}
+              steps={[{ id: "graph", label: "Tracing provenance and resolving lineage graph…", status: "active" }]}
+            />
           </div>
         )}
 

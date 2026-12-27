@@ -5,12 +5,12 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Loader2,
   RotateCcw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
 import {
@@ -192,23 +192,25 @@ export function SendCheckPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-          {data.state === "waiting" && <Loader2 size={13} className="animate-spin" />}
+          {data.state === "waiting" && <MatrixLoader size={13} active />}
           {data.state === "passed" && <CheckCircle2 size={13} className="text-[var(--ok)]" />}
           {data.state === "needs_look" && <AlertTriangle size={13} className="text-[var(--warn-ink)]" />}
           {data.state === "failed" && <AlertCircle size={13} className="text-[var(--alert-ink)]" />}
 
           <strong>
-            {data.state === "waiting"
-              ? "Checking sources before approval…"
-              : data.state === "passed"
-                ? total === 0
+            {data.state === "waiting" ? (
+              <ShimmerText active>Checking sources before approval…</ShimmerText>
+            ) : data.state === "passed" ? (
+                total === 0
                   ? "Source check passed (no figures to check)"
                   : acceptedCount > 0
                     ? `${passed} of ${total} claims verified, ${acceptedCount} accepted with reason`
                     : `${passed} of ${total} claim${total === 1 ? "" : "s"} verified`
-                : data.state === "needs_look"
-                  ? `${passed} of ${total} verified — ${openFailing.length} need${openFailing.length === 1 ? "s" : ""} a look`
-                  : "Source check blocked"}
+            ) : data.state === "needs_look" ? (
+                  `${passed} of ${total} verified — ${openFailing.length} need${openFailing.length === 1 ? "s" : ""} a look`
+            ) : (
+                  "Source check blocked"
+            )}
           </strong>
         </div>
 

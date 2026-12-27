@@ -18,8 +18,33 @@ export function onClearClientCaches(clear: () => void): void {
 
 export function clearClientCaches(): void {
   cacheEpoch++;
+  serverClock = undefined;
   for (const clear of cacheClearers) clear();
 }
+
+let serverClock: { offsetMs: number; exact: boolean } | undefined;
+
+/**
+ * Take note of what time the server says it is. Small differences are only the way the answer took, so they don't move
+ * what is known. A `Date` header isn't `exact`: it has whole seconds. Returns the offset as it is known now.
+ */
+export function observeServerTime(
+  said: string | null | undefined,
+  clientNowMs = Date.now(),
+  { exact = true }: { exact?: boolean } = {},
+): number | undefined {
+  const serverMs = said ? Date.parse(said) : NaN;
+  if (!Number.isFinite(serverMs)) return serverClock?.offsetMs;
+  const offsetMs = serverMs + (exact ? 0 : 500) - clientNowMs;
+  const isBetter = exact && !serverClock?.exact;
+  if (!serverClock || isBetter || Math.abs(offsetMs - serverClock.offsetMs) > (exact ? 250 : 1500)) {
+    serverClock = { offsetMs, exact };
+  }
+  return serverClock.offsetMs;
+}
+
+/** How far the server's clock is ahead of this computer's (less than 0 if behind), or undefined before it has said. */
+export const getServerClockOffsetMs = (): number | undefined => serverClock?.offsetMs;
 
 const sessionGet = (key: string) => {
   try { return sessionStorage.getItem(key); } catch { return null; }
@@ -115,6 +140,8 @@ export async function req<T>(method: string, path: string, body?: unknown, signa
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
+  // One from a cache on the way says when it was made, not what time it is.
+  if (!r.headers?.get("age")) observeServerTime(r.headers?.get("date"), Date.now(), { exact: false });
   if (!r.ok) throw await parseApiError(r);
   return (r.status === 204 ? undefined : await r.json()) as T;
 }

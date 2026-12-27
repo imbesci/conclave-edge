@@ -1,0 +1,111 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+import type { ComponentProps } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { api, ApiError, clearClientCaches, type Message, type RunState, type StreamDraft } from "@/lib/api";
+import { clearPendingSends } from "@/lib/pending-sends";
+import { reviewApi } from "@/lib/review";
+import { SpaceContext } from "@/lib/space-context";
+import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
+
+const at = new Date().toISOString();
+const message = (id: string, over: Partial<Message> = {}): Message => ({
+  message_id: id, epoch: 1, author: "ana", kind: "chat", body: { text: id }, task_id: null, thread_root_id: "root", created_at: at, ...over,
+});
+const root = message("root", { thread_root_id: null });
+const asks = message("ask", { kind: "task", task_id: "t1", body: { prompt: "Check the covenants" } });
+const draft: StreamDraft = {
+  task_id: "t1", role: "lead", thread_root_id: "root", text: "", thinking: "", activities: [], steers: [], seq: 1, phase: "thinking", started_at: at,
+};
+
+let runs: Record<string, RunState["status"] | Error> = {};
+beforeEach(() => {
+  clearClientCaches();
+  clearPendingSends();
+  runs = {};
+  vi.spyOn(api, "messages").mockResolvedValue([asks]);
+  vi.spyOn(api, "run").mockImplementation(async (id) => {
+    const status = runs[id] ?? "running";
+    if (status instanceof Error) throw status;
+    return {
+      task_id: id,
+      status,
+      requested_by: "ana",
+      role: "lead",
+      workflow: { phase: status, activations: 1, pendingApprovals: 0, steps: [] },
+    };
+  });
+  vi.spyOn(reviewApi, "address").mockResolvedValue({ hidden_from: [] } as never);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+type Props = ComponentProps<typeof SpaceThreadDrawer>;
+const element = (props: Partial<Props>) => (
+  <SpaceContext value={{ spaceId: "s1", me: "ana" }}>
+    <SpaceThreadDrawer
+      spaceId="s1" me="ana" spaceKind="personal" rootMessage={root} people={[]} files={[]} streams={[]}
+      modelPref={{ provider: "scripted", modelId: null, thinkingLevel: null }} onClose={() => {}} onReplied={() => {}} {...props}
+    />
+  </SpaceContext>
+);
+async function open(props: Partial<Props> = {}) {
+  const view = render(element(props));
+  await act(async () => {});
+  return { again: async (next: Partial<Props>) => { view.rerender(element(next)); await act(async () => {}); } };
+}
+const dock = () => screen.queryByLabelText("Thread run activity");
+const status = () => screen.getByTestId("agent-swimlane-card").getAttribute("data-status");
+
+it("shows the thread's run above its message box, closed, and by the room's word on how it stands", async () => {
+  const { again } = await open({ taskStatuses: { t1: "running" }, streams: [draft] });
+  expect(dock()!.className).toBe("thread-swimlane-dock");
+  expect(dock()!.compareDocumentPosition(document.querySelector(".thread-composer")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getByTestId("agent-swimlane-card").getAttribute("data-expanded")).toBe("false");
+  expect(dock()!.textContent).toContain("Check the covenants");
+  expect(status()).toBe("running");
+  await again({ taskStatuses: { t1: "done" } });
+  expect(status()).toBe("done");
+});
+
+it("shows no run where the thread can't be read", async () => {
+  vi.mocked(api.messages).mockRejectedValue(new ApiError(403, "No"));
+  await open({ taskStatuses: { t1: "running" }, streams: [draft] });
+  expect(screen.getByText("This thread isn't available.")).toBeTruthy();
+  expect(dock()).toBeNull();
+});
+
+it.each([
+  ["failed", "failed", 1],
+  ["done", "done", 0],
+  ["gone", new ApiError(404, "No such task"), 0],
+] as const)("asks once for all of it how a run it started stands, and lets go of one that is %s", async (_, end, toasts) => {
+  vi.useFakeTimers();
+  const failed = vi.spyOn(toast, "error").mockReturnValue("");
+  vi.spyOn(reviewApi, "sendMessage").mockResolvedValue({ to: "agent", run: { task_id: "t1" } } as never);
+  await open();
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  const box = document.querySelector<HTMLTextAreaElement>(".thread-composer textarea")!;
+  fireEvent.change(box, { target: { value: "Check the covenants" } });
+  await act(async () => { fireEvent.submit(box.form!); });
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+
+  // The dock, the prompt's own steps and the drawer all follow the same run.
+  vi.mocked(api.run).mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(vi.mocked(api.run).mock.calls.length).toBe(4);
+
+  runs.t1 = end;
+  vi.mocked(api.messages).mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(2600));
+  expect(failed).toHaveBeenCalledTimes(toasts);
+  expect(api.messages).toHaveBeenCalled();
+  vi.mocked(api.run).mockClear();
+  vi.mocked(api.messages).mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(7900));
+  expect(api.run).not.toHaveBeenCalled();
+  expect(vi.mocked(api.messages).mock.calls.length, "back to asking for replies now and then").toBeLessThanOrEqual(1);
+});

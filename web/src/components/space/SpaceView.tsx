@@ -46,8 +46,10 @@ import {
   clearArtifactBytesCache,
   getCachedSpace,
   getCacheEpoch,
+  getServerClockOffsetMs,
   invalidateArtifactDetail,
   invalidateSpaceCache,
+  observeServerTime,
   live,
   loadThreadModelPref,
   saveThreadModelPref,
@@ -66,7 +68,9 @@ import {
   type SpaceDetail,
   type SpaceTaskSummary,
   type StreamDraft,
+  type StreamActivity,
   type StreamEvent,
+  type StreamSubagent,
   type ThreadModelPref,
 } from "@/lib/api";
 import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
@@ -99,6 +103,7 @@ import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 import { LineageModal } from "../viewers/LineageModal";
+import { ChatRunSwimlane } from "./ChatRunSwimlane";
 import { ChatTurnRail } from "./ChatTurnRail";
 import { LiveStreamCard, MessageFeedList, OptimisticMessageRow, type MessageFeedHandle } from "./Feed";
 import { SpaceAside, type AsideTab } from "./SpaceAside";
@@ -171,7 +176,95 @@ type SpaceViewProps = {
   onSpaceMissing?: () => void;
 };
 
-function reduceStreamEvent(
+const MAX_ACTIVITIES_PER_AGENT = 40;
+const MAX_TOTAL_ACTIVITIES = 200;
+const SUBAGENT_ENDED = ["done", "failed", "cancelled"];
+
+/** The steps heard of, by the task of the agent that took them, with one more. The same object when it was there already. */
+function withStepId(ids: Record<string, string[]>, step: StreamActivity): Record<string, string[]> {
+  const agent = step.agent_task_id;
+  if (!agent || ids[agent]?.includes(step.step_id)) return ids;
+  return { ...ids, [agent]: [...(ids[agent] ?? []), step.step_id] };
+}
+
+/** What is said once about a step or subagent and stays true. */
+const LASTING = ["title", "spawned_from_step_id", "queued_at", "started_at", "first_step_id"];
+
+/** A snapshot's entry, with what was known of it already where the snapshot leaves that out. */
+function withKnown<T extends object>(next: T, known: T | undefined): T {
+  const missing = Object.entries(known ?? {}).filter(([k, v]) => v && LASTING.includes(k) && !next[k as keyof T]);
+  return { ...next, ...Object.fromEntries(missing) };
+}
+
+/** What core says of a subagent takes the place of what was known of it, except that one that ended stays that way. */
+function withSubagent(subagents: StreamSubagent[], said: StreamSubagent): StreamSubagent[] {
+  const known = subagents.find((s) => s.task_id === said.task_id);
+  if (!known) return [...subagents, said];
+  let next = withKnown(said, known);
+  if (SUBAGENT_ENDED.includes(known.status)) {
+    next = { ...next, status: known.status, ended_at: known.ended_at ?? said.ended_at };
+    if (!SUBAGENT_ENDED.includes(said.status)) next = { ...next, detail: known.detail, error: known.error };
+  }
+  return subagents.map((s) => (s === known ? next : s));
+}
+
+/**
+ * How each subagent stands after one more step: its own, or the lead's step that hands it the work. Only for a server
+ * that doesn't say so itself.
+ */
+function withSubagentStep(
+  subagents: StreamSubagent[],
+  rootId: string,
+  step: StreamActivity,
+  fromSubagent: boolean,
+  stepCount: number,
+): StreamSubagent[] {
+  const id = fromSubagent ? step.agent_task_id : step.child_task_id;
+  if (!id) return subagents;
+  const known = subagents.find((s) => s.task_id === id);
+  const old = known ?? { task_id: id, parent_task_id: rootId, role: "", status: "running", step_count: 0 };
+  const ended = SUBAGENT_ENDED.includes(old.status);
+  const next: StreamSubagent = fromSubagent
+    ? {
+        ...old,
+        role: step.role || old.role,
+        step_count: Math.max(old.step_count, stepCount),
+        last_step_label: step.label,
+        title: old.title || step.title,
+        started_at: old.started_at ?? step.started_at,
+        first_step_id: old.first_step_id ?? step.step_id,
+        last_step_id: step.step_id,
+      }
+    : {
+        ...old,
+        title: old.title || step.title,
+        spawned_from_step_id: step.step_id,
+        queued_at: old.queued_at ?? step.queued_at,
+        started_at: step.started_at ?? old.started_at,
+        ended_at: (ended ? old.ended_at : undefined) ?? step.ended_at,
+        role: step.tool.split(".")[1] || old.role,
+        brief: step.args_preview || old.brief,
+        detail: step.detail,
+        error: step.error,
+        status: ended ? old.status : step.status,
+      };
+  return known ? subagents.map((s) => (s === known ? next : s)) : [...subagents, next];
+}
+
+/**
+ * How far the server's clock is ahead, going by one more frame. A server that doesn't say what time it is may still say
+ * when things happened: it is at least that far, but may be much further, as a step can have begun long ago.
+ */
+function clockOffsetAfter(ev: StreamEvent, known: number | undefined): number | undefined {
+  const receivedAt = Date.now();
+  if (ev.server_time) return observeServerTime(ev.server_time, receivedAt) ?? known;
+  if ((ev.kind !== "activity" && ev.kind !== "subagent") || getServerClockOffsetMs() !== undefined) return known;
+  const ahead = Date.parse(ev.ended_at ?? ev.started_at ?? ev.queued_at ?? "") - receivedAt;
+  if (!(Math.abs(ahead) > 5000)) return known;
+  return Math.max(ahead, known ?? -Infinity);
+}
+
+export function reduceStreamEvent(
   prev: Record<string, StreamDraft>,
   ev: StreamEvent,
 ): Record<string, StreamDraft> {
@@ -183,9 +276,28 @@ function reduceStreamEvent(
     delete next[id];
     return next;
   }
-  const cur: StreamDraft = prev[id] ?? {
+  if (ev.kind === "subagent") {
+    // How a subagent ended. The run goes on, so nothing else about it changes.
+    const draft = prev[id];
+    const all = draft?.subagents ?? [];
+    const known = all.find((s) => s.task_id === ev.child_task_id);
+    if (!draft || (known ? SUBAGENT_ENDED.includes(known.status) : !ev.subagent)) return prev;
+    const said = ev.subagent ?? {
+      ...known!, status: ev.status ?? "done", detail: undefined, ended_at: ev.ended_at ?? known!.ended_at,
+    };
+    const next = {
+      ...draft,
+      started_at: draft.started_at ?? ev.run_started_at,
+      serverClockOffsetMs: clockOffsetAfter(ev, draft.serverClockOffsetMs),
+      subagents: withSubagent(all, said),
+      updatedAt: Date.now(),
+    };
+    return { ...prev, [id]: next };
+  }
+  const fromSubagent = Boolean(ev.parent_task_id) || (Boolean(ev.agent_task_id) && ev.agent_task_id !== id);
+  const draft: StreamDraft = prev[id] ?? {
     task_id: id,
-    role: ev.role || "lead",
+    role: fromSubagent ? "lead" : ev.role || "lead",
     thread_root_id: ev.thread_root_id ?? null,
     text: "",
     thinking: "",
@@ -194,8 +306,15 @@ function reduceStreamEvent(
     seq: 0,
     updatedAt: Date.now(),
   };
+  const cur: StreamDraft = {
+    ...draft,
+    started_at: draft.started_at ?? ev.run_started_at,
+    serverClockOffsetMs: clockOffsetAfter(ev, draft.serverClockOffsetMs),
+  };
   const threadRootId = ev.thread_root_id ?? cur.thread_root_id ?? null;
   if (ev.kind === "snapshot") {
+    const isSameStep = (a: StreamActivity, b: StreamActivity) =>
+      a.step_id === b.step_id && (a.agent_task_id ?? id) === (b.agent_task_id ?? id);
     return {
       ...prev,
       [id]: {
@@ -204,11 +323,16 @@ function reduceStreamEvent(
         thread_root_id: threadRootId,
         text: ev.text ?? cur.text,
         thinking: !ev.thinking || cur.thinking.endsWith(ev.thinking) ? cur.thinking : ev.thinking,
-        activities: ev.activities ?? cur.activities,
+        activities: ev.activities?.map((a) => withKnown(a, cur.activities.find((k) => isSameStep(k, a)))) ?? cur.activities,
         steers: ev.steers ?? cur.steers,
+        subagents:
+          ev.subagents?.map((s) => withKnown(s, cur.subagents?.find((k) => k.task_id === s.task_id))) ?? cur.subagents,
+        subagentStepIds: (ev.activities ?? []).reduce(withStepId, cur.subagentStepIds ?? {}),
         phase: ev.phase,
         writing: ev.writing,
         seq: ev.seq ?? cur.seq,
+        started_at: ev.started_at ?? cur.started_at,
+        serverClockOffsetMs: cur.serverClockOffsetMs,
         updatedAt: Date.now(),
       },
     };
@@ -261,25 +385,57 @@ function reduceStreamEvent(
     };
   }
   if (ev.kind === "activity" && ev.step_id) {
-    const idx = cur.activities.findIndex((a) => a.step_id === ev.step_id);
-    const item = {
+    const agent = ev.agent_task_id ?? id;
+    const isAgents = (a: StreamActivity) => (a.agent_task_id ?? id) === agent;
+    const idx = cur.activities.findIndex((a) => a.step_id === ev.step_id && isAgents(a));
+    const old = cur.activities[idx];
+    const item: StreamActivity = {
+      ...old,
       step_id: ev.step_id,
       tool: ev.tool ?? "",
       label: ev.label ?? "",
       role: ev.role ?? cur.role,
       status: ev.status ?? "running",
-      args_preview: ev.args_preview,
+      args_preview: ev.args_preview || old?.args_preview,
       detail: ev.detail,
       error: ev.error,
+      ...(ev.agent_task_id ? { agent_task_id: ev.agent_task_id } : {}),
+      ...(ev.parent_task_id ? { parent_task_id: ev.parent_task_id } : {}),
+      ...(ev.child_task_id ? { child_task_id: ev.child_task_id } : {}),
+      ...(old?.title || ev.title ? { title: old?.title || ev.title } : {}),
+      ...(ev.queued_at ? { queued_at: ev.queued_at } : {}),
+      ...(ev.started_at ? { started_at: ev.started_at } : {}),
+      // A step that goes on again hasn't ended.
+      ended_at: ev.ended_at ?? (SUBAGENT_ENDED.includes(ev.status ?? "") ? old?.ended_at : undefined),
     };
-    const nextActs =
+    let nextActs =
       idx >= 0
-        ? cur.activities.map((a, i) => (i === idx ? { ...a, ...item } : a))
+        ? cur.activities.map((a, i) => (i === idx ? item : a))
         : [...cur.activities, item];
-    return {
-      ...prev,
-      [id]: { ...cur, activities: nextActs, phase: ev.kind, writing: null, updatedAt: Date.now() },
-    };
+    // Each agent keeps its own latest steps, so a busy one never pushes out another's. As in core's live.py.
+    if (idx < 0) {
+      const counts = new Map<string, number>();
+      for (const a of nextActs) counts.set(a.agent_task_id ?? id, (counts.get(a.agent_task_id ?? id) ?? 0) + 1);
+      const busiest = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+      const crowded =
+        counts.get(agent)! > MAX_ACTIVITIES_PER_AGENT ? agent : nextActs.length > MAX_TOTAL_ACTIVITIES ? busiest : null;
+      if (crowded !== null) {
+        const oldest = nextActs.findIndex((a) => (a.agent_task_id ?? id) === crowded);
+        nextActs = nextActs.filter((_, i) => i !== oldest);
+      }
+    }
+    const counted = cur.subagentStepIds ?? {};
+    const subagentStepIds = fromSubagent ? withStepId(counted, item) : counted;
+    // Core counts all of them. Without its word, each one heard of here counts once, on top of what a snapshot said.
+    const before = cur.subagents?.find((s) => s.task_id === agent)?.step_count ?? 0;
+    const stepCount = ev.step_count ?? before + (subagentStepIds === counted ? 0 : 1);
+    const all = cur.subagents ?? [];
+    const subagents = ev.subagent
+      ? withSubagent(all, ev.subagent)
+      : (ev.subagents ?? withSubagentStep(all, id, item, fromSubagent, stepCount));
+    const next = { ...cur, activities: nextActs, subagents, subagentStepIds, updatedAt: Date.now() };
+    // What the live answer is at is the lead's to say.
+    return { ...prev, [id]: fromSubagent ? next : { ...next, phase: ev.kind, writing: null } };
   }
   if (ev.kind === "steer" && ev.steer_id) {
     const idx = cur.steers.findIndex((s) => s.steer_id === ev.steer_id);
@@ -559,6 +715,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
     const streamsRef = useRef<Record<string, StreamDraft>>(streams);
     streamsRef.current = streams;
+    /** The room whose tasks were asked for since it was opened. Those from the cache may say that a run goes on that has long ended. */
+    const [freshTasksOf, setFreshTasksOf] = useState<string>();
     const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
     tasksRef.current = tasks;
     const [artifactFull, setArtifactFull] = useState(false);
@@ -572,6 +730,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     // Inline personal session rename
     const [renaming, setRenaming] = useState(false);
     const [renameDraft, setRenameDraft] = useState("");
+    const renameOriginRef = useRef("");
+    const spaceFetchSeqRef = useRef(0);
 
     // Right panels & modals
     const [asideOpen, setAsideOpen] = useState(true);
@@ -724,6 +884,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         api.spaceTasks(sid).then((t) => {
           if (lastSpaceIdRef.current !== sid) return;
           setTasks(t);
+          setFreshTasksOf(sid);
           setCachedSpace(sid, { tasks: t }, ep);
         }),
         api.approvals().then((a) => {
@@ -750,6 +911,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         .then((t) => {
           if (lastSpaceIdRef.current !== sid) return;
           setTasks(t);
+          setFreshTasksOf(sid);
           setCachedSpace(sid, { tasks: t }, ep);
         })
         .catch(() => undefined);
@@ -759,16 +921,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       async (sid: string, aroundId?: string | null) => {
         const ep = getCacheEpoch();
         const seq = ++pageSeqRef.current;
+        const spaceSeq = ++spaceFetchSeqRef.current;
         setLoadingPage(true);
         setPagingError(null);
         setFocusNotice(null);
         try {
           const sp = await api.space(sid);
           if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-          setSpace(sp);
+          if (spaceFetchSeqRef.current === spaceSeq) {
+            setSpace(sp);
+            setCachedSpace(sid, { space: sp }, ep);
+          }
           setLoadingSpace(false);
           setLoadError(undefined);
-          setCachedSpace(sid, { space: sp }, ep);
 
           if (aroundId) {
             try {
@@ -854,16 +1019,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const refreshSpaceData = useCallback(
       async (sid: string) => {
         const ep = getCacheEpoch();
+        const spaceSeq = ++spaceFetchSeqRef.current;
         try {
           const [sp, latest] = await Promise.all([
             api.space(sid),
             searchApi.messagesPage(sid, { limit: 60 }),
           ]);
           if (lastSpaceIdRef.current !== sid) return;
-          setSpace(sp);
+          if (spaceFetchSeqRef.current === spaceSeq) {
+            setSpace(sp);
+            setCachedSpace(sid, { space: sp }, ep);
+          }
           setLoadingSpace(false);
           setLoadError(undefined);
-          setCachedSpace(sid, { space: sp }, ep);
 
           if (newerCursorRef.current === null) {
             const cur = messagesRef.current;
@@ -1072,6 +1240,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setFiles(cached?.files ?? []);
       setMemories(cached?.memories ?? []);
       setTasks(cached?.tasks ?? []);
+      setFreshTasksOf(undefined);
       setPresence(cached?.presence ?? []);
       setBindings(cached?.bindings ?? []);
       setSkills(cached?.skills ?? []);
@@ -1291,6 +1460,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           invalidateArtifactDetail();
           setLiveReviewTick((n) => n + 1);
         }
+        if (u.space_event?.kind === "renamed") {
+          const spaceSeq = ++spaceFetchSeqRef.current;
+          void api
+            .space(spaceId)
+            .then((sp) => {
+              if (lastSpaceIdRef.current !== spaceId || spaceFetchSeqRef.current !== spaceSeq) return;
+              setSpace(sp);
+              setCachedSpace(spaceId, { space: sp }, ep);
+            })
+            .catch(() => undefined);
+          callbacksRef.current.onRefreshSpaces();
+        }
         const roomChanged =
           u.space_event?.kind === "epoch" || // also said, with the same number, when the room is closed or reopened
           Boolean(
@@ -1304,10 +1485,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (roomChanged) {
           clearArtifactBytesCache();
           invalidateArtifactDetail();
+          const spaceSeq = ++spaceFetchSeqRef.current;
           void api
             .space(spaceId)
             .then((sp) => {
-              if (lastSpaceIdRef.current !== spaceId) return;
+              if (lastSpaceIdRef.current !== spaceId || spaceFetchSeqRef.current !== spaceSeq) return;
               setSpace(sp);
               setCachedSpace(spaceId, { space: sp }, ep);
             })
@@ -2397,13 +2579,16 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const savePersonalRename = async (e: React.FormEvent) => {
       e.preventDefault();
       const trimmed = renameDraft.trim();
-      if (!space || !trimmed || trimmed === space.name) {
+      if (!space || !trimmed || trimmed === space.name || trimmed === renameOriginRef.current.trim()) {
         setRenaming(false);
         return;
       }
       try {
+        const spaceSeq = ++spaceFetchSeqRef.current;
         const updated = await api.updateSpace(space.space_id, { name: trimmed });
-        setSpace((s) => (s ? { ...s, name: updated.name } : s));
+        if (spaceFetchSeqRef.current === spaceSeq) {
+          setSpace((s) => (s ? { ...s, name: updated.name } : s));
+        }
         setRenaming(false);
         onRefreshSpaces();
       } catch (err) {
@@ -2843,6 +3028,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                     <MenuItem
                       icon={<Pencil size={14} />}
                       onClick={() => {
+                        renameOriginRef.current = space.name;
                         setRenameDraft(space.name);
                         setRenaming(true);
                       }}
@@ -3139,6 +3325,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   <LiveStreamCard
                     key={draft.task_id}
                     draft={draft}
+                    files={files}
                     startedAt={startOf(draft.task_id)}
                     showSteps={!messages.some((m) => m.kind === "task" && m.task_id === draft.task_id)}
                     onOpenTask={onOpenTask}
@@ -3186,6 +3373,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             }}
           />
           </div>
+
+          <ChatRunSwimlane
+            me={me}
+            tasks={tasks}
+            tasksFresh={freshTasksOf === spaceId}
+            messages={messages}
+            streams={mainStreams}
+            approvals={approvals}
+            files={files}
+            onOpenTask={onOpenTask}
+            onCancelTask={(tid) => void handleCancelTask(tid)}
+            onLineage={(tid) => setLineageReq({ taskId: tid })}
+          />
 
           {/* Composer */}
           {space && closed ? (
@@ -3359,6 +3559,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               onUnpin={closed ? undefined : stableUnpin}
               onShare={stableShare}
               onLineage={stableLineage}
+              onTaskLineage={(tid) => setLineageReq({ taskId: tid })}
               onApprovalDecided={stableApprovalDecided}
             />
           </ProofInspectorContext>

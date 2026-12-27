@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { describeCellProof } from "@/lib/grid-review";
 import { ANSWER_TYPE_LABELS, type GridRow } from "@/lib/grids";
 import { cn } from "@/lib/utils";
@@ -131,7 +132,7 @@ export function CellInspector({
       <div className="flex-1 overflow-y-auto px-3.5 py-3 flex flex-col gap-3">
         {loading && (
           <div className="lbl flex items-center gap-1.5">
-            <Loader2 size={13} className="animate-spin" /> Loading answer…
+            <MatrixLoader size={12} active /> <ShimmerText active>Loading answer…</ShimmerText>
           </div>
         )}
         {error && <div className="alert-box">{error}</div>}
@@ -164,8 +165,9 @@ export function CellInspector({
                     {answer.display}
                   </div>
                   {busy && (
-                    <div className="lbl inline-flex items-center gap-[5px]">
-                      <Loader2 size={11} className="animate-spin" /> Re-reading this document…
+                    <div className="lbl inline-flex items-center gap-1.5">
+                      <MatrixLoader size={11} active />
+                      <ShimmerText active>Re-reading this document…</ShimmerText>
                     </div>
                   )}
                 </>

@@ -1,6 +1,7 @@
 import { Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { api, type Person, type Space } from "@/lib/api";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import {
@@ -453,21 +454,32 @@ export function MonitorFormModal({
                   disabled={draftBusy || !requestText.trim() || !spaceId}
                   onClick={() => { userTouchedRef.current = false; void runDraft(spaceId, requestText, null); }}
                 >
-                  {draftBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                  {draftBusy ? <MatrixLoader size={13} active /> : <Sparkles size={13} />}
                   Suggest setup
                 </Button>
               </div>
             </FieldRow>
           )}
 
-          {(draftBusy || draft || draftError) && (
+          {draftBusy ? (
+            <ThinkingState
+              status="thinking"
+              title="Drafting monitor"
+              showTimer={false}
+              variant="panel"
+              collapsible={false}
+              steps={[
+                {
+                  id: "suggest",
+                  kind: "search",
+                  label: "Looking up current figures and suggesting conditions — you can already edit the form below",
+                  status: "active",
+                },
+              ]}
+            />
+          ) : (draft || draftError) && (
             <div className="rounded-[10px] border border-[var(--accent-line)] bg-[var(--accent-bg)] px-[13px] py-[11px] text-[12.5px] text-[var(--accent-ink)]" role="status">
-              {draftBusy ? (
-                <div className="flex items-center gap-2">
-                  <Loader2 size={14} className="animate-spin shrink-0" />
-                  <span>Looking up current figures and suggesting conditions… You can already edit the form below.</span>
-                </div>
-              ) : draftError ? (
+              {draftError ? (
                 <div>{draftError}</div>
               ) : draft?.status === "ready" ? (
                 <div>

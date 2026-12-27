@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ThinkingState } from "@/components/affectui/thinking-state";
 import { api, type Person, type Space } from "@/lib/api";
 import type { AppRoute } from "@/lib/router";
 import {
@@ -429,7 +430,7 @@ export function SearchView({
             className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-[var(--text)] outline-none"
             maxLength={300}
           />
-          {loading && <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />}
+          {loading && groups.length > 0 && <Loader2 size={15} className="animate-spin text-muted-foreground shrink-0" />}
           {query && (
             <button
               type="button"
@@ -675,8 +676,13 @@ export function SearchView({
 
       {loading && groups.length === 0 && (
         <div className="page-empty">
-          <Loader2 size={18} className="animate-spin text-muted-foreground" />
-          <span className="lbl">Searching…</span>
+          <ThinkingState
+            status="thinking"
+            title="Searching"
+            showTimer={false}
+            collapsible={false}
+            steps={[{ id: "search-all", kind: "search", label: "Searching across your spaces and files", status: "active" }]}
+          />
         </div>
       )}
 
