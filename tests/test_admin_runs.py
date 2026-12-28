@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from edge_api.routes.admin_runs import _state
 
 from .helpers import as_user as u
 from .helpers import create_room
@@ -53,6 +54,12 @@ def test_a_run_that_hangs_stands_out(stack, client, run, held, quiet, state):
     assert r["state"] == state and abs(r["quiet_seconds"] - quiet) < 30
 
 
+def test_a_run_nobody_took_up_says_so():
+    waiting = {"waits_for_approval": False, "waits_for_answer": False, "created_at": _ago(400)}
+    assert _state(waiting, {"held": False, "steps": 0}, datetime.now(UTC))[0] == "not_started"
+    assert _state({**waiting, "created_at": _ago(100)}, {"held": False, "steps": 0}, datetime.now(UTC))[0] == "working"
+
+
 def test_a_run_that_waits_for_a_person_is_not_taken_for_one_that_hangs(stack, client, run):
     stack["agents_seen"]["activity"][run] = {"held": False, "steps": 1, "lastStepAt": _ago(9000)}
     question = {"kind": "yes_no", "question": "Send it?", "why": "w"}
@@ -67,7 +74,7 @@ def test_a_run_that_waits_for_a_person_is_not_taken_for_one_that_hangs(stack, cl
 def test_stopping_ends_it_in_core_and_makes_sure_of_the_agent(stack, client, run):
     r = client.post(f"/api/admin/runs/{run}/stop", json={"reason": "It hangs"}, headers=u("frank"))
     assert (r.status_code, r.json()["agent_told"]) == (200, True)
-    assert run in stack["agents_seen"]["forced"]
+    assert run in stack["agents_seen"]["cancelled"]
     assert _seen(client, run) is None
     assert client.post(f"/api/admin/runs/{run}/stop", json={}, headers=u("frank")).status_code == 409
 

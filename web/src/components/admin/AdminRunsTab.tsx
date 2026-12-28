@@ -14,18 +14,19 @@ const STATES: Record<RunningState, { label: string; variant: "secondary" | "warn
   working: { label: "Working", variant: "secondary" },
   waiting_approval: { label: "Waiting for approval", variant: "outline" },
   waiting_answer: { label: "Waiting for an answer", variant: "outline" },
-  quiet: { label: "May be stuck", variant: "warning" },
+  quiet: { label: "No news", variant: "warning" },
   lost: { label: "Not responding", variant: "destructive" },
+  not_started: { label: "Not started yet", variant: "warning" },
   unknown: { label: "Running", variant: "outline" },
 };
-const isTrouble = (r: RunningAgent) => r.state === "lost" || r.state === "quiet";
+const isTrouble = (r: RunningAgent) => r.state === "lost" || r.state === "quiet" || r.state === "not_started";
 
 /** What a run is for when nobody asked for it in a conversation. */
 const PURPOSES: Record<string, string> = {
   workflow: "Workflow", "grid.row": "Review grid", "monitor.check": "Monitor check", "monitor.draft": "Monitor setup",
   "review.apply": "Applying review comments", "verify.message": "Checking an answer",
 };
-const ROOMS: Record<string, string> = { private: "Private room", personal: "Personal chat" };
+const ROOMS: Record<string, string> = { private: "Private room", personal: "Personal chat", division: "Division room" };
 
 function span(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -146,7 +147,7 @@ function RunRow({ run, onOpenTask, onStopped }: {
     try {
       const { agent_told } = await runsApi.stop(run.task_id, reason.trim());
       if (agent_told) toast.success(`Stopped ${run.requested_by_name}’s run`);
-      else toast.warning("The run is stopped and can’t use tools any more, but its agent couldn’t be told. It may think on for a while.");
+      else toast.warning("The run is stopped and can’t use tools any more, but its agent couldn’t be told yet. It may think on for a while.");
       onStopped(run.task_id);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -181,8 +182,10 @@ function RunRow({ run, onOpenTask, onStopped }: {
             <code className="select-all break-all">{run.task_id}</code>
           </span>
         </div>
-        <Badge variant={state.variant}>{state.label}</Badge>
-        {run.readable && onOpenTask && (
+        <Badge variant={state.variant}>
+          {state.label}{run.state === "quiet" && run.quiet_seconds !== null && ` for ${span(run.quiet_seconds)}`}
+        </Badge>
+        {run.can_open && onOpenTask && (
           <Button size="sm" variant="ghost" onClick={() => onOpenTask(run.task_id)}>Details</Button>
         )}
         {!asking && (

@@ -7,7 +7,7 @@ import { AdminRunsTab } from "./AdminRunsTab";
 
 const run = (id: string, more: Partial<RunningAgent> = {}): RunningAgent => ({
   task_id: id, requested_by: "ana", requested_by_name: "Ana Reyes", unattended: false, purpose: "chat", created_at: "2026-12-27T10:00:00Z",
-  space_name: null, space_kind: "private", division_name: null, model_id: null, subagents: 0, readable: false, prompt: null,
+  space_name: null, space_kind: "private", division_name: null, model_id: null, subagents: 0, can_open: false, prompt: null,
   state: "working", age_seconds: 90, quiet_seconds: 5, steps: 3, tool: "sandbox.python", tool_status: "running", ...more,
 });
 let list: ReturnType<typeof vi.spyOn>;
@@ -38,9 +38,18 @@ it("lists runs with those that hang first, and keeps up", async () => {
   expect(rows()).toHaveLength(1);
 });
 
+it("says how long nothing has come from a run, as a long step isn't one that hangs", async () => {
+  answer(run("t_long", { state: "quiet", quiet_seconds: 720 }), run("t_new", { state: "not_started", steps: 0, quiet_seconds: 400 }));
+  render(<AdminRunsTab />);
+  await wait();
+  expect(screen.getByText("No news for 12 min")).toBeTruthy();
+  expect(screen.getByText("Not started yet")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("2 may need attention");
+});
+
 it("shows a prompt and details only where they may be read", async () => {
   const open = vi.fn();
-  answer(run("t_a"), run("t_b", { readable: true, prompt: "Price the bond", space_name: "Desk", age_seconds: 10 }));
+  answer(run("t_a"), run("t_b", { can_open: true, prompt: "Price the bond", space_name: "Desk", age_seconds: 10 }));
   render(<AdminRunsTab onOpenTask={open} />);
   await wait();
   const [hidden, shown] = rows() as [HTMLElement, HTMLElement];

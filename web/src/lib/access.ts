@@ -91,13 +91,13 @@ export const spendApi = {
 };
 
 /** How a run stands. `quiet`: its agent is there but nothing new has come for a while. `lost`: no agent works on it. */
-export type RunningState = "working" | "waiting_approval" | "waiting_answer" | "quiet" | "lost" | "unknown";
+export type RunningState = "working" | "waiting_approval" | "waiting_answer" | "quiet" | "lost" | "not_started" | "unknown";
 export type RunningAgent = {
   task_id: string; requested_by: string; requested_by_name: string; unattended: boolean; purpose: string; created_at: string;
-  /** Missing when it could give away what a private room is about. */
+  /** Missing for a room they can't see into: it could give away what the room is about. */
   space_name: string | null; space_kind: string; division_name: string | null; model_id: string | null; subagents: number;
-  /** Whether this person may read the run in its room. Only then is there a prompt. */
-  readable: boolean; prompt: string | null;
+  /** Whether the run's own page opens for them. Someone with oversight may have the prompt without it. */
+  can_open: boolean; prompt: string | null;
   state: RunningState; age_seconds: number; quiet_seconds: number | null;
   steps?: number; tool?: string | null; tool_status?: string | null;
 };

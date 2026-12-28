@@ -39,7 +39,7 @@ def _state(run: dict, seen: dict | None, now: datetime) -> tuple[str, int | None
     last = datetime.fromisoformat(seen.get("lastStepAt") or run["created_at"])
     quiet = max(0, int((now - last).total_seconds()))
     if not seen["held"] and quiet >= LOST_SECONDS:
-        return "lost", quiet
+        return ("lost" if seen["steps"] else "not_started"), quiet
     return ("quiet" if quiet >= QUIET_SECONDS else "working"), quiet
 
 
@@ -68,11 +68,12 @@ async def running(user: str = Depends(current_user)) -> dict:
 
 @router.post("/api/admin/runs/{task_id}/stop")
 async def stop(task_id: str, body: StopRunIn, user: str = Depends(current_user)) -> dict:
-    """Core ends the run, which holds whatever the agent does. Telling the agent then frees its worker."""
+    """Core ends the run, which holds whatever the agent does. Told here, the agent stops at once; otherwise the agents
+    service finds out for itself, and it also ends a run that doesn't react."""
     tid = quote(task_id, safe="")
     await svc.core("POST", f"/v1/admin/runs/{tid}/stop", json={"actor": user, "reason": body.reason})
     try:
-        told = (await svc.agents_call("POST", f"/v1/runs/{tid}/cancel", params={"force": 1})).get("told", True)
+        told = (await svc.agents_call("POST", f"/v1/runs/{tid}/cancel")).get("told", True)
     except (Upstream, httpx.HTTPError, OSError) as exc:
         log.warning("run %s is stopped, but its agent could not be told: %s", task_id, exc)
         told = False
