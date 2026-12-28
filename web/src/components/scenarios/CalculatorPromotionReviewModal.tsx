@@ -111,6 +111,7 @@ export function CalculatorPromotionReviewModal({
               <Bot size={11} />
               {detail.desired_agent_discoverable ? "Agent discoverable: ON" : "Agent discoverable: OFF"}
             </Badge>
+            {detail.desired_required_for?.map((f) => <Badge key={f} variant="accent">Required for {f}</Badge>)}
             <span className="lbl">Requested by {detail.requested_by_name || detail.requested_by} · {dateTime(detail.created_at)}</span>
           </div>
 
@@ -125,6 +126,9 @@ export function CalculatorPromotionReviewModal({
             ["Description", detail.description],
             ["Requester rationale", detail.rationale],
             ["Agent trigger guidance (when_to_use)", detail.when_to_use],
+            ["What approving it requires", detail.desired_required_for?.length
+              ? `Agents must use this calculator for ${detail.desired_required_for.join(", ")}. An answer that states one without it is marked for its readers.`
+              : ""],
           ] as const).map(([heading, body]) =>
             body ? (
               <div key={heading} className="aside-card">

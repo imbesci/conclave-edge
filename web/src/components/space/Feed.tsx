@@ -21,6 +21,7 @@ import {
   type Person, type RoomMemory, type SourceCitation,
   type StreamDraft, type ThinkingLevel,
 } from "@/lib/api";
+import { calculationsOf, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
 import { useShowAgentSteps } from "@/lib/preferences";
@@ -42,6 +43,7 @@ import { SendCheckPanel } from "../verification/SendCheckPanel";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
+import { CalculationDialog, CalculationStrip, HouseFigureNotes } from "./CalculationProof";
 import { CiteStrip } from "./CiteStrip";
 import { QuestionCard } from "./QuestionCard";
 import { ResetPythonButton } from "./ResetPythonButton";
@@ -614,12 +616,20 @@ export function AgentCard({
     [proofActions, inThread, message, citations, outdatedFiles, makeTarget],
   );
 
+  const calculations = useMemo(() => calculationsOf(message.body), [message.body]);
+  const [openRun, setOpenRun] = useState<Calculation | null>(null);
+
   const sourceRef = useCallback(
     (id: string): SourceRef | null => {
+      const at = calculations.runs.findIndex((c) => c.run_id === id);
+      if (at >= 0) {
+        const run = calculations.runs[at]!;
+        return { n: at + 1, calculation: true, label: `${run.title} v${run.version}`, open: () => setOpenRun(run) };
+      }
       const hit = onInspectCitation || proofActions ? citations.resolve(id) : null;
       return hit && { n: hit.n, label: hit.group.label, open: (ctx) => openSource(hit.group, hit.source, ctx) };
     },
-    [onInspectCitation, proofActions, citations, openSource],
+    [onInspectCitation, proofActions, citations, openSource, calculations],
   );
 
   const inlineCharts = useMemo(() => {
@@ -680,6 +690,7 @@ export function AgentCard({
           <div className="ai-body">
             <Markdown content={text} refs={sourceRef} />
           </div>
+          <HouseFigureNotes figures={calculations.figures} />
           {inlineCharts.map((c) => <div key={c.id} style={{ marginTop: 10 }}><InlineChart spec={c.spec} /></div>)}
           {inlineImages.length > 0 && (
             <div className="inline-img-grid">
@@ -715,6 +726,7 @@ export function AgentCard({
           )}
           <div className="answer-proof-bar">
             <MessageStatusSlots message={message} />
+            <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />
             {(onInspectCitation || proofActions) && (
               <CiteStrip index={citations} onOpen={(g) => openSource(g)} onOpenAll={openAllSources} onOpenUncited={openUncitedSources} />
             )}
@@ -754,6 +766,7 @@ export function AgentCard({
             <MessageActionSlots message={message} />
             <span className="turn-model-meta">{[time(message.created_at), turnModelMeta].filter(Boolean).join(" · ")}</span>
           </div>
+          <CalculationDialog run={openRun} onClose={() => setOpenRun(null)} onOpenArtifact={onOpenArtifact} />
         </article>
       </MenuSlotContext.Provider>
     </MessageVerificationScope>

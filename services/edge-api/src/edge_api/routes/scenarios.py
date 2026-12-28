@@ -95,6 +95,7 @@ class PatchLibraryCalculatorBody(BaseModel):
     category: str | None = Field(default=None, max_length=60)
     tags: list[str] | None = Field(default=None, max_length=12)
     agent_discoverable: bool | None = None
+    required_for: list[str] | None = Field(default=None, max_length=10)
     status: Literal["active", "deprecated", "archived"] | None = None
 
 
@@ -129,6 +130,7 @@ class CreatePromotionBody(BaseModel):
     target_slug: str | None = Field(default=None, max_length=48)
     target_calc_id: str | None = Field(default=None, max_length=120)
     desired_agent_discoverable: bool = False
+    desired_required_for: list[str] | None = Field(default=None, max_length=10)
     when_to_use: str | None = Field(default=None, max_length=400)
     category: str | None = Field(default=None, max_length=60)
     tags: list[str] | None = Field(default=None, max_length=12)

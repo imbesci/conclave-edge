@@ -647,6 +647,7 @@ function CalculatorPromotionInboxCard({
               {promotion.request_kind.replace("_", " ")} → {promotion.target_scope_label} (<code>{promotion.target_slug}</code>)
             </span>
             {promotion.desired_agent_discoverable && <Badge variant="accent">Agent discoverable</Badge>}
+            {promotion.desired_required_for?.map((f) => <Badge key={f} variant="accent">Required for {f}</Badge>)}
           </div>
           <span className="lbl">
             Stage {promotion.current_stage + 1} of {Math.max(1, promotion.stages.length)}

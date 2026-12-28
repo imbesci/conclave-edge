@@ -50,7 +50,7 @@ export function ScField({
   className,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   htmlFor?: string;
   hint?: ReactNode;
   className?: string;

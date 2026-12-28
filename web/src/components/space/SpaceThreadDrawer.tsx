@@ -27,6 +27,7 @@ import {
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
+import { calculationsOf } from "@/lib/calculations";
 import { onDraftSent, readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
 import { useShowAgentSteps } from "@/lib/preferences";
 import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/run-store";
@@ -57,6 +58,7 @@ import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
+import { HouseFigureNotes } from "./CalculationProof";
 import { ChatRunSwimlane } from "./ChatRunSwimlane";
 import { LiveStreamCard, MessageRow, OptimisticMessageRow } from "./Feed";
 
@@ -736,6 +738,7 @@ export function SpaceThreadDrawer({
                   : rootText
               }
             />
+            <HouseFigureNotes figures={calculationsOf(rootMessage.body).figures} />
           </div>
         </div>
 
