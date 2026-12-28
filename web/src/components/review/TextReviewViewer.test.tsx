@@ -55,4 +55,22 @@ describe("TextReviewViewer", () => {
     );
     expect(container.querySelector('[data-csv-cell="B800"]')?.textContent).toBe("796");
   });
+
+  it("splits a semicolon CSV, as Excel saves it where the decimal mark is a comma, at its semicolons only", () => {
+    const table = (csv: string) => {
+      const { container, unmount } = render(
+        <TextReviewViewer {...base} mode="csv" content={csv} comments={[]} onClickCommentMark={() => {}} />,
+      );
+      const cell = (ref: string) => container.querySelector(`[data-csv-cell="${ref}"]`)?.textContent;
+      const got = [cell("A2"), cell("B2"), cell("C2")];
+      unmount();
+      return got;
+    };
+    expect(table('\uFEFFName;Amount\r\nAcme;1.250,50\r\n"Beta; Co";300\r\n')).toEqual(["Acme", "1.250,50", undefined]);
+    expect(table("Name,Notes\nAcme,senior; secured\nBeta,none\n")).toEqual(["Acme", "senior; secured", undefined]);
+    expect(table('Name,"Notes; other"\nAcme,"a; b"\nBeta,"c; d"\n')).toEqual(["Acme", "a; b", undefined]);
+    expect(table("US;CA,5\nFR;DE,6\n")).toEqual(["FR;DE", "6", undefined]);
+    expect(table("Notes\nsenior; secured\nnone\n")).toEqual(["senior; secured", undefined, undefined]);
+    expect(table("a;b\tc\nd;e\tf\n")).toEqual(["d;e\tf", undefined, undefined]);
+  });
 });

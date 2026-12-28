@@ -19,7 +19,7 @@ function colLetter(colIdx: number): string {
   return s;
 }
 
-function parseCsvRows(text: string): string[][] {
+function parseCsvRows(text: string, separator: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -39,7 +39,7 @@ function parseCsvRows(text: string): string[][] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ",") {
+    } else if (ch === separator) {
       row.push(field);
       field = "";
     } else if (ch === "\n") {
@@ -59,6 +59,23 @@ function parseCsvRows(text: string): string[][] {
 }
 
 const isBlank = (row: string[]) => !row.some((c) => c.trim());
+
+const CSV_SAMPLE_CHARS = 65_536;
+
+/** ";" when only that cuts the first rows evenly, as Excel saves them where the decimal mark is a comma; "," otherwise.
+ *  The edge's reader (uploads.py) decides the same way. */
+function csvSeparator(text: string): string {
+  const sample = text.slice(0, CSV_SAMPLE_CHARS);
+  const even = (separator: string) => {
+    let rows = parseCsvRows(sample, separator).filter((r) => !isBlank(r));
+    // A cut sample ends partway through its last row.
+    if (rows.length <= 20 && text.length >= CSV_SAMPLE_CHARS) rows = rows.slice(0, -1);
+    rows = rows.slice(0, 20);
+    return rows.length > 1 && rows[0]!.length > 1 && rows.every((r) => r.length === rows[0]!.length);
+  };
+  return even(";") && !even(",") && !even("\t") ? ";" : ",";
+}
+
 const CSV_ROWS_SHOWN = 500;
 
 type TextReviewViewerProps = {
@@ -197,7 +214,8 @@ export function TextReviewViewer({
 
   const csvData = useMemo(() => {
     if (mode !== "csv" || !content) return null;
-    const rows = parseCsvRows(content.replace(/^\uFEFF/, "")).map((cells, i) => ({ rowNo: i + 1, cells }));
+    const text = content.replace(/^\uFEFF/, "");
+    const rows = parseCsvRows(text, csvSeparator(text)).map((cells, i) => ({ rowNo: i + 1, cells }));
     const filled = rows.filter((r) => !isBlank(r.cells)); // blank lines aren't shown, but they count, as in Excel
     if (!filled.length) return null;
     const header = filled[0]!;

@@ -14,6 +14,7 @@ import codecs
 import csv
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -66,6 +67,7 @@ MAX_SHEET_TEXT = 50_000_000
 SHEET_ROWS_PER_CHUNK = 40
 MAX_CSV_ROWS = 50_000
 MAX_CSV_COLS = 64
+CSV_SAMPLE_CHARS = 65_536  # read to tell what separates the fields
 MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
@@ -1439,6 +1441,24 @@ def _text_encoding(blocks: Iterable[bytes], what: str) -> str:
     return "cp1252" if broken * 3 > high else "utf-8-sig"
 
 
+def _csv_separator(sample: str) -> str:
+    """What stands between a CSV's fields: ";" when only that cuts its first rows evenly, as Excel saves them where the
+    decimal mark is a comma, and "," otherwise. The web's CSV table (TextReviewViewer) decides the same way."""
+
+    def even(separator: str) -> bool:
+        reader = csv.reader(io.StringIO(sample, newline=""), delimiter=separator)
+        try:
+            rows = list(itertools.islice((r for r in reader if any(c.strip() for c in r)), 21))
+        except csv.Error:
+            return False
+        if len(rows) < 21 and len(sample) >= CSV_SAMPLE_CHARS:
+            rows = rows[:-1]  # the sample ends partway through this one
+        rows = rows[:20]
+        return len(rows) > 1 and len(rows[0]) > 1 and all(len(r) == len(rows[0]) for r in rows)
+
+    return ";" if even(";") and not even(",") and not even("\t") else ","
+
+
 def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     headers: list[str] = []
     total_rows = 0
@@ -1468,7 +1488,9 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
         return ok
 
     try:
-        reader = csv.reader(fh)
+        sample = fh.read(CSV_SAMPLE_CHARS)
+        fh.seek(0)
+        reader = csv.reader(fh, delimiter=_csv_separator(sample))
         for row_num, row in enumerate(reader, start=1):
             if row_num == 1:
                 headers = [c.strip() for c in row[:MAX_CSV_COLS]]

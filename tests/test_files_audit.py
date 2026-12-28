@@ -687,6 +687,40 @@ def test_a7_two_additions_after_one_paragraph_keep_their_order():
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16"])
+def test_csv_with_semicolons_between_fields_keeps_its_figures_whole(encoding, tmp_path):
+    # What Excel saves where the decimal mark is a comma.
+    data = 'Name;Amount;Rate\r\nMüller;1.250,50;4,5\r\n"Beta; Co";300;\r\n'.encode(encoding)
+    path = tmp_path / "eu.csv"
+    path.write_bytes(data)
+    for parsed in (parse_upload("eu.csv", data), up.parse_upload_path(path, "eu.csv", raw_sha256="x")[0]):
+        assert parsed.meta["columns"] == ["Name", "Amount", "Rate"]
+        assert _all_text(parsed) == "Name | Amount | Rate\nMüller | 1.250,50 | 4,5\nBeta; Co | 300 | "
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Name,Notes\nAcme,senior; secured\nBeta,none\n", "Name | Notes\nAcme | senior; secured\nBeta | none"),
+        ('Name,"Notes; other"\nAcme,"a; b"\nBeta,"c; d"\n', "Name | Notes; other\nAcme | a; b\nBeta | c; d"),
+        ("US;CA,5\nFR;DE,6\n", "US;CA | 5\nFR;DE | 6"),  # either could be the separator
+        ("Notes\nsenior; secured\nnone\n", "Notes\nsenior; secured\nnone"),
+        ("Smith; John\n", "Smith; John"),
+        ("Name\tNotes\nAcme\ta; b\n", "Name\tNotes\nAcme\ta; b"),
+        ("a;b\tc\nd;e\tf\n", "a;b\tc\nd;e\tf"),
+    ],
+)
+def test_csv_is_read_at_its_commas_unless_semicolons_clearly_separate_it(text, expected):
+    assert _all_text(parse_upload("plain.csv", text.encode())) == expected
+
+
+def test_csv_separator_is_found_when_the_first_rows_are_longer_than_the_sample():
+    row = "Acme;1,5;" + "x" * 9_000
+    parsed = parse_upload("wide.csv", ("Name;Rate;Notes\n" + f"{row}\n" * 30).encode())
+    assert parsed.meta["columns"] == ["Name", "Rate", "Notes"]
+    assert parsed.meta["rows"] == 31
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252", "utf-16"])
 def test_a39_text_files_from_windows_keep_their_signs(encoding, tmp_path):
     data = "Facility,Größe\r\nTLB,£250m\r\nRCF,€40m\r\n".encode(encoding)
     parsed = parse_upload("debt.csv", data)
