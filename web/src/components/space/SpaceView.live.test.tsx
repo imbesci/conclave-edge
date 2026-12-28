@@ -293,6 +293,60 @@ it("serializes rapid questions and queues the second as a follow-up steer instea
   expect(steerCalls[0]!.body).toContain("follow_up");
 });
 
+it("uploads a file attached to a /skill before the run, and keeps text and files when that fails", async () => {
+  tasks = [];
+  let failing = "b.pdf";
+  const uploads: string[] = [];
+  const runs: { artifact_ids?: string[] }[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const path = new URL(input, "http://x").pathname;
+    const answer = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+    if (path === "/api/spaces/s1")
+      return answer({ space_id: "s1", kind: "personal", name: "Deal", current_epoch: 1, member: true, members: ["ana"], people: [] });
+    if (path === "/api/spaces/s1/tasks") return answer(tasks);
+    if (path.endsWith("/messages") || path.endsWith("/messages/page"))
+      return answer({ messages: [], older: null, newer: null, focus_id: null, thread_root_id: null });
+    if (path === "/api/skills") return answer([{ skill_id: "k1", slug: "brief", name: "Brief", enabled: true, parameters: [] }]);
+    if (path === "/api/spaces/s1/files") {
+      const form = init!.body as FormData;
+      const { name } = form.get("file") as File;
+      expect(form.get("post_message")).toBe("false");
+      uploads.push(name);
+      return name === failing ? answer({ detail: "Upload refused" }, 503) : answer({ artifact_id: `id-${name}` });
+    }
+    if (path === "/api/skills/k1/run") {
+      runs.push(JSON.parse(String(init!.body)));
+      return answer({ task_id: "t9" });
+    }
+    if (path === "/api/models" || path.startsWith("/api/runs/")) return answer({});
+    return answer([]);
+  });
+
+  const { container } = open();
+  const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
+  await act(async () => {});
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")] },
+  });
+  fireEvent.change(box, { target: { value: "/brief look at these" } });
+  await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+  await waitFor(() => expect(uploads).toEqual(["a.pdf", "b.pdf"]));
+  await waitFor(() => expect(box.value).toBe("/brief look at these"));
+  expect(runs).toHaveLength(0);
+  expect(screen.getByText("a.pdf")).toBeTruthy();
+  expect(screen.getByText("b.pdf")).toBeTruthy();
+
+  // Trying again reuses the copy that did arrive.
+  failing = "";
+  await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+  await waitFor(() => expect(runs).toHaveLength(1));
+  expect(uploads).toEqual(["a.pdf", "b.pdf", "b.pdf"]);
+  expect(runs[0]!.artifact_ids).toEqual(["id-a.pdf", "id-b.pdf"]);
+  await waitFor(() => expect(box.value).toBe(""));
+  expect(screen.queryByText("a.pdf")).toBeNull();
+});
+
 it("keeps mobile hamburger and notification bell hidden on desktop via Tailwind utilities", async () => {
   tasks = [];
   render(

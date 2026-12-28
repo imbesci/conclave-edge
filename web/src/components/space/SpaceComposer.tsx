@@ -159,6 +159,7 @@ type SpaceComposerProps = {
     skill: Skill;
     values: Record<string, string>;
     extraNote: string;
+    files: File[];
     existingArtifactIds: string[];
   }) => Promise<boolean>;
 };
@@ -746,6 +747,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
           skill: matched,
           values: {},
           extraNote,
+          files: stagedFiles,
           existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
         });
         if (ok) {
@@ -777,13 +779,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       e.preventDefault();
       if (!activeSkill || runningSkill) return;
       const key = draftKeyRef.current;
-      const sent: Draft = { text: "", files: [], artifacts: stagedArtifacts };
+      const sent: Draft = { text: "", files: stagedFiles, artifacts: stagedArtifacts };
       setRunningSkill(true);
       try {
         const ok = await onRunSkill({
           skill: activeSkill,
           values: skillValues,
           extraNote: skillNote.trim(),
+          files: stagedFiles,
           existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
         });
         if (ok) removeSent(key, sent);

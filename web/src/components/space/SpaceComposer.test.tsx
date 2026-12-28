@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SpaceDetail, SpaceTaskSummary } from "@/lib/api";
+import type { Skill, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
 import { SpaceComposer } from "./SpaceComposer";
 import { activeRoomRun } from "./SpaceView";
@@ -109,6 +109,45 @@ it("lets the user switch between Steer and Queue cleanly in the footer without a
   await waitFor(() =>
     expect(onSteer).toHaveBeenCalledWith("Actually focus on 2027 capex", "steer", expect.objectContaining({ role: "lead" })),
   );
+});
+
+describe("a /skill with a file attached from disk", () => {
+  const skill = (parameters: Skill["parameters"]) =>
+    ({ skill_id: "k1", slug: "brief", name: "Brief", enabled: true, parameters }) as unknown as Skill;
+  const lease = new File(["x"], "lease.pdf");
+  const attach = (container: HTMLElement) =>
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [lease] } });
+
+  it.each([true, false])("gets the file when typed, and only a run that started (%s) takes it out of the box", async (ok) => {
+    const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
+    const { container } = render(
+      <SpaceComposer {...props} skills={[skill([])]} onRunSkill={onRunSkill} roomId="a" space={room("a")} />,
+    );
+    attach(container);
+    type("/brief look at the attached");
+    await act(async () => enter());
+    expect(onRunSkill).toHaveBeenCalledOnce();
+    expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
+    expect(box().value).toBe(ok ? "" : "/brief look at the attached");
+    expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
+  });
+
+  it.each([true, false])("gets the file from the form, and only a run that started (%s) takes it out of the box", async (ok) => {
+    const onRunSkill = vi.fn(async (_: { files: File[] }) => ok);
+    const topic = { name: "topic", label: "Topic", type: "text", required: false } as Skill["parameters"][number];
+    const { container } = render(
+      <SpaceComposer {...props} skills={[skill([topic])]} onRunSkill={onRunSkill} roomId="a" space={room("a")} />,
+    );
+    attach(container);
+    type("/brief");
+    fireEvent.submit(container.querySelector("form.composer")!);
+    const run = await screen.findByRole("button", { name: "Run /brief" });
+    await act(async () => void fireEvent.submit(run.closest("form")!));
+    expect(onRunSkill).toHaveBeenCalledOnce();
+    expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
+    expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
+    expect(Boolean(screen.queryByRole("button", { name: "Run /brief" }))).toBe(!ok);
+  });
 });
 
 describe("the run the room's own box talks to", () => {

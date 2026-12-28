@@ -2104,20 +2104,32 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       skill: Skill;
       values: Record<string, string>;
       extraNote: string;
+      files: File[];
       existingArtifactIds: string[];
     }): Promise<boolean> => {
       setSending(true);
       try {
+        const artifactIds = [...payload.existingArtifactIds];
+        for (const f of payload.files) {
+          // Uploaded before, but the run then failed to start: reuse that copy instead of uploading twice.
+          const before = sentFilesCache.get(f);
+          if (before && before.spaceId === spaceId && !before.post) {
+            artifactIds.push(before.artifactId);
+            continue;
+          }
+          const up = await api.uploadFile(spaceId, f, { postMessage: false });
+          sentFilesCache.set(f, { spaceId, post: false, artifactId: up.artifact_id });
+          artifactIds.push(up.artifact_id);
+        }
         await api.runSkill(payload.skill.skill_id, {
           space_id: spaceId,
           values: payload.values,
           extra_note: payload.extraNote || undefined,
-          artifact_ids: payload.existingArtifactIds.length
-            ? payload.existingArtifactIds
-            : undefined,
+          artifact_ids: artifactIds.length ? artifactIds : undefined,
           model_id: modelPref.modelId,
           thinking_level: modelPref.thinkingLevel,
         });
+        for (const f of payload.files) sentFilesCache.delete(f);
         toast.success(`Started /${payload.skill.slug}`);
         if (lastSpaceIdRef.current === spaceId) {
           if (newerCursorRef.current !== null) {
