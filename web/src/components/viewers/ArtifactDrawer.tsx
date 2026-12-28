@@ -244,7 +244,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const [officeAlive, setOfficeAlive] = useState(false);
     const [directEditorAlive, setDirectEditorAlive] = useState(false);
 
-    const [textContent, setTextContent] = useState<string>("");
+    /** The file's text; null until it has loaded. An empty file's text is "", and can be edited. */
+    const [loadedText, setLoadedText] = useState<string | null>(null);
+    const textContent = loadedText ?? "";
+    /** The file whose text or picture could not be loaded. */
+    const [failedContentId, setFailedContentId] = useState<string | null>(null);
+    const [contentTry, setContentTry] = useState(0);
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const [contentLoading, setContentLoading] = useState(false);
 
@@ -451,7 +456,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
       setLoading(true);
       setError(undefined);
-      setTextContent("");
+      setLoadedText(null);
       setBlocks([]);
       setTrackedChanges([]);
       setPendingAnchor(null);
@@ -547,7 +552,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             d.artifact.inline_content != null &&
             ["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text"].includes(m)
           ) {
-            setTextContent(d.artifact.inline_content);
+            setLoadedText(d.artifact.inline_content);
           }
         } catch (err) {
           if (loadSeqRef.current === seq) {
@@ -587,12 +592,13 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       if (!["chart", "diagram", "mermaid", "html", "svg", "markdown", "csv", "json", "text", "image"].includes(m)) {
         return;
       }
-      if (isBinaryPreview ? blobUrl : textContent) return;
+      if (isBinaryPreview ? blobUrl : loadedText !== null) return;
 
       const seq = loadSeqRef.current;
       let wanted = true;
       const current = () => wanted && loadSeqRef.current === seq;
       setContentLoading(true);
+      setFailedContentId(null);
       void (async () => {
         try {
           const { bytes, contentType } = await api.artifactBytes(art.artifact_id);
@@ -601,10 +607,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             const mime = art.mime_type || contentType || "image/png";
             setBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
           } else {
-            setTextContent(new TextDecoder("utf-8").decode(bytes));
+            setLoadedText(new TextDecoder("utf-8").decode(bytes));
           }
         } catch (err) {
           if (!current()) return;
+          setFailedContentId(art.artifact_id);
           toast.error((err as Error).message || "Could not load file preview.");
         } finally {
           if (current()) setContentLoading(false);
@@ -615,7 +622,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         wanted = false;
         setContentLoading(false);
       };
-    }, [artifactId, loadedArtifact, tab, blobUrl, textContent]);
+    }, [artifactId, loadedArtifact, tab, blobUrl, loadedText, contentTry]);
 
     // The address stays good for as long as the file is shown: turning a PDF page opens it again.
     useEffect(() => {
@@ -655,6 +662,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     );
     const mode = effectiveRenderMode(artifact);
     const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
+    const textFailed = mode !== "image" && failedContentId === artifactId;
     const canDirectEdit = DIRECT_EDIT_MODES.has(mode) && !contentLoading && !closed;
 
     const chartSpec: ChartSpec | undefined = useMemo(() => {
@@ -1164,7 +1172,22 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </div>
           )}
 
-          {!loading && !error && artifact && tab === "preview" && !isOffice && (
+          {!loading && !error && artifact && (tab === "preview" || tab === "edit") && !contentLoading && textFailed && (
+            <div className="alert-box" role="alert" style={{ margin: 14 }}>
+              <div style={{ marginBottom: 8 }}>This file's text could not be loaded, so it can't be shown or edited yet.</div>
+              <Button size="sm" variant="outline" onClick={() => setContentTry((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {!loading && !error && artifact && tab === "edit" && contentLoading && (
+            <div className="office-loading">
+              <span className="dot running" />
+              <span>Loading text…</span>
+            </div>
+          )}
+
+          {!loading && !error && artifact && tab === "preview" && !isOffice && (contentLoading || !textFailed) && (
             <>
               {contentLoading ? (
                 <div className="office-loading">
@@ -1294,7 +1317,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
 
           {/* Keep DirectEditor mounted (hidden) when switching to Comments so unsaved edits survive */}
-          {!loading && !error && artifact && canDirectEdit && (tab === "edit" || (tab === "comments" && directEditorAlive)) && (
+          {!loading && !error && artifact && canDirectEdit && loadedText !== null && (tab === "edit" || (tab === "comments" && directEditorAlive)) && (
             <div
               style={
                 tab === "edit"

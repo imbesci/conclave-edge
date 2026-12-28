@@ -325,3 +325,65 @@ describe("ArtifactDrawer switching between stored files", () => {
     expect(screen.getByTestId("conclave-artifact-drawer").textContent).toContain("Text of art_A");
   });
 });
+
+describe("ArtifactDrawer when a stored file's text does not load", () => {
+  const file = (id: string): ArtifactDetail => ({
+    artifact: {
+      artifact_id: id, space_id: "sp_1", name: `${id}.txt`, title: `File ${id}`, kind: "text", render_mode: "text",
+      version: 1, uploaded_by: "alice",
+    },
+    versions: [{ artifact_id: id, version: 1, created_at: "2026-01-10T10:00:00Z" }],
+    chunks: [],
+    comments: [],
+  });
+  const props = { spaceId: "sp_1", me: "alice", onClose: vi.fn(), onSelectArtifact: vi.fn() };
+  const answer = (text: string) => ({ bytes: new TextEncoder().encode(text).buffer as ArrayBuffer, contentType: "text/plain" });
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  const editor = () => screen.queryByLabelText(/Document source editor/i) as HTMLTextAreaElement | null;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(reviewApi, "listReviews").mockResolvedValue([]);
+    vi.spyOn(api, "artifactDetail").mockImplementation(async (_space, id) => file(id));
+  });
+
+  it("opens no empty editor over it, and edits the real text once trying again works", async () => {
+    const bytes = vi.spyOn(api, "artifactBytes").mockRejectedValue(new Error("offline"));
+    render(<ArtifactDrawer {...props} artifactId="art_bad" />);
+    await screen.findByText("File art_bad");
+    await settle();
+    fireEvent.click(screen.getByTestId("artifact-edit-tab"));
+    await settle();
+    expect(editor()).toBeNull();
+
+    bytes.mockResolvedValue(answer("The real text"));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(editor()?.value).toBe("The real text"));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("offers to try again in Preview too", async () => {
+    const bytes = vi.spyOn(api, "artifactBytes").mockRejectedValueOnce(new Error("offline"));
+    bytes.mockResolvedValue(answer("The real text"));
+    render(<ArtifactDrawer {...props} artifactId="art_bad" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("The real text");
+  });
+
+  it("keeps an empty file editable, and its draft while looking at Comments", async () => {
+    const bytes = vi.spyOn(api, "artifactBytes").mockImplementation(async () => answer(""));
+    render(<ArtifactDrawer {...props} artifactId="art_empty" />);
+    await screen.findByText("File art_empty");
+    await settle();
+    fireEvent.click(screen.getByTestId("artifact-edit-tab"));
+    await waitFor(() => expect(editor()?.value).toBe(""));
+    fireEvent.change(editor()!, { target: { value: "First words" } });
+
+    fireEvent.click(screen.getByTestId("artifact-comments-tab"));
+    await settle();
+    fireEvent.click(screen.getByTestId("artifact-edit-tab"));
+    await settle();
+    expect(editor()?.value).toBe("First words");
+    expect(bytes).toHaveBeenCalledTimes(1);
+  });
+});
