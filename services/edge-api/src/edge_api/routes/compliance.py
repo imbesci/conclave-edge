@@ -11,7 +11,7 @@ from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
-_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts", "grids"})
+_ALLOWED_CITATION_SERVERS = frozenset({"store1", "docs", "room_files", "memory", "crm", "sandbox", "artifacts", "grids", "conclave"})
 
 
 class WallCrossingBody(BaseModel):

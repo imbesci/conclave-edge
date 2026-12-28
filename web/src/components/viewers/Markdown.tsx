@@ -253,6 +253,12 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
   );
 }
 
+/** Pages of Conclave that an answer may link to: ones that show something. Settings, sign-ins and new things are left out,
+ * because the words of an answer can come from a document. */
+const opensInApp = (href: string) =>
+  /^\/(?:spaces\/(?!new(?:[/?#]|$))|grids\/|scenarios\/|diagrams\/|monitors\/|inbox(?:\/|$)|notifications(?:$|\/brief$))[\w\-/]*(?:\?page=\d+)?$/.test(href) &&
+  !href.includes("..") && !href.includes("//");
+
 /** Hoisted to module scope so React never remounts markdown subtrees when parent state changes. */
 const MD_COMPONENTS = {
   "cite-ref": CiteRefElement,
@@ -269,6 +275,21 @@ const MD_COMPONENTS = {
   ol: ({ children }: { children?: React.ReactNode }) => <ol className="md-list">{children}</ol>,
   li: ({ children }: { children?: React.ReactNode }) => <li>{children}</li>,
   a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+    if (href && opensInApp(href)) {
+      return (
+        <a
+          href={href}
+          onClick={(e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            window.history.pushState(null, "", href);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }}
+        >
+          {children}
+        </a>
+      );
+    }
     const safe = href && /^https?:\/\//i.test(href) ? href : undefined;
     if (!safe) return <span>{children}</span>;
     return (

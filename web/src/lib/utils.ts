@@ -40,6 +40,7 @@ const SERVER_LABELS: Record<string, string> = {
   sandbox: "Sandbox",
   artifacts: "Artifact",
   grids: "Review grid",
+  conclave: "Conclave",
   actions: "Actions",
 };
 
@@ -82,6 +83,8 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "room_files.read": "Read Room File",
   "grids.list": "List Review Grids",
   "grids.read": "Read Review Grid",
+  "conclave.find_work": "Search Your Rooms",
+  "conclave.needs_me": "Check What Needs You",
   "skills.load": "Load Conclave Skill",
   "crm.search": "Search Client Notes",
   "crm.get": "Read Client Note",

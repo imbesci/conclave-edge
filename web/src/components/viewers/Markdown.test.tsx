@@ -52,3 +52,25 @@ it("the page itself allows pictures from Conclave only", () => {
   const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync("index.html", "utf8"))?.[1];
   expect(csp).toContain("img-src 'self' data: blob:");
 });
+
+it("opens links to rooms and work inside the app, and no other page of it", async () => {
+  const opened = vi.fn();
+  window.addEventListener("popstate", opened);
+  const { container, unmount } = render(<Markdown content={"[Falcon](/spaces/sp_2/messages/msg_9), [p. 4](/spaces/sp_2/artifacts/art_1?page=4)"} />);
+  const [message, page] = container.querySelectorAll("a");
+  expect([message!.target, page!.getAttribute("href")]).toEqual(["", "/spaces/sp_2/artifacts/art_1?page=4"]);
+  await act(async () => message!.click());
+  expect(window.location.pathname).toBe("/spaces/sp_2/messages/msg_9");
+  expect(opened).toHaveBeenCalledOnce();
+  window.removeEventListener("popstate", opened);
+  window.history.replaceState(null, "", "/");
+  unmount();
+  for (const bad of [
+    "/connect/files?code=x&state=y", "/admin/features", "/preferences", "/spaces/new", "//evil.example/spaces/x", "/spaces/../admin",
+    "/spaces/%2e%2e/admin", "/spaces/a//b", "/api/logout", "javascript:alert(1)", "/calculators/new?from=1",
+  ]) {
+    const shown = render(<Markdown content={`[open](${bad})`} />);
+    expect(shown.container.querySelector("a"), bad).toBeNull();
+    shown.unmount();
+  }
+});

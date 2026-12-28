@@ -9,6 +9,7 @@ import {
   Globe,
   Landmark,
   Mail,
+  Search,
   Shapes,
   ShieldCheck,
   Sparkles,
@@ -104,6 +105,7 @@ export type KnownSourceProvider =
   | "room_files"
   | "memory"
   | "grids"
+  | "conclave"
   | "artifacts"
   | "sandbox"
   | "diagrams"
@@ -246,6 +248,7 @@ const PROVIDER_ALIASES = new Map<string, KnownSourceProvider>([
   ["room-file", "room_files"],
   ["memory", "memory"],
   ["grids", "grids"],
+  ["conclave", "conclave"],
   ["grid", "grids"],
   ["artifacts", "artifacts"],
   ["artifact", "artifacts"],
@@ -480,6 +483,7 @@ export function sourceProviderLabel(provider: KnownSourceProvider): string {
     case "room_files": return "Room File";
     case "memory": return "Pinned Memory";
     case "grids": return "Review Grid";
+    case "conclave": return "Conclave";
     case "artifacts": return "Artifact";
     case "sandbox": return "Sandbox";
     case "diagrams": return "Diagram";
@@ -559,6 +563,11 @@ function renderNativeGlyph(provider: KnownSourceProvider, size: SourceBadgeSize)
       return {
         node: <Sparkles size={px} strokeWidth={2.1} />,
         tileClass: "bg-violet-500/15 text-violet-700 dark:text-violet-300 ring-1 ring-inset ring-violet-500/25",
+      };
+    case "conclave":
+      return {
+        node: <Search size={px} strokeWidth={2.1} />,
+        tileClass: "bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-1 ring-inset ring-sky-500/25",
       };
     case "grids":
       return {
@@ -732,6 +741,7 @@ function nativeGlyphIcon(provider: KnownSourceProvider, px: number): ReactNode {
     case "room_files": return <FileText {...props} />;
     case "memory": return <Sparkles {...props} />;
     case "grids": return <Table2 {...props} />;
+    case "conclave": return <Search {...props} />;
     case "artifacts": return <FileCode2 {...props} />;
     case "sandbox": return <Terminal {...props} />;
     case "diagrams": return <Shapes {...props} />;
