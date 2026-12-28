@@ -143,7 +143,11 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
   ) {
     const effectiveLive = liveEnabled ?? !readOnly;
     const { isDark } = useTheme();
+    // Set once Excalidraw has loaded the drawing. Before that its scene is empty, and loading replaces whatever is put in it.
     const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+    const loadingApiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+    // Live changes that arrived before the drawing was loaded, in the order they came.
+    const waitingRef = useRef<Array<() => void>>([]);
     const liveRef = useRef<DiagramLiveHandle | null>(null);
     const selfClientIdRef = useRef<string | null>(null);
     const collabListRef = useRef<Map<string, DiagramCollaboratorWire>>(new Map());
@@ -187,6 +191,11 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
       } finally {
         applyingRemoteRef.current = false;
       }
+    }, []);
+
+    const whenLoaded = useCallback((apply: () => void) => {
+      if (apiRef.current) apply();
+      else waitingRef.current.push(apply);
     }, []);
 
     const recordAckedBaseline = useCallback((els: readonly ExcalidrawElementLike[]) => {
@@ -439,13 +448,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
             inFlightRef.current.clear();
             if (msg.live === false) {
               pauseLive();
-              const api = apiRef.current;
-              if (api && Array.isArray(msg.elements)) {
-                runRemote(() => {
+              if (Array.isArray(msg.elements)) {
+                whenLoaded(() => runRemote(() => {
+                  const api = apiRef.current!;
                   api.updateScene({ elements: msg.elements as never, captureUpdate: CaptureUpdateAction.NEVER });
                   recordAckedBaseline(readAllElements(api));
                   setDirty(false);
-                });
+                }));
               }
               return;
             }
@@ -453,7 +462,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
             for (const c of msg.collaborators) collabListRef.current.set(c.client_id, c);
             pushCollaborators();
             if (Array.isArray(msg.elements)) {
-              reconcileBase(msg.elements, {
+              whenLoaded(() => reconcileBase(msg.elements, {
                 seq: typeof msg.seq === "number" ? msg.seq : 0,
                 replace: false,
                 isSelf: false,
@@ -461,14 +470,14 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
                 clearRejected: false,
                 forceDirty: Boolean(msg.dirty),
                 keepDirtyIfClean: true,
-              });
+              }));
             }
             return;
           }
           case "diagram_elements": {
-            const api = apiRef.current;
-            if (!api || !Array.isArray(msg.elements)) return;
-            runRemote(() => {
+            if (!Array.isArray(msg.elements)) return;
+            whenLoaded(() => runRemote(() => {
+              const api = apiRef.current!;
               const merged = reconcileElements(
                 api.getSceneElementsIncludingDeleted() as never,
                 msg.elements as never,
@@ -486,19 +495,19 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
                 }
               }
               setDirty(true);
-            });
+            }));
             return;
           }
           case "diagram_version": {
             const isSelf = Boolean(msg.sender_client_id && msg.sender_client_id === selfClientIdRef.current);
             if (Array.isArray(msg.elements)) {
-              reconcileBase(msg.elements, {
+              whenLoaded(() => reconcileBase(msg.elements, {
                 seq: typeof msg.seq === "number" ? msg.seq : 0,
                 replace: Boolean(msg.replace),
                 isSelf,
                 preserveHigherSeq: true,
                 clearRejected: true,
-              });
+              }));
             }
             if (!isSelf) cbRef.current.onRemoteVersion?.(msg);
           }
@@ -522,6 +531,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
         }
         handle.close();
         liveRef.current = null;
+        waitingRef.current = []; // the next connection starts with a snapshot of its own
       };
     }, [
       seriesId,
@@ -532,13 +542,34 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
       recordAckedBaseline,
       reconcileBase,
       runRemote,
+      whenLoaded,
       isKnownOrInFlight,
       transmitElements,
       setDirty,
     ]);
 
+    /** The drawing is on the canvas: from here it can be read, and what arrived meanwhile goes on top of it. */
+    const openCanvas = useCallback(
+      (api: ExcalidrawImperativeAPI) => {
+        loadingApiRef.current = null;
+        apiRef.current = api;
+        const mounted = readAllElements(api);
+        recordAckedBaseline(mounted);
+        setDirty(false);
+        setReady(true);
+        pushCollaborators();
+        for (const apply of waitingRef.current.splice(0)) apply();
+        if (mounted.length > 0) fitScene(api, 50);
+      },
+      [pushCollaborators, recordAckedBaseline, setDirty],
+    );
+
     const handleChange = useCallback(
       (elements: readonly unknown[], appState?: AppState) => {
+        if (loadingApiRef.current) {
+          openCanvas(loadingApiRef.current); // Excalidraw reports no change until the drawing is loaded
+          return;
+        }
         const list = elements as ExcalidrawElementLike[];
         if (!applyingRemoteRef.current && appState) {
           const selMap = appState.selectedElementIds as Record<string, boolean> | undefined;
@@ -561,7 +592,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
           sendTimerRef.current = window.setTimeout(flushPendingElements, 120);
         }
       },
-      [readOnly, effectiveLive, isKnownOrInFlight, flushPendingElements],
+      [readOnly, effectiveLive, isKnownOrInFlight, flushPendingElements, openCanvas],
     );
 
     const handlePointerUpdate = useCallback(
@@ -651,15 +682,10 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
 
     const handleExcalidrawApi = useCallback(
       (api: ExcalidrawImperativeAPI) => {
-        apiRef.current = api;
-        const mounted = readAllElements(api);
-        recordAckedBaseline(mounted);
-        setDirty(false);
-        setReady(true);
-        pushCollaborators();
-        if (mounted.length > 0) fitScene(api, 50);
+        if (api.getAppState().isLoading) loadingApiRef.current = api;
+        else openCanvas(api);
       },
-      [pushCollaborators, recordAckedBaseline, setDirty],
+      [openCanvas],
     );
 
     return (

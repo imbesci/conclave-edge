@@ -23,6 +23,10 @@ let mockSentBatches: Array<{ elements: ExcalidrawElementLike[]; batchId?: string
 let mockLiveCloseCount = 0;
 let mockSyncVersionCalls: string[] = [];
 let mockSendShouldSucceed = true;
+// Excalidraw first fetches its language file, then hands over its API with an empty scene, and only then loads the drawing.
+let mockHoldCanvas = false;
+let mockHandOverApi: (() => void) | null = null;
+let mockLoadDrawing: (() => void) | null = null;
 const mockToastError = vi.fn();
 
 vi.mock("sonner", () => ({
@@ -115,11 +119,13 @@ vi.mock("@excalidraw/excalidraw", () => {
         if (calledRef.current) return;
         calledRef.current = true;
         // Simulate Excalidraw normalizing initial elements on mount (M7).
-        mockScene = (initialData?.elements ?? []).map((e, i) => ({
-          ...e,
-          index: e.index ?? `a${i}`,
-        }));
-        excalidrawAPI?.({
+        const load = () => {
+          mockScene = (initialData?.elements ?? []).map((e, i) => ({
+            ...e,
+            index: e.index ?? `a${i}`,
+          }));
+        };
+        const handOver = () => excalidrawAPI?.({
           getSceneElementsIncludingDeleted: () => mockScene,
           getSceneElements: () => mockScene.filter((e) => !e.isDeleted),
           getAppState: () => mockAppState,
@@ -129,6 +135,20 @@ vi.mock("@excalidraw/excalidraw", () => {
           },
           scrollToContent: mockScrollToContent,
         });
+        if (!mockHoldCanvas) {
+          load();
+          handOver();
+          return;
+        }
+        mockHandOverApi = () => {
+          mockAppState = { ...mockAppState, isLoading: true };
+          handOver();
+        };
+        mockLoadDrawing = () => {
+          load();
+          mockAppState = { ...mockAppState, isLoading: false };
+          mockOnChange?.(mockScene, mockAppState);
+        };
       }, [excalidrawAPI, initialData]);
       return React.createElement("div", { "data-testid": "mock-excalidraw" });
     },
@@ -170,6 +190,9 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     mockLiveCloseCount = 0;
     mockSyncVersionCalls = [];
     mockSendShouldSucceed = true;
+    mockHoldCanvas = false;
+    mockHandOverApi = null;
+    mockLoadDrawing = null;
     mockToastError.mockClear();
   });
 
@@ -521,5 +544,70 @@ describe("DiagramCanvas live-sync state machine (H4, M7, M9, M10, M11, N1, N2, N
     selSpy.mockClear();
     unmount();
     expect(selSpy).toHaveBeenCalledWith([]);
+  });
+
+  describe("live messages that arrive before the canvas has loaded the drawing", () => {
+    const snapshot = (seq: number, elements: ExcalidrawElementLike[], dirty = true): DiagramLiveMessage => ({
+      type: "diagram_snapshot", series_id: "ser_6", artifact_id: "art_v1", version: 1, seq, live: true, dirty, elements, collaborators: [],
+    });
+    const open = (seriesId = "ser_6") => {
+      const ref = createRef<DiagramCanvasHandle>();
+      const canvas = (id: string) => (
+        <DiagramCanvas ref={ref} diagramId="art_v1" seriesId={id} initialDocument={docWith([el("a", 1, 5), el("gone", 1, 6)])} />
+      );
+      const view = render(canvas(seriesId));
+      return { ref, reopen: (id: string) => view.rerender(canvas(id)) };
+    };
+    const say = (msg: DiagramLiveMessage) => act(() => mockLiveOnEvent?.(msg));
+    const handOverApi = () => act(() => mockHandOverApi!());
+    const loadDrawing = () => act(() => {
+      mockLoadDrawing!();
+      vi.advanceTimersByTime(300);
+    });
+    const shown = (ref: { current: DiagramCanvasHandle | null }) =>
+      Object.fromEntries(ref.current!.getElements().filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+
+    beforeEach(() => {
+      mockHoldCanvas = true;
+    });
+
+    it("applies them in the order they came, so a save carries everyone's unsaved edits", () => {
+      const { ref } = open();
+      say(snapshot(4, [el("a", 2, 7), el("theirs", 1, 8)]));
+      say({ type: "diagram_elements", series_id: "ser_6", seq: 5, elements: [el("theirs", 2, 9)] });
+      handOverApi();
+      say({ type: "diagram_elements", series_id: "ser_6", seq: 6, elements: [el("theirs", 3, 9), el("more", 1, 1)] });
+      loadDrawing();
+      expect(shown(ref)).toEqual({ a: 2, theirs: 3, more: 1 });
+      expect(ref.current!.isDirty()).toBe(true);
+      // Nothing here is this reader's own work, so nothing goes back: that would undo a collaborator's removal.
+      expect(mockSentBatches).toHaveLength(0);
+    });
+
+    it("applies a snapshot that comes between the canvas opening and its drawing loading", () => {
+      const { ref } = open();
+      handOverApi();
+      say(snapshot(4, [el("a", 1, 5), el("theirs", 1, 8)]));
+      loadDrawing();
+      expect(shown(ref)).toEqual({ a: 1, theirs: 1 });
+      expect(mockSentBatches).toHaveLength(0);
+    });
+
+    it("does not send the saved drawing back when it loads", () => {
+      const { ref } = open();
+      handOverApi();
+      loadDrawing();
+      expect(mockSentBatches).toHaveLength(0);
+      expect(ref.current!.isDirty()).toBe(false);
+    });
+
+    it("drops what waited for a diagram the reader has left", () => {
+      const { ref, reopen } = open();
+      say(snapshot(4, [el("theirs", 1, 8)]));
+      reopen("ser_7");
+      handOverApi();
+      loadDrawing();
+      expect(shown(ref)).toEqual({ a: 1, gone: 1 });
+    });
   });
 });
