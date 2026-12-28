@@ -264,7 +264,9 @@ export function ApprovalCard({
   const isPending = localStatus === "pending";
   const showDecision = isPending && canDecide;
   const stages = approval.stages ?? [];
-  const confirm = approval.summary?.confirm as { fields: [string, string][]; text: string } | undefined;
+  const confirm = approval.summary?.confirm as
+    | { fields: [string, string][]; text: string; link?: { label: string; href: string } }
+    | undefined;
   const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
 
   const decide = async (allow: boolean) => {
@@ -369,6 +371,9 @@ export function ApprovalCard({
           >
             {confirm.text}
           </div>
+          {confirm.link?.href.startsWith("/") && (
+            <a className="link-btn" href={confirm.link.href} target="_blank" rel="noreferrer">{confirm.link.label}</a>
+          )}
         </div>
       )}
       {!confirm && detailText && <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>{String(detailText)}</div>}
@@ -713,6 +718,12 @@ export function AgentCard({
         >
           {message.author && !["agent", "agent:lead"].includes(message.author) && (
             <div className="ai-turn-head lbl">{modeLabel(message.author.replace(/^agent:/, ""))}</div>
+          )}
+          {message.body?.shared_by_name && (
+            <div className="ai-turn-head lbl">
+              Shared by {String(message.body.shared_by_name)} from {String(message.body.shared_from || "another room")}
+              {message.body.by_agent ? ", through an agent" : ""}
+            </div>
           )}
           {showAgentSteps && typeof message.body?.thinking === "string" && message.body.thinking.trim() && (
             <ThinkingLine text={message.body.thinking} />

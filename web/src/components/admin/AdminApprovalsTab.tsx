@@ -30,7 +30,8 @@ type PolicyFormState = {
   enabled: boolean;
 };
 
-const TOOL_PRESETS = ["actions.email_send", "actions.*", "store1.export", "docs.export", "sandbox.export", "sandbox.exec", "conclave.start_session"];
+const TOOL_PRESETS = ["actions.email_send", "actions.*", "store1.export", "docs.export", "sandbox.export", "sandbox.exec",
+  "conclave.start_session", "conclave.copy_to_room", "conclave.create_grid", "conclave.post_to_room"];
 const PAGE_SIZE = 30;
 const STAGE_NUM_CLS = "inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-[var(--primary-foreground)]";
 

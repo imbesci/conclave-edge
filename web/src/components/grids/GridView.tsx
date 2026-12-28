@@ -882,6 +882,7 @@ export function GridView({
             <span className="truncate max-w-[min(140px,45vw)]">{grid.space_name}</span>
             <ExternalLink size={11} className="shrink-0" />
           </Button>
+          {grid.agent_made_for && <span className="lbl truncate">Set up by an agent for {grid.agent_made_for}</span>}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">

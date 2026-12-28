@@ -29,6 +29,7 @@ export type GridDetail = {
   title: string; created_by: string; created_at: string; updated_at: string; columns: GridColumn[];
   progress: GridProgress; archived?: boolean; can_delete: boolean; can_edit: boolean; can_ask: boolean;
   can_save_export?: boolean; export_save_reason?: string; notice: string;
+  agent_made_for?: string | null; // whom an agent set it up for
   limits: { files: number; questions: number };
 };
 export type GridCellBrief = {

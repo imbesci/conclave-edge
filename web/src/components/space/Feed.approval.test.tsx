@@ -146,3 +146,29 @@ it("names the role that decides after them", async () => {
   expect(screen.getByText(/Stage 1: The person who asked/)).toBeTruthy();
   noButtons();
 });
+
+it("links to what would be copied, and only within the app", () => {
+  const copy = (href: string) => start({
+    tool: "conclave.copy_to_room",
+    summary: { action: "Copy to another room", confirm: { fields: [["Room", "Falcon"]], text: "", link: { label: "Open this calculator", href } } },
+  });
+  const { unmount } = render(scopedRow([copy("/scenarios/art_1")]));
+  expect(screen.getByRole("link", { name: "Open this calculator" }).getAttribute("href")).toBe("/scenarios/art_1");
+  unmount();
+  render(scopedRow([copy("https://elsewhere.test")]));
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("shows everybody in the room a request that is about this room", () => {
+  const body = { approval_id: "apr_1", tool: "conclave.create_grid", action: "Set up a review grid", confirm: { fields: [["Title", "Lease terms"]], text: "1. Law" } };
+  vi.spyOn(api, "approval").mockRejectedValue(new ApiError(403, "no"));
+  render(<MessageRow message={{ ...message, body }} me="ben" people={[]} files={[]} approvals={[]} taskStatuses={{}} />);
+  expect(screen.getByText("Lease terms")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Confirm|Decline/ })).toBeNull();
+});
+
+it("says who shared an answer, and that an agent did it for them", () => {
+  const shared = { ...message, kind: "agent" as const, author: "agent:lead", body: { text: "4.4x", shared_by_name: "Ana Diaz", shared_from: "their workspace", by_agent: true } };
+  render(<MessageRow message={shared} me="ben" people={[]} files={[]} />);
+  expect(screen.getByText(/Shared by Ana Diaz from their workspace, through an agent/)).toBeTruthy();
+});
