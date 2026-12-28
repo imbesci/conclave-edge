@@ -22,6 +22,20 @@ export type CitationTarget = {
   claimContext?: string | null;
 };
 
+type TotalsColumn = { key: string; label: string; unit?: string };
+
+/**
+ * A warehouse total by the unit its column has. Results from before columns had one are told by their label and SQL, the
+ * way core's `column_unit` does. A figure whose unit is unknown is shown as it is.
+ */
+function aggFigure(value: number, col: TotalsColumn, sql: unknown): string {
+  const isShare = () =>
+    /^\w+$/.test(col.key) && new RegExp(` over \\([^()]*\\), 0\\)\\) as "${col.key}"`).test(String(sql ?? ""));
+  const isFraction = col.unit ? col.unit === "fraction" : String(col.label ?? "").endsWith(" % change") || isShare();
+  if (isFraction) return `${exactNumber(Number((value * 100).toFixed(4)))}%`;
+  return col.unit === "percent" ? `${exactNumber(value)}%` : exactNumber(value);
+}
+
 type HighlightSeg = { text: string; hit: boolean };
 
 const STOPWORDS = new Set([
@@ -803,7 +817,7 @@ export function CitationDrawer({
                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
                       <thead>
                         <tr style={{ borderBottom: "1px solid var(--line)" }}>
-                          {(citation.evidence["columns"] as { key: string; label: string }[]).map((col) => (
+                          {(citation.evidence["columns"] as TotalsColumn[]).map((col) => (
                             <th
                               key={col.key}
                               style={{
@@ -822,15 +836,13 @@ export function CitationDrawer({
                       <tbody>
                         {aggRows.map((row, rIdx) => (
                           <tr key={rIdx} style={{ borderBottom: "1px solid var(--line)" }}>
-                            {(citation.evidence["columns"] as { key: string; label: string }[]).map((col) => {
+                            {(citation.evidence["columns"] as TotalsColumn[]).map((col) => {
                               const raw = row[col.key];
                               const formatted =
                                 raw === null || raw === undefined
                                   ? "—"
                                   : typeof raw === "number"
-                                    ? col.key.endsWith("_share") || col.key.endsWith("_pct_change")
-                                      ? `${exactNumber(Number((raw * 100).toFixed(4)))}%`
-                                      : exactNumber(raw)
+                                    ? aggFigure(raw, col, citation.evidence["sql"])
                                     : String(raw);
                               return (
                                 <td key={col.key} style={{ padding: "6px 8px 6px 0", whiteSpace: "nowrap" }}>

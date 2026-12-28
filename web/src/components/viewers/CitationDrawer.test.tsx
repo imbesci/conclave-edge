@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api";
@@ -165,5 +165,59 @@ describe("CitationDrawer sentence highlighting & exact section selection", () =>
       expect.objectContaining({ highlight: "cold chain synergies margin" }),
     );
     spy.mockRestore();
+  });
+});
+
+describe("CitationDrawer warehouse totals", () => {
+  const show = async (evidence: Record<string, unknown>) => {
+    cleanup();
+    vi.spyOn(api, "citation").mockResolvedValue({
+      server: "store1",
+      object_ref: "query:exposure:1",
+      title: "Exposure",
+      kind: "sql_aggregate",
+      read_at: "2026-12-25T13:01:00Z",
+      space_name: "Credit review",
+      epoch: 1,
+      related_artifacts: [],
+      evidence,
+    });
+    render(
+      <CitationDrawer
+        target={{ source: { server: "store1", object_ref: "query:exposure:1", title: "Exposure" } }}
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(document.querySelectorAll("tbody td").length).toBeGreaterThan(0));
+    return [...document.querySelectorAll("tbody td")].map((c) => c.textContent);
+  };
+
+  it("shows a figure by the unit the warehouse gives, not by its name", async () => {
+    const columns = [
+      { key: "drawn_share", label: "Drawn share", unit: "percent" },
+      { key: "exp_share", label: "Exp share", unit: "fraction" },
+      { key: "leverage_share", label: "Leverage share", unit: "ratio" },
+      { key: "max_share", label: "Max share" },
+    ];
+    expect(await show({ columns, rows: [{ drawn_share: 23.5, exp_share: 0.25, leverage_share: 4.1, max_share: 7 }] })).toEqual([
+      "23.5%",
+      "25%",
+      "4.1",
+      "7",
+    ]);
+  });
+
+  it("tells older results' shares and % changes by the query, and leaves the rest as they are", async () => {
+    const columns = [
+      { key: "exp", label: "Exp" },
+      { key: "exp_pct_change", label: "Exp % change" },
+      { key: "exp_share", label: "Exp share" },
+      { key: "drawn_share", label: "Drawn share" },
+    ];
+    const sql =
+      '("exp"::numeric / nullif(sum("exp"::numeric) over (), 0)) as "exp_share", ' +
+      '(("exp"::numeric / nullif("lim"::numeric, 0)) * %(rm_0)s) as "drawn_share"';
+    const rows = [{ exp: 10, exp_pct_change: 0.125, exp_share: 0.25, drawn_share: 23.5 }];
+    expect(await show({ columns, rows, sql })).toEqual(["10", "12.5%", "25%", "23.5"]);
   });
 });
