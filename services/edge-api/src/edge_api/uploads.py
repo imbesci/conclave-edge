@@ -21,6 +21,7 @@ import os
 import posixpath
 import re
 import threading
+import time
 import unicodedata
 import zipfile
 import zlib
@@ -33,7 +34,7 @@ from typing import Any
 from urllib.parse import quote
 from xml.parsers import expat
 
-from . import scanned_pages
+from . import pdf_tables, scanned_pages
 
 MAX_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
 MAX_ZIP_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_ZIP_UPLOAD_BYTES", str(250 * 1024 * 1024)))
@@ -71,6 +72,7 @@ CSV_SAMPLE_CHARS = 65_536  # read to tell what separates the fields
 MAX_DOCX_PARAGRAPHS = 50_000
 MAX_PPTX_SLIDES = 500
 MAX_PDF_PAGES = 2_000
+PDF_TABLE_SECONDS = 20.0  # for one file: lining up tables with blank cells, then the rest keep their plain text
 SCAN_TEXT_CHARS = 400  # a page with less text than this may be a scan with a stamp, an envelope ID or a page number on it
 MAX_TEXT_CHARS = 20_000_000
 MAX_PRETTY_JSON_BYTES = 4 * 1024 * 1024  # a larger JSON file is read as it is written: parsing takes many times its size
@@ -557,6 +559,8 @@ def _read_pdf_pages(
     recognized: list[int] = []
     unreadable_pages: list[int] = []
     left_scans: list[int] = []
+    unclear_tables: list[int] = []
+    table_seconds = 0.0
     last_page_read = 0
     notices: list[str] = []
     page_limit = min(total_pages, MAX_PDF_PAGES)
@@ -592,7 +596,19 @@ def _read_pdf_pages(
             continue
         if txt:
             extracted_pages += 1
-            for ch in _pack_chunks(txt, page=idx, heading=f"Page {idx}"):
+            sections = _pack_chunks(txt, page=idx, heading=f"Page {idx}")
+            if idx not in recognized[-1:] and pdf_tables.may_have_gaps(txt):
+                began, lined_up, unclear = time.monotonic(), txt, True
+                if table_seconds < PDF_TABLE_SECONDS:
+                    lined_up, unclear = pdf_tables.keep_columns(page, txt)
+                if len(lined_up) > MAX_SECTION_CHARS:
+                    lined_up, unclear = txt, True
+                if lined_up != txt:  # in one section, so that the rows stay under their column names
+                    sections = [{"page": idx, "heading": f"Page {idx}", "text": lined_up.strip("\r\n")}]
+                if unclear:
+                    unclear_tables.append(idx)
+                table_seconds += time.monotonic() - began
+            for ch in sections:
                 if not sink.add(ch, pages_read=idx):
                     break
         else:
@@ -605,6 +621,11 @@ def _read_pdf_pages(
 
     if unreadable_pages:
         notices.append(f"Could not read text from {_format_page_ranges(unreadable_pages)}.")
+    if unclear_tables:
+        notices.append(
+            f"A table on {_format_page_ranges(unclear_tables)} may have blank cells that the text does not show, so check"
+            " which column a figure is in against the page."
+        )
     if left_scans:
         notices.append(
             f"{_format_page_ranges(left_scans).capitalize()} may be scans and were not read, because the file is too long."
