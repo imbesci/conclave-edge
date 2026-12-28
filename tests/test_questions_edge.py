@@ -141,6 +141,35 @@ def test_open_pages_hear_of_a_question_and_of_its_answer(stack, client, room):
         assert _until(ws, card("answered"))["body"]["answered_by_name"] == "Ana Reyes"
 
 
+def test_open_pages_hear_that_an_approval_no_longer_waits(stack, client, room):
+    """One that isn't about the room shows everybody else only whom it waits for, so a change of that has to reach them."""
+    core, agents, session = stack["core"], _agents(stack), stack["session"]
+    role = {"role": "starter", "version": 1, "tools": ["conclave.start_session"]}
+    core.post(f"{session}/v1/agent-definitions", json=role).raise_for_status()
+    r = core.post(f"{session}/v1/tasks", json={"space_id": room, "requested_by": "ana", "agent_role": "starter"})
+    assert r.status_code < 300, r.text
+    task_id = r.json()["task_id"]
+    with client.websocket_connect(f"/api/spaces/{room}/live", headers=u("ben")) as ws:
+        ws.receive_json()
+
+        def card(waiting_for):
+            return lambda f: next(
+                (m for m in f.get("messages") or [] if m["kind"] == "approval" and m["body"]["waiting_for"] == waiting_for), None
+            )
+
+        gate = core.post(
+            f"{session}/v1/tasks/check-tool-approval", headers=agents,
+            json={"task_id": task_id, "tool": "conclave.start_session", "args": {"title": "T", "brief": "B"}, "call_id": "c1"},
+        ).json()  # fmt: skip
+        assert gate["status"] == "approval_required", gate
+        assert _until(ws, card("Ana Reyes"))["body"] == {
+            "approval_id": gate["approval_id"], "scoped": True, "waiting_for": "Ana Reyes",
+        }  # fmt: skip
+        r = client.post(f"/api/approvals/{gate['approval_id']}", json={"allow": True}, headers=u("ana"))
+        assert r.status_code == 200, r.text
+        assert _until(ws, card(None))
+
+
 def test_a_question_in_a_thread_tells_the_page_without_saying_what_it_asks(stack, client, room):
     root = client.post(f"/api/spaces/{room}/messages", json={"text": "Topic"}, headers=u("ana")).json()["message_id"]
     r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Go", "thread_root_id": root, "can_ask": True}, headers=u("ana"))

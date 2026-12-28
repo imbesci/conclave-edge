@@ -349,14 +349,14 @@ export function InboxView({
                       onApprovalsChanged?.();
                     }}
                   />
-                  {a.space_id && (
+                  {a.space_id && a.space_name && (
                     <div style={{ display: "flex", justifyContent: "flex-end" }}>
                       <button
                         type="button"
                         className="link-btn is-icon-link"
                         onClick={() => onOpenSpace(a.space_id!)}
                       >
-                        Open {a.space_name || "space"} <ExternalLink size={11} />
+                        Open {a.space_name} <ExternalLink size={11} />
                       </button>
                     </div>
                   )}

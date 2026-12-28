@@ -89,9 +89,10 @@ _NOT_FOR_ROOM = frozenset({"run", "room"})
 
 
 def _state_of(message: dict) -> tuple:
-    """What can change about a message that is already there: its replies, and whether its question is still open."""
-    status = (message.get("body") or {}).get("status") if message.get("kind") == "question" else None
-    return (message.get("reply_count", 0), message.get("last_reply_at"), status)
+    """What can change about a message that is already there: its replies, whether its question is still open, and whom its
+    approval waits for."""
+    changes = {"question": "status", "approval": "waiting_for"}.get(message.get("kind") or "")
+    return (message.get("reply_count", 0), message.get("last_reply_at"), (message.get("body") or {}).get(changes) if changes else None)
 
 
 @router.websocket("/api/spaces/{space_id}/live")

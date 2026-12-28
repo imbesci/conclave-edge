@@ -422,7 +422,13 @@ export function AdminApprovalsTab({
               value={form.owner_tier}
               onChange={(e) => {
                 const nextTier = e.target.value as PolicyFormState["owner_tier"];
-                setForm((f) => ({ ...f, owner_tier: nextTier, division_id: nextTier === "division" ? f.division_id || adminDivisions[0] || divisions[0]?.division_id || "" : f.division_id }));
+                setForm((f) => ({
+                  ...f,
+                  owner_tier: nextTier,
+                  division_id: nextTier === "division" ? f.division_id || adminDivisions[0] || divisions[0]?.division_id || "" : f.division_id,
+                  // A division's rule asks its own division, so where the role is held can't be chosen, or seen, there.
+                  stages: nextTier === "division" ? f.stages.map((s) => (s.role === "access_role" ? { ...s, division_id: "" } : s)) : f.stages,
+                }));
               }}
             >
               {isPlatform && <option value="platform">Platform</option>}

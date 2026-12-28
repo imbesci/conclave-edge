@@ -207,7 +207,8 @@ export type ApprovalStage = {
 export type Approval = {
   approval_id: string; task_id: string; approver: string; tool: string; status: string;
   summary: Record<string, any>; stages?: ApprovalStage[]; current_stage?: number;
-  expires_at?: string | null; decision_reason?: string | null; space_id?: string; space_name?: string;
+  expires_at?: string | null; decision_reason?: string | null; space_id?: string;
+  space_name?: string | null; // null for somebody who decides from outside the room
 };
 export type ArtifactRenderMode =
   | "chart" | "html" | "svg" | "mermaid" | "markdown" | "docx" | "xlsx"

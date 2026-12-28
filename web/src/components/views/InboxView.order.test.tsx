@@ -56,3 +56,15 @@ it("says when the inbox could not be loaded or refreshed", async () => {
   expect(screen.getByRole("alert").textContent).toContain("This list may be out of date.");
   expect(shown()).toEqual(["First"]);
 });
+
+it("offers the room only to somebody who is in it", async () => {
+  const [mine, outside] = inbox("Mine", "Outside").approvals;
+  vi.spyOn(api, "inbox").mockResolvedValue({
+    ...inbox(),
+    approvals: [{ ...mine!, space_id: "s1", space_name: "Harbor" }, { ...outside!, space_id: "s2", space_name: null }],
+  });
+  render(<InboxView onOpenSpace={() => {}} onOpenTask={() => {}} />);
+  await wait(10);
+  expect(shown()).toEqual(["Mine", "Outside"]);
+  expect(screen.getAllByRole("button", { name: /^Open / }).map((b) => b.textContent!.trim())).toEqual(["Open Harbor"]);
+});
