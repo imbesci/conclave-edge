@@ -178,7 +178,7 @@ def random_calculator(seed: int) -> Model:
         "sensitivity": {"output": "answer", "rows": {"input": "amount"}, "columns": {"input": rng.choice(["rate", "leverage", "rating"])}},
         "cases": [{"name": "Other", "values": random_values(rng)}],
     }  # fmt: skip
-    return load(normalise(doc)[0])
+    return load(normalise(doc, saved=True)[0])  # saved: the keys of `grid` are also looked up by a percent
 
 
 def random_values(rng: random.Random) -> dict:

@@ -232,7 +232,7 @@ function TableEditor({ index }: { index: number }) {
         </button>
       </div>
       <p className="m-0 text-[12.5px] leading-snug text-[var(--muted-text)]">
-        Read it in a formula with <code className="font-mono text-[12px]">lookup({table.name}, key)</code>. Number keys must go up row by row; a lookup takes the last row at or below the key.
+        Read it in a formula with <code className="font-mono text-[12px]">lookup({table.name}, key)</code>. Number keys must go up row by row; a lookup takes the last row at or below the key. When the key is a percent or bps, write fractions: 0.5 for 50%, 0.025 for 250 bps.
       </p>
 
       <Problems items={b.issues.byItem.get(itemKey(item))} />
