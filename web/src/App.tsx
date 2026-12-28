@@ -811,6 +811,22 @@ export function App() {
     if (me) void refreshSpaces(showArchived);
   }, [me, showArchived, refreshSpaces]);
 
+  // An admin may change the provider or its models while this page is open. A model that is off by then is refused, so ask
+  // again when a room opens, when the page is looked at again, and now and then.
+  const refreshModels = useCallback(() => {
+    const session = sessionRef.current;
+    void api
+      .models(true)
+      .then((next) => {
+        if (sessionRef.current !== session) return;
+        setModelsCatalog((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      })
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (me && activeSpaceId) refreshModels();
+  }, [me?.principal_id, activeSpaceId, refreshModels]);
+
   // Background polling, only while somebody can see the page. What waits for a decision also comes with the live stream
   // of this person's notifications, so it is asked for less often.
   useEffect(() => {
@@ -820,15 +836,20 @@ export function App() {
       if (document.hidden) return;
       const withPending = Date.now() - pendingAt >= PENDING_POLL_MS;
       if (withPending) pendingAt = Date.now();
+      if (withPending) refreshModels();
       void refreshSpaces(showArchived, withPending);
     };
+    const looked = () => {
+      if (!document.hidden) refreshModels();
+      poll();
+    };
     const timer = window.setInterval(poll, SPACES_POLL_MS);
-    document.addEventListener("visibilitychange", poll);
+    document.addEventListener("visibilitychange", looked);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
+      document.removeEventListener("visibilitychange", looked);
     };
-  }, [me, reauthOverlay, showArchived, refreshSpaces]);
+  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshModels]);
 
   useEffect(() => {
     if (!me || !activeSpaceId) return;

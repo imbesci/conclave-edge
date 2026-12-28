@@ -114,3 +114,21 @@ it("polls only while the page can be seen, and hears of new approvals from the l
     vi.useRealTimers();
   }
 });
+
+it("asks which models are enabled again when the page is looked at and every minute, for an admin may have changed the provider", async () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    render(<App />);
+    await screen.findByText("Project Falcon");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    const asked = () => vi.mocked(api.models).mock.calls.length;
+    const before = asked();
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(asked()).toBe(before + 1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(65_000)));
+    expect(asked()).toBe(before + 2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

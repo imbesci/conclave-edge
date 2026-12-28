@@ -3,8 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
 import {
-  clearClientCaches, getServerClockOffsetMs, setCachedSpace, type SpaceDetail, type SpaceTaskSummary, type StreamDraft, type StreamEvent,
+  clearClientCaches, getServerClockOffsetMs, setCachedSpace, type ModelsCatalog, type SpaceDetail, type SpaceTaskSummary, type StreamDraft, type StreamEvent,
 } from "@/lib/api";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
 import { clearDrafts, readDraft, roomDraftKey } from "@/lib/drafts";
 import { clearPendingSends } from "@/lib/pending-sends";
 import { SpaceContext } from "@/lib/space-context";
@@ -38,9 +39,14 @@ const running = { task_id: "t1", status: "running", requested_by: "ana", thread_
 const steering = () => screen.queryByPlaceholderText(/Steer the live agent/);
 
 function open(spaceId = "s1") {
-  return render(
+  return render(room(spaceId));
+}
+
+function room(spaceId: string, modelsCatalog?: ModelsCatalog) {
+  return (
     <SpaceContext value={{ spaceId, me: "ana" }}>
       <SpaceView
+        modelsCatalog={modelsCatalog}
         spaceId={spaceId}
         me="ana"
         allSpaces={[]}
@@ -687,5 +693,52 @@ it("learns from the frames how far this computer's clock is off", () => {
     expect(getServerClockOffsetMs()).toBe(120_000);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("sends no OpenRouter model once an admin moved to Bedrock, whether it was picked here or saved as the default", async () => {
+  const catalog = (provider: "openrouter" | "bedrock", id: string, name: string): ModelsCatalog => ({
+    provider, default_model: id, specialist_model: id,
+    models: [id, `${id}-two`].map((m, i) => ({ id: m, name: i ? `${name} Two` : name, group: "Lab", note: "", reasoning: false, thinking_levels: ["off"] })),
+  });
+  const openrouter = catalog("openrouter", "lab/one", "Router One");
+  const arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6";
+  const bedrock = catalog("bedrock", arn, "Team Sonnet");
+  const sent: Record<string, unknown>[] = [];
+  const before = globalThis.fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    if (new URL(input, "http://x").pathname === "/api/spaces/s1/send") sent.push(JSON.parse(String(init?.body)));
+    return before(input, init);
+  });
+  const say = async (text: string) => {
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: text } });
+    await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+  };
+  tasks = [];
+  for (const picked of [true, false]) {
+    localStorage.clear();
+    sent.length = 0;
+    if (picked)
+      localStorage.setItem("conclave.threadModel.ana.s1", JSON.stringify({ provider: "openrouter", modelId: "lab/one-two", thinkingLevel: null }));
+    const preferences = {
+      ...DEFAULT_USER_PREFERENCES,
+      ...(picked ? {} : { default_model: "lab/one-two", extras: { default_model_provider: "openrouter" } }),
+    };
+    const page = (models: ModelsCatalog) => (
+      <UserPreferencesContext value={{ preferences, loaded: true, updatePreferences: async () => preferences } as never}>
+        {room("s1", models)}
+      </UserPreferencesContext>
+    );
+    const view = render(page(openrouter));
+    const model = () => screen.getByRole("button", { name: "Choose model for this thread" }).textContent;
+    await waitFor(() => expect(model()).toBe("Router One Two"));
+    view.rerender(page(bedrock));
+    await waitFor(() => expect(model()).toBe("Team Sonnet"));
+    await say("Hello");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.model_id ?? null).toBeNull();
+    view.unmount();
+    clearPendingSends();
   }
 });
