@@ -37,6 +37,7 @@ import { Page } from "../ui/Page";
 type WorkflowsViewProps = {
   me: Person;
   spaces: Space[];
+  focusWorkflowId?: string;
 };
 
 type WorkflowsTab = "agents" | "templates" | "events";
@@ -47,7 +48,7 @@ const WRITE_POLICY_LABELS: Record<WorkflowAgent["write_policy"], string> = {
   auto_internal: "Auto internal writes (Clean only)",
 };
 
-export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
+export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProps) {
   const isPlatformAdmin = can(me, "automations.manage");
   const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
   const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
@@ -168,6 +169,13 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
   useEffect(() => {
     void loadAll();
   }, [loadAll, me.principal_id]);
+
+  const found = Boolean(focusWorkflowId) && workflows.some((w) => w.workflow_id === focusWorkflowId);
+  useEffect(() => {
+    if (!found || !focusWorkflowId) return;
+    setTab("agents");
+    document.querySelector(`[data-workflow-id="${CSS.escape(focusWorkflowId)}"]`)?.scrollIntoView({ block: "center" });
+  }, [found, focusWorkflowId]);
 
   const activeAgents = useMemo(() => workflows.filter((w) => w.scope !== "template"), [workflows]);
   const templates = useMemo(() => workflows.filter((w) => w.scope === "template"), [workflows]);
@@ -406,15 +414,16 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
               </div>
             ) : (
               activeAgents.map((wf) => {
+                const draft = Boolean(wf.agent_made_for) && !wf.enabled;
                 const sp = spaces.find((s) => s.space_id === wf.space_id);
                 return (
-                  <div key={wf.workflow_id} className="policy-card relative flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]">
+                  <div key={wf.workflow_id} data-workflow-id={wf.workflow_id} data-highlighted={focusWorkflowId === wf.workflow_id || undefined} className="policy-card relative data-[highlighted]:border-[var(--line-strong)] flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                       <div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <strong style={{ fontSize: 15 }}>{wf.name}</strong>
                           <Badge variant={wf.enabled ? "success" : "default"}>
-                            {wf.enabled ? "Active" : "Paused"}
+                            {wf.enabled ? "Active" : draft ? "Off" : "Paused"}
                           </Badge>
                           <Badge variant="default">
                             {wf.scope === "user"
@@ -432,6 +441,11 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                         {wf.description && (
                           <div className="lbl" style={{ marginTop: 4 }}>{wf.description}</div>
                         )}
+                        {wf.agent_made_for && (
+                          <div className="lbl" style={{ marginTop: 4 }}>
+                            Written by an agent for {wf.agent_made_for}.{draft && " Read it before you turn it on."}
+                          </div>
+                        )}
                         <div className="lbl" style={{ marginTop: 4, fontSize: 12 }}>
                           Target: <strong>{sp?.name || wf.space_id || "Personal"}</strong> · Runs as{" "}
                           <code>{wf.run_as === "space_service" ? "division service (human-approved writes)" : wf.owner_principal_id}</code>
@@ -441,7 +455,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                         <Button
                           size="sm"
                           variant="accent"
-                          disabled={busyId === wf.workflow_id}
+                          disabled={busyId === wf.workflow_id || !wf.enabled}
                           onClick={() => void handleRunNow(wf)}
                         >
                           <Play size={12} /> Run now
@@ -459,7 +473,7 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                           disabled={busyId === wf.workflow_id}
                           onClick={() => void handleToggleEnabled(wf)}
                         >
-                          {wf.enabled ? "Pause" : "Resume"}
+                          {wf.enabled ? "Pause" : draft ? "Turn on" : "Resume"}
                         </Button>
                         <Button
                           size="sm"
@@ -472,6 +486,12 @@ export function WorkflowsView({ me, spaces }: WorkflowsViewProps) {
                         </Button>
                       </div>
                     </div>
+
+                    {draft && (
+                      <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2 text-[13px]">
+                        {wf.instructions}
+                      </div>
+                    )}
 
                     {wf.triggers.length > 0 && (
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

@@ -152,6 +152,7 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         model_id=body.model_id,
         thinking_level=body.thinking_level,
         can_ask=body.can_ask,
+        source_taint_label_ids=rendered.get("label_ids") or None,
         extra_msg_body={
             "rendered_prompt": rendered_text,
             "rendered_sha256": rendered_sha,

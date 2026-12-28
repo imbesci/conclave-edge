@@ -116,7 +116,8 @@ export type WorkflowAgent = {
   write_policy: "read_only" | "propose_writes" | "auto_internal";
   approver_mode: "owner" | "division_admin" | "space_member"; output_mode: "room" | "inbox" | "digest";
   model_id: string; thinking_level: string; token_budget?: number | null; enabled: boolean; version: number;
-  triggers: WorkflowTrigger[]; last_run?: WorkflowRun | null; created_at?: string; updated_at?: string;
+  triggers: WorkflowTrigger[]; last_run?: WorkflowRun | null; agent_made_for?: string | null; // whom an agent wrote it for
+  created_at?: string; updated_at?: string;
 };
 export type WorkflowStateEntry = {
   state_key: string; value: any; label_ids: number[]; updated_by_task_id?: string | null; updated_at: string;
@@ -441,6 +442,7 @@ export type Skill = {
   name: string; description: string; instructions: string; parameters: SkillParam[];
   preferred_role: "lead" | "analyst" | "researcher" | "reviewer"; tags: string[]; enabled: boolean;
   created_by: string; created_at: string; updated_at: string; can_manage?: boolean;
+  agent_made_for?: string | null; // whom an agent wrote it for
 };
 export type DiffRow = {
   kind: "equal" | "replace" | "insert" | "delete"; left_line: number | null; right_line: number | null;

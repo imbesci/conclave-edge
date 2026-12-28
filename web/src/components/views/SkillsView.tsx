@@ -312,6 +312,11 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
                     <span key={String(t)}>{t}</span>
                   ))}
               </div>
+              {sk.agent_made_for && (
+                <p className="skill-card-asks">
+                  Written by an agent for {sk.agent_made_for}.{!sk.enabled && " Read it before you turn it on."}
+                </p>
+              )}
               {sk.description && <p className="skill-card-desc">{sk.description}</p>}
               {sk.parameters.length > 0 && (
                 <p className="skill-card-asks">
@@ -331,7 +336,7 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
                 {sk.can_manage && (
                   <div style={{ display: "flex", gap: 4 }}>
                     <Button size="sm" variant="ghost" onClick={() => openEdit(sk)}>
-                      Edit
+                      {sk.agent_made_for && !sk.enabled ? "Review" : "Edit"}
                     </Button>
                     <Button
                       size="sm"

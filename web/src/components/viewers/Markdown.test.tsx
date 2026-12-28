@@ -67,7 +67,7 @@ it("opens links to rooms and work inside the app, and no other page of it", asyn
   unmount();
   for (const good of [
     "/spaces/personal_kim.lee/messages/msg_1", "/spaces/personal_o'neil+x@example.com/notes/mem_1", "/spaces/sp_2/artifacts/art_1?comment=cmt_1",
-    "/spaces/sp_2/artifacts/art_1?review=rev_1", "/inbox", "/inbox/apr_1", "/scenarios", "/workflows", "/notifications/brief", "/notifications/settings",
+    "/spaces/sp_2/artifacts/art_1?review=rev_1", "/inbox", "/inbox/apr_1", "/scenarios", "/workflows", "/workflows/wf_1", "/skills/skl_1", "/notifications/brief", "/notifications/settings",
   ]) {
     const shown = render(<Markdown content={`[open](${good})`} />);
     expect(shown.container.querySelector("a")?.getAttribute("href"), good).toBe(good);

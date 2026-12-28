@@ -1402,7 +1402,7 @@ export function App() {
                 onOpenWorkflows={() => navigate({ view: "workflows" })}
               />
             )}
-            {route.view === "workflows" && <WorkflowsView me={me} spaces={spaces} />}
+            {route.view === "workflows" && <WorkflowsView me={me} spaces={spaces} focusWorkflowId={route.workflowId} />}
             {route.view === "compliance" && <ComplianceView me={me} />}
             {route.view === "preferences" && (
               <PreferencesView

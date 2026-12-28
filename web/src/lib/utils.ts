@@ -89,6 +89,7 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "conclave.copy_to_room": "Copy to Another Room",
   "conclave.create_grid": "Set up a Review Grid",
   "conclave.post_to_room": "Post to Another Room",
+  "conclave.save_draft": "Save a Draft",
   "conclave.confirm": "Ask for a Confirmation",
   "skills.load": "Load Conclave Skill",
   "crm.search": "Search Client Notes",

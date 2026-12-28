@@ -46,7 +46,7 @@ export type AppRoute =
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
   | { view: "digest" }
-  | { view: "workflows" }
+  | { view: "workflows"; workflowId?: string }
   | { view: "compliance" }
   | { view: "preferences" }
   | { view: "admin"; tab: AdminTab }
@@ -164,7 +164,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
   if (head === "digest") return { view: "digest" };
-  if (head === "workflows") return { view: "workflows" };
+  if (head === "workflows") return { view: "workflows", workflowId: segs[1] };
   if (head === "compliance") return { view: "compliance" };
   if (head === "preferences") return { view: "preferences" };
   if (head === "admin") {
@@ -247,7 +247,7 @@ export function routePath(route: AppRoute): string {
     case "digest":
       return "/digest";
     case "workflows":
-      return "/workflows";
+      return route.workflowId ? `/workflows/${encodeURIComponent(route.workflowId)}` : "/workflows";
     case "compliance":
       return "/compliance";
     case "preferences":

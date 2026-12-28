@@ -959,6 +959,22 @@ def test_office_uploads_artifact_detail_inline_content_saveback_comments_and_dif
     assert json.loads(json.dumps({"ok": True}))["ok"] is True
 
 
+def test_a_run_of_a_skill_an_agent_wrote_counts_as_having_read_its_sources(client, stack):
+    import psycopg
+
+    from .conftest import BASE, DB
+
+    lid = _intern_label(stack, all_of=["deal-falcon"])
+    body = {"slug": "from-falcon", "scope": "personal", "name": "From Falcon", "instructions": "Check the terms"}
+    skill = client.post("/api/skills", json=body, headers=as_user("ana")).json()["skill_id"]
+    with psycopg.connect(f"{BASE}/{DB}", autocommit=True) as conn:
+        conn.execute("update skill set label_ids = %s where skill_id = %s", ([lid], skill))
+    run = client.post(f"/api/skills/{skill}/run", json={"space_id": "personal_ana"}, headers=as_user("ana"))
+    assert run.status_code == 201, run.text
+    assert lid in stack["core"].get(f"{stack['session']}/v1/tasks/{run.json()['task_id']}/label-set").json()["label_ids"]
+    client.delete(f"/api/skills/{skill}", headers=as_user("ana")).raise_for_status()
+
+
 def test_opus56_edge_security_regressions(client, stack):
     """Regression suite for Opus 5.6 Edge findings C1, C2, H6, M9, M12, M13, M14."""
     core, s = stack["core"], stack["session"]
