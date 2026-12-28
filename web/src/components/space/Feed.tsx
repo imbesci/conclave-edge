@@ -6,7 +6,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
 import {
-  forwardRef, memo, useCallback, useEffect, useImperativeHandle,
+  forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle,
   useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject,
 } from "react";
 import { toast } from "sonner";
@@ -31,7 +31,7 @@ import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
 import { useRunState } from "@/lib/run-store";
 import { isScenarioArtifact } from "@/lib/scenarios";
 import { useSpace } from "@/lib/space-context";
-import { cn, dateTime, formatApprovalAction, formatBytes, nameOf, time, type GroupedCitation } from "@/lib/utils";
+import { cn, dateTime, formatApprovalAction, formatBytes, nameOf, stageWords, time, type GroupedCitation } from "@/lib/utils";
 import { DiagramChatCard } from "../diagrams/DiagramCard";
 import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
@@ -264,6 +264,8 @@ export function ApprovalCard({
   const isPending = localStatus === "pending";
   const showDecision = isPending && canDecide;
   const stages = approval.stages ?? [];
+  const confirm = approval.summary?.confirm as { fields: [string, string][]; text: string } | undefined;
+  const confirming = Boolean(confirm) && (approval.current_stage ?? 0) === 0;
 
   const decide = async (allow: boolean) => {
     if (busy) return;
@@ -294,6 +296,16 @@ export function ApprovalCard({
       setBusy(false);
     }
   };
+
+  // About somewhere else than this room, and not for this person: all they may know is that somebody has to answer.
+  if (approval.summary?.scoped) {
+    const waitsFor = approval.summary.waiting_for ? String(approval.summary.waiting_for) : "";
+    return (
+      <div className={cn("approval-card", compact && "is-compact")} data-testid="conclave-approval-waiting" style={{ fontSize: 13 }}>
+        <span className="lbl">{waitsFor ? `Waiting for ${waitsFor} to answer` : "No longer waiting for an answer"}</span>
+      </div>
+    );
+  }
 
   const isApproved = localStatus === "approved";
   const isRejected = localStatus === "denied" || localStatus === "declined" || localStatus === "expired";
@@ -341,7 +353,25 @@ export function ApprovalCard({
         <button type="button" className="link-btn" onClick={() => setPreviewOpen(true)}>Details</button>
       </div>
 
-      {detailText && <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>{String(detailText)}</div>}
+      {confirm && (
+        <div style={{ fontSize: 13, marginTop: 8 }}>
+          <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", margin: 0 }}>
+            {confirm.fields.map(([name, value]) => (
+              <Fragment key={name}>
+                <dt className="lbl">{name}</dt>
+                <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <div
+            tabIndex={0} role="group" aria-label="Full text"
+            style={{ marginTop: 8, maxHeight: 280, overflowY: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+          >
+            {confirm.text}
+          </div>
+        </div>
+      )}
+      {!confirm && detailText && <div style={{ fontSize: 13, marginTop: 6, color: "var(--soft)" }}>{String(detailText)}</div>}
 
       <SendCheckPanel
         kind="approval"
@@ -365,8 +395,7 @@ export function ApprovalCard({
             return (
               <Badge key={idx} live={cur && isPending} variant={ok ? "success" : bad ? "destructive" : cur ? "warning" : "outline"}>
                 {ok && <CheckCircle2 size={10} />}
-                Stage {idx + 1}: {st.role}
-                {st.division_id ? ` (${st.division_id})` : ""}
+                Stage {idx + 1}: {stageWords(st)}
                 {st.status ? ` · ${st.status}` : ""}
                 {st.reason ? ` — "${st.reason}"` : ""}
               </Badge>
@@ -389,7 +418,7 @@ export function ApprovalCard({
           <div style={{ display: "flex", gap: 8 }}>
             <Button size="sm" variant="accent" disabled={busy || paused || sendCheckBlocked} title={blockTitle} onClick={() => void decide(true)}>
               {busy ? <Spinner size={12} /> : <Check size={13} />}
-              {busy ? "Working…" : "Approve"}
+              {busy ? "Working…" : confirming ? "Confirm" : "Approve"}
             </Button>
             <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
               <X size={13} />
@@ -460,13 +489,14 @@ function FeedApproval({
     return () => { alive = false; };
   }, [approvalId, isLive, approvals, taskStatus]);
 
+  const over = Boolean(taskStatus && TERMINAL.includes(taskStatus));
   const approval: Approval = live ?? {
     approval_id: approvalId || message.message_id,
     task_id: message.task_id ?? "",
     space_id: typeof body.space_id === "string" ? body.space_id : undefined,
     approver: String(body.approver ?? ""),
-    tool: String(body.tool ?? ""),
-    summary: (body.summary as Record<string, any>) ?? body,
+    tool: known?.tool ?? String(body.tool ?? ""),
+    summary: body.scoped ? (known?.summary ?? { scoped: true, waiting_for: over ? null : body.waiting_for }) : ((body.summary as Record<string, any>) ?? body),
     status: known?.status ?? String(body.status ?? ""),
     stages: known?.stages ?? body.stages,
     current_stage: known?.current_stage ?? body.current_stage,
@@ -931,7 +961,7 @@ export function MessageRow({
         <div className={cn("msg-chat", isMe && "is-me")}>
           <Avatar pid={message.author} name={displayName} />
           <div className="msg-chat-body">
-            <div className="msg-chat-meta"><strong>{displayName}</strong><span className="lbl">{time(message.created_at)}</span></div>
+            <div className="msg-chat-meta"><strong>{displayName}</strong>{message.body?.by_agent ? <span className="lbl">written by an agent</span> : null}<span className="lbl">{time(message.created_at)}</span></div>
             <div className="msg-chat-text">{String(message.body?.prompt || message.body?.text || "Agent task")}</div>
             <AttachmentList attachments={message.body?.attachments} files={files} onOpenArtifact={onOpenArtifact} />
             {(meta || replyBtn) && (

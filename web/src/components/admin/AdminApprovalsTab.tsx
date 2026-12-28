@@ -2,8 +2,8 @@ import { AlertTriangle, Copy, FlaskConical, Plus, ShieldCheck, Trash2 } from "lu
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type ApprovalPolicy, type Division, type PlatformConfig, type Space } from "@/lib/api";
-import { cn, humanToolName } from "@/lib/utils";
+import { api, type ApprovalPolicy, type ApprovalRole, type Division, type PlatformConfig, type Space } from "@/lib/api";
+import { cn, humanToolName, stageWords } from "@/lib/utils";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { Badge, Button } from "../ui/primitives";
@@ -12,7 +12,7 @@ import {
   AdminFilterBar, AdminMetaGrid, AdminMetaItem, AdminShowMore, AdminToggle, AdminToggleChip, ConfirmDeleteAction,
 } from "./AdminPrimitives";
 
-type StageDraft = { role: "requester" | "peer" | "division_admin" | "compliance"; division_id?: string };
+type StageDraft = ApprovalPolicy["stages"][number];
 type PolicyFormState = {
   policy_id?: string;
   name: string;
@@ -30,7 +30,7 @@ type PolicyFormState = {
   enabled: boolean;
 };
 
-const TOOL_PRESETS = ["actions.email_send", "actions.*", "store1.export", "docs.export", "sandbox.export", "sandbox.exec"];
+const TOOL_PRESETS = ["actions.email_send", "actions.*", "store1.export", "docs.export", "sandbox.export", "sandbox.exec", "conclave.start_session"];
 const PAGE_SIZE = 30;
 const STAGE_NUM_CLS = "inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-[var(--primary-foreground)]";
 
@@ -94,8 +94,13 @@ export function AdminApprovalsTab({
   const [simResult, setSimResult] = useState<{
     required: boolean;
     matched_policies: { policy_id: string; name: string; owner_tier: string }[];
-    stages: { role: string; division_id?: string }[];
+    stages: { role: string; division_id?: string; role_id?: string }[];
   } | null>(null);
+  const [roles, setRoles] = useState<ApprovalRole[] | null>(null);
+  const nameOfRole = (id?: string) => roles?.find((r) => r.role_id === id)?.name ?? id;
+  useEffect(() => {
+    api.approvalRoles().then(setRoles).catch(() => setRoles([]));
+  }, []);
 
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, tierFilter, divFilter, search]);
 
@@ -151,7 +156,8 @@ export function AdminApprovalsTab({
       ttl_minutes: p.ttl_minutes ? String(p.ttl_minutes) : "",
       stages: (p.stages?.length ? p.stages : [{ role: "requester" as const }]).map((s): StageDraft => ({
         role: s.role,
-        ...("division_id" in s && s.division_id ? { division_id: s.division_id } : {}),
+        ...(s.division_id ? { division_id: s.division_id } : {}),
+        ...(s.role_id ? { role_id: s.role_id } : {}),
       })),
       enabled: p.enabled,
     });
@@ -173,6 +179,7 @@ export function AdminApprovalsTab({
   const savePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.tool_pattern.trim() || saving) return;
+    if (form.stages.some((s) => s.role === "access_role" && !s.role_id)) return void toast.error("Choose which role has to approve");
     let parsedArgRules: Record<string, unknown> = {};
     try { parsedArgRules = form.arg_rules_json.trim() ? JSON.parse(form.arg_rules_json) : {}; }
     catch { return void toast.error("Argument rules must be valid JSON"); }
@@ -187,7 +194,11 @@ export function AdminApprovalsTab({
         label_groups: form.label_groups.split(",").map((s) => s.trim()).filter(Boolean),
         arg_rules: parsedArgRules,
         ...(parsedTtl && Number.isFinite(parsedTtl) && parsedTtl > 0 ? { ttl_minutes: Math.round(parsedTtl) } : {}),
-        stages: form.stages.map((st) => ({ role: st.role, ...(st.role === "division_admin" && st.division_id ? { division_id: st.division_id } : {}) })),
+        stages: form.stages.map((st) => ({
+          role: st.role,
+          ...((st.role === "division_admin" || st.role === "access_role") && st.division_id ? { division_id: st.division_id } : {}),
+          ...(st.role === "access_role" ? { role_id: st.role_id } : {}),
+        })),
         enabled: form.enabled,
       });
       const msg = `Approval rule saved (${form.name.trim()})`;
@@ -242,13 +253,22 @@ export function AdminApprovalsTab({
     return null;
   }, [platform, sim.tool]);
 
+  /** How many people hold a step's role where the rule applies. Unknown until the roles are loaded. */
+  const heldBy = (st: StageDraft): number | undefined => {
+    const holders = roles?.find((r) => r.role_id === st.role_id)?.holders;
+    if (!holders) return undefined;
+    const division = st.division_id || form.division_id;
+    if (!division) return Object.values(holders).reduce((a, b) => a + b, 0);
+    return (holders["*"] ?? 0) + (holders[division] ?? 0);
+  };
+
   const plainEnglishPreview = useMemo(() => {
     const scopeText = form.space_id ? `in space ${form.space_id}` : form.division_id ? `in division ${form.division_id}` : "firmwide";
     const kindText = form.space_kind ? ` (${form.space_kind} spaces only)` : "";
     const triggerText = form.require_when_untrusted_only ? "when agent context contains untrusted / external data" : "on every call";
-    const stageText = form.stages.map((s, i) => `${i + 1}. ${s.role}${s.role === "division_admin" && s.division_id ? ` (${s.division_id})` : ""}`).join(" → ");
+    const stageText = form.stages.map((s, i) => `${i + 1}. ${stageWords(s, nameOfRole(s.role_id))}`).join(" → ");
     return `Whenever an agent invokes ${form.tool_pattern || "<tool>"} ${scopeText}${kindText} ${triggerText}, require sign-off by: ${stageText || "none"}.`;
-  }, [form]);
+  }, [form, roles]);
 
   return (
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
@@ -354,7 +374,7 @@ export function AdminApprovalsTab({
                     </AdminMetaItem>
                   )}
                   <AdminMetaItem label="Approved by">
-                    <span>{p.stages.map((st) => (st.division_id ? `${st.role} (${st.division_id})` : st.role)).join(", then ")}</span>
+                    <span>{p.stages.map((st) => stageWords(st, nameOfRole(st.role_id))).join(", then ")}</span>
                   </AdminMetaItem>
                 </AdminMetaGrid>
               </AdminCard>
@@ -482,7 +502,29 @@ export function AdminApprovalsTab({
                 <option value="peer">Peer (4-eyes room member)</option>
                 <option value="division_admin">Division Admin</option>
                 <option value="compliance">Compliance Officer</option>
+                <option value="access_role">Somebody with a role</option>
               </select>
+              {st.role === "access_role" && (
+                <>
+                  <select
+                    className="admin-select-compact" aria-label="Role that approves" value={st.role_id ?? ""}
+                    onChange={(e) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => (i === idx ? { ...s, role_id: e.target.value } : s)) }))}
+                  >
+                    <option value="" disabled>Choose a role</option>
+                    {(roles ?? []).map((r) => <option key={r.role_id} value={r.role_id}>{r.name}</option>)}
+                  </select>
+                  {form.owner_tier !== "division" && (
+                    <select
+                      className="admin-select-compact" aria-label="Division of the role" value={st.division_id ?? ""}
+                      onChange={(e) => setForm((f) => ({ ...f, stages: f.stages.map((s, i) => (i === idx ? { ...s, division_id: e.target.value || undefined } : s)) }))}
+                    >
+                      <option value="">In the division it comes from</option>
+                      {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
+                    </select>
+                  )}
+                  {st.role_id && heldBy(st) === 0 && <span className="lbl">Nobody holds this role there yet, so requests will be refused.</span>}
+                </>
+              )}
               {st.role === "division_admin" && (
                 <select
                   className="admin-select-compact"
@@ -499,6 +541,9 @@ export function AdminApprovalsTab({
               )}
             </div>
           ))}
+          {form.stages.some((s) => s.role === "access_role") && (
+            <p className="lbl">The person who asked always confirms first. Then somebody else with the role approves.</p>
+          )}
           <AdminToggle checked={form.enabled} onChange={(enabled) => setForm((f) => ({ ...f, enabled }))} label="Rule enabled immediately upon save" />
         </AdminFieldset>
       </Modal>
@@ -569,7 +614,7 @@ export function AdminApprovalsTab({
                   {simResult.stages.map((st, idx) => (
                     <span key={idx} className="inline-flex items-center gap-[5px] rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--text)]">
                       <span className={STAGE_NUM_CLS}>{idx + 1}</span>
-                      {st.role}{st.division_id ? ` (${st.division_id})` : ""}
+                      {stageWords(st, nameOfRole(st.role_id))}
                     </span>
                   ))}
                 </div>

@@ -103,3 +103,46 @@ it("counts a first approval of two as recorded", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
   await waitFor(() => expect(ok).toHaveBeenCalledWith("Approval recorded"));
 });
+
+const scoped: Message = { ...message, body: { approval_id: "apr_1", scoped: true, waiting_for: "Ana Diaz" } };
+const start = (more: Partial<Approval> = {}): Approval => approval("pending", {
+  tool: "conclave.start_session",
+  summary: {
+    action: "Start a private session",
+    confirm: { fields: [["Title", "Covenant review"], ["Who can see it", "Only you"]], text: "Check the reset dates.\nThen list them." },
+  },
+  ...more,
+});
+const scopedRow = (approvals: Approval[], status?: string) => (
+  <MessageRow message={scoped} me="ben" people={[]} files={[]} approvals={approvals} taskStatuses={status ? { tsk_1: status } : {}} />
+);
+
+it("tells others in the room only whom it waits for", async () => {
+  const get = vi.spyOn(api, "approval").mockRejectedValue(new ApiError(403, "no"));
+  const { rerender } = render(scopedRow([]));
+  await waitFor(() => expect(get).toHaveBeenCalled());
+  expect(screen.getByTestId("conclave-approval-waiting").textContent).toBe("Waiting for Ana Diaz to answer");
+  noButtons();
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(scopedRow([], "done"));
+  expect(screen.getByText("No longer waiting for an answer")).toBeTruthy();
+});
+
+it("shows the person the whole text before they confirm", async () => {
+  render(scopedRow([start()]));
+  expect(screen.getByRole("group", { name: "Full text" }).textContent).toBe("Check the reset dates.\nThen list them.");
+  expect(screen.getByText("Only you")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Confirm/ })).toBeTruthy();
+});
+
+it("names the role that decides after them", async () => {
+  const stages = [
+    { role: "requester", status: "approved", decided_by: "ana" },
+    { role: "access_role", role_id: "r1", role_name: "Desk head", division_id: "credit", status: "pending" },
+  ];
+  vi.spyOn(api, "approval").mockResolvedValue(start({ stages, current_stage: 1 }));
+  render(scopedRow([]));
+  expect(await screen.findByText(/Stage 2: Desk head \(credit\)/)).toBeTruthy();
+  expect(screen.getByText(/Stage 1: The person who asked/)).toBeTruthy();
+  noButtons();
+});

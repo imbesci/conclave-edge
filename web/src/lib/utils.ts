@@ -85,6 +85,8 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "grids.read": "Read Review Grid",
   "conclave.find_work": "Search Your Rooms",
   "conclave.needs_me": "Check What Needs You",
+  "conclave.start_session": "Start a Session",
+  "conclave.confirm": "Ask for a Confirmation",
   "skills.load": "Load Conclave Skill",
   "crm.search": "Search Client Notes",
   "crm.get": "Read Client Note",
@@ -128,6 +130,20 @@ export function humanToolName(tool?: string | null): string {
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase())
     .trim();
+}
+
+const STAGE_WORDS: Record<string, string> = {
+  requester: "The person who asked",
+  peer: "Another room member",
+  space_member: "A room member",
+  division_admin: "Division admin",
+  compliance: "Compliance",
+};
+
+/** Who decides one step of an approval, in plain words. */
+export function stageWords(stage: { role: string; role_name?: string; division_id?: string }, roleName?: string): string {
+  const who = stage.role === "access_role" ? stage.role_name || roleName || "Chosen role" : STAGE_WORDS[stage.role] ?? stage.role;
+  return stage.division_id && stage.division_id !== "*" ? `${who} (${stage.division_id})` : who;
 }
 
 export function formatApprovalAction(

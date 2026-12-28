@@ -135,12 +135,13 @@ export type ConnectorRefreshResult = {
   ok: boolean; server_id: string; catalog_version: number; tools: ConnectorCatalogTool[];
   catalog_synced_at: string | null; error: string;
 };
+export type ApprovalRole = { role_id: string; name: string; holders: Record<string, number> };
 export type ApprovalPolicy = {
   policy_id: string; name: string; description: string; owner_tier: "platform" | "compliance" | "division";
   division_id: string | null; space_kind: "personal" | "private" | "division" | null; space_id: string | null;
   tool_pattern: string; require_when_untrusted_only: boolean; label_groups: string[];
   arg_rules: Record<string, any>;
-  stages: { role: "requester" | "peer" | "division_admin" | "compliance"; division_id?: string }[];
+  stages: { role: "requester" | "peer" | "division_admin" | "compliance" | "access_role"; division_id?: string; role_id?: string }[];
   ttl_minutes?: number | null; enabled: boolean; version: number;
   created_by?: string; created_at?: string; updated_at?: string;
 };
@@ -200,7 +201,7 @@ export type Message = {
   reply_authors?: string[]; thread_read_at?: string | null; created_at: string;
 };
 export type ApprovalStage = {
-  stage?: number; role: string; division_id?: string; status?: string;
+  stage?: number; role: string; division_id?: string; status?: string; role_id?: string; role_name?: string;
   decided_by?: string | null; decided_at?: string | null; reason?: string | null;
 };
 export type Approval = {
@@ -920,6 +921,8 @@ export const api = {
   updateAdmission: (spaceId: string, body: Record<string, any>) =>
     req<{ space_id: string; epoch: number; removed_count: number }>("PATCH", `/api/spaces/${spaceId}/admission`, body),
   approvalPolicies: () => req<ApprovalPolicy[]>("GET", "/api/approval-policies"),
+  /** The roles a rule can name. `holders` counts who has each, by division or "*" for the whole firm. */
+  approvalRoles: () => req<ApprovalRole[]>("GET", "/api/approval-policies/roles"),
   saveApprovalPolicy: (body: Record<string, any>) => req<ApprovalPolicy>("POST", "/api/approval-policies", body),
   toggleApprovalPolicy: (id: string, enabled: boolean) =>
     req<ApprovalPolicy>("PATCH", `/api/approval-policies/${id}`, { enabled }),

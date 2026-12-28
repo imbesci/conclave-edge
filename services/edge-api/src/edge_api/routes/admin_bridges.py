@@ -96,6 +96,7 @@ register_proxy_routes(
         ProxySpec("POST", "/api/spaces/{space_id}/admission/preview", body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/spaces/{space_id}/admission", body=dict, user_key="actor"),
         ProxySpec("GET", "/api/approval-policies", guard="any_admin", user_key="viewer", response_model=list[dict]),
+        ProxySpec("GET", "/api/approval-policies/roles", guard="any_admin", user_key="viewer", response_model=list[dict]),
         ProxySpec("POST", "/api/approval-policies", status_code=201, body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/approval-policies/{policy_id}", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/approval-policies/{policy_id}", user_key="actor"),
