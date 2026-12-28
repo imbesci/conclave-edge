@@ -897,10 +897,10 @@ export function App() {
       if (document.hidden) return;
       const told = liveConnectedRef.current;
       const now = Date.now();
-      if (told && now - spacesAskedAtRef.current < SPACES_BACKUP_MS * (1 + extra)) return;
       const withPending = now - pendingAskedAtRef.current >= (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
       if (withPending) refreshModels();
-      void refreshSpaces(showArchived, withPending);
+      if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra)) void refreshSpaces(showArchived, withPending);
+      else if (withPending) void refreshPending(); // in a busy room the list is always new, and this need not be
     };
     const looked = () => {
       if (document.hidden) return;
@@ -913,7 +913,7 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", looked);
     };
-  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshModels, liveConnectedRef]);
+  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshPending, refreshModels, liveConnectedRef]);
 
   useEffect(() => {
     if (!me || !activeSpaceId) return;
