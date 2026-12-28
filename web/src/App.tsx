@@ -440,7 +440,9 @@ export function App() {
   }, [mobileNavOpen]);
 
   const spacesAskedAtRef = useRef(0);
+  const spacesAskRef = useRef({ asked: 0, shown: 0 });
   const pendingAskedAtRef = useRef(0);
+  const pendingFailedRef = useRef(false);
 
   /** What waits for this person's decision. */
   const refreshPending = useCallback(async () => {
@@ -454,6 +456,7 @@ export function App() {
         : Promise.resolve({ count: 0 }),
     ]);
     if (sessionRef.current !== session) return;
+    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount;
     // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
     if (featCount) lastFeatRequestsRef.current = featCount.count;
@@ -469,9 +472,12 @@ export function App() {
     async (archived = showArchived, withPending = true) => {
       const session = sessionRef.current;
       spacesAskedAtRef.current = Date.now();
+      const ask = ++spacesAskRef.current.asked;
       try {
         const [spList] = await Promise.all([api.spaces(archived), withPending ? refreshPending() : undefined]);
         if (sessionRef.current !== session) return null;
+        if (ask < spacesAskRef.current.shown) return spList; // a later one was quicker
+        spacesAskRef.current.shown = ask;
         // The same list again must not redraw the whole app every few seconds.
         setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
         return spList;
@@ -496,22 +502,31 @@ export function App() {
 
   const refreshRoomsRef = useRef(refreshSpaces);
   refreshRoomsRef.current = refreshSpaces;
-  const toldTimerRef = useRef<number | undefined>(undefined);
-  const handleToldRoomsChanged = useCallback(() => {
-    if (document.hidden || toldTimerRef.current !== undefined) return; // a hidden page asks when it is looked at again
-    const gap = spacesAskedAtRef.current + TOLD_GAP_MS - Date.now();
-    toldTimerRef.current = window.setTimeout(
+  const toldTimersRef = useRef<{ rooms?: number; pending?: number }>({});
+  const askSoon = useCallback((what: "rooms" | "pending", askedAt: number, ask: () => void) => {
+    const timers = toldTimersRef.current;
+    if (document.hidden || timers[what] !== undefined) return; // a hidden page asks when it is looked at again
+    timers[what] = window.setTimeout(
       () => {
-        toldTimerRef.current = undefined;
-        void refreshRoomsRef.current(undefined, false); // what waits for a decision is told separately
+        timers[what] = undefined;
+        ask();
       },
-      Math.max(gap, 0) + Math.random() * TOLD_SPREAD_MS,
+      Math.max(askedAt + TOLD_GAP_MS - Date.now(), 0) + Math.random() * TOLD_SPREAD_MS,
     );
   }, []);
+  const handleToldRoomsChanged = useCallback(
+    () => askSoon("rooms", spacesAskedAtRef.current, () => void refreshRoomsRef.current(undefined, false)),
+    [askSoon],
+  );
+  const handleToldPendingChanged = useCallback(
+    () => askSoon("pending", pendingAskedAtRef.current, () => void refreshPending()),
+    [askSoon, refreshPending],
+  );
   useEffect(
     () => () => {
-      window.clearTimeout(toldTimerRef.current);
-      toldTimerRef.current = undefined;
+      window.clearTimeout(toldTimersRef.current.rooms);
+      window.clearTimeout(toldTimersRef.current.pending);
+      toldTimersRef.current = {};
     },
     [me?.principal_id, reauthOverlay],
   );
@@ -624,7 +639,7 @@ export function App() {
     reauthOverlay,
     onAuthExpired: handleAuthExpired,
     onRoomsChanged: handleToldRoomsChanged,
-    onPendingChanged: refreshPending,
+    onPendingChanged: handleToldPendingChanged,
     onFeaturesChanged: handleFeaturesChanged,
     navigate,
   });
@@ -883,7 +898,7 @@ export function App() {
       const told = liveConnectedRef.current;
       const now = Date.now();
       if (told && now - spacesAskedAtRef.current < SPACES_BACKUP_MS * (1 + extra)) return;
-      const withPending = now - pendingAskedAtRef.current >= (told ? PENDING_BACKUP_MS : PENDING_POLL_MS);
+      const withPending = now - pendingAskedAtRef.current >= (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
       if (withPending) refreshModels();
       void refreshSpaces(showArchived, withPending);
     };

@@ -83,6 +83,7 @@ async def post(space_id: str, body: Post, user: str = Depends(current_user)) -> 
 SNAPSHOT_SECONDS = 120.0
 RETRY_SECONDS = 5.0  # after a reading that failed
 PRESENCE_SECONDS = 60.0
+OLD_PRESENCE_SECONDS = 15.0  # for a core that doesn't say it goes by the above, as during an update
 # Told for the list of rooms: they change nothing that a room's page gets from here.
 _NOT_FOR_ROOM = frozenset({"run", "room"})
 
@@ -110,18 +111,23 @@ async def live(ws: WebSocket, space_id: str) -> None:
     interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL") or SNAPSHOT_SECONDS), 0.25)
     interval *= random.uniform(0.8, 1.2)  # pages opened together don't go on reading together
     next_read = 0.0
+    beat = OLD_PRESENCE_SECONDS
     wake = asyncio.Event()
     initial_sent = asyncio.Event()
     client_id = uuid.uuid4().hex[:16]
     relay.register_live(on_evict=wake.set)
 
     async def _register_presence() -> list[dict]:
+        nonlocal beat
         try:
             pr_res = await svc.core(
                 "POST",
                 f"/v1/spaces/{space_id}/presence",
                 json={"principal_id": user, "online": True, "client_id": client_id, "every_seconds": PRESENCE_SECONDS},
             )
+            beat = OLD_PRESENCE_SECONDS
+            if isinstance(pr_res, dict) and pr_res.get("every_seconds") == PRESENCE_SECONDS:
+                beat = PRESENCE_SECONDS
             if isinstance(pr_res, dict) and isinstance(pr_res.get("viewers"), list):
                 return pr_res["viewers"]
         except (Upstream, httpx.HTTPError, OSError):
@@ -248,7 +254,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
     async def presence_heartbeat() -> None:
         try:
             while not relay.stop_flag.is_set():
-                await asyncio.sleep(PRESENCE_SECONDS * random.uniform(0.8, 1.0))
+                await asyncio.sleep(beat * random.uniform(0.8, 1.0))
                 if relay.stop_flag.is_set():
                     return
                 await _register_presence()

@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { App } from "@/App";
 import { api, clearClientCaches, signedInAs, signInAs, type Space } from "@/lib/api";
+import { featureFlagsApi } from "@/lib/feature-flags";
 import { getSpaceMonitorsCached, monitorsApi } from "@/lib/monitors";
+import { calculatorLibraryApi } from "@/lib/scenarios";
 import * as notifications from "@/lib/notifications";
 
 const room = (name: string) => ({ space_id: name, name, kind: "private", member: true }) as unknown as Space;
@@ -18,6 +20,8 @@ beforeEach(() => {
   vi.spyOn(api, "spaces").mockResolvedValue([room("Project Falcon")]);
   vi.spyOn(api, "models").mockResolvedValue({ models: [], default_model: "" } as never);
   vi.spyOn(api, "approvals").mockResolvedValue([]);
+  vi.spyOn(featureFlagsApi, "pendingCount").mockResolvedValue({ count: 0 } as never);
+  vi.spyOn(calculatorLibraryApi, "pendingPromotionCount").mockResolvedValue({ count: 0 } as never);
   vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
   vi.spyOn(notifications, "liveMe").mockReturnValue({ close: vi.fn(), reconnect: vi.fn() });
   vi.spyOn(notifications.notificationsApi, "unread").mockResolvedValue({ rooms: [], notifications: 0, cap: 100 });
@@ -99,8 +103,9 @@ it("polls only while the page can be seen, and hears of new approvals from the l
     expect(asked()).toEqual([rooms + 13, approvals + 1]);
 
     [rooms, approvals] = asked();
-    await act(async () => live({ what: ["notifications"] }));
-    expect(asked()).toEqual([rooms, approvals + 1]);
+    await act(async () => { live({ what: ["notifications"] }); live({ what: ["pending"] }); });
+    await wait(4_500);
+    expect(asked()[1]).toBe(approvals + 1);
 
     // While the live connection stands, it tells what changes: one reload for a burst, and asking only now and then.
     await act(async () => live({ connected: true }));
