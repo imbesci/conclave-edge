@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Person } from "@/lib/api";
-import type { CalculatorTestCase, ScenarioDocument } from "@/lib/scenarios";
+import type { CalculatorTestCase, LibraryCalculatorDetail, ScenarioDocument } from "@/lib/scenarios";
 import { hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
 
 import { CalculatorBuilderView } from "./CalculatorBuilderView";
@@ -10,12 +10,14 @@ import { CalculatorBuilderView } from "./CalculatorBuilderView";
 const api = vi.hoisted(() => ({
   validate: vi.fn(),
   create: vi.fn(),
+  get: vi.fn(),
+  saveVersion: vi.fn(),
   targets: vi.fn(async () => ({ agents_enabled: true, user_authoring_enabled: true, divisions: [], groups: [] })),
 }));
 
 vi.mock("@/lib/scenarios", async (original) => ({
   ...(await original<typeof import("@/lib/scenarios")>()),
-  calculatorLibraryApi: { validate: api.validate, create: api.create, targets: api.targets, get: vi.fn(), saveVersion: vi.fn() },
+  calculatorLibraryApi: { validate: api.validate, create: api.create, targets: api.targets, get: api.get, saveVersion: api.saveVersion },
 }));
 
 /** Stands in for the server: a formula that names something undefined is a problem, and steps run in the order given. */
@@ -147,4 +149,106 @@ it("saves a new calculator and moves to its own page without asking about unsave
   expect(api.create.mock.lastCall![0]).toMatchObject({ title: "Fund IV net", slug: "fund-iv-net", change_note: "Initial version" });
   expect(hasAnyUnsavedChanges()).toBe(false);
   expect(screen.getByTestId("builder-save-btn").textContent).toContain("Save version 2");
+});
+
+/** A stored calculator with one input and one step, told apart by its name. */
+const storedCalc = (id: string, title: string, version = 1): LibraryCalculatorDetail => ({
+  calc_id: id, slug: id, scope: "personal", title, category: "Custom", tags: [], when_to_use: "", agent_discoverable: false,
+  active_version: version, test_cases: [],
+  document: {
+    title,
+    inputs: [{ name: "rate", label: "Rate", type: "number", default: 1 }],
+    formulas: [{ name: "twice", label: "Twice", formula: "rate", format: "number" }],
+    outputs: [{ name: "twice", label: "Twice", format: "number" }],
+  },
+}) as unknown as LibraryCalculatorDetail;
+const later = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+};
+const at = (calcId: string) => <CalculatorBuilderView me={{ id: "u1" } as Person} spaces={[]} navigate={navigate} calcId={calcId} />;
+const title = () => (screen.getByTestId("builder-title") as HTMLInputElement).value;
+const saveNow = async () => {
+  fireEvent.click(screen.getByTestId("builder-save-btn"));
+  const confirm = screen.queryByTestId("builder-save-confirm");
+  if (confirm) fireEvent.click(confirm);
+};
+
+describe("going from one calculator straight to another", () => {
+  let library: Record<string, LibraryCalculatorDetail>;
+  beforeEach(() => {
+    library = { a: storedCalc("a", "Alpha"), b: storedCalc("b", "Beta") };
+    api.get.mockImplementation(async (id: string) => library[id]);
+  });
+
+  it("keeps a save that answers late to the calculator it was for", async () => {
+    const answer = later<LibraryCalculatorDetail>();
+    api.saveVersion.mockReturnValueOnce(answer.promise);
+    const view = render(at("a"));
+    await settled();
+    fireEvent.change(screen.getByTestId("builder-title"), { target: { value: "Alpha two" } });
+    await settled();
+    await saveNow();
+    await waitFor(() => expect(api.saveVersion).toHaveBeenCalledTimes(1));
+
+    view.rerender(at("b"));
+    await waitFor(() => expect(title()).toBe("Beta"));
+    await settled();
+    // The save still running is the other calculator's: typing here is unsaved, and can be saved.
+    fireEvent.change(screen.getByTestId("builder-title"), { target: { value: "Beta two" } });
+    expect(hasAnyUnsavedChanges()).toBe(true);
+    await act(async () => answer.resolve(storedCalc("a", "Alpha two", 2)));
+    expect(title()).toBe("Beta two");
+    expect(hasAnyUnsavedChanges()).toBe(true);
+
+    api.saveVersion.mockResolvedValueOnce(storedCalc("b", "Beta two", 2));
+    await settled();
+    await saveNow();
+    await waitFor(() => expect(api.saveVersion).toHaveBeenCalledTimes(2));
+    expect(api.saveVersion.mock.lastCall![0]).toBe("b");
+    expect(api.saveVersion.mock.lastCall![1]).toMatchObject({ slug: "b", document: { title: "Beta two" } });
+  });
+
+  it("opens the first one again when the reader turns back before the second has loaded", async () => {
+    const view = render(at("a"));
+    await settled();
+    api.get.mockReturnValueOnce(new Promise(() => undefined));
+    view.rerender(at("b"));
+    await waitFor(() => expect(screen.queryByTestId("builder-title")).toBeNull());
+    view.rerender(at("a"));
+    await waitFor(() => expect(title()).toBe("Alpha"));
+  });
+
+  it("shows what was saved when the reader comes back while the save is still running", async () => {
+    const answer = later<LibraryCalculatorDetail>();
+    api.saveVersion.mockReturnValueOnce(answer.promise);
+    const view = render(at("a"));
+    await settled();
+    fireEvent.change(screen.getByTestId("builder-title"), { target: { value: "Alpha two" } });
+    await settled();
+    await saveNow();
+    view.rerender(at("b"));
+    await waitFor(() => expect(title()).toBe("Beta"));
+    view.rerender(at("a"));
+    await act(async () => {
+      library.a = storedCalc("a", "Alpha two", 2);
+      answer.resolve(library.a);
+    });
+    await waitFor(() => expect(title()).toBe("Alpha two"));
+    expect(hasAnyUnsavedChanges()).toBe(false);
+  });
+
+  it("does not pull the reader back when a new calculator is stored after they left it", async () => {
+    const answer = later<LibraryCalculatorDetail>();
+    api.create.mockReturnValueOnce(answer.promise);
+    const view = render(<CalculatorBuilderView me={{ id: "u1" } as Person} spaces={[]} navigate={navigate} />);
+    await settled();
+    await saveNow();
+    view.rerender(at("b"));
+    await waitFor(() => expect(title()).toBe("Beta"));
+    await act(async () => answer.resolve(storedCalc("new", "New one")));
+    expect(title()).toBe("Beta");
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });

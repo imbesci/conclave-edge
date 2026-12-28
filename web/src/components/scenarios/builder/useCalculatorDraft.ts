@@ -71,6 +71,9 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
   const [validating, setValidating] = useState(false);
   const [tryValues, setTryValues] = useState<Values>({});
   const loadedCalc = useRef("");
+  // Counts what has been opened here, so a save that answers late can tell the reader has gone to something else.
+  const opened = useRef(0);
+  const savesRunning = useRef(new Map<string, Promise<unknown>>());
   const slugTouched = useRef(false);
   const validateSeq = useRef(0);
   const dirty = useRef(false);
@@ -95,17 +98,27 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
   useEffect(() => {
     if (calcId && loadedCalc.current === calcId) return; // just saved here: what is on screen is what was stored
     let alive = true;
+    loadedCalc.current = "";
+    opened.current += 1;
+    setSaving(false); // a save still running is for the calculator that was on screen before
+    setSavedSig("");
     setLoading(true);
     setFailed("");
     setValidation(null);
     setLastValid(null);
     setTryValues({});
-    load({ calcId, scenarioId, fromCalcId })
+    // Coming back to a calculator while it is being saved shows what that save stores, not what came before it.
+    const saveEnds = (calcId && savesRunning.current.get(calcId)) || Promise.resolve();
+    saveEnds
+      .catch(() => undefined)
+      .then(() => load({ calcId, scenarioId, fromCalcId }))
       .then((next) => alive && adopt(next, !calcId && !scenarioId && !fromCalcId))
       .catch((err) => alive && setFailed((err as Error).message || "Could not load the calculator."))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [calcId, scenarioId, fromCalcId, adopt]);
+
+  useEffect(() => () => { opened.current += 1; }, []);
 
   useEffect(() => registerUnsavedSource(() => (dirty.current ? "This calculator has changes that are not saved." : null)), []);
 
@@ -251,6 +264,7 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
 
   const savePersonal = async (note: string) => {
     if (saving) return;
+    const here = opened.current;
     setSaving(true);
     try {
       const shared = {
@@ -262,10 +276,14 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         agent_discoverable: details.agentDiscoverable,
       };
       if (mode === "personal" && calc) {
-        const saved = await calculatorLibraryApi.saveVersion(calc.calc_id, {
+        const running = calculatorLibraryApi.saveVersion(calc.calc_id, {
           ...shared, slug: details.slug.trim() || calc.slug, change_note: note.trim() || "Updated model",
         });
-        stored(saved);
+        savesRunning.current.set(calc.calc_id, running);
+        const saved = await running.finally(() => {
+          if (savesRunning.current.get(calc.calc_id) === running) savesRunning.current.delete(calc.calc_id);
+        });
+        if (opened.current === here) stored(saved);
         toast.success(`Saved “${saved.title}” as version ${saved.active_version}`);
         return;
       }
@@ -276,19 +294,21 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         description: doc.description || "",
         change_note: note.trim() || (mode === "copy" && calc ? `Copied from ${calc.slug}` : "Initial version"),
       });
+      toast.success(`Saved “${created.title}” to your calculators`);
+      if (opened.current !== here) return;
       stored(created);
       dirty.current = false;
-      toast.success(`Saved “${created.title}” to your calculators`);
       navigate({ view: "calculator-builder", calcId: created.calc_id }, true);
     } catch (err) {
       toast.error((err as Error).message || "Could not save the calculator.");
     } finally {
-      setSaving(false);
+      if (opened.current === here) setSaving(false);
     }
   };
 
   const saveRoom = async (note: string) => {
     if (!scenarioId || saving) return;
+    const here = opened.current;
     setSaving(true);
     try {
       const saved = await scenariosApi.saveVersion(scenarioId, {
@@ -296,19 +316,24 @@ export function useCalculatorDraft(source: BuilderSource, navigate: (route: AppR
         note: note.trim() || "Updated calculator model",
         ...(roomVersion ? { base_version: roomVersion } : {}),
       });
+      toast.success(`Saved version ${saved.version} to the room`);
+      if (opened.current !== here) return;
       dirty.current = false;
       setSavedSig(signature(work, details));
-      toast.success(`Saved version ${saved.version} to the room`);
       navigate({ view: "scenario", scenarioId: saved.scenario_id });
     } catch (err) {
       toast.error((err as Error).message || "Could not save this version.");
     } finally {
-      setSaving(false);
+      if (opened.current === here) setSaving(false);
     }
   };
 
   const refreshCalc = useCallback(() => {
-    if (calc) void calculatorLibraryApi.get(calc.calc_id).then(setCalc).catch(() => undefined);
+    if (!calc) return;
+    void calculatorLibraryApi
+      .get(calc.calc_id)
+      .then((fresh) => setCalc((shown) => (shown?.calc_id === fresh.calc_id ? fresh : shown)))
+      .catch(() => undefined);
   }, [calc]);
 
   return {
