@@ -119,6 +119,19 @@ function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}) 
   );
 }
 
+it("lists open questions, and shows them in the chat", () => {
+  const onShowMessage = vi.fn();
+  const asked = {
+    message_id: "m_q", epoch: 1, author: "agent:lead", kind: "question" as const, task_id: "t_1", created_at: "2026-12-27T10:00:00Z",
+    body: { question_id: "q1", status: "pending", spec: { kind: "text", question: "Who is it for?" } },
+  };
+  renderAside({ questions: [asked], onShowMessage });
+  expect(screen.getByRole("tab", { name: /1 waiting for an answer/ })).toBeTruthy();
+  expect(screen.getByText("Who is it for?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show in chat" }));
+  expect(onShowMessage).toHaveBeenCalledWith("m_q");
+});
+
 describe("Tabbed Floating Sidecard (SpaceAside)", () => {
   it("shows Overview with sources, calculators, pinned notes, and bottom Answer checking, and switches to Files and Runs tabs", () => {
     const onOpenTask = vi.fn();

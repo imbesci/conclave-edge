@@ -115,3 +115,21 @@ it.each([
   expect(api.run).not.toHaveBeenCalled();
   expect(vi.mocked(api.messages).mock.calls.length, "back to asking for replies now and then").toBeLessThanOrEqual(1);
 });
+
+it("looks again at a question in the thread when the room says that something about it changed", async () => {
+  const ask = (more: object = {}) =>
+    message("q", {
+      kind: "question", author: "agent:lead", task_id: "t1",
+      body: {
+        question_id: "q1", status: "pending",
+        spec: { kind: "yes_no", question: "Send it?", why: "W", yes_label: "Send", no_label: "Wait" }, ...more,
+      },
+    });
+  const get = vi.spyOn(api, "messages").mockResolvedValue([asks, ask()]);
+  const { again } = await open({ taskStatuses: { t1: "running" }, streams: [draft], liveMessageTick: 1 });
+  expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  expect(dock()!.getAttribute("aria-label")).toBe("Thread run timeline, waiting for an answer");
+  get.mockResolvedValue([asks, ask({ status: "answered", answer_text: "Wait", answered_by_name: "Ben Okafor", via: "card" })]);
+  await again({ taskStatuses: { t1: "running" }, streams: [draft], liveMessageTick: 2 });
+  await waitFor(() => expect(screen.getByText(/Ben Okafor answered/, { selector: "p" })).toBeTruthy());
+});

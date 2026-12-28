@@ -61,6 +61,8 @@ export type RunSwimlane = Pick<AgentSwimlaneCardProps, "subtitle" | "pixelsPerSe
   status: SwimlaneCardStatus;
   /** How the run stands, for a word beside its title. */
   statusLabel: "running" | "waiting" | "done" | "failed" | "stopped";
+  /** It waits for the answer to a question, not for an approval. */
+  asks: boolean;
   lanes: SwimlaneAgent[];
   tasks: SwimlaneTask[];
   handoffs: SwimlaneHandoff[];
@@ -114,6 +116,9 @@ const LONG_THINK = 15;
 /** The longest a bar says in words. */
 const LABEL_LENGTH = 48;
 const WAITS = "Waiting for approval";
+const WAITS_FOR_ANSWER = "Waiting for an answer";
+/** Whether the agent waits for the answer to a question. Subtasks never ask one. */
+const asks = (steps: RunStep[]) => steps.some((s) => s.status === "waiting" && s.tool === "questions.ask");
 
 const parseMs = (value?: string | number | null): number | undefined => {
   const ms = typeof value === "string" ? Date.parse(value) : value;
@@ -138,9 +143,9 @@ const isBusy = (steps: RunStep[], waits: boolean) => {
   return running > (waits && !steps.some((s) => s.status === "waiting") ? 1 : 0);
 };
 /** Show on a bar that nothing goes on there until a person has decided. */
-const makeWait = (pill: SwimlaneTask) => {
+const makeWait = (pill: SwimlaneTask, words = WAITS) => {
   pill.meta = [pill.label, pill.meta].filter(Boolean).join(" · ");
-  pill.label = WAITS;
+  pill.label = words;
   pill.status = "paused";
 };
 
@@ -381,7 +386,7 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
       source: commonSource(head.steps, files),
       meta: more.join(" · ") || undefined,
     };
-    if (bar.status === "paused") makeWait(bar);
+    if (bar.status === "paused") makeWait(bar, asks(own) ? WAITS_FOR_ANSWER : WAITS);
     return bar;
   };
   /** How long a bar has to be for all of its label to be read, in seconds. */
@@ -497,6 +502,7 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
       ownSteps.some((s) => s.status === "waiting") ||
       // Somebody waits, and we aren't told who.
       ((hasPendingApproval || pendingFor.size > 0) && blocked.length === 0));
+  const leadAsks = leadWaits && asks(ownSteps);
   const leadBusy = bursts.some((b) => b.end === Infinity);
   const speaking = ["token", "thinking", "writing"].includes(draft?.phase ?? "");
   const anyWaits = leadWaits || blocked.length > 0;
@@ -619,7 +625,7 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
 
   const leadPills = joined(barsOf(parts, rootTaskId));
   const openPill = leadPills.filter((p) => p.end === Infinity).pop();
-  if (openPill && (waiting || leadWaits) && openPill.status !== "paused") makeWait(openPill);
+  if (openPill && (waiting || leadWaits) && openPill.status !== "paused") makeWait(openPill, leadAsks ? WAITS_FOR_ANSWER : WAITS);
 
   /* ---- Handoffs: out of the bar the agent was at, back into the one it is at then ---- */
   const handoffs: SwimlaneHandoff[] = [];
@@ -693,14 +699,15 @@ export function buildRunSwimlane(input: RunSwimlaneInput): RunSwimlane {
         ? undefined
         : anyWaits
           ? working.length > 0
-            ? `${waitingCount} waiting for approval · ${working.length} active`
+            ? `${waitingCount} ${leadAsks ? "waiting" : "waiting for approval"} · ${working.length} active`
             : blocked.length > 0
               ? `${blocked.length} ${blocked.length === 1 ? "subtask" : "subtasks"} waiting for approval`
-              : WAITS
+              : leadAsks ? WAITS_FOR_ANSWER : WAITS
           : branches.length > 1 && working.length > 0
             ? `${working.length} of ${branches.length} subtasks active`
             : undefined,
     status: live ? (waiting ? "paused" : "running") : runStatus === "done" ? "done" : "error",
+    asks: leadAsks,
     statusLabel: live ? (waiting ? "waiting" : "running") : runStatus === "done" ? "done" : runStatus === "failed" ? "failed" : "stopped",
     lanes,
     tasks,

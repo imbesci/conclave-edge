@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Circle,
   Loader2,
+  MessageCircleQuestion,
   MessageSquare,
   RefreshCw,
   ShieldCheck,
@@ -52,6 +53,7 @@ type NotificationsViewProps = FeatureViewProps & {
 
 function NotificationIcon({ item }: { item: NotificationItem }) {
   if (item.severity === "alert") return <AlertTriangle size={14} />;
+  if (item.kind.startsWith("question.")) return <MessageCircleQuestion size={14} />;
   if (item.severity === "action") return <ShieldCheck size={14} />;
   if (item.category === "mentions") return <AtSign size={14} />;
   if (item.category === "replies") return <MessageSquare size={14} />;

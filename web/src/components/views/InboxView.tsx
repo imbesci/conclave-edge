@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   api,
+  ApiError,
   getCachedInbox,
   getCacheEpoch,
   setCachedInbox,
@@ -14,7 +15,9 @@ import { calculatorLibraryApi, type CalculatorPromotion } from "@/lib/scenarios"
 import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotionReviewModal";
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
+import type { AgentQuestion } from "@/lib/questions";
 import { ApprovalCard } from "../space/Feed";
+import { QuestionCard } from "../space/QuestionCard";
 import { Badge, Button, Input } from "../ui/primitives";
 import { toast } from "sonner";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
@@ -22,7 +25,7 @@ import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { LineageModal } from "../viewers/LineageModal";
 import { Page } from "../ui/Page";
 
-type InboxFilter = "all" | "approvals" | "alerts" | "mentions";
+type InboxFilter = "all" | "approvals" | "questions" | "alerts" | "mentions";
 
 type InboxViewProps = {
   focusApprovalId?: string;
@@ -41,6 +44,18 @@ export function keepOrder<T extends { approval_id: string }>(shown: T[], fresh: 
   const kept = shown.flatMap((a) => byId.get(a.approval_id) ?? []);
   const known = new Set(shown.map((a) => a.approval_id));
   return [...kept, ...fresh.filter((a) => !known.has(a.approval_id))];
+}
+
+/**
+ * The fresh questions in the order already on screen. One that was answered stays while the page is open, so that
+ * whoever was filling it in sees what became of it.
+ */
+export function keepQuestions(shown: AgentQuestion[], fresh: AgentQuestion[]): AgentQuestion[] {
+  const known = new Set(shown.map((q) => q.question_id));
+  return [
+    ...shown.map((q) => (q.status === "pending" && fresh.find((f) => f.question_id === q.question_id)) || q),
+    ...fresh.filter((q) => !known.has(q.question_id)),
+  ];
 }
 
 export function InboxView({
@@ -65,6 +80,32 @@ export function InboxView({
   const busyRef = useRef(false);
   const settleTimerRef = useRef<number | undefined>(undefined);
 
+  const setQuestions = useCallback((change: (questions: AgentQuestion[]) => AgentQuestion[]) => {
+    const now = shownRef.current;
+    if (!now) return;
+    shownRef.current = { ...now, questions: change(now.questions ?? []) };
+    setData(shownRef.current);
+  }, []);
+
+  /** A question that is on screen but not in the inbox any more: how it ended is on the page of its run. */
+  const followUp = useCallback(
+    async (q: AgentQuestion) => {
+      let ended: AgentQuestion | undefined;
+      try {
+        ended = (await api.taskDetails(q.task_id!)).questions?.find((x) => x.question_id === q.question_id);
+      } catch (err) {
+        if (!(err instanceof ApiError && [403, 404].includes(err.status))) return; // asked again with the next refresh
+      }
+      setQuestions((list) =>
+        list.flatMap((x) => {
+          if (x.question_id !== q.question_id || x.status !== "pending") return x;
+          return ended && ended.status !== "pending" ? { ...x, ...ended } : [];
+        }),
+      );
+    },
+    [setQuestions],
+  );
+
   const load = useCallback(async () => {
     const ep = getCacheEpoch();
     const seq = ++loadSeqRef.current;
@@ -73,7 +114,13 @@ export function InboxView({
       const d = await api.inbox();
       if (loadSeqRef.current !== seq) return;
       const before = shownRef.current;
-      const next = before ? { ...d, approvals: keepOrder(before.approvals, d.approvals) } : d;
+      const waiting = d.questions ?? [];
+      const next = before
+        ? { ...d, approvals: keepOrder(before.approvals, d.approvals), questions: keepQuestions(before.questions ?? [], waiting) }
+        : d;
+      for (const q of next.questions ?? []) {
+        if (q.status === "pending" && !waiting.some((w) => w.question_id === q.question_id)) void followUp(q);
+      }
       const ids = (list: InboxData) => list.approvals.map((a) => a.approval_id).join();
       if (before && ids(before) !== ids(next)) {
         const known = new Set(before.approvals.map((a) => a.approval_id));
@@ -95,7 +142,7 @@ export function InboxView({
         setLoading(false);
       }
     }
-  }, []);
+  }, [followUp]);
 
   useEffect(() => {
     void load();
@@ -157,10 +204,13 @@ export function InboxView({
   const alerts: InboxAlert[] = data?.alerts ?? [];
   const mentions = data?.mentions ?? [];
   const approvalTotal = approvals.length + featureRequests.length + calculatorPromotions.length;
+  const questions = data?.questions ?? [];
+  const openQuestions = questions.filter((q) => q.status === "pending").length;
   const totalCount =
-    approvalTotal + alerts.length + mentions.length;
+    approvalTotal + questions.length + alerts.length + mentions.length;
 
   const showApprovals = filter === "all" || filter === "approvals";
+  const showQuestions = filter === "all" || filter === "questions";
   const showAlerts = filter === "all" || filter === "alerts";
   const showMentions = filter === "all" || filter === "mentions";
 
@@ -173,6 +223,7 @@ export function InboxView({
                 [
                   ["all", "All", totalCount],
                   ["approvals", "Approvals", approvalTotal],
+                  ["questions", "Questions", openQuestions],
                   ["alerts", "Alerts", alerts.length],
                   ["mentions", "Mentions", mentions.length],
                 ] as const
@@ -237,7 +288,7 @@ export function InboxView({
           <div className="page-empty">
             <Inbox size={22} />
             <h2>All caught up</h2>
-            <p>Approvals, alerts, and mentions show up here.</p>
+            <p>Approvals, questions, alerts, and mentions show up here.</p>
           </div>
         )}
 
@@ -306,6 +357,34 @@ export function InboxView({
                         onClick={() => onOpenSpace(a.space_id!)}
                       >
                         Open {a.space_name || "space"} <ExternalLink size={11} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Questions of this person's own runs */}
+        {showQuestions && questions.length > 0 && (
+          <section className="inbox-section">
+            {filter === "all" && <h2 className="page-sec-title">To answer</h2>}
+            <div className="inbox-stack">
+              {questions.map((q) => (
+                <div key={q.question_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <QuestionCard
+                    question={q}
+                    paused={settling}
+                    onAnswered={(now) => {
+                      setQuestions((list) => list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)));
+                      onNotificationsChanged?.();
+                    }}
+                  />
+                  {q.space_id && (
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                      <button type="button" className="link-btn is-icon-link" onClick={() => onOpenSpace(q.space_id!)}>
+                        Open {q.space_name || "space"} <ExternalLink size={11} />
                       </button>
                     </div>
                   )}

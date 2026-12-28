@@ -20,6 +20,7 @@ import {
   type Approval,
   type Artifact,
   type ChannelBinding,
+  type Message,
   type PresenceViewer,
   type RoomMemory,
   type SpaceDetail,
@@ -72,6 +73,9 @@ type SpaceAsideProps = {
   focusNoteId?: string | null;
   tasks: SpaceTaskSummary[];
   approvals: Approval[];
+  /** Messages with a question that waits for an answer. */
+  questions?: Message[];
+  onShowMessage?: (messageId: string) => void;
   presence: PresenceViewer[];
   bindings: ChannelBinding[];
   mobileOpen?: boolean;
@@ -97,6 +101,8 @@ export function SpaceAside({
   focusNoteId,
   tasks,
   approvals,
+  questions = [],
+  onShowMessage,
   presence,
   bindings,
   mobileOpen = false,
@@ -281,6 +287,10 @@ export function SpaceAside({
   };
 
   const pendingApprovals = approvals.filter((a) => a.status === "pending");
+  const waitingWords = [
+    pendingApprovals.length > 0 && `${pendingApprovals.length} waiting for approval`,
+    questions.length > 0 && `${questions.length} waiting for an answer`,
+  ].filter(Boolean).join(", ");
   const onlineIds = new Set(presence.map((p) => p.principal_id));
   const activeTasks = tasks.filter(
     (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
@@ -580,19 +590,9 @@ export function SpaceAside({
             onKeyDown={(e) => handleTabKeyDown(e, "overview")}
             onClick={() => setTab("overview")}
           >
-            {pendingApprovals.length > 0 && (
-              <span
-                className="aside-tab-dot is-warn"
-                aria-hidden="true"
-                title={`${pendingApprovals.length} pending approval${pendingApprovals.length === 1 ? "" : "s"}`}
-              />
-            )}
+            {waitingWords && <span className="aside-tab-dot is-warn" aria-hidden="true" title={waitingWords} />}
             <span>Overview</span>
-            {pendingApprovals.length > 0 && (
-              <span className="sr-only">
-                {`, ${pendingApprovals.length} waiting for approval`}
-              </span>
-            )}
+            {waitingWords && <span className="sr-only">{`, ${waitingWords}`}</span>}
           </button>
           <button
             ref={(el) => {
@@ -657,6 +657,25 @@ export function SpaceAside({
                         compact
                         onDecided={() => onApprovalsChanged()}
                       />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Open questions. They are answered in the chat, so that no form is on the page twice. */}
+              {questions.length > 0 && (
+                <section className="sidecard-sec" aria-label="Waiting for an answer">
+                  <div className="sidecard-head">
+                    <span className="sidecard-title sidecard-title-warn">Waiting for an answer · {questions.length}</span>
+                  </div>
+                  <div className="sidecard-list">
+                    {questions.map((q) => (
+                      <div key={q.message_id} className="approval-card is-compact" style={{ fontSize: 13 }}>
+                        <div style={{ overflowWrap: "anywhere" }}>{String(q.body.spec?.question ?? "")}</div>
+                        <button type="button" className="link-btn" onClick={() => onShowMessage?.(q.message_id)}>
+                          Show in chat
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </section>

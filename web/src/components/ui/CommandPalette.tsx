@@ -242,7 +242,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       right: (
         <>
           {activity && s.activity_state === "working" && <Tag label="Working" tone="accent" />}
-          {activity && s.activity_state === "needs_input" && <Tag label="Approval" tone="warn" />}
+          {activity && s.activity_state === "needs_input" && <Tag label="Needs input" tone="warn" />}
           {!activity && s.archived_at && <Tag label={s.closed ? "Closed" : "Archived"} />}
           <span>{kindLabel(s.kind)}</span>
         </>

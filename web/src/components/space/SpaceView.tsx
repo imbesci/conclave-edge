@@ -1450,6 +1450,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setStreams((prev) => reduceStreamEvent(prev, u.stream!));
           // A run that is stopped posts no answer: this is the only word of its end.
           if (u.stream.kind === "clear") {
+            setLiveMessageTick((n) => n + 1);
             clearRecentRoomTask(me, spaceId, u.stream.task_id);
             refreshTasks(spaceId);
           }
@@ -1458,6 +1459,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (u.event === "comment" || u.event === "review") {
           invalidateArtifactDetail();
           setLiveReviewTick((n) => n + 1);
+        }
+        // Asked, answered or closed. The room's messages come by themselves; an open thread and the lists look again.
+        if (u.space_event?.kind === "question") {
+          setLiveMessageTick((n) => n + 1);
+          refreshTasks(spaceId);
+          callbacksRef.current.onRefreshSpaces();
         }
         if (u.space_event?.kind === "renamed") {
           const spaceSeq = ++spaceFetchSeqRef.current;
@@ -1545,6 +1552,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       lastMarkedMsgRef.current = latestKey;
       onMarkRoomRead?.(spaceId, latest?.message_id);
     }, [tabVisible, space, spaceId, messages, newerCursor, roomUnread, me, onMarkRoomRead]);
+
+    const openQuestions = useMemo(
+      () => messages.filter((m) => m.kind === "question" && m.body.status === "pending"),
+      [messages],
+    );
 
     const firstUnreadMessageId = useMemo(() => {
       if (!newSinceAt) return null;
@@ -3573,6 +3585,12 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             focusNoteId={focusNoteId}
             tasks={tasks}
             approvals={approvals}
+            questions={openQuestions}
+            onShowMessage={(id) => {
+              setMobileAsideOpen(false);
+              flashHighlight(id);
+              feedListRef.current?.scrollToMessage(id);
+            }}
             presence={presence}
             bindings={bindings}
             mobileOpen={mobileAsideOpen}

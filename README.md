@@ -16,6 +16,10 @@ membership; everything else is core's (scope, per-viewer message filtering, flow
   current epoch. Its card shows progress live, and the person who asked can stop it.
 - **Approvals**: an agent's email waits for the person who asked. Only they see Approve and Decline; everyone else
   sees who it's waiting on.
+- **Questions**: an agent that can't sensibly go on may ask, with a card for a yes or no, a choice, an order, a number, some
+  text, assumptions to confirm, or several of these at once. Anyone in the room who may read the question can answer, and
+  the first answer counts. The run waits up to three days. An answer is never an approval. Only runs started in the web app
+  ask; those from Slack or Teams, scheduled ones and workflows assume and say so. Admins turn it off under Features.
 - **Files**: artifacts agents export, downloadable by people who can read every source behind them.
 
 Live updates come over a WebSocket per space; the edge polls core per viewer, so what each person receives is
@@ -31,6 +35,7 @@ filtered exactly as their own reads are.
 | `GET/POST /api/spaces/{id}/messages`, `WS /api/spaces/{id}/live` | Messages you may see; post; live updates |
 | `POST /api/spaces/{id}/runs`, `GET /api/runs/{task}`, `POST /cancel` | Ask the agents; progress; stop (requester only) |
 | `GET /api/approvals`, `POST /api/approvals/{id}` | Your pending approvals; decide (requester only), which also wakes the agent |
+| `POST /api/questions/{id}/answer` | Answer an agent's question, which also wakes the agent; 409 says who was first |
 | `GET /api/spaces/{id}/artifacts`, `GET /api/artifacts/{id}` | Files; download after a flow check for you |
 | `GET /api/citations` | Click-to-Verify Citation Drawer (passage, SQL row/aggregate, CRM note, or sandbox cell re-checked live) |
 | `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams/Slack channel bridges & self-confirmed external identity links |

@@ -106,3 +106,17 @@ it("names a subagent's work once, above its steps", async () => {
   // Its own steps alone, as when the lead's isn't saved yet.
   expect((await show([step("One A", "one"), step("One B", "one")])).split(title)).toHaveLength(2);
 });
+
+it("shows the run's questions, open and answered", async () => {
+  const ask = (id: string, status: string) => ({
+    question_id: id, status, spec: { kind: "yes_no", question: `Question ${id}`, why: "W", yes_label: "Yes", no_label: "No" },
+    ...(status === "answered" && { answer_text: "Yes", answered_by_name: "Ben Okafor", via: "card" }),
+  });
+  vi.spyOn(api, "taskDetails").mockResolvedValue({
+    ...details("t1", "running"), questions: [ask("a", "answered"), ask("b", "pending")],
+  } as unknown as TaskDetails);
+  render(<TaskDetailView taskId="t1" onBack={() => {}} />);
+  await wait(10);
+  expect(screen.getByText(/Ben Okafor answered/, { selector: "p" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Yes" })).toHaveLength(1);
+});

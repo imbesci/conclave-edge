@@ -18,6 +18,7 @@ import {
   humanToolName,
 } from "@/lib/utils";
 import { ApprovalCard } from "../space/Feed";
+import { QuestionCard } from "../space/QuestionCard";
 import { ResetPythonButton } from "../space/ResetPythonButton";
 import { toolIconFor, toToolCallStatus } from "../space/RunTrace";
 import { Badge, Button } from "../ui/primitives";
@@ -320,6 +321,17 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                       canDecide={decidable.has(a.approval_id)}
                       onDecided={() => void load()}
                     />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(details.questions?.length ?? 0) > 0 && (
+              <section>
+                <h2 className="page-sec-title run-h">Questions</h2>
+                <div className="inbox-stack">
+                  {details.questions!.map((q) => (
+                    <QuestionCard key={q.question_id} question={q} onAnswered={() => void load()} />
                   ))}
                 </div>
               </section>

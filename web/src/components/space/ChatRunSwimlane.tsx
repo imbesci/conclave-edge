@@ -256,19 +256,20 @@ function RunTimelinePanel(props: PanelProps) {
   }, [canOpen, canTrace, canStop]);
   const openRun = useCallback(() => handlers.current.onOpen?.(), []);
   const statusLabel = card?.statusLabel;
+  const asks = card?.asks;
   const headerActions = useMemo(
     () =>
       statusLabel && (
         <span className="run-timeline-status" data-state={statusLabel} data-testid="conclave-swimlane-status">
           <i aria-hidden="true" />
-          {STATUS_WORDS[statusLabel]}
+          {statusLabel === "waiting" && asks ? "Needs an answer" : STATUS_WORDS[statusLabel]}
         </span>
       ),
-    [statusLabel],
+    [statusLabel, asks],
   );
 
   if (!card) return null;
-  const { statusLabel: _, ...shown } = card;
+  const { statusLabel: _, asks: __, ...shown } = card;
   return (
     <>
       {active.length > 1 && (
@@ -345,7 +346,8 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
     ...(run && live.includes(run) ? (state?.workflow?.steps ?? []).map((s) => s.childTaskId ?? s.taskId) : []),
   ]);
   const asks = (approvals ?? []).some((a) => a.status === "pending" && agents.has(a.task_id));
-  const cue = live.length === 0 ? "idle" : asks ? "waiting" : "running";
+  const asksPerson = props.messages.some((m) => m.kind === "question" && m.body.status === "pending" && agents.has(m.task_id));
+  const cue = live.length === 0 ? "idle" : asks || asksPerson ? "waiting" : "running";
 
   // A chat without runs has no button, and so nothing open: nothing opens by itself when one comes.
   if (!run && open) setOpen(false);
@@ -354,7 +356,7 @@ export function ChatRunSwimlane(props: ChatRunSwimlaneProps) {
   // Header, lanes and footer have to fit under the button: the lanes scroll before the footer is cut off.
   const maxVisibleLanes = Math.max(2, Math.min(6, Math.floor((size.height - 300) / 44)));
   const name = inThread ? "Thread run timeline" : "Agent activity timeline";
-  const told = cue === "waiting" ? "waiting for approval" : cue === "running" ? "run in progress" : "";
+  const told = cue === "waiting" ? (asks ? "waiting for approval" : "waiting for an answer") : cue === "running" ? "run in progress" : "";
   const close = () => setOpen(false);
 
   return (

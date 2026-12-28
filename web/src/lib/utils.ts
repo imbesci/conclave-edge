@@ -104,6 +104,7 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "artifacts.read": "Read Artifact",
   "artifacts.create": "Create Artifact",
   "artifacts.revise": "Revise Artifact",
+  "questions.ask": "Ask a Question",
 };
 
 export function humanToolName(tool?: string | null): string {

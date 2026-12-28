@@ -5,6 +5,7 @@ import {
   ApiError, authHeaders, clearClientCaches, downloadBlob, enc, getCacheEpoch,
   onClearClientCaches, openWsStream, qs, req, reqForm,
 } from "./http";
+import type { AgentQuestion, QuestionAnswer } from "./questions";
 
 export {
   ApiError, authHeaders, bearerToken, clearClientCaches, downloadBlob, enc,
@@ -193,7 +194,7 @@ export type ChannelDelivery = {
   reference_id: string; card_payload: Record<string, any>; status: string; error?: string | null; created_at: string;
 };
 export type Message = {
-  message_id: string; epoch: number; author: string; kind: "chat" | "agent" | "event" | "task" | "approval";
+  message_id: string; epoch: number; author: string; kind: "chat" | "agent" | "event" | "task" | "approval" | "question";
   body: Record<string, any>; label_ids?: number[]; task_id: string | null; thread_root_id?: string | null;
   reply_count?: number; last_reply_at?: string | null; last_reply_by?: string | null;
   reply_authors?: string[]; thread_read_at?: string | null; created_at: string;
@@ -363,7 +364,7 @@ export type RunState = {
   created_at?: string; ended_at?: string | null;
   /** What time it was for the server as it answered. */
   server_time?: string;
-  workflow: { phase: string; activations: number; pendingApprovals: number; steps?: TaskStep[]; steers?: TaskSteer[] } | null;
+  workflow: { phase: string; activations: number; pendingApprovals: number; pendingQuestions?: number; steps?: TaskStep[]; steers?: TaskSteer[] } | null;
 };
 export type TaskDetails = {
   task: {
@@ -375,7 +376,7 @@ export type TaskDetails = {
     task_id: string; agent_role: string; status: string; scope: string[]; parent_task_id?: string | null;
     title?: string | null; created_at?: string; ended_at?: string | null;
   }[];
-  sources: SourceCitation[]; artifacts: Artifact[]; approvals: Approval[];
+  sources: SourceCitation[]; artifacts: Artifact[]; approvals: Approval[]; questions?: AgentQuestion[];
   token_mints?: TokenMintRow[]; sandbox_events?: SandboxEvent[]; usage?: TaskUsage; workflow: RunState["workflow"];
 };
 export type WallCrossing = {
@@ -408,6 +409,8 @@ export type InboxAlert = {
 };
 export type InboxData = {
   approvals: Approval[];
+  /** Questions of this person's own runs that wait for an answer. */
+  questions?: AgentQuestion[];
   feature_requests?: import("./feature-flags").FeatureChangeRequest[];
   calculator_promotions?: import("./scenarios").CalculatorPromotion[];
   alerts?: InboxAlert[];
@@ -812,6 +815,8 @@ export const api = {
   approval: (id: string) => req<Approval>("GET", `/api/approvals/${id}`),
   decide: (id: string, allow: boolean, reason?: string) =>
     req<Approval>("POST", `/api/approvals/${id}`, reason?.trim() ? { allow, reason: reason.trim() } : { allow }),
+  answerQuestion: (id: string, answer: QuestionAnswer) =>
+    req<AgentQuestion>("POST", `/api/questions/${id}/answer`, { answer }),
   artifacts: (id: string) => req<Artifact[]>("GET", `/api/spaces/${id}/artifacts`),
   wallCrossings: (status?: string) => req<WallCrossing[]>("GET", `/api/wall-crossings${qs({ status })}`),
   requestWallCrossing: (principal_id: string, space_id: string, purpose: string, duration_hours = 72) =>

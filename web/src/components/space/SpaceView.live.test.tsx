@@ -742,3 +742,24 @@ it("sends no OpenRouter model once an admin moved to Bedrock, whether it was pic
     clearPendingSends();
   }
 });
+
+it("closes a question for everybody as soon as one person has answered it", async () => {
+  tasks = [];
+  open();
+  await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
+  const ask = (more: object = {}) => ({
+    messages: [{
+      message_id: "m_q", epoch: 1, author: "agent:lead", kind: "question", task_id: "t1", created_at: "2026-12-27T10:00:00Z",
+      body: {
+        question_id: "q1", status: "pending",
+        spec: { kind: "yes_no", question: "Send it?", why: "W", yes_label: "Send", no_label: "Wait" }, ...more,
+      },
+    }],
+  });
+  await act(async () => FakeSocket.last().receive(ask()));
+  expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
+  await act(async () =>
+    FakeSocket.last().receive(ask({ status: "answered", answer_text: "Wait", answered_by_name: "Ben Okafor", via: "card" })));
+  expect(await screen.findByText(/Ben Okafor answered/, { selector: "p" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+});

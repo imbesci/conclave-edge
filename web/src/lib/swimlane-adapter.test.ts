@@ -365,6 +365,12 @@ describe("a live run with subtasks", () => {
     expect(bars(brief, "d1")).toEqual([["One", 20, Infinity]]);
   });
 
+  it("says that it waits for an answer, not for an approval, when it asked a question", () => {
+    const got = build({ steps: [step("a", "docs.read", 1, 2), step("b", "questions.ask", 20, undefined, { status: "waiting" })], now: 40 });
+    expect(got).toMatchObject({ status: "paused", statusLabel: "waiting", asks: true });
+    expect(got.tasks.at(-1)).toMatchObject({ label: "Waiting for an answer", status: "paused" });
+  });
+
   it("goes on while one of them waits for a person, and is paused when nothing else does", () => {
     const waits = handOver("d2", "two", "Two", 2, undefined, { status: "waiting" });
     const steps = [handOver("d1", "one", "One", 2), own("one", "a1", "docs.read", 3), waits, handOver("d3", "three", "Three", 2)];

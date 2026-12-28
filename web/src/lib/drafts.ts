@@ -1,8 +1,9 @@
 import type { Artifact } from "./api";
+import { clearQuestionForms } from "./questions";
 
 /**
  * What someone has typed but not sent, per person and place, for as long as the tab is open.
- * In memory only, and wiped at sign-out.
+ * In memory only, and wiped at sign-out. Half-filled questions of an agent are kept apart, in `questions.ts`.
  */
 export type Draft = { text: string; files: File[]; artifacts: Artifact[] };
 
@@ -72,4 +73,5 @@ export function restoreToDraft(key: string, restored: Partial<Draft>): void {
 
 export function clearDrafts(): void {
   drafts.clear();
+  clearQuestionForms();
 }

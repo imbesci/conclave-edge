@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
+import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
 import { useRunState } from "@/lib/run-store";
@@ -41,6 +42,7 @@ import type { CitationTarget } from "../viewers/CitationDrawer";
 import { InlineChart } from "../viewers/InlineChart";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
 import { CiteStrip } from "./CiteStrip";
+import { QuestionCard } from "./QuestionCard";
 import { ResetPythonButton } from "./ResetPythonButton";
 import { RunThinkingTrace, ThinkingLine } from "./RunTrace";
 
@@ -863,6 +865,10 @@ export function MessageRow({
     );
   }
 
+  if (message.kind === "question") {
+    return <QuestionCard question={message.body as AgentQuestion} compact={inThread} />;
+  }
+
   if (message.kind === "agent") {
     return (
       <AgentCard
@@ -977,7 +983,7 @@ export const MemoMessageRow = memo(MessageRow);
 
 const VIRTUAL_THRESHOLD = 140;
 const ROW_GAP_PX = 20;
-const EST_HEIGHT: Record<Message["kind"], number> = { event: 42, task: 220, approval: 136, agent: 190, chat: 88 };
+const EST_HEIGHT: Record<Message["kind"], number> = { event: 42, task: 220, approval: 136, question: 300, agent: 190, chat: 88 };
 
 export type MessageFeedHandle = {
   captureAnchor: () => void;
