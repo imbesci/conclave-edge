@@ -160,8 +160,15 @@ function readNavWidth(): number {
   return 272;
 }
 
+// Changes to the list of rooms come over the live connection. Asking for it is what is left for when that is down (often)
+// or has missed something (seldom).
 const SPACES_POLL_MS = 5_000;
+const SPACES_BACKUP_MS = 60_000;
 const PENDING_POLL_MS = 60_000;
+const PENDING_BACKUP_MS = 300_000;
+/** Everybody in a room is told at the same moment: don't all ask at once, and not for each of several changes in a row. */
+const TOLD_SPREAD_MS = 1_000;
+const TOLD_GAP_MS = 3_000;
 
 export function App() {
   configureToastDefaults();
@@ -432,9 +439,13 @@ export function App() {
     }
   }, [mobileNavOpen]);
 
+  const spacesAskedAtRef = useRef(0);
+  const pendingAskedAtRef = useRef(0);
+
   /** What waits for this person's decision. */
   const refreshPending = useCallback(async () => {
     const session = sessionRef.current;
+    pendingAskedAtRef.current = Date.now();
     const [apprList, featCount, calcPromoCount] = await Promise.all([
       api.approvals().catch(() => null),
       featureFlagsApi.pendingCount().catch(() => null),
@@ -457,6 +468,7 @@ export function App() {
   const refreshSpaces = useCallback(
     async (archived = showArchived, withPending = true) => {
       const session = sessionRef.current;
+      spacesAskedAtRef.current = Date.now();
       try {
         const [spList] = await Promise.all([api.spaces(archived), withPending ? refreshPending() : undefined]);
         if (sessionRef.current !== session) return null;
@@ -464,6 +476,7 @@ export function App() {
         setSpaces((prev) => (JSON.stringify(prev) === JSON.stringify(spList) ? prev : spList));
         return spList;
       } catch (err: any) {
+        spacesAskedAtRef.current = 0; // again at the next chance
         if (sessionRef.current === session && err?.status === 401) {
           setReauthOverlay(true);
         }
@@ -480,6 +493,28 @@ export function App() {
   const handleRoomsChanged = useCallback(() => {
     void refreshSpaces(showArchived);
   }, [refreshSpaces, showArchived]);
+
+  const refreshRoomsRef = useRef(refreshSpaces);
+  refreshRoomsRef.current = refreshSpaces;
+  const toldTimerRef = useRef<number | undefined>(undefined);
+  const handleToldRoomsChanged = useCallback(() => {
+    if (document.hidden || toldTimerRef.current !== undefined) return; // a hidden page asks when it is looked at again
+    const gap = spacesAskedAtRef.current + TOLD_GAP_MS - Date.now();
+    toldTimerRef.current = window.setTimeout(
+      () => {
+        toldTimerRef.current = undefined;
+        void refreshRoomsRef.current(undefined, false); // what waits for a decision is told separately
+      },
+      Math.max(gap, 0) + Math.random() * TOLD_SPREAD_MS,
+    );
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(toldTimerRef.current);
+      toldTimerRef.current = undefined;
+    },
+    [me?.principal_id, reauthOverlay],
+  );
 
   const handleSelectSpace = useCallback(
     (sid: string) => navigate({ view: "space", spaceId: sid }),
@@ -588,7 +623,7 @@ export function App() {
     me,
     reauthOverlay,
     onAuthExpired: handleAuthExpired,
-    onRoomsChanged: handleRoomsChanged,
+    onRoomsChanged: handleToldRoomsChanged,
     onPendingChanged: refreshPending,
     onFeaturesChanged: handleFeaturesChanged,
     navigate,
@@ -838,21 +873,24 @@ export function App() {
     if (me && activeSpaceId) refreshModels();
   }, [me?.principal_id, activeSpaceId, refreshModels]);
 
-  // Background polling, only while somebody can see the page. What waits for a decision also comes with the live stream
-  // of this person's notifications, so it is asked for less often.
+  // Background polling, only while somebody can see the page, and seldom while the live connection tells what changes.
+  const { liveConnectedRef } = unread;
   useEffect(() => {
     if (!me || reauthOverlay) return;
-    let pendingAt = Date.now();
+    const extra = Math.random() * 0.2; // pages opened together don't go on asking together
     const poll = () => {
       if (document.hidden) return;
-      const withPending = Date.now() - pendingAt >= PENDING_POLL_MS;
-      if (withPending) pendingAt = Date.now();
+      const told = liveConnectedRef.current;
+      const now = Date.now();
+      if (told && now - spacesAskedAtRef.current < SPACES_BACKUP_MS * (1 + extra)) return;
+      const withPending = now - pendingAskedAtRef.current >= (told ? PENDING_BACKUP_MS : PENDING_POLL_MS);
       if (withPending) refreshModels();
       void refreshSpaces(showArchived, withPending);
     };
     const looked = () => {
-      if (!document.hidden) refreshModels();
-      poll();
+      if (document.hidden) return;
+      refreshModels();
+      void refreshSpaces(showArchived);
     };
     const timer = window.setInterval(poll, SPACES_POLL_MS);
     document.addEventListener("visibilitychange", looked);
@@ -860,7 +898,7 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", looked);
     };
-  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshModels]);
+  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshModels, liveConnectedRef]);
 
   useEffect(() => {
     if (!me || !activeSpaceId) return;

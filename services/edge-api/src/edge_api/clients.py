@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import ssl
 import tempfile
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -27,6 +29,12 @@ def _service_headers() -> dict[str, str]:
     else:
         token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
     return {"Authorization": f"Bearer {token}", "X-Conclave-Service": "edge"}
+
+
+@functools.cache
+def _tls() -> ssl.SSLContext:
+    """One for all streams. There are two for every open page, and each would load the certificates again."""
+    return httpx.create_ssl_context()
 
 
 class Upstream(Exception):
@@ -94,11 +102,12 @@ class Services:
     async def core_sse(
         self, path: str, params: dict[str, Any] | None = None, *, on_open: Callable[[], None] | None = None
     ) -> AsyncIterator[dict[str, Any]]:
-        """Stream JSON events from session-svc's SSE endpoint with no read timeout. ``on_open`` runs once it is open."""
+        """Stream JSON events from session-svc's SSE endpoint. ``on_open`` runs once it is open. It says something at least
+        every 10 seconds or so, so one that is silent for a minute is dead and has to be opened again."""
         _check_path(path)
-        timeout = httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
+        timeout = httpx.Timeout(connect=10.0, read=60.0, write=10.0, pool=10.0)
         async with (
-            httpx.AsyncClient(headers=_service_headers(), timeout=timeout, transport=self.transport) as c,
+            httpx.AsyncClient(headers=_service_headers(), timeout=timeout, transport=self.transport, verify=_tls()) as c,
             c.stream("GET", f"{self.session}{path}", params=params) as r,
         ):
             if r.status_code >= 300:

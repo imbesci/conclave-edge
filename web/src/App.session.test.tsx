@@ -102,8 +102,24 @@ it("polls only while the page can be seen, and hears of new approvals from the l
     await act(async () => live({ what: ["notifications"] }));
     expect(asked()).toEqual([rooms, approvals + 1]);
 
+    // While the live connection stands, it tells what changes: one reload for a burst, and asking only now and then.
+    await act(async () => live({ connected: true }));
+    [rooms, approvals] = asked();
+    await act(async () => { live({ what: ["rooms"] }); live({ what: ["rooms"] }); live({ what: ["all"] }); });
+    await wait(4_500);
+    expect(asked()).toEqual([rooms + 1, approvals + 1]);
+    await wait(50_000);
+    expect(asked()).toEqual([rooms + 1, approvals + 1]);
+    await wait(30_000);
+    expect(asked()).toEqual([rooms + 2, approvals + 1]);
+    await act(async () => live({ connected: false }));
+    await wait(20_000);
+    expect(asked()[0]).toBe(rooms + 6);
+
+    await act(async () => live({ connected: true }));
     [rooms, approvals] = asked();
     hidden.mockReturnValue(true);
+    await act(async () => live({ what: ["rooms"] }));
     await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
     await wait(120_000);
     expect(asked()).toEqual([rooms, approvals]);
@@ -115,7 +131,7 @@ it("polls only while the page can be seen, and hears of new approvals from the l
   }
 });
 
-it("asks which models are enabled again when the page is looked at and every minute, for an admin may have changed the provider", async () => {
+it("asks which models are enabled again when the page is looked at and now and then, for an admin may have changed the provider", async () => {
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

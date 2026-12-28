@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import random
 import time
 import uuid
 from typing import Annotated, Any
@@ -78,6 +79,14 @@ async def post(space_id: str, body: Post, user: str = Depends(current_user)) -> 
     return await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=payload)
 
 
+# Everything that changes in a room is told by its live stream. The room is read again this often in case something wasn't.
+SNAPSHOT_SECONDS = 120.0
+RETRY_SECONDS = 5.0  # after a reading that failed
+PRESENCE_SECONDS = 60.0
+# Told for the list of rooms: they change nothing that a room's page gets from here.
+_NOT_FOR_ROOM = frozenset({"run", "room"})
+
+
 def _state_of(message: dict) -> tuple:
     """What can change about a message that is already there: its replies, and whether its question is still open."""
     status = (message.get("body") or {}).get("status") if message.get("kind") == "question" else None
@@ -98,7 +107,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
     memories_sig: tuple[str, ...] = ()
     last_presence: list[dict] = []
     last_typing: list[dict] = []
-    interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL", "15")), 0.25)
+    interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL") or SNAPSHOT_SECONDS), 0.25)
+    interval *= random.uniform(0.8, 1.2)  # pages opened together don't go on reading together
+    next_read = 0.0
     wake = asyncio.Event()
     initial_sent = asyncio.Event()
     client_id = uuid.uuid4().hex[:16]
@@ -109,7 +120,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
             pr_res = await svc.core(
                 "POST",
                 f"/v1/spaces/{space_id}/presence",
-                json={"principal_id": user, "online": True, "client_id": client_id},
+                json={"principal_id": user, "online": True, "client_id": client_id, "every_seconds": PRESENCE_SECONDS},
             )
             if isinstance(pr_res, dict) and isinstance(pr_res.get("viewers"), list):
                 return pr_res["viewers"]
@@ -118,9 +129,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
         return []
 
     async def sync_snapshot(*, force_files: bool = False, initial: bool = False) -> bool:
-        nonlocal approvals, files_sig, memories_sig, last_presence
-        if not initial and not await relay.recheck_auth():
-            return False
+        nonlocal approvals, files_sig, memories_sig, last_presence, next_read
+        next_read = time.monotonic() + min(interval, RETRY_SECONDS)
         if relay.token_expired():
             await relay.close_now(4401)
             return False
@@ -149,6 +159,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 initial_sent.set()
             return True
 
+        next_read += interval - min(interval, RETRY_SECONDS)
         fresh = [m for m in msgs if seen.get(m["message_id"]) != _state_of(m)]
         for m in fresh:
             seen[m["message_id"]] = _state_of(m)
@@ -192,6 +203,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
                     return False
         elif etype == "space_event":
             kind = ev.get("kind")
+            if kind in _NOT_FOR_ROOM:
+                return True
             if kind == "renamed":
                 return await relay.send_safe(
                     {"space_event": {"kind": "renamed", "epoch": ev.get("epoch")}}
@@ -209,18 +222,25 @@ async def live(ws: WebSocket, space_id: str) -> None:
         try:
             if not await sync_snapshot(initial=True):
                 return
+            recheck_every = max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 30.0))
             while not relay.stop_flag.is_set():
-                wait = interval
+                wait = max(0.05, next_read - time.monotonic())
                 if relay.session.verified is not None:
-                    wait = min(wait, max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 30.0)))
+                    wait = min(wait, recheck_every)
                 if relay.token_exp is not None:
                     wait = max(0.05, min(wait, relay.token_exp + auth().entra_clock_skew - time.time()))
                 try:
                     await asyncio.wait_for(wake.wait(), timeout=wait)
                 except TimeoutError:
                     pass
+                told = wake.is_set()
                 wake.clear()
-                if relay.stop_flag.is_set() or not await sync_snapshot():
+                if relay.stop_flag.is_set() or not await relay.recheck_auth():
+                    return
+                if relay.token_expired():
+                    await relay.close_now(4401)
+                    return
+                if (told or time.monotonic() >= next_read) and not await sync_snapshot():
                     return
         except asyncio.CancelledError:
             return
@@ -228,7 +248,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
     async def presence_heartbeat() -> None:
         try:
             while not relay.stop_flag.is_set():
-                await asyncio.sleep(15.0)
+                await asyncio.sleep(PRESENCE_SECONDS * random.uniform(0.8, 1.0))
                 if relay.stop_flag.is_set():
                     return
                 await _register_presence()

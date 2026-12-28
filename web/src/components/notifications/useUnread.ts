@@ -41,6 +41,7 @@ export function useUnread({
   const [liveVersion, setLiveVersion] = useState(0);
 
   const liveRef = useRef<MeLiveHandle | null>(null);
+  const liveConnectedRef = useRef(false);
   const probeTimesRef = useRef<number[]>([]);
   const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
@@ -128,6 +129,10 @@ export function useUnread({
     }, 1500);
 
     const handle = liveMe((u) => {
+      if (u.connected !== undefined) {
+        liveConnectedRef.current = u.connected;
+        return;
+      }
       if (u.closedCode === 4401) {
         const now = Date.now();
         probeTimesRef.current = probeTimesRef.current.filter((t) => now - t < 10_000);
@@ -162,9 +167,10 @@ export function useUnread({
       if (what.includes("features") || u.features) {
         callbacksRef.current.onFeaturesChanged?.(u.features);
       }
-      if (what.includes("rooms")) {
-        callbacksRef.current.onRoomsChanged(); // which also asks what is pending
-      } else if (what.includes("notifications") || what.includes("features")) {
+      if (what.includes("rooms") || what.includes("all")) {
+        callbacksRef.current.onRoomsChanged();
+      }
+      if (["pending", "notifications", "features", "all"].some((w) => what.includes(w))) {
         callbacksRef.current.onPendingChanged?.();
       }
       if (what.includes("notifications") || what.includes("read") || what.includes("all")) {
@@ -179,6 +185,7 @@ export function useUnread({
     return () => {
       window.clearTimeout(setupTimer);
       handle.close();
+      liveConnectedRef.current = false;
       if (liveRef.current === handle) liveRef.current = null;
     };
   }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
@@ -292,6 +299,8 @@ export function useUnread({
     notificationCount: summary.notifications,
     cap: summary.cap,
     liveVersion,
+    /** False while changes aren't being told, so that whoever needs them has to ask. */
+    liveConnectedRef,
     refreshUnread,
     reconnectLive: () => liveRef.current?.reconnect(),
     markRoomRead,
