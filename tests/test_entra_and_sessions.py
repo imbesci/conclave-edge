@@ -1659,11 +1659,10 @@ def test_redesigned_admin_config_filter_edit_simulate_and_guardrails(client, sta
                 "Platform Email Audit Gate v2",
             )
             chrome.click_text('[data-testid="conclave-admin-approvals-tab"] .admin-modal button', "Save changes")
+            # Wait for the rule's own card: the "saved" message has the new name before the list is read again.
             chrome.wait_for(
-                """(() => {
-                  const t = document.querySelector('[data-testid="conclave-admin"]')?.innerText || '';
-                  return t.includes('Platform Email Audit Gate v2') && t.includes('v2');
-                })()"""
+                "[...document.querySelectorAll('[data-testid=\"conclave-admin-approvals-tab\"] article.policy-card')]"
+                ".some(c => c.innerText.includes('Platform Email Audit Gate v2'))"
             )
 
             # Pause it — since Active filter is active by default, it leaves the Active list and shows under Paused!
