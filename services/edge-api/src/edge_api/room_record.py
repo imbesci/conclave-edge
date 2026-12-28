@@ -125,7 +125,8 @@ def _words(message: dict) -> str:
     if message["kind"] == "approval":
         about = [body.get("action") or body.get("tool"), body.get("subject"), body.get("preview")]
         return "\n".join(str(x) if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in about if x)
-    return str(body.get("text") or "")
+    # Under an answer: which of its figures no house calculator backs.
+    return "\n\n".join(str(body[k]) for k in ("text", "figure_notes") if body.get(k))
 
 
 _KINDS = {"agent": "Answer", "task": "Request", "approval": "Approval", "question": "Question"}

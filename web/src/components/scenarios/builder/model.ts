@@ -188,8 +188,8 @@ export function inputOfType(input: ScenarioInputDoc, type: InputType, periods: n
   delete next.per_period;
   if (perPeriod) next.per_period = true;
   if (type === "choice") next.options = ["Option A", "Option B"];
-  if (!isNumeric(type)) for (const k of ["min", "max", "step"] as const) delete next[k];
-  else if (next.min === undefined || next.max === undefined) Object.assign(next, { min: 0, max: 100, step: 1 });
+  if (!isNumeric(type)) for (const k of ["min", "max", "step", "suggested"] as const) delete next[k];
+  else if (next.min === undefined || next.max === undefined) Object.assign(next, { min: 0, max: 100, step: 1, suggested: { min: 0, max: 100 } });
   if (!takesUnit(type)) delete next.unit;
   return next;
 }
@@ -197,7 +197,7 @@ export function inputOfType(input: ScenarioInputDoc, type: InputType, periods: n
 export function addInput(doc: ScenarioDocument): { doc: ScenarioDocument; ref: ItemRef } {
   const n = doc.inputs.length + 1;
   const name = uniqueName(`input_${n}`, allNames(doc));
-  const input: ScenarioInputDoc = { name, label: `Input ${n}`, type: "number", default: 10, min: 0, max: 100, step: 1 };
+  const input: ScenarioInputDoc = { name, label: `Input ${n}`, type: "number", default: 10, min: 0, max: 100, step: 1, suggested: { min: 0, max: 100 } };
   return { doc: { ...doc, inputs: [...doc.inputs, input] }, ref: { kind: "input", index: doc.inputs.length } };
 }
 

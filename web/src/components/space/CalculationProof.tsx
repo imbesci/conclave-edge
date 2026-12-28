@@ -78,7 +78,7 @@ export function CalculationDialog({ run, onClose, onOpenArtifact }: {
         <div className="lbl flex flex-wrap items-center gap-1.5">
           <Badge variant="outline">Version {run.version}</Badge>
           {run.case && <Badge variant="outline">{run.case}</Badge>}
-          <span>{run.source === "room" ? "Calculator in this room" : <>Shared calculator <code>{run.slug}</code></>}</span>
+          <span>{run.source === "room" ? "Calculator in this room" : <>Shared calculator {run.slug && <code>{run.slug}</code>}</>}</span>
         </div>
         {run.warnings?.map((w) => <div key={w} className="alert-box">{w}</div>)}
         {table("Result", run.results)}
@@ -88,7 +88,7 @@ export function CalculationDialog({ run, onClose, onOpenArtifact }: {
         )}
         {run.scenario_id && onOpenArtifact ? (
           <button type="button" className="link-btn self-start" onClick={() => { onClose(); onOpenArtifact(run.scenario_id!); }}>Open the calculator</button>
-        ) : run.source === "library" ? (
+        ) : run.source === "library" && run.slug ? (
           <a className="link-btn self-start" href="/scenarios">Find it under Calculators</a>
         ) : null}
       </div>

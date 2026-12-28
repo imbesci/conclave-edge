@@ -12,6 +12,8 @@ export type { Format, InputType, InputValue, Rule, Values };
 export type ScenarioHeadline = { label: string; text: string; tone: "" | "good" | "bad" };
 export type ScenarioInputDoc = ScenarioInput & {
   group?: string; note?: string; source?: EvidenceRef; set_by?: { id?: string; name?: string };
+  /** The ends that were filled in for the slider. While one still has that value it is no limit for agents. */
+  suggested?: { min?: number; max?: number };
 };
 export type ScenarioTableDoc = ScenarioTable & { key_label?: string; note?: string; source?: EvidenceRef };
 export type ScenarioFormulaDoc = ScenarioFormula & { note?: string };
