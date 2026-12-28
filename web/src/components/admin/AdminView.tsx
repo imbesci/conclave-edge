@@ -21,6 +21,7 @@ import { AdminPlatformTab } from "./AdminPlatformTab";
 import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
 import { AdminAlertBanner } from "./AdminPrimitives";
 import { AdminRolesTab } from "./AdminRolesTab";
+import { AdminRunsTab } from "./AdminRunsTab";
 import { AdminSpendTab } from "./AdminSpendTab";
 
 type AdminData = Parameters<typeof setCachedAdmin>[0];
@@ -30,7 +31,7 @@ const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }
   { id: "access", label: "Access", tabs: [{ id: "roles", label: "Roles" }, { id: "divisions", label: "Divisions" }] },
   { id: "rules", label: "Rules", tabs: [{ id: "approvals", label: "Approval rules" }, { id: "playbooks", label: "Playbooks" }] },
   { id: "connections", label: "Connections", tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Slack and Teams" }] },
-  { id: "platform", label: "Platform", tabs: [{ id: "platform", label: "Settings" }, { id: "features", label: "Features" }, { id: "quality", label: "Model quality" }] },
+  { id: "platform", label: "Platform", tabs: [{ id: "platform", label: "Settings" }, { id: "runs", label: "Running agents" }, { id: "features", label: "Features" }, { id: "quality", label: "Model quality" }] },
   { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
 ];
 
@@ -45,9 +46,10 @@ type AdminViewProps = {
   initialTab?: AdminTab;
   onTabChange?: (tab: AdminTab) => void;
   onSpacesChanged: () => void;
+  onOpenTask?: (taskId: string) => void;
 };
 
-export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpacesChanged }: AdminViewProps) {
+export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpacesChanged, onOpenTask }: AdminViewProps) {
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
   const features = useFeatures();
@@ -255,6 +257,7 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
       )}
       {tab === "features" && <AdminFeaturesTab divisions={data.divisions} spaces={allSpacesForSelectors} onChanged={() => void loadAll()} />}
       {tab === "quality" && <ModelQualityTab />}
+      {tab === "runs" && <AdminRunsTab onOpenTask={onOpenTask} />}
 
       {citation && (
         <div className="drawer-overlay-host" onClick={() => setCitation(null)}>

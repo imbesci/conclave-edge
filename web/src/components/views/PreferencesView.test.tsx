@@ -108,4 +108,27 @@ describe("PreferencesView and ThemeProvider persistence", () => {
     fireEvent.click(screen.getByRole("button", { name: /Notification settings/ }));
     expect(onOpenNotifications).toHaveBeenCalledTimes(1);
   });
+
+  it("saves whether to show the agent's steps, and sends only that", async () => {
+    const updatePreferences = vi.fn(async () => null);
+    const page = (extras: Record<string, unknown>) => (
+      <ThemeProvider>
+        <UserPreferencesContext value={{ preferences: { ...DEFAULT_USER_PREFERENCES, extras }, loaded: true, updatePreferences }}>
+          <PreferencesView me={me} modelsCatalog={catalog} onOpenNotifications={() => {}} />
+        </UserPreferencesContext>
+      </ThemeProvider>
+    );
+    const toggle = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Show the agent's steps/ });
+    const view = render(page({ default_model_provider: "openrouter" }));
+    expect(toggle().checked, "on unless turned off").toBe(true);
+    expect(screen.getByText("Chats show the agent's tools, code and thinking")).toBeTruthy();
+    await act(async () => void fireEvent.click(toggle()));
+    expect(updatePreferences.mock.calls).toEqual([[{ extras: { show_agent_steps: false } }]]);
+
+    view.rerender(page({ default_model_provider: "openrouter", show_agent_steps: false }));
+    expect(toggle().checked).toBe(false);
+    expect(screen.getByText("Chats show only that the agent is working, then its answer")).toBeTruthy();
+    await act(async () => void fireEvent.click(toggle()));
+    expect(updatePreferences.mock.calls[1]).toEqual([{ extras: { show_agent_steps: true } }]);
+  });
 });

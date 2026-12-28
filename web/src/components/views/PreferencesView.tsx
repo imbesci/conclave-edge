@@ -16,7 +16,7 @@ import {
   type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { useUserPreferences } from "@/lib/preferences";
+import { useShowAgentSteps, useUserPreferences } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
@@ -57,6 +57,7 @@ export function PreferencesView({
 }: PreferencesViewProps) {
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const { preferences, loaded, updatePreferences } = useUserPreferences();
+  const showAgentSteps = useShowAgentSteps();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
@@ -210,6 +211,23 @@ export function PreferencesView({
                 disabled={!loaded || savingKey === "enter_to_send"}
                 checked={preferences.enter_to_send}
                 onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
+              />
+            </label>
+            <label className="set-row">
+              <div className="set-text">
+                <strong>Show the agent's steps</strong>
+                <span>
+                  {showAgentSteps
+                    ? "Chats show the agent's tools, code and thinking"
+                    : "Chats show only that the agent is working, then its answer"}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                className="switch"
+                disabled={!loaded || savingKey === "show_agent_steps"}
+                checked={showAgentSteps}
+                onChange={(e) => void persist("show_agent_steps", { extras: { show_agent_steps: e.target.checked } })}
               />
             </label>
             <div className="set-row">

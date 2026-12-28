@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, clearClientCaches, type Message, type RunState, type StreamDraft } from "@/lib/api";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
 import { clearPendingSends } from "@/lib/pending-sends";
 import { reviewApi } from "@/lib/review";
 import { SpaceContext } from "@/lib/space-context";
@@ -132,4 +133,53 @@ it("looks again at a question in the thread when the room says that something ab
   get.mockResolvedValue([asks, ask({ status: "answered", answer_text: "Wait", answered_by_name: "Ben Okafor", via: "card" })]);
   await again({ taskStatuses: { t1: "running" }, streams: [draft], liveMessageTick: 2 });
   await waitFor(() => expect(screen.getByText(/Ben Okafor answered/, { selector: "p" })).toBeTruthy());
+});
+
+it("says only that the agent is working to someone who doesn't want its steps, and keeps the timeline button", async () => {
+  const said = { ...draft, thinking: "Hm", text: "So far", activities: [{ step_id: "s", tool: "sandbox.python", label: "Run Python", role: "lead", status: "running" as const }] };
+  const thread = (extras: Record<string, unknown>) => (
+    <UserPreferencesContext value={{ preferences: { ...DEFAULT_USER_PREFERENCES, extras }, loaded: true, updatePreferences: async () => null }}>
+      {element({ taskStatuses: { t1: "running" }, streams: [said] })}
+    </UserPreferencesContext>
+  );
+  const view = render(thread({ show_agent_steps: false }));
+  await act(async () => {});
+  const drawer = screen.getByTestId("conclave-thread-drawer");
+  expect(screen.getAllByTestId("thinking-state").map((el) => el.getAttribute("aria-label"))).toEqual(["Working"]);
+  expect(drawer.textContent).toContain("So far");
+  expect(drawer.textContent).not.toMatch(/python/i);
+  expect(dock()).toBeTruthy();
+  view.rerender(thread({}));
+  expect(drawer.textContent).toMatch(/Running Python/);
+});
+
+it("names no steps while a reply's run has not begun to stream", async () => {
+  const asked = message("ask2", { kind: "task", task_id: "t2", body: { prompt: "And now?" } });
+  // Another prompt with the same words takes the place of the one just sent, before the new run's own prompt is listed.
+  vi.mocked(api.messages).mockResolvedValue([]);
+  vi.spyOn(reviewApi, "sendMessage").mockImplementation(async () => {
+    vi.mocked(api.messages).mockResolvedValue([{ ...asked, message_id: "ask1", task_id: null }]);
+    return { to: "agent", run: { task_id: "t2" } } as never;
+  });
+  const thread = (extras: Record<string, unknown>, tick = 1) => (
+    <UserPreferencesContext value={{ preferences: { ...DEFAULT_USER_PREFERENCES, extras }, loaded: true, updatePreferences: async () => null }}>
+      {element({ liveMessageTick: tick })}
+    </UserPreferencesContext>
+  );
+  const view = render(thread({ show_agent_steps: false }));
+  await act(async () => {});
+  const box = document.querySelector<HTMLTextAreaElement>(".thread-composer textarea")!;
+  fireEvent.change(box, { target: { value: "And now?" } });
+  await act(async () => { fireEvent.submit(box.form!); });
+  await waitFor(() => expect(document.querySelector(".thread-msg.is-agent [data-testid=thinking-state]")).toBeTruthy());
+  const placeholder = () => document.querySelector(".thread-msg.is-agent [data-testid=thinking-state]")!.textContent;
+  expect(placeholder()).toBe("WorkingWorking"); // for screen readers, and to see
+  view.rerender(thread({}));
+  expect(placeholder()).toContain("Agent is answering in this thread…");
+
+  // Once the prompt is there, its own line says it, and only that one.
+  vi.mocked(api.messages).mockResolvedValue([asked]);
+  view.rerender(thread({ show_agent_steps: false }, 2));
+  await waitFor(() => expect(document.querySelector(".task-run")).toBeTruthy());
+  expect(screen.getAllByTestId("thinking-state")).toHaveLength(1);
 });

@@ -77,6 +77,8 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         "answered": [],
         "deaf": False,  # the agents service can't be told of an answer
         "cancelled": [],
+        "forced": [],
+        "activity": {},  # what the agents know of a run, by its id
         "steers": [],
         "steer_records": [],
         "schedules": {},
@@ -170,9 +172,18 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         return {"steered": True, "steer": rec}
 
     @app.post("/v1/runs/{task_id}/cancel", status_code=202)
-    def cancel(task_id: str) -> dict:
+    def cancel(task_id: str, force: int = 0) -> dict:
+        if force and seen["deaf"]:
+            raise HTTPException(500, "Temporal is away")
         seen["cancelled"].append(task_id)
-        return {"cancelling": True}
+        seen["forced"] += [task_id] * force
+        return {"cancelling": True, "told": True}
+
+    @app.post("/v1/runs/activity")
+    def activity(body: dict) -> dict:
+        if seen["deaf"]:
+            raise HTTPException(500, "the database is away")
+        return {"runs": {t: seen["activity"].get(t, {"held": False, "steps": 0}) for t in body["task_ids"]}}
 
     @app.post("/v1/approvals/{approval_id}/decided", status_code=202)
     def decided(approval_id: str) -> dict:

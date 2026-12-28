@@ -281,6 +281,53 @@ function useQuietFlag(isActive: boolean, updatedAt?: number): boolean {
   return quiet;
 }
 
+/** What can be done with a run, at the end of its line. Undefined when there is nothing. */
+function runActions(onDetails?: () => void, onCancel?: () => void, extra?: ReactNode): ReactNode {
+  if (!onDetails && !onCancel && !extra) return undefined;
+  return (
+    <div className="trace-foot flex flex-wrap items-center gap-2.5">
+      {onDetails && (
+        <button type="button" className="link-btn" onClick={onDetails}>
+          Run details
+        </button>
+      )}
+      {onCancel && (
+        <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
+          <Square size={10} />
+          Stop
+        </button>
+      )}
+      {extra}
+    </div>
+  );
+}
+
+/** A run for someone who doesn't want to see its steps: that it goes on, waits for a person, or didn't make it. */
+export function QuietRunLine({
+  steps,
+  startedAt,
+  durationMs,
+  stoppedLabel,
+  onDetails,
+  onCancel,
+}: Pick<RunThinkingTraceProps, "steps" | "startedAt" | "durationMs" | "stoppedLabel" | "onDetails" | "onCancel">) {
+  return (
+    <div className="working-line-wrap" data-testid="conclave-quiet-run">
+      <ThinkingState
+        status={stoppedLabel ? "error" : "thinking"}
+        title={steps.some((s) => s.status === "waiting") ? "Waiting" : "Working"}
+        errorLabel={stoppedLabel ?? undefined}
+        startedAt={startedAt}
+        durationMs={durationMs}
+        announce={!stoppedLabel}
+        collapsible={false}
+        steps={[]}
+        actions={stoppedLabel ? runActions(onDetails) : runActions(undefined, onCancel)}
+      />
+    </div>
+  );
+}
+
 export type RunThinkingTraceProps = {
   steps: RunStep[];
   rootTaskId?: string;
@@ -392,26 +439,6 @@ export function RunThinkingTrace({
       setOpenSubagentSteps((prev) => (Boolean(prev[id]) === next ? prev : { ...prev, [id]: next })),
   };
 
-  // Only render the actions container when at least one action is actually present (L6)
-  const showCancel = isActive && Boolean(onCancel);
-  const hasActions = Boolean(onDetails || showCancel || extraActions);
-  const headerActions = hasActions ? (
-    <div className="trace-foot flex flex-wrap items-center gap-2.5">
-      {onDetails && (
-        <button type="button" className="link-btn" onClick={onDetails}>
-          Run details
-        </button>
-      )}
-      {showCancel && (
-        <button type="button" className="link-btn inline-flex items-center gap-1" onClick={onCancel}>
-          <Square size={10} />
-          Stop
-        </button>
-      )}
-      {extraActions}
-    </div>
-  ) : undefined;
-
   // Surface inline failure count on the collapsed header even when the overall run succeeded (H2)
   const headerMeta =
     failedStepCount > 0 && !stoppedLabel ? (
@@ -438,7 +465,7 @@ export function RunThinkingTrace({
         variant="minimal"
         defaultOpen={isActive}
         collapseOnDone
-        actions={headerActions}
+        actions={runActions(onDetails, isActive ? onCancel : undefined, extraActions)}
       >
         {hasExtraBody && (
           <div className="flex flex-col gap-2">

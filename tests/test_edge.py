@@ -147,7 +147,7 @@ def test_runs_post_to_the_room_and_only_the_requester_stops_them(client, stack, 
     assert client.get(f"/api/runs/{task_id}", headers=as_user("chloe")).status_code == 404
     assert client.post(f"/api/runs/{task_id}/cancel", headers=as_user("ana")).status_code == 403
     assert client.post(f"/api/runs/{task_id}/cancel", headers=as_user("ben")).status_code == 202
-    assert stack["agents_seen"]["cancelled"] == [task_id]
+    assert stack["agents_seen"]["cancelled"][-1] == task_id
 
 
 def test_only_the_requester_approves_and_the_agent_is_woken(client, stack, room):

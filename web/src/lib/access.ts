@@ -6,7 +6,7 @@ export type Permission =
   | "channels.manage" | "policies.division" | "policies.platform" | "policies.compliance"
   | "approvals.division" | "approvals.compliance" | "automations.manage" | "skills.manage"
   | "models.manage" | "keys.manage" | "connectors.manage" | "notifications.manage" | "features.govern"
-  | "safety.pause" | "spend.view" | "spend.manage" | "audit.view" | "oversight.read"
+  | "safety.pause" | "runs.manage" | "spend.view" | "spend.manage" | "audit.view" | "oversight.read"
   | "barriers.manage" | "sharing.relax" | "rooms.hold";
 
 /** Everywhere this person holds `permission`: "*" is the whole firm, the rest are divisions. */
@@ -50,6 +50,7 @@ export function adminParts(me: Person | null | undefined) {
     platform,
     features: can(me, "features.govern", "safety.pause") || platform,
     quality: can(me, "models.manage"),
+    runs: can(me, "runs.manage"),
     spend: canSomewhere(me, "spend.view", "spend.manage"),
   };
 }
@@ -87,6 +88,25 @@ export type Spend = {
 export const spendApi = {
   month: (month?: string) => req<Spend>("GET", `/api/spend${qs({ month })}`),
   setCap: (scopeId: string, usd: number | null) => req("PUT", "/api/spend/caps", { scope_id: scopeId, monthly_usd: usd }),
+};
+
+/** How a run stands. `quiet`: its agent is there but nothing new has come for a while. `lost`: no agent works on it. */
+export type RunningState = "working" | "waiting_approval" | "waiting_answer" | "quiet" | "lost" | "unknown";
+export type RunningAgent = {
+  task_id: string; requested_by: string; requested_by_name: string; unattended: boolean; purpose: string; created_at: string;
+  /** Missing when it could give away what a private room is about. */
+  space_name: string | null; space_kind: string; division_name: string | null; model_id: string | null; subagents: number;
+  /** Whether this person may read the run in its room. Only then is there a prompt. */
+  readable: boolean; prompt: string | null;
+  state: RunningState; age_seconds: number; quiet_seconds: number | null;
+  steps?: number; tool?: string | null; tool_status?: string | null;
+};
+export type RunningAgents = { runs: RunningAgent[]; more: boolean; agents_reachable: boolean };
+
+export const runsApi = {
+  running: () => req<RunningAgents>("GET", "/api/admin/runs"),
+  stop: (taskId: string, reason: string) =>
+    req<{ stopped: boolean; agent_told: boolean }>("POST", `/api/admin/runs/${enc(taskId)}/stop`, { reason }),
 };
 
 export type ClosingState = {

@@ -40,6 +40,7 @@ from .review_worker import start_review_worker
 from .routes import (
     access,
     admin_bridges,
+    admin_runs,
     artifacts_files,
     compliance,
     diagrams,
@@ -173,6 +174,7 @@ app.include_router(runs_approvals.router)
 app.include_router(artifacts_files.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(file_sources.router, dependencies=[Depends(features.require_feature("external_file_sources"))])
 app.include_router(access.router)
+app.include_router(admin_runs.router)
 app.include_router(features.router)
 app.include_router(compliance.router)
 app.include_router(memory_skills.router)

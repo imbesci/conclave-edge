@@ -8,7 +8,8 @@ export type AdminTab =
   | "connectors"
   | "platform"
   | "features"
-  | "quality";
+  | "quality"
+  | "runs";
 
 export type NotificationTab = "list" | "brief" | "settings";
 
@@ -64,6 +65,7 @@ const ADMIN_TABS = new Set<AdminTab>([
   "platform",
   "features",
   "quality",
+  "runs",
 ]);
 
 function safeDecode(seg: string): string {

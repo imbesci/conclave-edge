@@ -16,6 +16,10 @@ membership; everything else is core's (scope, per-viewer message filtering, flow
   current epoch. Its card shows progress live, and the person who asked can stop it.
 - **Approvals**: an agent's email waits for the person who asked. Only they see Approve and Decline; everyone else
   sees who it's waiting on.
+- **Running agents** (Admin > Platform, for `runs.manage`): every run that goes on in the firm, those that seem to hang
+  first, and a way to stop one. A run is "May be stuck" after 10 minutes without a new step, and "Not responding" when no
+  worker has held it for 5; one that waits for a person is neither. Prompts and names of rooms the admin couldn't open
+  stay hidden. The person whose run is stopped is told who did it and why.
 - **Questions**: an agent that can't sensibly go on may ask, with a card for a yes or no, a choice, an order, a number, some
   text, assumptions to confirm, or several of these at once. Anyone in the room who may read the question can answer, and
   the first answer counts. The run waits up to three days. An answer is never an approval. Only runs started from the
@@ -35,6 +39,7 @@ filtered exactly as their own reads are.
 | `POST /api/spaces/{id}/join`, `/members`, `DELETE /members/me` | Join a division space; invite to a room; leave |
 | `GET/POST /api/spaces/{id}/messages`, `WS /api/spaces/{id}/live` | Messages you may see; post; live updates |
 | `POST /api/spaces/{id}/runs`, `GET /api/runs/{task}`, `POST /cancel` | Ask the agents; progress; stop (requester only) |
+| `GET /api/admin/runs`, `POST /api/admin/runs/{task}/stop` | Every run that goes on; stop any of them (`runs.manage`) |
 | `GET /api/approvals`, `POST /api/approvals/{id}` | Your pending approvals; decide (requester only), which also wakes the agent |
 | `POST /api/questions/{id}/answer` | Answer an agent's question, which also wakes the agent; 409 says who was first |
 | `GET /api/spaces/{id}/artifacts`, `GET /api/artifacts/{id}` | Files; download after a flow check for you |

@@ -28,6 +28,7 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import { onDraftSent, readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
+import { useShowAgentSteps } from "@/lib/preferences";
 import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/run-store";
 import {
   addThreadPendingReply,
@@ -626,6 +627,11 @@ export function SpaceThreadDrawer({
     [pendingTaskIds, streamingTaskIds, pendingOptimisticTaskIds],
   );
 
+  const showAgentSteps = useShowAgentSteps();
+  // Without steps, one line for a run is enough: a prompt that is there has its own.
+  const showAnswering = unstreamedPendingIds.some(
+    (id) => showAgentSteps || !replies.some((m) => m.kind === "task" && m.task_id === id),
+  );
   const isLongRoot = rootText.length > 240;
 
   return (
@@ -840,14 +846,14 @@ export function SpaceThreadDrawer({
           />
         ))}
 
-        {unstreamedPendingIds.length > 0 && (
+        {showAnswering && (
           <div className="thread-msg is-agent">
             <ThinkingState
               status="thinking"
-              title="Thinking"
+              title={showAgentSteps ? "Thinking" : "Working"}
               showTimer={false}
               collapsible={false}
-              steps={[{ id: "thread-answering", label: "Agent is answering in this thread…", status: "active" }]}
+              steps={showAgentSteps ? [{ id: "thread-answering", label: "Agent is answering in this thread…", status: "active" }] : []}
             />
           </div>
         )}

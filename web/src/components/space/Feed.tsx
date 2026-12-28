@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
+import { useShowAgentSteps } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
@@ -44,7 +45,7 @@ import { Markdown, type SourceRef } from "../viewers/Markdown";
 import { CiteStrip } from "./CiteStrip";
 import { QuestionCard } from "./QuestionCard";
 import { ResetPythonButton } from "./ResetPythonButton";
-import { RunThinkingTrace, ThinkingLine } from "./RunTrace";
+import { QuietRunLine, RunThinkingTrace, ThinkingLine } from "./RunTrace";
 
 const TERMINAL = ["done", "completed", "failed", "cancelled", "canceled"];
 
@@ -93,6 +94,9 @@ export function LiveStreamCard({
   onCancel?: (taskId: string) => void;
 }) {
   const steps = useMemo(() => draft.activities.map(fromActivity), [draft.activities]);
+  const quiet = !useShowAgentSteps();
+  const runStartedAt = startedAt ?? draft.started_at;
+  const cancel = onCancel ? () => onCancel(draft.task_id) : undefined;
 
   if (!showSteps && !draft.text && draft.steers.length === 0) return null;
   return (
@@ -103,18 +107,19 @@ export function LiveStreamCard({
       className={cn("ai-turn", showSteps && "stream-live-shell")}
       data-testid="conclave-stream-card"
     >
-      {showSteps && (
+      {showSteps && quiet && <QuietRunLine steps={steps} startedAt={runStartedAt} onCancel={cancel} />}
+      {showSteps && !quiet && (
         <RunThinkingTrace
           steps={steps}
           rootTaskId={draft.task_id}
           subagents={draft.subagents}
           draft={draft}
           files={files}
-          startedAt={startedAt ?? draft.started_at}
+          startedAt={runStartedAt}
           isActive
           runOutcome="running"
           onDetails={onOpenTask ? () => onOpenTask(draft.task_id) : undefined}
-          onCancel={onCancel ? () => onCancel(draft.task_id) : undefined}
+          onCancel={cancel}
         />
       )}
       {draft.text && (
@@ -156,6 +161,7 @@ export function TaskRun({
   onOpenTask?: (taskId: string) => void; onCancel?: (taskId: string) => void;
 }) {
   const { spaceId } = useSpace();
+  const quiet = !useShowAgentSteps();
   const [lastDraft, setLastDraft] = useState(draft);
   if (draft && draft !== lastDraft) setLastDraft(draft);
 
@@ -183,6 +189,7 @@ export function TaskRun({
   if (!resolvedStatus) return null;
 
   const stopped = resolvedStatus === "failed" ? "Run failed" : resolvedStatus.startsWith("cancel") ? "Run stopped" : null;
+  if (quiet && !isActive && !stopped) return null;
   const runOutcome = isActive
     ? "running"
     : resolvedStatus === "failed"
@@ -194,23 +201,31 @@ export function TaskRun({
     ? <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
     : undefined;
 
+  const shared = {
+    steps,
+    startedAt: isActive ? (startedAt ?? lastDraft?.started_at) : undefined,
+    durationMs: !isActive ? run?.usage?.latency_ms : undefined,
+    stoppedLabel: stopped,
+    onDetails: onOpenTask ? () => onOpenTask(taskId) : undefined,
+    onCancel: onCancel ? () => onCancel(taskId) : undefined,
+  };
+
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
-      <RunThinkingTrace
-        steps={steps}
-        rootTaskId={taskId}
-        subagents={lastDraft?.subagents}
-        draft={lastDraft}
-        files={files}
-        startedAt={isActive ? (startedAt ?? lastDraft?.started_at) : undefined}
-        durationMs={!isActive ? run?.usage?.latency_ms : undefined}
-        isActive={isActive}
-        runOutcome={runOutcome}
-        stoppedLabel={stopped}
-        onDetails={onOpenTask ? () => onOpenTask(taskId) : undefined}
-        onCancel={onCancel ? () => onCancel(taskId) : undefined}
-        extraActions={resetPython}
-      />
+      {quiet ? (
+        <QuietRunLine {...shared} />
+      ) : (
+        <RunThinkingTrace
+          {...shared}
+          rootTaskId={taskId}
+          subagents={lastDraft?.subagents}
+          draft={lastDraft}
+          files={files}
+          isActive={isActive}
+          runOutcome={runOutcome}
+          extraActions={resetPython}
+        />
+      )}
     </div>
   );
 }
@@ -526,6 +541,7 @@ export function AgentCard({
 }) {
   const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
+  const showAgentSteps = useShowAgentSteps();
 
   const text = String(message.body?.text ?? "");
   const sources: SourceCitation[] = Array.isArray(message.body?.sources) ? message.body.sources : [];
@@ -658,7 +674,7 @@ export function AgentCard({
           {message.author && !["agent", "agent:lead"].includes(message.author) && (
             <div className="ai-turn-head lbl">{modeLabel(message.author.replace(/^agent:/, ""))}</div>
           )}
-          {typeof message.body?.thinking === "string" && message.body.thinking.trim() && (
+          {showAgentSteps && typeof message.body?.thinking === "string" && message.body.thinking.trim() && (
             <ThinkingLine text={message.body.thinking} />
           )}
           <div className="ai-body">
@@ -1039,6 +1055,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
     },
     ref,
   ) {
+    const showAgentSteps = useShowAgentSteps();
     const stackRef = useRef<HTMLDivElement>(null);
     const nodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
     const slotObserverRef = useRef<ResizeObserver | null>(null);
@@ -1412,7 +1429,8 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
           const isLastWithLiveStream =
             absIdx === messages.length - 1 && m.kind === "task" &&
             Boolean(m.task_id && (drafts[m.task_id]?.text || drafts[m.task_id]?.steers.length));
-          const slotPaddingBottom = isLastWithLiveStream ? 0 : isFollowedByOwnAnswer ? 6 : ROW_GAP_PX;
+          // Without the run's line between them, the answer needs the full gap to the prompt.
+          const slotPaddingBottom = isLastWithLiveStream ? 0 : isFollowedByOwnAnswer && showAgentSteps ? 6 : ROW_GAP_PX;
           return (
             <div
               key={m.message_id}

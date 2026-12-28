@@ -54,7 +54,12 @@ import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/route
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { NavigateContext } from "@/lib/navigate-context";
 import { SpaceContext } from "@/lib/space-context";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
+import {
+  DEFAULT_USER_PREFERENCES,
+  preferencesBeforeLoad,
+  rememberShowAgentSteps,
+  UserPreferencesContext,
+} from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { confirmDiscardUnsaved, hasAnyUnsavedChanges, ifDiscardable } from "@/lib/unsaved-guard";
 import { useUnread } from "./components/notifications/useUnread";
@@ -537,6 +542,11 @@ export function App() {
     }
   }, [userPrefs.density]);
 
+  // Only what the server has stored: updated_at is empty when it couldn't be read.
+  useEffect(() => {
+    if (me && userPrefsLoaded && userPrefs.updated_at) rememberShowAgentSteps(me.principal_id, userPrefs.extras);
+  }, [me, userPrefsLoaded, userPrefs.updated_at, userPrefs.extras]);
+
   // Persist theme toggles to the server whenever a user is signed in.
   useEffect(() => {
     if (!me) {
@@ -703,6 +713,7 @@ export function App() {
 
         setCacheOwner(person.principal_id);
         void dropPushOfOthers(person.principal_id);
+        if (prevPid !== person.principal_id) setUserPrefs(preferencesBeforeLoad(person.principal_id));
         setMe(person);
         setUserFeatures(person.features ?? {});
         setSpaceFeatures(null);
@@ -740,7 +751,7 @@ export function App() {
             applyThemeFromServer(prefs.theme);
           }
         } else {
-          setUserPrefs({ ...DEFAULT_USER_PREFERENCES, principal_id: person.principal_id });
+          setUserPrefs(preferencesBeforeLoad(person.principal_id));
           setUserPrefsLoaded(true);
         }
         void api
@@ -1358,6 +1369,7 @@ export function App() {
                   navigate({ view: "admin", tab: t }, true, { confirmed: true }) // every part stays mounted, edits and all
                 }
                 onSpacesChanged={() => void refreshSpaces(showArchived)}
+                onOpenTask={handleOpenTask}
               />
             )}
             {route.view === "admin" && !hasAdminRole && (
