@@ -54,6 +54,7 @@ export function DiagramView({
 }: FeatureViewProps & { diagramId: string }) {
   const canvasRef = useRef<DiagramCanvasHandle>(null);
   const shownIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
   const dirtyRef = useRef(false);
 
   const [detail, setDetail] = useState<DiagramDetail | null>(null);
@@ -94,10 +95,17 @@ export function DiagramView({
   }, []);
 
   const loadDiagram = useCallback(async (id: string) => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const data = await diagramsApi.get(id);
+      if (loadSeqRef.current !== seq) return;
+      if (shownIdRef.current !== data.diagram_id) {
+        // The previous diagram's comments must not stay open here: a new comment or reply would go to that diagram.
+        setArtifactDetail(null);
+        setComments([]);
+      }
       shownIdRef.current = data.diagram_id;
       setDetail(data);
       setTitleDraft(data.title);
@@ -106,19 +114,23 @@ export function DiagramView({
       setSelectedElements([]);
       void api
         .space(data.space_id)
-        .then((sp) => setPeople(sp.people ?? []))
+        .then((sp) => {
+          if (loadSeqRef.current === seq) setPeople(sp.people ?? []);
+        })
         .catch(() => undefined);
       void api
         .artifactDetail(data.space_id, data.artifact_id)
         .then((ad) => {
+          if (loadSeqRef.current !== seq) return;
           setArtifactDetail(ad);
           setComments(ad.comments ?? []);
         })
         .catch(() => undefined);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setError((err as Error).message || "Could not open this diagram.");
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) setLoading(false);
     }
   }, []);
 
@@ -129,8 +141,10 @@ export function DiagramView({
 
   const refreshComments = useCallback(async () => {
     if (!detail) return;
+    const seq = loadSeqRef.current;
     try {
       const ad = await api.artifactDetail(detail.space_id, detail.artifact_id, { fresh: true });
+      if (loadSeqRef.current !== seq) return;
       setArtifactDetail(ad);
       setComments(ad.comments ?? []);
     } catch {
