@@ -253,11 +253,14 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
   );
 }
 
-/** Pages of Conclave that an answer may link to: ones that show something. Settings, sign-ins and new things are left out,
+/** Pages of Conclave that an answer may link to: ones that show something. Admin pages, sign-ins and new things are left out,
  * because the words of an answer can come from a document. */
-const opensInApp = (href: string) =>
-  /^\/(?:spaces\/(?!new(?:[/?#]|$))|grids\/|scenarios\/|diagrams\/|monitors\/|inbox(?:\/|$)|notifications(?:$|\/brief$))[\w\-/]*(?:\?page=\d+)?$/.test(href) &&
-  !href.includes("..") && !href.includes("//");
+const ID = "[\\w\\-.@+']+"; // a person's own room is named after how they sign in, such as personal_kim.lee
+const APP_PAGE = new RegExp(
+  `^/(?:spaces/(?!new(?:[/?]|$))${ID}(?:/(?:messages|notes)/${ID}|/artifacts/${ID}(?:\\?(?:page=\\d+|(?:comment|review)=[\\w-]+))?)?` +
+    `|(?:grids|scenarios|diagrams|monitors|inbox)(?:/${ID})?|workflows|notifications(?:/(?:brief|settings))?)$`,
+);
+const opensInApp = (href: string) => APP_PAGE.test(href) && !/\/\.{1,2}(?:[/?]|$)/.test(href);
 
 /** Hoisted to module scope so React never remounts markdown subtrees when parent state changes. */
 const MD_COMPONENTS = {

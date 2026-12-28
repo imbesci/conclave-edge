@@ -65,7 +65,16 @@ it("opens links to rooms and work inside the app, and no other page of it", asyn
   window.removeEventListener("popstate", opened);
   window.history.replaceState(null, "", "/");
   unmount();
+  for (const good of [
+    "/spaces/personal_kim.lee/messages/msg_1", "/spaces/personal_o'neil+x@example.com/notes/mem_1", "/spaces/sp_2/artifacts/art_1?comment=cmt_1",
+    "/spaces/sp_2/artifacts/art_1?review=rev_1", "/inbox", "/inbox/apr_1", "/scenarios", "/workflows", "/notifications/brief", "/notifications/settings",
+  ]) {
+    const shown = render(<Markdown content={`[open](${good})`} />);
+    expect(shown.container.querySelector("a")?.getAttribute("href"), good).toBe(good);
+    shown.unmount();
+  }
   for (const bad of [
+    "/spaces/.", "/spaces/..", "/spaces/../../admin", "/spaces/x/../../admin", "/spaces/sp_2/settings", "/spaces/x?artifact=1", "/\\\\evil.example",
     "/connect/files?code=x&state=y", "/admin/features", "/preferences", "/spaces/new", "//evil.example/spaces/x", "/spaces/../admin",
     "/spaces/%2e%2e/admin", "/spaces/a//b", "/api/logout", "javascript:alert(1)", "/calculators/new?from=1",
   ]) {
