@@ -574,7 +574,7 @@ export function InlineChart({
                         title={onRequestComment ? `Click to comment on ${s.label}, ${ptLabel}` : undefined}
                         onClick={() => pickPoint(s.label, ptLabel)}
                       >
-                        {row[s.key] !== undefined && row[s.key] !== null
+                        {row[s.key] !== undefined && row[s.key] !== null && String(row[s.key]).trim() !== ""
                           ? fmtExact(Number(row[s.key]), prefix, suffix)
                           : "—"}
                       </td>

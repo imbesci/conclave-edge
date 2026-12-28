@@ -25,11 +25,12 @@ function deltaColor(metric: string, delta: number): string {
   return delta > 0 ? "var(--ok-ink)" : "var(--alert-ink)";
 }
 
-function fmtNum(v: number): string {
+export function fmtNum(v: number): string {
   if (Math.abs(v) >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
   if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (Math.abs(v) >= 1_000) return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  return Number.isInteger(v) ? String(v) : v.toFixed(2);
+  // A rate such as 0.045 keeps its digits: rounded to 0.05 it would be another rate.
+  return v.toLocaleString(undefined, Math.abs(v) < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 4 });
 }
 
 type DiffDrawerProps = {
@@ -285,7 +286,7 @@ export function DiffDrawer({
                             </td>
                             <td className="num" style={{ color: deltaColor(nd.metric, nd.delta) }}>
                               {nd.pct_change === null || nd.pct_change === undefined
-                                ? "new"
+                                ? "n/a"
                                 : `${nd.delta > 0 ? "+" : "−"}${Math.abs(nd.pct_change).toFixed(1)}%`}
                             </td>
                           </tr>

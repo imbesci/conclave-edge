@@ -1,7 +1,7 @@
 import type { XlsxViewerController } from "@extend-ai/react-xlsx/vanilla";
 import { expect, it, vi } from "vitest";
 
-import { readSelection, typedValue } from "./sheet-cells";
+import { enterText, readSelection, typedValue } from "./sheet-cells";
 
 const always = () => true;
 const range = (r1: number, c1: number, r2: number, c2: number) => ({ start: { row: r1, col: c1 }, end: { row: r2, col: c2 } });
@@ -62,7 +62,23 @@ it("stops reading once the selection has moved on", async () => {
 it("stores typed amounts, percentages and dates as numbers, and other text as it is", () => {
   const stored = (text: string, dateCell = false) => typedValue(text, dateCell);
   expect(["200", "$1,500.5", "-1,234,567", "15%", ".5"].map((t) => stored(t))).toEqual(["200", "1500.5", "-1234567", "0.15", "0.5"]);
-  expect([stored("2030-05-06", true), stored("5/6/2030", true)]).toEqual(["47609", "47609"]);
+  expect([stored("2030-05-06", true), stored("5/31/2030", true), stored("31/5/2030", true), stored("5/5/2030", true)]).toEqual([
+    "47609",
+    "47634",
+    "47634",
+    "47608",
+  ]);
   for (const text of ["2030-05-06", "1,23", "4.10x", "007A", "", "$", "'15%"]) expect(stored(text)).toBe(text);
   expect(stored("2030-02-31", true)).toBe("2030-02-31");
+});
+
+it("keeps a date that can be read two ways as it was typed, and says so", () => {
+  const { ctrl } = controller({});
+  const setCellValue = vi.fn();
+  Object.assign(ctrl, { getActiveWorksheet: () => null, setCellValue });
+  expect(enterText(ctrl, { row: 0, col: 3 }, "3/4/2025")).toBe(true);
+  expect(setCellValue).toHaveBeenLastCalledWith({ row: 0, col: 3 }, "3/4/2025");
+  expect(enterText(ctrl, { row: 0, col: 3 }, "2025-03-04")).toBe(false);
+  expect(setCellValue).toHaveBeenLastCalledWith({ row: 0, col: 3 }, "45720");
+  expect(enterText(ctrl, { row: 0, col: 1 }, "3/4/2025")).toBe(false); // not a date column
 });

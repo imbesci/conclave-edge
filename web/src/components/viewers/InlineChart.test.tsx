@@ -46,6 +46,13 @@ it("shows the stored figures in the data table, not rounded ones", () => {
   expect(cells).toEqual(["0.0345", "0.004", "−1,234.5678", "0.3"]);
 });
 
+it("shows a missing value as a dash in the data table, not as 0", () => {
+  const data = [{ year: "2024", rate: "" }, { year: "2025", rate: null }, { year: "2026" }, { year: "2027", rate: 0 }];
+  render(<InlineChart spec={{ type: "bar", xKey: "year", series: [{ key: "rate", label: "Rate" }], data } as never} />);
+  fireEvent.click(screen.getByRole("button", { name: /Data/ }));
+  expect([...document.querySelectorAll("td.num")].map((c) => c.textContent)).toEqual(["—", "—", "—", "0"]);
+});
+
 it("stacks a negative part below zero, not over the positive ones", () => {
   render(
     <InlineChart

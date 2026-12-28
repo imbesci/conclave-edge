@@ -1,5 +1,6 @@
 import { MapPin, MessageSquarePlus, Minus, Pencil, Plus, RefreshCw, Save, SquareFunction } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
 import { preloadOfficeViewer } from "@/lib/viewer-preload";
@@ -422,7 +423,10 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               enter: (address, text) => {
                 const ctrl = viewer.getController();
                 const at = mod.parseXlsxRange(address)?.range.start;
-                if (ctrl && at) enterText(ctrl, at, text);
+                if (ctrl && at && enterText(ctrl, at, text))
+                  toast.warning(`${address} was kept as text`, {
+                    description: `${text.trim()} can be read month first or day first. Type it as year-month-day, such as 2025-03-31.`,
+                  });
               },
               goTo: (sheet, range) => {
                 const ctrl = viewer.getController();

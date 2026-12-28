@@ -77,9 +77,17 @@ export async function readSelection(
   return { sums: sumUp(cells), number };
 }
 
+const SLASHED = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+
+/** Whether a date can be read both month first and day first, as 3/4/2025 can. */
+export function ambiguousDate(text: string): boolean {
+  const [, a, b] = (SLASHED.exec(text.trim()) ?? []).map(Number);
+  return Boolean(a && b) && a !== b && a! <= 12 && b! <= 12;
+}
+
 /**
  * What to store for something typed. The viewer takes only bare numbers as numbers: "$1,500", "15%" or a date
- * would become text, and every formula that uses the cell would break.
+ * would become text, and every formula that uses the cell would break. A date with two readings stays as typed.
  */
 export function typedValue(text: string, dateCell: boolean): string {
   const t = text.trim();
@@ -89,17 +97,24 @@ export function typedValue(text: string, dateCell: boolean): string {
     return String(amount[4] ? Number((n / 100).toPrecision(15)) : n);
   }
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
-  const [y, m, d] = (iso ? [iso[1], iso[2], iso[3]] : us ? [us[3], us[1], us[2]] : []).map(Number);
-  if (!dateCell || !y || !m || !d) return text;
+  const slashed = SLASHED.exec(t);
+  const dayFirst = Number(slashed?.[1]) > 12;
+  const [y, m, d] = (
+    iso ? iso.slice(1) : slashed ? [slashed[3], slashed[dayFirst ? 2 : 1], slashed[dayFirst ? 1 : 2]] : []
+  ).map(Number);
+  if (!dateCell || ambiguousDate(t) || !y || !m || !d) return text;
   const day = new Date(Date.UTC(y, m - 1, d));
   return day.getUTCMonth() === m - 1 ? String(day.getTime() / 86_400_000 + 25_569) : text; // days since 1900, as Excel counts
 }
 
-/** Puts what was typed in the formula bar into a cell of the open sheet. */
-export function enterText(ctrl: XlsxViewerController, at: XlsxCellAddress, text: string) {
-  if (text.startsWith("=")) return ctrl.setCellFormula(at, text);
+/** Puts what was typed in the formula bar into a cell of the open sheet. True if it is a date left as text, for having two readings. */
+export function enterText(ctrl: XlsxViewerController, at: XlsxCellAddress, text: string): boolean {
+  if (text.startsWith("=")) {
+    ctrl.setCellFormula(at, text);
+    return false;
+  }
   const sheet = ctrl.activeSheet;
   const style = ctrl.getActiveWorksheet()?.getCellStyleAt(at.row, at.col) ?? (sheet && inherited(sheet, at.row, at.col));
   ctrl.setCellValue(at, typedValue(text, isDate(style)));
+  return isDate(style) && ambiguousDate(text);
 }
