@@ -114,7 +114,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [savingKey, setSavingKey] = useState(false);
 
-  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [flagged, setFlagged] = useState<{ unavailable: string[]; unpriced: string[] }>({ unavailable: [], unpriced: [] });
 
   const set = <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) => setForm((f) => ({ ...f, [field]: value }));
 
@@ -128,7 +128,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   const version = platform?.version;
   useEffect(() => {
     let current = true;
-    api.models(true).then((m) => { if (current) setUnavailable(m.unavailable ?? []); }).catch(() => undefined);
+    api.models(true).then((m) => { if (current) setFlagged({ unavailable: m.unavailable ?? [], unpriced: m.unpriced ?? [] }); }).catch(() => undefined);
     return () => { current = false; };
   }, [version]);
 
@@ -209,7 +209,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
         });
         const unnamed = pool.find((m) => !m.name);
         if (unnamed) return void toast.error(`Give ${unnamed.id} a friendly name.`);
-        const wrongBase = pool.map((m) => baseModelProblem(m.base_model ?? "")).find(Boolean);
+        const wrongBase = pool.map((m) => baseModelProblem(m.id, m.base_model?.trim() ?? "")).find(Boolean);
         if (wrongBase) return void toast.error(wrongBase);
         poolPatch[poolOf.id] = pool;
         continue;
@@ -390,7 +390,8 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
             onChange={(pool) => set(poolKey(shownPool), JSON.stringify(pool))}
             lead={form.lead_model}
             specialist={form.specialist_model}
-            unavailable={unavailable}
+            unavailable={flagged.unavailable}
+            unpriced={flagged.unpriced}
             disabled={!may.models}
           />
           <div className="form-row-2">

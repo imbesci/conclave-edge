@@ -12,7 +12,7 @@ export const POOL_PROVIDERS: { id: ModelPoolProvider; label: string; example: st
   { id: "bedrock", label: "AWS Bedrock", example: "us.anthropic.claude-sonnet-4-6" },
 ];
 
-const BASE_LABEL = "Base model ID (optional)";
+const BASE_LABEL = "Base model ID";
 const BASE_EXAMPLE = "anthropic.claude-sonnet-4-6";
 const INPUT_CLS =
   "h-[32px] min-w-0 rounded-md border border-[var(--input)] bg-[var(--card)] px-2.5 text-[12.5px] text-[var(--text)]";
@@ -51,11 +51,13 @@ type ModelPoolEditorProps = {
   specialist: string;
   /** Ids the server says are malformed. */
   unavailable: string[];
+  /** Ids the server knows no price for. */
+  unpriced: string[];
   disabled: boolean;
 };
 
 /** The models people and agents may use on one provider, in the order the pickers show them. */
-export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, specialist, unavailable, disabled }: ModelPoolEditorProps) {
+export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, specialist, unavailable, unpriced, disabled }: ModelPoolEditorProps) {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [problem, setProblem] = useState<string | null>(null);
   const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
@@ -74,7 +76,7 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
     const wrong =
       poolIdProblem(provider, id, pool) ??
       (!name && isBedrockArn(id) ? "Give this ARN a friendly name: people pick it by that." : null) ??
-      baseModelProblem(base);
+      baseModelProblem(id, base);
     setProblem(wrong);
     if (wrong) return;
     const model = { id, name: name || id.split("/").pop()!.slice(0, 80), note: draft.note.trim() };
@@ -112,6 +114,7 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
                 {m.id === lead && <Badge variant="accent">Lead default</Badge>}
                 {m.id === specialist && <Badge variant="secondary">Specialist default</Badge>}
                 {unavailable.includes(m.id) && <Badge variant="destructive">Can't run here</Badge>}
+                {unpriced.includes(m.id) && <Badge variant="warning">Price unknown</Badge>}
                 {!disabled && (
                   <span className="ml-auto flex shrink-0 gap-0.5">
                     <Button size="sm" variant="ghost" aria-label={`Move ${m.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></Button>
@@ -120,6 +123,12 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
                   </span>
                 )}
               </div>
+              {unpriced.includes(m.id) && (
+                <span className="lbl">
+                  Conclave has no price for this model, so its spend is counted at a high rate and reaches a cap sooner.
+                  {hidesItsModel(m.id) && " Check that the base model ID is right."}
+                </span>
+              )}
               <div className="flex flex-wrap gap-1.5">
                 <PoolField label="Friendly name" of={m.id} className="flex-[1_1_150px]" maxLength={80} disabled={disabled} value={m.name} onChange={(e) => edit(i, { name: e.target.value })} />
                 <PoolField label="Description" of={m.id} className="flex-[3_1_260px]" maxLength={200} disabled={disabled} value={m.note} onChange={(e) => edit(i, { note: e.target.value })} placeholder="Good for quick lookups. Fast and cheap." />
@@ -145,8 +154,7 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
           <Button size="sm" variant="outline" onClick={add}><Plus size={13} />Add model</Button>
           {provider === "bedrock" && hidesItsModel(draft.id.trim()) && (
             <span className="lbl basis-full">
-              This ARN doesn't say which model it runs. Without the base model, Conclave uses it with no thinking, no images and
-              short answers, and counts its spend as 0.
+              This ARN doesn't say which model it runs. Enter the base model, so Conclave knows its limits and its cost.
             </span>
           )}
         </div>

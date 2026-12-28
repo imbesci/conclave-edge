@@ -459,6 +459,8 @@ export type ModelsCatalog = {
   models: ModelOption[];
   /** Enabled ids that are malformed, of any provider. */
   unavailable?: string[];
+  /** Enabled ids whose price isn't known, of any provider. Their spend is counted at a high rate. */
+  unpriced?: string[];
 };
 export type ThreadModelPref = {
   provider: "openrouter" | "bedrock" | "scripted"; modelId: string | null; thinkingLevel: ThinkingLevel | null;

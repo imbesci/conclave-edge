@@ -150,6 +150,16 @@ describe("saving platform settings", () => {
     expect(screen.queryByText("Can't run here")).toBeNull();
   });
 
+  it("says when it has no price for an enabled model", async () => {
+    vi.spyOn(api, "models").mockResolvedValue({
+      provider: "bedrock", default_model: "", specialist_model: "", models: [], unavailable: [], unpriced: ["bed.rock-v1:0"],
+    });
+    render(tab(config({ model_provider: "bedrock", lead_model: "bed.rock-v1:0" })));
+    expect(await screen.findByText("Price unknown")).toBeTruthy();
+    expect(screen.getByText(/spend is counted at a high rate/)).toBeTruthy();
+    expect(screen.queryByText("Can't run here")).toBeNull();
+  });
+
   it("takes Bedrock ARNs, says what is wrong with one, and asks for what an ARN doesn't tell", async () => {
     const arn = "arn:aws:bedrock:us-east-1:123456789012:";
     const app = `${arn}application-inference-profile/a1b2c3d4e5f6`;
@@ -164,16 +174,18 @@ describe("saving platform settings", () => {
     expect(refused(`${arn}application-inference-profile/`)).toContain("isn't complete");
     expect(refused(`${arn}imported-model/a1b2c3d4e5f6`)).toContain("can't call this kind");
     expect(refused(gov)).toContain("friendly name");
-    expect(screen.queryByLabelText("Base model ID (optional)")).toBeNull();
+    expect(screen.queryByLabelText("Base model ID")).toBeNull();
     fillNew("Friendly name", "Gov Sonnet");
     click("Add model");
     fillNew("Model ID or ARN", app);
     fillNew("Friendly name", "Team Sonnet");
     fillNew("Description", "All-rounder.");
-    fillNew("Base model ID (optional)", "claude");
+    click("Add model");
+    expect(screen.getByRole("alert").textContent).toContain("doesn't say which model it runs");
+    fillNew("Base model ID", "claude");
     click("Add model");
     expect(screen.getByRole("alert").textContent).toContain("base model as a model ID");
-    fillNew("Base model ID (optional)", "anthropic.claude-sonnet-4-6");
+    fillNew("Base model ID", "anthropic.claude-sonnet-4-6");
     click("Add model");
     expect((await saved(config({ model_provider: "bedrock", lead_model: "bed.rock-v1:0" }))).model_pools).toEqual({
       bedrock: [

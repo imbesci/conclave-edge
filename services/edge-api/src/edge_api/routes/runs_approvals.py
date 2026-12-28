@@ -53,22 +53,9 @@ async def list_models(user: str = Depends(current_user)) -> dict:
     await _require_active_user(user)
     try:
         return await svc.agents_call("GET", "/v1/models")
-    except Upstream:
-        return {
-            "provider": "scripted",
-            "default_model": "planner",
-            "specialist_model": "planner",
-            "models": [
-                {
-                    "id": "planner",
-                    "name": "Offline Demo Planner",
-                    "group": "Demo",
-                    "note": "Scripted demo that needs no model.",
-                    "reasoning": False,
-                    "thinking_levels": ["off"],
-                }
-            ],
-        }
+    except Upstream as exc:
+        # An open page keeps the list it has. Any made-up one would offer models that aren't enabled.
+        raise HTTPException(503, "Couldn't read which models are enabled. Try again in a moment.") from exc
 
 
 @router.get("/api/agent-modes")

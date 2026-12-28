@@ -21,6 +21,10 @@ export function bedrockIdProblem(id: string): string | null {
   return "This ARN isn't complete. Use the full ARN of a foundation model, inference profile, application inference profile, provisioned model or custom model deployment.";
 }
 
-export function baseModelProblem(base: string): string | null {
-  return !base || ID_RE.test(base) ? null : "Enter the base model as a model ID, such as anthropic.claude-sonnet-4-6.";
+/** Why the base model given for `id` can't be saved, or null. Only an ARN that hides its model has one, and needs it. */
+export function baseModelProblem(id: string, base: string): string | null {
+  if (!hidesItsModel(id) || ID_RE.test(base)) return null;
+  return base
+    ? "Enter the base model as a model ID, such as anthropic.claude-sonnet-4-6."
+    : "This ARN doesn't say which model it runs. Enter its base model ID, so its limits and its cost are known.";
 }

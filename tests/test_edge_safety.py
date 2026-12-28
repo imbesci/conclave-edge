@@ -607,3 +607,16 @@ def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
     assert _static_cache_control("assets/office-wasm/docx_wasm_bg.wasm", "deadbeef", build_id="a1b2c3d4e5f6") == "public, no-cache"
     assert _static_cache_control("assets/pdf/cmaps/78-RKSJ-H.bcmap", None, build_id="a1b2c3d4e5f6") == "public, no-cache"
     assert _static_cache_control("assets/excalidraw/fonts/Assistant/Assistant-Regular.woff2", None, build_id="a1b2c3d4e5f6") == "public, no-cache"
+
+
+def test_a_model_list_that_cannot_be_read_is_an_error_not_a_made_up_list(client, monkeypatch):
+    from edge_api.clients import Upstream
+    from edge_api.deps import svc
+
+    async def away(method, path, **_kw):
+        assert (method, path) == ("GET", "/v1/models")
+        raise Upstream(503, "agents service is away")
+
+    monkeypatch.setattr(svc, "agents_call", away)
+    r = client.get("/api/models", headers={"X-Conclave-User": "ana"})
+    assert r.status_code == 503 and "models" not in r.json()
