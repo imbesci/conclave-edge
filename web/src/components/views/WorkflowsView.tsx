@@ -414,7 +414,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
               </div>
             ) : (
               activeAgents.map((wf) => {
-                const draft = Boolean(wf.agent_made_for) && !wf.enabled;
+                const draft = Boolean(wf.agent_made_for) && !wf.enabled && wf.version === 1; // turning it on makes it version 2
                 const sp = spaces.find((s) => s.space_id === wf.space_id);
                 return (
                   <div key={wf.workflow_id} data-workflow-id={wf.workflow_id} data-highlighted={focusWorkflowId === wf.workflow_id || undefined} className="policy-card relative data-[highlighted]:border-[var(--line-strong)] flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]">

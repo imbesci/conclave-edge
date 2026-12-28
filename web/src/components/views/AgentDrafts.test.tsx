@@ -25,7 +25,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it("shows what an agent's workflow would do before it is turned on", async () => {
-  vi.spyOn(api, "workflows").mockResolvedValue([workflow({ agent_made_for: "Ivy" }), workflow({ workflow_id: "wf_2", name: "Mine", instructions: "By hand" })]);
+  vi.spyOn(api, "workflows").mockResolvedValue([workflow({ agent_made_for: "Ivy" }), workflow({ workflow_id: "wf_2", name: "Mine", instructions: "By hand" }),
+    workflow({ workflow_id: "wf_3", name: "Paused later", instructions: "Known already", agent_made_for: "Ivy", version: 3 })]);
   const patch = vi.spyOn(api, "patchWorkflow").mockResolvedValue({} as WorkflowAgent);
   const { container } = render(<WorkflowsView me={me} spaces={[]} focusWorkflowId="wf_1" />);
   await screen.findByText("Weekly review");
@@ -34,6 +35,9 @@ it("shows what an agent's workflow would do before it is turned on", async () =>
   expect(card.getByText("Check the covenants")).toBeTruthy();
   expect((card.getByRole("button", { name: /Run now/ }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByText("By hand")).toBeNull();
+  const paused = within(container.querySelector<HTMLElement>("[data-workflow-id=wf_3]")!);
+  expect(paused.getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(paused.queryByText("Known already")).toBeNull();
   await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
   fireEvent.click(card.getByRole("button", { name: "Turn on" }));
   expect(patch).toHaveBeenCalledWith("wf_1", { enabled: true });
