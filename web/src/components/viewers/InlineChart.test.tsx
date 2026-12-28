@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { waterfallTotals } from "@/lib/chart-spec";
 import { InlineChart } from "./InlineChart";
 
 afterEach(cleanup);
@@ -115,6 +116,30 @@ describe("waterfall", () => {
     const [before, last] = bars.slice(-2);
     const start = rows.at(-2)![1] >= 0 ? before!.top : before!.bottom;
     expect(rows.at(-1)![1] >= 0 ? last!.bottom : last!.top).toBeCloseTo(start);
+  });
+
+  // The same cases as in conclave-sandbox's test_sandbox_helpers.py, which draws the first bar as a total.
+  it.each([
+    [["FY23", "Price", "FX", "FY24"], [100, 12, -3, 110], true],
+    [["FY23 EBITDA", "Price", "Volume", "FX", "FY24 EBITDA"], [100, 12, 5, -8, 110], true],
+    [["FY23", "Price", "FX", "FY24"], [1000, 120, -30, 1095], true],
+    [["Start", "Price", "FX", "LTM"], [100, 12, -3, 110], true],
+    [["2024A", "Price", "FX", "2025E"], [100, 12, -3, 110], true],
+    [["Q4 23", "Price", "FX", "Q4 24"], [100, 12, -3, 110], true],
+    [["Dec-23", "Q1", "Q2", "Dec-24"], [100, 12, -3, 110], true],
+    [["Start", "Price", "FX", "EBIT"], [100, 12, -3, 110], true],
+    [["Start", "Inflows", "Fees", "NAV"], [100, 12, -3, 110], true],
+    [["Opening debt", "Drawn", "Repaid", "Debt"], [100, 12, -3, 110], true],
+    [["期初", "价格", "数量", "期末"], [100, 12, -3.5, 108.5], true],
+    [["Price", "Volume", "Mix", "FX"], [12, 5, -3, -8], false],
+    [["Price", "Volume", "Mix"], [5, 3, 8], false],
+    [["FY23", "Price", "Volume", "FX"], [100, 12, -3, 110], false],
+    [["Start", "Price", "FX", "EBITDA growth"], [100, 12, -3, 110], false],
+    [["FY23", "Price", "FX", "FY24"], [100, 12, -3, 130], false],
+    [["Q1", "Q2", "Q3"], [10, 5, 15], false],
+    [["2022", "2023", "2024E"], [125, 110, 235], false],
+  ] as [string[], number[], boolean][])("tells a closing level that is off by rounding: %j %j", (labels, values, closes) => {
+    expect(waterfallTotals(labels, values)).toEqual(labels.map((_, i) => closes && i === labels.length - 1));
   });
 
   it("starts the changes from an opening row marked as a total", () => {
