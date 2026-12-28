@@ -247,6 +247,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     /** The file's text; null until it has loaded. An empty file's text is "", and can be edited. */
     const [loadedText, setLoadedText] = useState<string | null>(null);
     const textContent = loadedText ?? "";
+    /** The file is not UTF-8, so some characters shown are stand-ins. Saving an edit would write those over the real ones. */
+    const [textInexact, setTextInexact] = useState(false);
     /** The file whose text or picture could not be loaded. */
     const [failedContentId, setFailedContentId] = useState<string | null>(null);
     const [contentTry, setContentTry] = useState(0);
@@ -457,6 +459,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setLoading(true);
       setError(undefined);
       setLoadedText(null);
+      setTextInexact(false);
       setBlocks([]);
       setTrackedChanges([]);
       setPendingAnchor(null);
@@ -607,7 +610,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             const mime = art.mime_type || contentType || "image/png";
             setBlobUrl(URL.createObjectURL(new Blob([bytes], { type: mime })));
           } else {
-            setLoadedText(new TextDecoder("utf-8").decode(bytes));
+            try {
+              setLoadedText(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+            } catch {
+              setLoadedText(new TextDecoder("utf-8").decode(bytes));
+              setTextInexact(true);
+            }
           }
         } catch (err) {
           if (!current()) return;
@@ -1180,6 +1188,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               </Button>
             </div>
           )}
+          {!loading && !error && artifact && tab === "edit" && textInexact && (
+            <div className="alert-box" role="alert" style={{ margin: 14 }}>
+              This file isn't valid UTF-8 text and can't be edited here. Save it as UTF-8 and upload it again to edit it.
+            </div>
+          )}
           {!loading && !error && artifact && tab === "edit" && contentLoading && (
             <div className="office-loading">
               <span className="dot running" />
@@ -1317,7 +1330,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           )}
 
           {/* Keep DirectEditor mounted (hidden) when switching to Comments so unsaved edits survive */}
-          {!loading && !error && artifact && canDirectEdit && loadedText !== null && (tab === "edit" || (tab === "comments" && directEditorAlive)) && (
+          {!loading && !error && artifact && canDirectEdit && loadedText !== null && !textInexact && (tab === "edit" || (tab === "comments" && directEditorAlive)) && (
             <div
               style={
                 tab === "edit"

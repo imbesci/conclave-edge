@@ -386,4 +386,15 @@ describe("ArtifactDrawer when a stored file's text does not load", () => {
     expect(editor()?.value).toBe("First words");
     expect(bytes).toHaveBeenCalledTimes(1);
   });
+
+  it("does not open the editor on text it could not read exactly, such as an Excel CSV that is not UTF-8", async () => {
+    const latin1 = new Uint8Array([0x43, 0x61, 0x66, 0xe9]); // "Café" in Windows-1252
+    vi.spyOn(api, "artifactBytes").mockResolvedValue({ bytes: latin1.buffer as ArrayBuffer, contentType: "text/csv" });
+    render(<ArtifactDrawer {...props} artifactId="art_latin" />);
+    await screen.findByText("Caf\ufffd");
+    fireEvent.click(screen.getByTestId("artifact-edit-tab"));
+    await settle();
+    expect(editor()).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("can't be edited here");
+  });
 });
