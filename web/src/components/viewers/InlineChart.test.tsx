@@ -45,6 +45,27 @@ it("shows the stored figures in the data table, not rounded ones", () => {
   expect(cells).toEqual(["0.0345", "0.004", "−1,234.5678", "0.3"]);
 });
 
+it("stacks a negative part below zero, not over the positive ones", () => {
+  render(
+    <InlineChart
+      spec={{
+        type: "stacked_bar",
+        xKey: "year",
+        series: [
+          { key: "core", label: "Core", color: "#111111" },
+          { key: "newco", label: "NewCo", color: "#222222" },
+          { key: "other", label: "Other", color: "#333333" },
+        ],
+        data: [{ year: "2026", core: 100, newco: -30, other: 20 }],
+      }}
+    />,
+  );
+  const [core, newco, other] = ["#111111", "#222222", "#333333"].map((c) => drawnBars().find((b) => b.fill === c)!);
+  expect(newco!.top).toBeCloseTo(core!.bottom);
+  expect(newco!.bottom).toBeGreaterThan(core!.bottom);
+  expect(other!.bottom).toBeCloseTo(core!.top);
+});
+
 describe("waterfall", () => {
   const show = (rows: [string, number, boolean?][], key = "val") =>
     render(

@@ -407,6 +407,7 @@ export function InlineChart({
         <BarChart
           data={chart.data}
           margin={{ top: 10, right: 16, left: 6, bottom: 8 }}
+          stackOffset={stacked ? "sign" : undefined}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
           <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
