@@ -74,6 +74,8 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
     seen: dict = {
         "runs": [],
         "routed": [],
+        "answered": [],
+        "deaf": False,  # the agents service can't be told of an answer
         "cancelled": [],
         "steers": [],
         "steer_records": [],
@@ -133,6 +135,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
                 **({"thread_root_id": body["thread_root_id"]} if body.get("thread_root_id") else {}),
                 **({"source_artifact_ids": body["source_artifact_ids"]} if body.get("source_artifact_ids") else {}),
                 **({"check_answer": True} if body.get("check_answer") else {}),
+                **({"can_ask": True} if body.get("can_ask") else {}),
             },
         )
         if r.status_code >= 400:
@@ -174,6 +177,13 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
     @app.post("/v1/approvals/{approval_id}/decided", status_code=202)
     def decided(approval_id: str) -> dict:
         seen["routed"].append(approval_id)
+        return {"routed": True}
+
+    @app.post("/v1/questions/{question_id}/answered", status_code=202)
+    def answered(question_id: str) -> dict:
+        seen["answered"].append(question_id)
+        if seen["deaf"]:
+            raise HTTPException(503, "away")
         return {"routed": True}
 
     @app.post("/v1/schedules/sync")

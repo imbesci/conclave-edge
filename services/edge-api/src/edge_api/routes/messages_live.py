@@ -78,6 +78,12 @@ async def post(space_id: str, body: Post, user: str = Depends(current_user)) -> 
     return await svc.core("POST", f"/v1/spaces/{space_id}/messages", json=payload)
 
 
+def _state_of(message: dict) -> tuple:
+    """What can change about a message that is already there: its replies, and whether its question is still open."""
+    status = (message.get("body") or {}).get("status") if message.get("kind") == "question" else None
+    return (message.get("reply_count", 0), message.get("last_reply_at"), status)
+
+
 @router.websocket("/api/spaces/{space_id}/live")
 async def live(ws: WebSocket, space_id: str) -> None:
     """Real-time room stream: sub-50ms token & tool-activity deltas plus immediate message/file/approval updates."""
@@ -86,7 +92,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
         return
     await ws.accept(subprotocol=relay.subprotocol)
     user = relay.user
-    seen: dict[str, tuple[int, str | None]] = {}
+    seen: dict[str, tuple] = {}
     approvals: set[str] = set()
     files_sig: tuple[str, ...] = ()
     memories_sig: tuple[str, ...] = ()
@@ -143,13 +149,9 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 initial_sent.set()
             return True
 
-        fresh = [
-            m
-            for m in msgs
-            if seen.get(m["message_id"]) != (m.get("reply_count", 0), m.get("last_reply_at"))
-        ]
+        fresh = [m for m in msgs if seen.get(m["message_id"]) != _state_of(m)]
         for m in fresh:
-            seen[m["message_id"]] = (m.get("reply_count", 0), m.get("last_reply_at"))
+            seen[m["message_id"]] = _state_of(m)
         mine = [a for a in mine if a.get("space_id") in (None, space_id)]
         pending = {a["approval_id"] for a in mine}
         cur_files = tuple(a["artifact_id"] for a in arts)
@@ -173,7 +175,8 @@ async def live(ws: WebSocket, space_id: str) -> None:
         if etype == "stream":
             if not await relay.send_safe({"stream": ev}):
                 return False
-            if ev.get("status") in ("waiting", "done", "failed"):
+            # "clear" also ends a run, and with it the question it may have been waiting on.
+            if ev.get("status") in ("waiting", "done", "failed") or ev.get("kind") == "clear":
                 wake.set()
         elif etype == "presence":
             viewers = ev.get("viewers") or []
@@ -193,7 +196,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
                 return await relay.send_safe(
                     {"space_event": {"kind": "renamed", "epoch": ev.get("epoch")}}
                 )
-            if kind in ("grid", "file_text", "epoch") and not await relay.send_safe(
+            if kind in ("grid", "file_text", "epoch", "question") and not await relay.send_safe(
                 {"space_event": {"kind": kind, "epoch": ev.get("epoch")}}
             ):
                 return False

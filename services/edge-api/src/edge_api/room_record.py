@@ -79,8 +79,47 @@ def _replies(message: dict) -> int:
     return int(message.get("reply_count") or (message.get("thread") or {}).get("reply_count") or 0)
 
 
+def _asked(spec: dict, number: str = "") -> list[str]:
+    """A question as lines of text, with what could be chosen."""
+    lines = [f"{number}{spec.get('question') or ''}"]
+    if spec.get("why"):
+        lines.append(f"Why: {spec['why']}")
+    if spec.get("kind") == "yes_no":
+        lines.append(f"- {spec.get('yes_label') or 'Yes'}\n- {spec.get('no_label') or 'No'}")
+    points = spec.get("points") or []
+    for o in spec.get("options") or []:
+        lines.append(f"- {o.get('label')}" + (f": {o['description']}" if o.get("description") else ""))
+        lines += [f"    {p}: {v}" for p, v in zip(points, o.get("values") or [], strict=False)]
+    lines += [f"- {a.get('text')}: {a.get('value')} ({a.get('source')})" for a in spec.get("assumptions") or []]
+    for n, q in enumerate(spec.get("questions") or [], 1):
+        lines += _asked(q, f"{n}. ")
+    return lines
+
+
+_UNANSWERED = {
+    "pending": "Not answered yet.",
+    "withdrawn": "Closed without an answer: questions were turned off.",
+    "cancelled": "Closed without an answer: the run had ended.",
+}
+
+
+def _question_words(body: dict) -> str:
+    status, answer = body.get("status"), body.get("answer_text")
+    if status == "answered":
+        how = "in a message" if body.get("via") == "message" else ""
+        said = " ".join(x for x in ("Answered by", str(body.get("answered_by_name") or body.get("answered_by") or ""), how) if x)
+        end = f"{said} on {_when(body.get('settled_at'))}:\n{answer}"
+    elif status == "expired":
+        end = f"Nobody answered in time. The agent went on with:\n{answer}" if answer else "Nobody answered in time."
+    else:
+        end = _UNANSWERED.get(str(status), "")
+    return "\n".join([*_asked(body.get("spec") or {}), "", end])
+
+
 def _words(message: dict) -> str:
     body = message.get("body") or {}
+    if message["kind"] == "question":
+        return _question_words(body)
     if message["kind"] == "task":
         return str(body.get("prompt") or "")
     if message["kind"] == "approval":
@@ -89,7 +128,7 @@ def _words(message: dict) -> str:
     return str(body.get("text") or "")
 
 
-_KINDS = {"agent": "Answer", "task": "Request", "approval": "Approval"}
+_KINDS = {"agent": "Answer", "task": "Request", "approval": "Approval", "question": "Question"}
 
 
 def _when(value: Any) -> str:
@@ -107,7 +146,7 @@ def _page(space: dict, messages: list[dict], names: dict[str, str], paths: dict[
             parts.append(f'<div class="event">{escape(_words(m))}{when}</div>')
             continue
         body = m.get("body") or {}
-        name = "Conclave" if m["kind"] == "agent" else names.get(m["author"], body.get("author_name") or m["author"])
+        name = "Conclave" if m["kind"] in ("agent", "question") else names.get(m["author"], body.get("author_name") or m["author"])
         kind = f"<small>{_KINDS[m['kind']]}</small>" if m["kind"] in _KINDS else ""
         ids = [a.get("artifact_id") for a in (body.get("attachments") or []) + (body.get("artifacts") or []) if isinstance(a, dict)]
         files = "".join(

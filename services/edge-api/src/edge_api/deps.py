@@ -182,6 +182,8 @@ async def _launch_room_run(
         run_payload["thinking_level"] = thinking_level
     if check_answer:
         run_payload["check_answer"] = True
+    # Everything that starts here was started by a person in the web app, who can answer there.
+    run_payload["can_ask"] = True
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
     msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
     if clean_model:

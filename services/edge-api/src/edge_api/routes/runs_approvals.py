@@ -1,14 +1,15 @@
-"""Agent run launch, status/details, steer/cancel, and tool approval decision endpoints."""
+"""Agent run launch, status/details, steer/cancel, and the endpoints for tool approvals and answers to a run's questions."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..auth import current_user
 from ..clients import Upstream
@@ -29,6 +30,19 @@ router = APIRouter()
 class SteerIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     mode: Literal["steer", "follow_up"] | None = None
+
+
+class AnswerIn(BaseModel):
+    """Core knows what fits which question; this only keeps the size within reason."""
+
+    answer: dict[str, Any]
+
+    @field_validator("answer")
+    @classmethod
+    def _not_huge(cls, answer: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(answer)) > 200_000:
+            raise ValueError("this answer is too long")
+        return answer
 
 
 register_proxy_routes(
@@ -97,7 +111,7 @@ async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | N
             return state
     except (Upstream, httpx.HTTPError, KeyError, TypeError):
         pass
-    counts = {k: state[k] for k in ("phase", "activations", "pendingApprovals") if k in state}
+    counts = {k: state[k] for k in ("phase", "activations", "pendingApprovals", "pendingQuestions") if k in state}
     return {**counts, "steps": [], "steers": []}
 
 
@@ -175,3 +189,17 @@ async def decide(approval_id: str, body: DecisionIn, user: str = Depends(current
         except Upstream:
             pass
     return decided
+
+
+@router.post("/api/questions/{question_id}/answer")
+async def answer_question(question_id: str, body: AnswerIn, user: str = Depends(current_user)) -> dict:
+    """Core checks who may answer and what, and lets the first answer count. Telling the agent only saves it a wait:
+    should that fail, the agents service hears of the answer from core."""
+    await _require_active_user(user)
+    path = f"/v1/questions/{quote(question_id, safe='')}/answer"
+    card = await svc.core("POST", path, json={"principal_id": user, "answer": body.answer})
+    try:
+        await svc.agents_call("POST", f"/v1/questions/{quote(question_id, safe='')}/answered")
+    except (Upstream, httpx.HTTPError):
+        pass
+    return card

@@ -614,6 +614,8 @@ def test_citations_and_channel_bridge_webhook_flow(client, stack):
         ask_res = sign_and_post({"binding_id": bid, "external_user_id": "teams:aad:ben", "action": "ask", "text": "Check Northwind from Teams webhook"})
         assert ask_res.status_code == 200, ask_res.text
         assert ask_res.json()["run"]["task_id"].startswith("t_")
+        # Nobody could answer a card from there, so such a run may not ask questions.
+        assert "can_ask" not in stack["agents_seen"]["runs"][-1]
     finally:
         client.patch("/api/notification-channels/teams", json={"allow_decisions": False}, headers=as_user("frank")).raise_for_status()
         client.delete(f"/api/approval-policies/{edge_pol_id}", headers=as_user("elena")).raise_for_status()
