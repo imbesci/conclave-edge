@@ -1,5 +1,5 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -63,4 +63,14 @@ afterEach(() => {
   cleanup();
   memLocal.clear();
   memSession.clear();
+});
+
+// The app's own dialogs draw in a React root that no test unmounts. What React still has queued there when a file ends
+// would run after `window` is gone, and fail the whole run. Taken here, before a test can put fake timers in their place.
+const { setTimeout: later, setImmediate: next } = globalThis;
+afterAll(async () => {
+  for (let i = 0; i < 5; i++) {
+    await new Promise<void>((done) => void later(done, 0));
+    await new Promise<void>((done) => void next(done));
+  }
 });
