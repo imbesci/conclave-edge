@@ -31,6 +31,7 @@ class RunIn(BaseModel):
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
     check_answer: bool = False
+    can_ask: bool = False
 
 
 class DecisionIn(BaseModel):
@@ -114,6 +115,7 @@ async def _launch_room_run(
     model_id: str | None = None,
     thinking_level: ThinkingLevel | None = None,
     check_answer: bool = False,
+    can_ask: bool = False,
     extra_msg_body: dict | None = None,
 ) -> dict:
     """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
@@ -182,8 +184,10 @@ async def _launch_room_run(
         run_payload["thinking_level"] = thinking_level
     if check_answer:
         run_payload["check_answer"] = True
-    # Everything that starts here was started by a person in the web app, who can answer there.
-    run_payload["can_ask"] = True
+    # Only when the page itself says that it shows questions. One left open since before they existed would show an empty
+    # message, and the run would wait for an answer that nobody knows to give.
+    if can_ask:
+        run_payload["can_ask"] = True
     run = await svc.agents_call("POST", "/v1/runs", json=run_payload)
     msg_body: dict = {"prompt": display_prompt[:16_500], "role": role}
     if clean_model:

@@ -241,7 +241,8 @@ export function settledWords(q: AgentQuestion): string {
 
 /* ---- Half-filled forms ---- */
 
-/** Kept in the browser so that they survive a reload. Signing out clears them, and so does the end of the question. */
+/** Kept with the tab, so that they survive a reload but not the end of the tab: they can hold what the room is confidential
+ * about. Signing out clears them, and so does the end of the question. */
 const PREFIX = "conclave:question:";
 /** Longer than a question can wait. */
 const KEEP_MS = 4 * 24 * 60 * 60 * 1000;
@@ -249,7 +250,7 @@ const keyOf = (me: string, questionId: string) => `${PREFIX}${me}:${questionId}`
 
 const stored = () => {
   try {
-    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.startsWith(PREFIX));
+    return Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i)!).filter((k) => k.startsWith(PREFIX));
   } catch {
     return [];
   }
@@ -257,7 +258,7 @@ const stored = () => {
 
 export function readQuestionForm(me: string, questionId: string): QuestionForm {
   try {
-    const kept = JSON.parse(localStorage.getItem(keyOf(me, questionId)) ?? "null") as { at: number; form: QuestionForm } | null;
+    const kept = JSON.parse(sessionStorage.getItem(keyOf(me, questionId)) ?? "null") as { at: number; form: QuestionForm } | null;
     return kept?.form && Date.now() - kept.at < KEEP_MS ? kept.form : {};
   } catch {
     return {};
@@ -266,11 +267,11 @@ export function readQuestionForm(me: string, questionId: string): QuestionForm {
 
 export function saveQuestionForm(me: string, questionId: string, form: QuestionForm): void {
   try {
-    localStorage.setItem(keyOf(me, questionId), JSON.stringify({ at: Date.now(), form }));
+    sessionStorage.setItem(keyOf(me, questionId), JSON.stringify({ at: Date.now(), form }));
     // Those of questions nobody here saw the end of.
     for (const key of stored()) {
-      const { at } = JSON.parse(localStorage.getItem(key) ?? "{}") as { at?: number };
-      if (!at || Date.now() - at > KEEP_MS) localStorage.removeItem(key);
+      const { at } = JSON.parse(sessionStorage.getItem(key) ?? "{}") as { at?: number };
+      if (!at || Date.now() - at > KEEP_MS) sessionStorage.removeItem(key);
     }
   } catch {
     /* without storage the form lasts as long as the page */
@@ -279,12 +280,12 @@ export function saveQuestionForm(me: string, questionId: string, form: QuestionF
 
 export function dropQuestionForm(me: string, questionId: string): void {
   try {
-    localStorage.removeItem(keyOf(me, questionId));
+    sessionStorage.removeItem(keyOf(me, questionId));
   } catch {
     /* nothing was kept */
   }
 }
 
 export function clearQuestionForms(): void {
-  for (const key of stored()) localStorage.removeItem(key);
+  for (const key of stored()) sessionStorage.removeItem(key);
 }

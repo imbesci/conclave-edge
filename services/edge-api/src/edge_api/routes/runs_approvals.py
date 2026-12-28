@@ -95,6 +95,7 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
         model_id=body.model_id,
         thinking_level=body.thinking_level,
         check_answer=body.check_answer,
+        can_ask=body.can_ask,
     )
 
 

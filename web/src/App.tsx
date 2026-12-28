@@ -1236,13 +1236,15 @@ export function App() {
             }
           >
             {route.view === "inbox" && (
-              <InboxView
-                focusApprovalId={route.approvalId}
-                onOpenSpace={handleSelectSpace}
-                onOpenTask={handleOpenTask}
-                onApprovalsChanged={handleInboxApprovalsChanged}
-                onNotificationsChanged={handleNotificationsChanged}
-              />
+              <SpaceContext value={spaceContext}>
+                <InboxView
+                  focusApprovalId={route.approvalId}
+                  onOpenSpace={handleSelectSpace}
+                  onOpenTask={handleOpenTask}
+                  onApprovalsChanged={handleInboxApprovalsChanged}
+                  onNotificationsChanged={handleNotificationsChanged}
+                />
+              </SpaceContext>
             )}
             {route.view === "search" && (
               <SearchView
@@ -1382,14 +1384,16 @@ export function App() {
               />
             )}
             {route.view === "task" && (
-              <TaskDetailView
-                taskId={route.taskId}
-                onBack={(sid) => {
-                  const target = sid || lastSpaceIdRef.current;
-                  if (target) navigate({ view: "space", spaceId: target });
-                  else navigate({ view: "inbox" });
-                }}
-              />
+              <SpaceContext value={spaceContext}>
+                <TaskDetailView
+                  taskId={route.taskId}
+                  onBack={(sid) => {
+                    const target = sid || lastSpaceIdRef.current;
+                    if (target) navigate({ view: "space", spaceId: target });
+                    else navigate({ view: "inbox" });
+                  }}
+                />
+              </SpaceContext>
             )}
           </Suspense>
         )}

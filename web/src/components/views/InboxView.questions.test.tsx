@@ -14,7 +14,7 @@ const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 const settled = (id: string) => ask(id, { status: "answered", answer_text: "The board", answered_by_name: "Ben Okafor", via: "card" });
 
 beforeEach(() => {
-  localStorage.clear();
+  sessionStorage.clear();
   clearClientCaches();
   vi.useFakeTimers();
 });

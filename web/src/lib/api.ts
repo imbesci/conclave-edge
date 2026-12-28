@@ -782,6 +782,7 @@ export const api = {
   ) =>
     req<{ task_id: string }>("POST", `/api/spaces/${id}/runs`, {
       prompt,
+      can_ask: true, // this page shows the questions an agent asks
       ...(role ? { role } : {}),
       ...(thread_root_id ? { thread_root_id } : {}),
       ...(artifact_ids?.length ? { artifact_ids } : {}),
@@ -972,7 +973,7 @@ export const api = {
     },
   ) =>
     req<{ task_id: string; workflow_id: string; epoch: number; skill_slug: string; skill_name: string }>(
-      "POST", `/api/skills/${skillId}/run`, body,
+      "POST", `/api/skills/${skillId}/run`, { ...body, can_ask: true },
     ),
   diffFiles: (spaceId: string, leftId: string, rightId: string) =>
     req<DiffResult>("GET", `/api/spaces/${spaceId}/diff/files${qs({ left_id: leftId, right_id: rightId })}`),

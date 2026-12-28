@@ -224,7 +224,7 @@ export const reviewApi = {
       text: string; to: AudienceMode; role?: ReviewRole | null; thread_root_id?: string | null;
       artifact_ids?: string[]; model_id?: string | null; thinking_level?: ThinkingLevel | null; check_answer?: boolean;
     },
-  ) => req<SendResult>("POST", `/api/spaces/${enc(spaceId)}/send`, payload),
+  ) => req<SendResult>("POST", `/api/spaces/${enc(spaceId)}/send`, { ...payload, can_ask: true }),
   getMessage: (spaceId: string, messageId: string) =>
     req<Message>("GET", `/api/spaces/${enc(spaceId)}/messages/${enc(messageId)}`),
 };

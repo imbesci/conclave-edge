@@ -31,7 +31,7 @@ def _agents(stack):
 
 
 def _start(client, room, who="ana"):
-    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Write the memo"}, headers=u(who))
+    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Write the memo", "can_ask": True}, headers=u(who))
     assert r.status_code == 201, r.text
     return r.json()["task_id"]
 
@@ -60,6 +60,19 @@ def test_runs_from_the_web_app_may_ask(stack, client, room):
     assert stack["agents_seen"]["runs"][-1]["can_ask"] is True
     task = stack["core"].get(f"{stack['session']}/v1/tasks/{task_id}").json()
     assert task["can_ask"] is True
+
+
+def test_only_a_page_that_shows_questions_starts_runs_that_ask(stack, client, room):
+    """One left open since before the update doesn't say so, and would show an empty message for a question."""
+    sent = {"text": "Write the memo", "to": "agent"}
+    for path, body in (("runs", {"prompt": "Write the memo"}), ("send", sent)):
+        for more, asks in (({}, False), ({"can_ask": True}, True)):
+            r = client.post(f"/api/spaces/{room}/{path}", json={**body, **more}, headers=u("ana"))
+            assert r.status_code == 201, r.text
+            task_id = r.json().get("task_id") or r.json()["run"]["task_id"]
+            assert bool(stack["agents_seen"]["runs"][-1].get("can_ask")) is asks
+            assert stack["core"].get(f"{stack['session']}/v1/tasks/{task_id}").json()["can_ask"] is asks
+            stack["core"].post(f"{stack['session']}/v1/tasks/{task_id}/status", json={"status": "cancelled"}, headers=_agents(stack))
 
 
 def test_anyone_in_the_room_can_answer_and_the_first_answer_counts(stack, client, room):
@@ -130,7 +143,7 @@ def test_open_pages_hear_of_a_question_and_of_its_answer(stack, client, room):
 
 def test_a_question_in_a_thread_tells_the_page_without_saying_what_it_asks(stack, client, room):
     root = client.post(f"/api/spaces/{room}/messages", json={"text": "Topic"}, headers=u("ana")).json()["message_id"]
-    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Go", "thread_root_id": root}, headers=u("ana"))
+    r = client.post(f"/api/spaces/{room}/runs", json={"prompt": "Go", "thread_root_id": root, "can_ask": True}, headers=u("ana"))
     qid = _ask(stack, r.json()["task_id"])
     with client.websocket_connect(f"/api/spaces/{room}/live", headers=u("ben")) as ws:
         ws.receive_json()

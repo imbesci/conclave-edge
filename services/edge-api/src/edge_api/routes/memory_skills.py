@@ -77,6 +77,7 @@ class SkillRunBody(BaseModel):
     artifact_ids: list[ArtifactId] = Field(default_factory=list, max_length=MAX_ATTACHED_ARTIFACTS)
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
+    can_ask: bool = False
 
 
 class SkillResolveBody(BaseModel):
@@ -150,6 +151,7 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         artifact_ids=body.artifact_ids,
         model_id=body.model_id,
         thinking_level=body.thinking_level,
+        can_ask=body.can_ask,
         extra_msg_body={
             "rendered_prompt": rendered_text,
             "rendered_sha256": rendered_sha,

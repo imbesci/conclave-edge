@@ -57,7 +57,7 @@ const part = (name: RegExp) => within(screen.getByRole("group", { name }));
 const expectSent = (answer: QuestionAnswer) => expect(sent.mock.calls).toEqual([["q_1", answer]]);
 
 beforeEach(() => {
-  localStorage.clear();
+  sessionStorage.clear();
   sent = vi.spyOn(api, "answerQuestion").mockResolvedValue(answered());
 });
 afterEach(() => vi.restoreAllMocks());
@@ -221,7 +221,7 @@ it("shows the answer once sent, puts the focus there and forgets the form", asyn
   expect(screen.queryByText("Your answer was not sent.")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
   expect(document.activeElement?.textContent).toContain("EUR");
-  expect(localStorage.length).toBe(0);
+  expect(sessionStorage.length).toBe(0);
 });
 
 it("tells who was first to somebody who answers too late", async () => {

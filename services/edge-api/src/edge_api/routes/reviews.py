@@ -146,6 +146,7 @@ class SendIn(BaseModel):
     model_id: str | None = Field(default=None, max_length=200)
     thinking_level: ThinkingLevel | None = None
     check_answer: bool = False
+    can_ask: bool = False
 
 
 register_proxy_routes(
@@ -513,6 +514,7 @@ async def send_message(space_id: str, body: SendIn, user: str = Depends(current_
             model_id=body.model_id,
             thinking_level=body.thinking_level,
             check_answer=body.check_answer,
+            can_ask=body.can_ask,
         )
         return {"to": "agent", "role": decision.get("role") or "lead", "mentions": decision.get("mentions") or [], "run": run}
 

@@ -18,8 +18,9 @@ membership; everything else is core's (scope, per-viewer message filtering, flow
   sees who it's waiting on.
 - **Questions**: an agent that can't sensibly go on may ask, with a card for a yes or no, a choice, an order, a number, some
   text, assumptions to confirm, or several of these at once. Anyone in the room who may read the question can answer, and
-  the first answer counts. The run waits up to three days. An answer is never an approval. Only runs started in the web app
-  ask; those from Slack or Teams, scheduled ones and workflows assume and say so. Admins turn it off under Features.
+  the first answer counts. The run waits up to three days. An answer is never an approval. Only runs started from the
+  conversation in the web app ask, by a page that says it can show questions (`can_ask`). Runs from Slack or Teams and
+  revisions of a file don't; scheduled ones and workflows assume and say so. Admins turn it off under Features.
 - **Files**: artifacts agents export, downloadable by people who can read every source behind them.
 
 Live updates come over a WebSocket per space; the edge polls core per viewer, so what each person receives is
