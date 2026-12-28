@@ -21,7 +21,7 @@ import {
 } from "recharts";
 
 import type { ArtifactComment, ChartSpec } from "@/lib/api";
-import { parseChartSpec } from "@/lib/chart-spec";
+import { parseChartSpec, waterfallTotals } from "@/lib/chart-spec";
 import type { ChartAnchor } from "@/lib/review";
 import { cn, exactNumber } from "@/lib/utils";
 
@@ -126,22 +126,25 @@ export function InlineChart({
   const waterfallData = useMemo(() => {
     if (!chart || chart.type !== "waterfall") return [];
     const key = seriesWithColors[0]?.key ?? "";
+    const labels = chart.data.map((row, idx) => String(row[xKey] ?? `#${idx + 1}`));
+    const values = chart.data.map((row) => Number(row[key] ?? 0));
+    const marks = chart.data.map((row) => {
+      if (key !== "isTotal" && row["isTotal"] !== undefined && row["isTotal"] !== null) return Boolean(row["isTotal"]);
+      return key !== "total" && row["total"] === true ? true : undefined;
+    });
+    const totals = waterfallTotals(labels, values, marks);
     let running = 0;
-    return chart.data.map((row, idx) => {
-      const val = Number(row[key] ?? 0);
-      const isTotal =
-        Boolean(row["isTotal"] || row["total"]) ||
-        (idx === chart.data.length - 1 &&
-          /^(total|net|ending|final)/i.test(String(row[xKey] ?? "")));
+    return values.map((val, idx) => {
+      const isTotal = totals[idx]!;
       const base = isTotal ? 0 : val >= 0 ? running : running + val;
-      const height = isTotal ? val : Math.abs(val);
-      if (!isTotal) running += val;
+      running = isTotal ? val : running + val;
       return {
-        label: String(row[xKey] ?? `#${idx + 1}`),
+        label: labels[idx]!,
         base,
-        value: height,
+        value: isTotal ? val : Math.abs(val),
         raw: val,
-        fill: isTotal ? "#2563eb" : val >= 0 ? "#059669" : "#e11d48",
+        // Not named "fill": recharts would paint the unseen bar under a change with it too.
+        color: isTotal ? "#2563eb" : val >= 0 ? "#059669" : "#e11d48",
       };
     });
   }, [chart, seriesWithColors, xKey]);
@@ -271,7 +274,7 @@ export function InlineChart({
               style={onRequestComment ? { cursor: "pointer" } : undefined}
             >
               {waterfallData.map((entry, idx) => (
-                <Cell key={idx} fill={entry.fill} />
+                <Cell key={idx} fill={entry.color} />
               ))}
             </Bar>
           </BarChart>
@@ -401,7 +404,10 @@ export function InlineChart({
     const stacked = chart.type === "stacked_bar";
     return (
       <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={chart.data} margin={{ top: 10, right: 16, left: 6, bottom: 8 }}>
+        <BarChart
+          data={chart.data}
+          margin={{ top: 10, right: 16, left: 6, bottom: 8 }}
+        >
           <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
           <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: "var(--muted-text)" }} />
           <YAxis

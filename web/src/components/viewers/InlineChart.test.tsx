@@ -1,7 +1,27 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cloneElement, type ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InlineChart } from "./InlineChart";
+
+afterEach(cleanup);
+
+// jsdom gives everything a size of 0, and recharts draws nothing into that.
+vi.mock("recharts", async (original) => ({
+  ...(await original<typeof import("recharts")>()),
+  ResponsiveContainer: ({ children }: { children: ReactElement<{ width: number; height: number }> }) =>
+    cloneElement(children, { width: 600, height: 300 }),
+}));
+
+/** Where each bar is drawn, by colour: its top and bottom in pixels, which grow downwards. */
+function drawnBars(): { fill: string; top: number; bottom: number }[] {
+  return [...document.querySelectorAll("path.recharts-rectangle")]
+    .filter((p) => p.getAttribute("fill") !== "transparent")
+    .map((p) => {
+      const [y, h] = [Number(p.getAttribute("y")), Number(p.getAttribute("height"))];
+      return { fill: p.getAttribute("fill")!, top: Math.min(y, y + h), bottom: Math.max(y, y + h) };
+    });
+}
 
 it("shows the stored figures in the data table, not rounded ones", () => {
   render(
@@ -23,4 +43,67 @@ it("shows the stored figures in the data table, not rounded ones", () => {
   fireEvent.click(screen.getByRole("button", { name: /Data/ }));
   const cells = [...document.querySelectorAll("td.num")].map((c) => c.textContent);
   expect(cells).toEqual(["0.0345", "0.004", "−1,234.5678", "0.3"]);
+});
+
+describe("waterfall", () => {
+  const show = (rows: [string, number, boolean?][], key = "val") =>
+    render(
+      <InlineChart
+        spec={{
+          type: "waterfall",
+          xKey: "stage",
+          series: [{ key, label: "Value" }],
+          data: rows.map(([stage, val, isTotal]) => ({ stage, [key]: val, ...(isTotal === undefined ? {} : { isTotal }) })),
+        }}
+      />,
+    );
+  const TOTAL = "#2563eb";
+
+  it.each([
+    ["Closing", 4.1],
+    ["FY24 EBITDA", 4.1],
+    ["Closing", 4.12],
+    ["Total", 9],
+    ["Northwind PF", 4.105],
+  ])("draws a closing %s of %s from zero", (label, value) => {
+    show([["Opening", 3.5], ["Add-on debt", 0.9], ["EBITDA growth", value === 4.105 ? -0.295 : -0.3], [label, value]]);
+    const bars = drawnBars();
+    expect(bars[3]!.fill).toBe(TOTAL);
+    expect(bars[3]!.bottom).toBeCloseTo(bars[0]!.bottom);
+  });
+
+  it("carries on from subtotals", () => {
+    show([["Revenue", 100], ["Cost of sales", -60], ["Gross profit", 40], ["Overheads", -25], ["Operating profit", 15]]);
+    const bars = drawnBars();
+    expect(bars.map((b) => b.fill === TOTAL)).toEqual([false, false, true, false, true]);
+    expect(bars[3]!.top).toBeCloseTo(bars[2]!.top);
+    expect(bars[4]!.top).toBeCloseTo(bars[3]!.bottom);
+  });
+
+  it.each([
+    [[["Price", 12], ["Volume", 5], ["Mix", -3], ["FX", -8]]],
+    [[["Price", 12], ["Volume", 5], ["Net new debt", 3]]],
+    [[["Price", 5], ["Volume", 5]]],
+    [[["Price", 5], ["Volume", 3], ["Mix", 8]]],
+    [[["Price", 5.25], ["Volume", 3.5], ["Volume growth", 8.75]]],
+    [[["Price", 5, false], ["Volume", 3, false], ["Mix", 8, false]]],
+  ] as [string, number, boolean?][][][])("gives changes alone no total: %j", (rows) => {
+    show(rows);
+    const bars = drawnBars();
+    expect(bars.some((b) => b.fill === TOTAL)).toBe(false);
+    const [before, last] = bars.slice(-2);
+    const start = rows.at(-2)![1] >= 0 ? before!.top : before!.bottom;
+    expect(rows.at(-1)![1] >= 0 ? last!.bottom : last!.top).toBeCloseTo(start);
+  });
+
+  it("starts the changes from an opening row marked as a total", () => {
+    show([["Opening", 100, true], ["Price", 12], ["Exit", 112, true]]);
+    const bars = drawnBars();
+    expect(bars[1]!.bottom).toBeCloseTo(bars[0]!.top);
+  });
+
+  it("does not take a series named total for the mark of a total", () => {
+    show([["Price", 12], ["Volume", 5]], "total");
+    expect(drawnBars().some((b) => b.fill === TOTAL)).toBe(false);
+  });
 });
