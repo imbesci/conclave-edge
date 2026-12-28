@@ -229,11 +229,14 @@ export function ModelPickerPopover({
                         <div style={{ minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ fontWeight: 500 }}>{m.name}</span>
+                            {m.id === catalog.default_model && (
+                              <span className="model-mini-badge">Default</span>
+                            )}
                             {m.reasoning && (
                               <span className="model-mini-badge">Reasoning</span>
                             )}
                           </div>
-                          <div className="lbl truncate">{m.note || m.id}</div>
+                          {m.note && <div className="lbl truncate">{m.note}</div>}
                         </div>
                         {selected && <Check size={14} className="text-blue-500 shrink-0" />}
                       </button>

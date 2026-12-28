@@ -41,6 +41,32 @@ def test_a_role_made_here_opens_only_what_was_ticked(stack, client):
     assert client.delete(url, headers=u("dana")).status_code == 200
 
 
+def test_a_role_with_models_manage_edits_the_model_lists(stack, client):
+    stack["core"].post(f"{stack['session']}/v1/roles", json={"principal_id": "dana", "role": "super_admin", "scope_id": "*"}).raise_for_status()
+    role = client.post("/api/access/roles", json={"name": "Model keeper", "permissions": ["models.manage"]}, headers=u("dana"))
+    assert role.status_code == 201, role.text
+    url = f"/api/access/roles/{role.json()['role_id']}"
+    arn = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6"
+    model = {"id": arn, "name": "Team Sonnet", "note": "All-rounder.", "base_model": "anthropic.claude-sonnet-4-6"}
+    before = client.get("/api/config/platform", headers=u("dana")).json()
+    pool = [*before["model_pools"]["bedrock"], model]
+    change = {"model_pools": {"bedrock": pool}, "reason": "team profile"}
+    assert client.get("/api/config/platform", headers=u("ben")).status_code == 403
+    assert client.post("/api/config/platform", json=change, headers=u("ben")).status_code == 403
+    client.post(f"{url}/members", json={"principal_id": "ben"}, headers=u("dana")).raise_for_status()
+    try:
+        assert client.get("/api/config/platform", headers=u("ben")).status_code == 200
+        saved = client.post("/api/config/platform", json=change, headers=u("ben"))
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["model_pools"]["bedrock"] == pool
+        bad = {"model_pools": {"bedrock": [*pool, {**model, "id": "arn:aws:s3:::bucket"}]}, "reason": "not a model"}
+        r = client.post("/api/config/platform", json=bad, headers=u("ben"))
+        assert r.status_code == 400 and "ARN" in r.json()["detail"]
+    finally:
+        client.post("/api/config/platform", json={"model_pools": before["model_pools"], "reason": "put back"}, headers=u("dana")).raise_for_status()
+        client.delete(url, headers=u("dana")).raise_for_status()
+
+
 def _record(client, room, who):
     r = client.get(f"/api/spaces/{room}/record.zip", headers=u(who))
     assert r.status_code == 200, r.text

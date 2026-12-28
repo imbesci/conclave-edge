@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,7 +39,7 @@ describe("saving platform settings", () => {
   const tab = (platform: PlatformConfig) => (
     <AdminPlatformTab platform={platform} platformHistory={[]} connectors={[]} may={{ models: true, safety: true, relax: true, keys: true }} onChanged={() => {}} />
   );
-  const lead = () => screen.getByLabelText("Lead model") as HTMLInputElement;
+  const lead = () => screen.getByLabelText(/^Lead model/) as HTMLInputElement;
   const freeze = () => screen.getByRole("checkbox", { name: /Freeze all/ }) as HTMLInputElement;
   const save = () => act(async () => void fireEvent.submit(lead().closest("form")!));
 
@@ -97,16 +97,18 @@ describe("saving platform settings", () => {
     return update.mock.calls[0]?.[0];
   };
   const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-  const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  const options = (label: string) =>
+  const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const fillNew = (label: string, value: string) =>
+    fireEvent.change(within(screen.getByRole("group", { name: "Add a model" })).getByLabelText(label), { target: { value } });
+  const options = (label: string | RegExp) =>
     [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.value);
 
   it("edits, adds, reorders and removes models, and sends only the list that changed", async () => {
     render(tab(config()));
-    fill("Name of vendor/one", "Uno");
-    fill("Note for vendor/two", "Fast and cheap.");
-    fill("New model ID", "vendor/three");
-    fill("New model name", "Three");
+    fill("Friendly name of vendor/one", "Uno");
+    fill("Description of vendor/two", "Fast and cheap.");
+    fillNew("Model ID", "vendor/three");
+    fillNew("Friendly name", "Three");
     click("Add model");
     click("Move Three up");
     expect((await saved()).model_pools).toEqual({
@@ -126,13 +128,13 @@ describe("saving platform settings", () => {
 
   it("picks defaults only from the provider's list, and keeps a default in it", async () => {
     render(tab(config()));
-    expect(options("Lead model")).toEqual(["vendor/one", "vendor/two"]);
+    expect(options(/^Lead model/)).toEqual(["vendor/one", "vendor/two"]);
     expect(options("Specialist model")).toEqual(["", "vendor/one", "vendor/two"]);
     const remove = (name: string) => screen.getByRole("button", { name: `Remove ${name}` }) as HTMLButtonElement;
     expect([remove("One").disabled, remove("Two").disabled]).toEqual([true, false]);
-    fill("Lead model", "vendor/two");
+    fill(/^Lead model/, "vendor/two");
     click("Remove One");
-    expect(options("Lead model")).toEqual(["vendor/two"]);
+    expect(options(/^Lead model/)).toEqual(["vendor/two"]);
     expect(await saved()).toMatchObject({ lead_model: "vendor/two", model_pools: { openrouter: [{ id: "vendor/two" }] } });
   });
 
@@ -148,11 +150,45 @@ describe("saving platform settings", () => {
     expect(screen.queryByText("Can't run here")).toBeNull();
   });
 
+  it("takes Bedrock ARNs, says what is wrong with one, and asks for what an ARN doesn't tell", async () => {
+    const arn = "arn:aws:bedrock:us-east-1:123456789012:";
+    const app = `${arn}application-inference-profile/a1b2c3d4e5f6`;
+    const gov = "arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0";
+    render(tab(config({ model_provider: "bedrock", lead_model: "bed.rock-v1:0" })));
+    const refused = (id: string) => {
+      fillNew("Model ID or ARN", id);
+      click("Add model");
+      return screen.getByRole("alert").textContent;
+    };
+    expect(refused("vendor/one")).toContain("Bedrock model ID");
+    expect(refused(`${arn}application-inference-profile/`)).toContain("isn't complete");
+    expect(refused(`${arn}imported-model/a1b2c3d4e5f6`)).toContain("can't call this kind");
+    expect(refused(gov)).toContain("friendly name");
+    expect(screen.queryByLabelText("Base model ID (optional)")).toBeNull();
+    fillNew("Friendly name", "Gov Sonnet");
+    click("Add model");
+    fillNew("Model ID or ARN", app);
+    fillNew("Friendly name", "Team Sonnet");
+    fillNew("Description", "All-rounder.");
+    fillNew("Base model ID (optional)", "claude");
+    click("Add model");
+    expect(screen.getByRole("alert").textContent).toContain("base model as a model ID");
+    fillNew("Base model ID (optional)", "anthropic.claude-sonnet-4-6");
+    click("Add model");
+    expect((await saved(config({ model_provider: "bedrock", lead_model: "bed.rock-v1:0" }))).model_pools).toEqual({
+      bedrock: [
+        { id: "bed.rock-v1:0", name: "Rock", note: "" },
+        { id: gov, name: "Gov Sonnet", note: "" },
+        { id: app, name: "Team Sonnet", note: "All-rounder.", base_model: "anthropic.claude-sonnet-4-6" },
+      ],
+    });
+  });
+
   it("moves the defaults over when the provider changes", async () => {
     render(tab(config({ specialist_model: "vendor/two" })));
     fill("Model provider", "bedrock");
     expect(lead().value).toBe("bed.rock-v1:0");
-    expect(options("Lead model")).toEqual(["bed.rock-v1:0"]);
+    expect(options(/^Lead model/)).toEqual(["bed.rock-v1:0"]);
     fill("Model provider", "openrouter");
     expect(lead().value).toBe("vendor/one");
     expect((screen.getByLabelText("Specialist model") as HTMLSelectElement).value).toBe("vendor/two");
@@ -160,18 +196,18 @@ describe("saving platform settings", () => {
 
   it("stops at 10 models and refuses a bad or repeated ID", () => {
     render(tab(config()));
-    fill("New model ID", "vendor/one");
+    fillNew("Model ID", "vendor/one");
     click("Add model");
     expect(screen.getByRole("alert").textContent).toContain("already in the list");
-    fill("New model ID", "no-slash");
+    fillNew("Model ID", "no-slash");
     click("Add model");
     expect(screen.getByRole("alert").textContent).toContain("provider/model-name");
     for (let i = 3; i <= 10; i++) {
-      fill("New model ID", `vendor/m${i}`);
+      fillNew("Model ID", `vendor/m${i}`);
       click("Add model");
     }
     expect(screen.getByText("10 of 10")).toBeTruthy();
-    expect(screen.queryByLabelText("New model ID")).toBeNull();
+    expect(screen.queryByLabelText("Model ID")).toBeNull();
   });
 
   it("saves the helper limits and thinking levels", async () => {

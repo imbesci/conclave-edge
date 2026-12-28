@@ -485,6 +485,11 @@ def test_model_pool_and_limits_pass_through_checked(client, monkeypatch):
     }
     assert save(**good).status_code == 200
     assert sent == [("/v1/config/platform", {**good, "actor": "ana"})]
+    # The longest ARN AWS gives out, as it is, with the model behind it.
+    arn = f"arn:aws-us-gov:bedrock:ap-southeast-4:123456789012:application-inference-profile/{'a' * 64}"
+    arns = {"model_pools": {"bedrock": [{"id": arn, "name": "Team", "base_model": "anthropic.claude-sonnet-4-6"}]}}
+    assert save(**arns).status_code == 200
+    assert sent.pop() == ("/v1/config/platform", {**arns, "actor": "ana"})
     for bad in (
         {"model_pools": {"openrouter": models}},
         {"model_pools": {"openrouter": [models[0], models[0]]}},

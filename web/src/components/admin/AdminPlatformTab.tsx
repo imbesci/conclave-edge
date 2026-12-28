@@ -6,6 +6,7 @@ import {
   api, ApiError, THINKING_LABELS, type ConnectorConfig, type ModelPoolProvider, type PlatformConfig, type PooledModel,
   type ProviderSecretStatus,
 } from "@/lib/api";
+import { baseModelProblem } from "@/lib/bedrock";
 import { changedFields, rebaseForm, wholeNumberIn } from "@/lib/form-merge";
 import { dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
@@ -123,7 +124,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
       .catch(() => undefined);
   }, []);
 
-  // Which enabled models can't run depends on what was saved, so ask again after each save.
+  // Which enabled IDs are malformed depends on what was saved, so ask again after each save.
   const version = platform?.version;
   useEffect(() => {
     let current = true;
@@ -202,9 +203,14 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
       }
       const poolOf = POOL_PROVIDERS.find((p) => poolKey(p.id) === field);
       if (poolOf) {
-        const pool = readPool(form, poolOf.id).map((m) => ({ id: m.id, name: m.name.trim(), note: m.note.trim() }));
+        const pool = readPool(form, poolOf.id).map((m) => {
+          const base = m.base_model?.trim();
+          return { id: m.id, name: m.name.trim(), note: m.note.trim(), ...(base ? { base_model: base } : {}) };
+        });
         const unnamed = pool.find((m) => !m.name);
-        if (unnamed) return void toast.error(`Give ${unnamed.id} a name.`);
+        if (unnamed) return void toast.error(`Give ${unnamed.id} a friendly name.`);
+        const wrongBase = pool.map((m) => baseModelProblem(m.base_model ?? "")).find(Boolean);
+        if (wrongBase) return void toast.error(wrongBase);
         poolPatch[poolOf.id] = pool;
         continue;
       }
@@ -370,7 +376,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
                 <option value="scripted">Scripted (test)</option>
               </select>
             </AdminField>
-            <AdminField label="Lead model">
+            <AdminField label="Lead model" hint={form.model_provider ? "The default: it runs when someone picks no model." : undefined}>
               {defaultPicker("lead_model", form.model_provider ? null : "Environment default")}
             </AdminField>
             <AdminField label="Specialist model">

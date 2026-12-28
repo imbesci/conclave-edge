@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import {
   api,
+  formatModelShortName,
   THINKING_LABELS,
   type DensityPreference,
   type ModelsCatalog,
@@ -231,10 +232,10 @@ export function PreferencesView({
                 }}
               >
                 <option value="">
-                  Workspace default{modelsCatalog?.default_model ? ` (${modelsCatalog.default_model})` : ""}
+                  Workspace default{modelsCatalog?.default_model ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})` : ""}
                 </option>
                 {modelChoices.cur && !modelChoices.hasCur && (
-                  <option value={modelChoices.cur}>{modelChoices.cur} (not available now)</option>
+                  <option value={modelChoices.cur}>{formatModelShortName(modelChoices.cur)} (not available now)</option>
                 )}
                 {modelChoices.list.map((m) => (
                   <option key={m.id} value={m.id}>

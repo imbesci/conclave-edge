@@ -51,7 +51,11 @@ export type Division = {
   label_mode: "per_person" | "strict"; token_budget_per_task: number;
   max_concurrent_tasks_per_room: number; allow_cross_division_rooms: boolean;
 };
-export type PooledModel = { id: string; name: string; note: string };
+export type PooledModel = {
+  id: string; name: string; note: string;
+  /** The model behind a Bedrock ARN that doesn't say it. */
+  base_model?: string;
+};
 export type ModelPoolProvider = "openrouter" | "bedrock";
 export type PlatformConfig = {
   version: number; model_provider?: "" | "scripted" | "bedrock" | "openrouter";
@@ -453,7 +457,7 @@ export type ModelOption = { id: string; name: string; group: string; note?: stri
 export type ModelsCatalog = {
   provider: "openrouter" | "bedrock" | "scripted"; default_model: string; specialist_model: string;
   models: ModelOption[];
-  /** Enabled ids that this version can't call, of any provider. */
+  /** Enabled ids that are malformed, of any provider. */
   unavailable?: string[];
 };
 export type ThreadModelPref = {
@@ -465,8 +469,11 @@ export const THINKING_LABELS: Record<ThinkingLevel, string> = {
 };
 
 export function formatModelShortName(modelId: string, catalog?: ModelsCatalog): string {
-  const found = catalog?.models.find((m) => m.id === modelId);
+  const id = modelId.replace(/^amazon-bedrock\//, "");
+  const found = catalog?.models.find((m) => m.id === modelId || m.id === id);
   if (found) return found.name;
+  // An ARN says nothing to people, and has the account's number in it.
+  if (/(?:^|\/)arn:/.test(modelId)) return "Bedrock model";
   const slash = modelId.indexOf("/");
   const leaf = slash >= 0 ? modelId.slice(slash + 1) : modelId;
   return leaf.length > 32 ? `${leaf.slice(0, 31)}…` : leaf;

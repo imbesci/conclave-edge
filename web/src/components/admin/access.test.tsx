@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { adminParts, can, canSomewhere, divisionsFrom, rolesApi, seesAdmin, spendApi, type AccessRoles, type Spend } from "@/lib/access";
-import type { Person } from "@/lib/api";
+import { api, type Person, type PlatformConfig } from "@/lib/api";
 import { AdminRolesTab } from "./AdminRolesTab";
 import { AdminSpendTab } from "./AdminSpendTab";
+import { AdminView } from "./AdminView";
 
 beforeEach(() => vi.restoreAllMocks());
 
@@ -107,4 +108,21 @@ it("offers Admin only to people it has something for", () => {
   expect(open(holding("spaces.manage", "credit"))).toEqual(["divisions"]);
   expect(open(holding("roles.manage", "*"))).toEqual(["roles"]);
   expect(open(holding("models.manage", "*"))).toEqual(expect.arrayContaining(["platform", "quality"]));
+});
+
+it("opens the platform settings for a role that may only manage models, with the lists editable", async () => {
+  const me = { principal_id: "ben", permissions: [{ permission: "models.manage", scopes: ["*"] }] } as unknown as Person;
+  for (const list of ["approvalPolicies", "playbooks", "schedules", "divisions", "platformConfigHistory", "connectors", "channelBindings", "adminDivisionSpaces", "agentModes"] as const)
+    vi.spyOn(api, list).mockResolvedValue([] as never);
+  vi.spyOn(api, "models").mockResolvedValue({ provider: "openrouter", default_model: "lab/one", specialist_model: "lab/one", models: [] });
+  vi.spyOn(api, "platformConfig").mockResolvedValue({
+    version: 3, model_provider: "openrouter", lead_model: "lab/one", specialist_model: "",
+    model_pools: { openrouter: [{ id: "lab/one", name: "One", note: "" }], bedrock: [] },
+  } as unknown as PlatformConfig);
+  render(<AdminView me={me} spaces={[]} initialTab="platform" onSpacesChanged={() => {}} />);
+  const name = (await screen.findByLabelText("Friendly name of lab/one")) as HTMLInputElement;
+  expect(name.disabled).toBe(false);
+  expect((screen.getByLabelText("Model provider") as HTMLSelectElement).disabled).toBe(false);
+  expect(screen.getByRole("button", { name: "Add model" })).toBeTruthy();
+  expect((screen.getByRole("checkbox", { name: /Freeze all/ }) as HTMLInputElement).disabled).toBe(true);
 });

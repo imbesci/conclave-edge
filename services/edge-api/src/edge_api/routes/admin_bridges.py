@@ -24,6 +24,8 @@ class EnabledModelBody(BaseModel):
     id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/+-]*$")
     name: str = Field(min_length=1, max_length=80, pattern=r"\S")
     note: str = Field(default="", max_length=200)
+    # The model behind a Bedrock ARN that doesn't say it. Core checks it, and the shape of an ARN.
+    base_model: str = Field(default="", max_length=200)
 
 
 def _pool_rules(pool: list[EnabledModelBody]) -> list[EnabledModelBody]:
