@@ -569,7 +569,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const loadedArtifact = detail?.artifact;
     useEffect(() => {
       const art = loadedArtifact;
-      if (!art) return;
+      // Until the next file's details arrive, these are still the previous file's: its text must not land under the next name.
+      if (!art || art.artifact_id !== artifactId) return;
       const m = effectiveRenderMode(art);
       // Office viewers load bytes in parallel with WASM; PDFs stream directly via HTTP Range (206).
       if (m === "docx" || m === "xlsx" || m === "pptx" || m === "pdf") return;
@@ -614,7 +615,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         wanted = false;
         setContentLoading(false);
       };
-    }, [loadedArtifact, tab, blobUrl, textContent]);
+    }, [artifactId, loadedArtifact, tab, blobUrl, textContent]);
 
     // The address stays good for as long as the file is shown: turning a PDF page opens it again.
     useEffect(() => {
