@@ -8,7 +8,10 @@ import { AdminConnectorsTab } from "./AdminConnectorsTab";
 import { AdminDivisionsTab } from "./AdminDivisionsTab";
 import { AdminPlatformTab } from "./AdminPlatformTab";
 
-beforeEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(api, "models").mockResolvedValue({ provider: "openrouter", default_model: "", specialist_model: "", models: [] });
+});
 
 describe("saving platform settings", () => {
   const config = (more: Partial<PlatformConfig> = {}): PlatformConfig => ({
@@ -131,6 +134,18 @@ describe("saving platform settings", () => {
     click("Remove One");
     expect(options("Lead model")).toEqual(["vendor/two"]);
     expect(await saved()).toMatchObject({ lead_model: "vendor/two", model_pools: { openrouter: [{ id: "vendor/two" }] } });
+  });
+
+  it("marks an enabled model that can't run here, and asks again after a save", async () => {
+    const models = (unavailable: string[]) =>
+      vi.spyOn(api, "models").mockResolvedValue({ provider: "bedrock", default_model: "", specialist_model: "", models: [], unavailable });
+    const bedrock = { model_provider: "bedrock", lead_model: "bed.rock-v1:0" } as const;
+    models(["bed.rock-v1:0"]);
+    const { rerender } = render(tab(config(bedrock)));
+    expect(await screen.findByText("Can't run here")).toBeTruthy();
+    models([]);
+    await act(async () => rerender(tab(config({ ...bedrock, version: 8 }))));
+    expect(screen.queryByText("Can't run here")).toBeNull();
   });
 
   it("moves the defaults over when the provider changes", async () => {

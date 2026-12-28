@@ -113,6 +113,8 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
   const [openrouterKey, setOpenrouterKey] = useState("");
   const [savingKey, setSavingKey] = useState(false);
 
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+
   const set = <K extends keyof PlatformForm>(field: K, value: PlatformForm[K]) => setForm((f) => ({ ...f, [field]: value }));
 
   useEffect(() => {
@@ -120,6 +122,14 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
       .then((modes) => setBuiltInModes(Object.fromEntries(modes.map((m) => [`mode_${m.id}`, m.instructions]))))
       .catch(() => undefined);
   }, []);
+
+  // Which enabled models can't run depends on what was saved, so ask again after each save.
+  const version = platform?.version;
+  useEffect(() => {
+    let current = true;
+    api.models(true).then((m) => { if (current) setUnavailable(m.unavailable ?? []); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [version]);
 
   const takeOver = useCallback((latest: PlatformConfig): boolean => {
     const base = baseRef.current;
@@ -374,6 +384,7 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
             onChange={(pool) => set(poolKey(shownPool), JSON.stringify(pool))}
             lead={form.lead_model}
             specialist={form.specialist_model}
+            unavailable={unavailable}
             disabled={!may.models}
           />
           <div className="form-row-2">

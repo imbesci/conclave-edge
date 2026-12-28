@@ -453,6 +453,8 @@ export type ModelOption = { id: string; name: string; group: string; note?: stri
 export type ModelsCatalog = {
   provider: "openrouter" | "bedrock" | "scripted"; default_model: string; specialist_model: string;
   models: ModelOption[];
+  /** Enabled ids that this version can't call, of any provider. */
+  unavailable?: string[];
 };
 export type ThreadModelPref = {
   provider: "openrouter" | "bedrock" | "scripted"; modelId: string | null; thinkingLevel: ThinkingLevel | null;

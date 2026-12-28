@@ -31,11 +31,13 @@ type ModelPoolEditorProps = {
   onChange: (pool: PooledModel[]) => void;
   lead: string;
   specialist: string;
+  /** Ids the server says it can't call. */
+  unavailable: string[];
   disabled: boolean;
 };
 
 /** The models people and agents may use on one provider, in the order the pickers show them. */
-export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, specialist, disabled }: ModelPoolEditorProps) {
+export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, specialist, unavailable, disabled }: ModelPoolEditorProps) {
   const [draft, setDraft] = useState({ id: "", name: "", note: "" });
   const [problem, setProblem] = useState<string | null>(null);
   const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
@@ -71,7 +73,7 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
       <span className="lbl">
         Only these models can be picked. The note says what a model is good for and how fast and expensive it is; the agent reads it
         when it chooses a model. A default model can't be removed until you choose another default.
-        {provider === "bedrock" && " A Bedrock model this version of Conclave can't call won't show up in the pickers."}
+        {provider === "bedrock" && " A Bedrock model this version of Conclave can't call won't show up in the pickers. After you save, it is marked here."}
       </span>
 
       {pool.length === 0 && <span className="lbl">No models enabled for this provider.</span>}
@@ -84,6 +86,7 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
                 <code className="min-w-0 break-all text-[11.5px] text-[var(--soft)]">{m.id}</code>
                 {m.id === lead && <Badge variant="accent">Lead default</Badge>}
                 {m.id === specialist && <Badge variant="secondary">Specialist default</Badge>}
+                {unavailable.includes(m.id) && <Badge variant="destructive">Can't run here</Badge>}
                 {!disabled && (
                   <span className="ml-auto flex shrink-0 gap-0.5">
                     <Button size="sm" variant="ghost" aria-label={`Move ${m.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></Button>

@@ -37,7 +37,9 @@ export function ModelPickerPopover({
   const effectiveLabel = catalog
     ? pref.modelId
       ? formatModelShortName(pref.modelId, catalog)
-      : `Default · ${formatModelShortName(catalog.default_model, catalog)}`
+      : catalog.default_model
+        ? `Default · ${formatModelShortName(catalog.default_model, catalog)}`
+        : "No model available"
     : "Model";
 
   const activeModelOption: ModelOption | undefined = useMemo(
