@@ -56,7 +56,8 @@ const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 const NO_MARKS: QuoteMark[] = [];
 
 /** The source an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
-export type SourceRef = { n: number; label: string; open: (context?: string) => void };
+/** `calculation`: a calculator run, numbered on its own (ƒ1, ƒ2) beside the sources (1, 2). */
+export type SourceRef = { n: number; label: string; open: (context?: string) => void; calculation?: boolean };
 
 const CITE_ABBREVS = new Set([
   "u.s", "u.k", "e.u", "u.s.a", "inc", "corp", "ltd", "llc", "co", "vs", "v",
@@ -231,21 +232,21 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
   return (
     <>
       {found
-        .filter((r, i) => found.findIndex((o) => o.n === r.n) === i)
+        .filter((r, i) => found.findIndex((o) => o.n === r.n && !o.calculation === !r.calculation) === i)
         .map((r) => (
           <button
-            key={r.n}
+            key={`${r.calculation ? "f" : ""}${r.n}`}
             type="button"
             className="md-ref"
-            data-cite={r.n}
+            data-cite={r.calculation ? undefined : r.n}
             title={r.label}
-            aria-label={`Source ${r.n}: ${r.label}`}
+            aria-label={`${r.calculation ? "Calculation" : "Source"} ${r.n}: ${r.label}`}
             onClick={(e) => {
               e.stopPropagation();
               r.open(extractCiteContextFromButton(e.currentTarget));
             }}
           >
-            {r.n}
+            {r.calculation ? "ƒ" : ""}{r.n}
           </button>
         ))}
     </>

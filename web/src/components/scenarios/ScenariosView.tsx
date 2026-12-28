@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   Bot,
   Copy,
   Edit3,
@@ -136,6 +137,26 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
       loadAll();
     } catch (err) {
       toast.error((err as Error).message || "Could not update discoverability.");
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const stopRequiring = async (calc: LibraryCalculatorSummary) => {
+    const ok = await confirmDialog({
+      title: `Stop requiring "${calc.title}"?`,
+      body: `Agents can then work out ${calc.required_for?.join(", ")} another way, and answers are no longer marked. Requiring it again needs approval.`,
+      confirm: "Stop requiring",
+      danger: true,
+    });
+    if (!ok) return;
+    setTogglingId(calc.calc_id);
+    try {
+      await calculatorLibraryApi.patch(calc.calc_id, { required_for: [] });
+      toast.success(`"${calc.title}" is no longer required`);
+      loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not change it.");
     } finally {
       setTogglingId(null);
     }
@@ -389,6 +410,27 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
                       </button>
                     )}
                   </div>
+                  {(Boolean(calc.required_for?.length) || (calc.agent_discoverable && calc.can_manage && canUserAuthor)) && (
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="flex gap-1.5 flex-wrap min-w-0">
+                        {calc.required_for?.map((f) => <Badge key={f} variant="accent"><BadgeCheck size={11} /> Required for {f}</Badge>)}
+                      </span>
+                      {calc.can_manage && (
+                        <span className="flex gap-2.5">
+                          {calc.agent_discoverable && canUserAuthor && (
+                            <button type="button" className="link-btn text-[11.5px]" onClick={() => setPromoteTarget({ calc, kind: "enable_discovery" })}>
+                              {calc.required_for?.length ? "Change" : "Make required for a figure"}
+                            </button>
+                          )}
+                          {Boolean(calc.required_for?.length) && (
+                            <button type="button" className="link-btn text-[11.5px]" disabled={togglingId === calc.calc_id} onClick={() => void stopRequiring(calc)}>
+                              Stop requiring
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex gap-1.5 flex-wrap mt-auto pt-1">
                     <Button size="sm" variant="accent" disabled={openingId === calc.calc_id || memberSpaces.length === 0} onClick={() => void instantiateCalc(calc)}>
@@ -474,6 +516,7 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
                       <Badge variant="outline">{pr.target_scope_label}</Badge>
                       <span className="lbl"><code>{pr.target_slug}</code></span>
                       {pr.desired_agent_discoverable && <Badge variant="accent">Agent discoverable</Badge>}
+                      {pr.desired_required_for?.map((f) => <Badge key={f} variant="accent">Required for {f}</Badge>)}
                     </div>
                     <Badge variant={pr.status === "applied" ? "accent" : pr.status === "declined" || pr.status === "expired" ? "destructive" : "outline"}>
                       {pr.status}

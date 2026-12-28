@@ -154,6 +154,8 @@ export type CalculatorPromotion = {
   source_calc_id: string; source_version: number; target_scope: PromotionScope; target_scope_label: string;
   target_space_id?: string | null; target_group_id?: string | null; target_division_id?: string | null;
   target_slug: string; target_calc_id?: string | null; desired_agent_discoverable: boolean;
+  /** The figures agents would have to use it for. */
+  desired_required_for?: string[];
   title: string; description: string; when_to_use: string; category: string; tags: string[];
   document_sha256: string; test_results: CalculatorTestResults; rationale: string;
   requested_by: string; requested_by_name?: string | null; workflow_id: string; stages: PromotionStage[];
@@ -171,6 +173,8 @@ export type LibraryCalculatorSummary = {
   owner_id?: string | null; space_id?: string | null; group_id?: string | null; division_id?: string | null;
   title: string; description: string; when_to_use: string; category: string; tags: string[];
   agent_discoverable: boolean; effectively_agent_discoverable: boolean;
+  /** The figures agents must use this calculator for. */
+  required_for?: string[];
   status: "active" | "deprecated" | "archived"; active_version: number; is_builtin: boolean;
   headline: ScenarioHeadline[]; inputs_count: number; formulas_count: number; outputs_count: number;
   test_cases_count: number; has_periods: boolean; has_sensitivity: boolean;
@@ -222,7 +226,7 @@ export const calculatorLibraryApi = {
     calcId: string,
     body: {
       slug?: string; title?: string; description?: string; when_to_use?: string; category?: string;
-      tags?: string[]; agent_discoverable?: boolean; status?: "active" | "deprecated" | "archived";
+      tags?: string[]; agent_discoverable?: boolean; required_for?: string[]; status?: "active" | "deprecated" | "archived";
     },
   ) => req<LibraryCalculatorDetail>("PATCH", `/api/calculators/${enc(calcId)}`, body),
   saveVersion: (
@@ -241,6 +245,7 @@ export const calculatorLibraryApi = {
       request_kind?: "publish" | "update" | "enable_discovery"; target_scope: PromotionScope;
       target_space_id?: string; target_group_id?: string; target_division_id?: string;
       target_slug?: string; target_calc_id?: string; desired_agent_discoverable?: boolean;
+      desired_required_for?: string[];
       when_to_use?: string; category?: string; tags?: string[]; rationale?: string;
     },
   ) =>

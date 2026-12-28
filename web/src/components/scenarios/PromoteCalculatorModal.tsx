@@ -1,4 +1,4 @@
-import { Bot, CheckCircle2, Send, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Bot, CheckCircle2, Send, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -46,6 +46,8 @@ export function PromoteCalculatorModal({
   const [targetSlug, setTargetSlug] = useState(calculator.slug);
   const [whenToUse, setWhenToUse] = useState(calculator.when_to_use || "");
   const [desiredDiscoverable, setDesiredDiscoverable] = useState(isEnableDiscovery ? true : calculator.agent_discoverable);
+  const figuresBefore = (calculator.required_for ?? []).join(", ");
+  const [figures, setFigures] = useState(figuresBefore);
   const [rationale, setRationale] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -69,6 +71,10 @@ export function PromoteCalculatorModal({
         ...(targetScope === "space" ? { target_space_id: targetSpaceId } : {}),
         target_slug: targetSlug.trim().toLowerCase(),
         desired_agent_discoverable: desiredDiscoverable,
+        // Left out when nobody touched it, so that an update keeps what the published calculator has.
+        ...(desiredDiscoverable && figures.trim() !== figuresBefore
+          ? { desired_required_for: figures.split(/[,;\n]/).map((f) => f.trim()).filter(Boolean) }
+          : {}),
         when_to_use: whenToUse.trim(),
         rationale: rationale.trim(),
       });
@@ -90,14 +96,16 @@ export function PromoteCalculatorModal({
     <ScDialog
       open
       onClose={onClose}
-      title={isEnableDiscovery ? "Request agent discovery approval" : "Share calculator to broader audience"}
+      title={isEnableDiscovery ? calculator.agent_discoverable ? "Change how agents use it" : "Request agent discovery approval" : "Share calculator to broader audience"}
       ariaLabel="Share calculator for approval"
       testId="promote-calculator-modal"
       icon={<ShieldCheck size={16} className="text-[var(--brand-accent)]" />}
     >
       <p className="lbl mt-1.5 leading-[1.45]">
         {isEnableDiscovery
-          ? `Enabling agent discovery on "${calculator.title}" (${calculator.scope_label}) goes through the approval workflow so reviewers confirm when agents should invoke it.`
+          ? calculator.agent_discoverable
+            ? `Changes to how agents use "${calculator.title}" (${calculator.scope_label}) go through the approval workflow. It stays as it is until they are approved.`
+            : `Enabling agent discovery on "${calculator.title}" (${calculator.scope_label}) goes through the approval workflow so reviewers confirm when agents should invoke it.`
           : `Submits a frozen snapshot of "${calculator.title}" (v${calculator.active_version}) into the Temporal approval flow. Reviewers inspect the exact formulas and test cases; your personal draft stays private.`}
       </p>
 
@@ -169,6 +177,15 @@ export function PromoteCalculatorModal({
               maxLength={400}
             />
           </ScField>
+          {desiredDiscoverable && (
+            <ScField
+              label={<span className="inline-flex items-center gap-1.5"><BadgeCheck size={13} className="text-[var(--brand-accent)]" /> Required for these figures</span>}
+              htmlFor="promo-required"
+              hint={`Optional. Agents must then use this calculator whenever they state one of them, and an answer that doesn't is marked. Write each name the way people do, separated by commas: Net IRR, not just IRR.${isEnableDiscovery ? "" : " If this updates a calculator that is already required, leave it empty to keep its figures."}`}
+            >
+              <Input id="promo-required" value={figures} onChange={(e) => setFigures(e.target.value)} placeholder="e.g. Net IRR, Covenant headroom" maxLength={620} />
+            </ScField>
+          )}
         </div>
 
         <ScField label="Rationale for reviewers" htmlFor="promo-rationale">

@@ -97,6 +97,7 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
                 "target_division_id": div_id,
                 "target_slug": "edge-desk-waterfall",
                 "desired_agent_discoverable": True,
+                "desired_required_for": ["Net LP return"],
                 "rationale": "Promote vetted formula to division",
             },
             headers=as_("ana"),
@@ -104,6 +105,7 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert promo.status_code == 201, promo.text
         req_id = promo.json()["request"]["request_id"]
         assert promo.json()["request"]["status"] == "pending"
+        assert promo.json()["request"]["desired_required_for"] == ["Net LP return"]
 
         # Inspect promotion preview
         preview = client.get(f"/api/calculator-promotions/{req_id}", headers=as_("ana"))
