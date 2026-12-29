@@ -40,6 +40,86 @@ type WorkflowsViewProps = {
   focusWorkflowId?: string;
 };
 
+const EMPTY_WORKFLOW = {
+  name: "",
+  description: "",
+  scope: "user" as WorkflowAgent["scope"],
+  space_id: "",
+  division_id: "",
+  instructions: "",
+  write_policy: "propose_writes" as WorkflowAgent["write_policy"],
+  approver_mode: "owner" as WorkflowAgent["approver_mode"],
+  output_mode: "room" as WorkflowAgent["output_mode"],
+  cron_expr: "",
+  timezone: "America/New_York",
+  event_pattern: "",
+  source_filter: "",
+  debounce_seconds: 0,
+};
+type WorkflowForm = typeof EMPTY_WORKFLOW;
+
+/** The form has room for one schedule and one event: these are the ones it shows. */
+const shownTriggers = (triggers: WorkflowTrigger[]) => ({
+  cron: triggers.find((t) => t.kind === "cron"),
+  event: triggers.find((t) => t.kind === "event"),
+});
+
+function formOf(wf: WorkflowAgent): WorkflowForm {
+  const { cron, event } = shownTriggers(wf.triggers);
+  return {
+    name: wf.name,
+    description: wf.description,
+    scope: wf.scope,
+    space_id: wf.space_id ?? "",
+    division_id: wf.division_id ?? "",
+    instructions: wf.instructions,
+    write_policy: wf.write_policy,
+    approver_mode: wf.approver_mode,
+    output_mode: wf.output_mode,
+    cron_expr: cron?.cron_expr ?? "",
+    timezone: cron?.timezone || EMPTY_WORKFLOW.timezone,
+    event_pattern: event?.event_pattern ?? "",
+    source_filter: event?.source_filter ?? "",
+    debounce_seconds: event?.debounce_seconds ?? 0,
+  };
+}
+
+/** The triggers the form describes. What it has no field for, and any trigger it does not show, stays as it was. */
+function triggersOf(form: WorkflowForm, before: WorkflowTrigger[] = []): WorkflowTrigger[] {
+  const { cron, event } = shownTriggers(before);
+  const out = before.filter((t) => t !== cron && t !== event);
+  if (form.cron_expr.trim()) {
+    out.push({
+      ...cron,
+      kind: "cron",
+      cron_expr: form.cron_expr.trim(),
+      timezone: form.timezone.trim() || EMPTY_WORKFLOW.timezone,
+    });
+  }
+  if (form.event_pattern.trim()) {
+    out.push({
+      ...event,
+      kind: "event",
+      event_pattern: form.event_pattern.trim(),
+      source_filter: form.source_filter.trim(),
+      debounce_seconds: Math.max(0, Number(form.debounce_seconds) || 0),
+    });
+  }
+  return out;
+}
+
+/** Only what was changed, so that it does not undo what someone else changed meanwhile. */
+function changesTo(wf: WorkflowAgent, form: WorkflowForm): Record<string, unknown> {
+  const was = formOf(wf);
+  const now = { ...form, name: form.name.trim(), description: form.description.trim() };
+  const changed = (keys: (keyof WorkflowForm)[]) => keys.filter((k) => now[k] !== was[k]);
+  const body: Record<string, unknown> = {};
+  for (const k of changed(["name", "description", "instructions", "write_policy", "approver_mode", "output_mode"])) body[k] = now[k];
+  if (changed(["cron_expr", "timezone", "event_pattern", "source_filter", "debounce_seconds"]).length)
+    body.triggers = triggersOf(form, wf.triggers);
+  return body;
+}
+
 type WorkflowsTab = "agents" | "templates" | "events";
 
 const WRITE_POLICY_LABELS: Record<WorkflowAgent["write_policy"], string> = {
@@ -68,22 +148,23 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
   // Create/Edit Workflow Modal
   const [wfModalOpen, setWfModalOpen] = useState(false);
   const [wfSaving, setWfSaving] = useState(false);
-  const [wfForm, setWfForm] = useState({
-    name: "",
-    description: "",
-    scope: "user" as "user" | "space" | "division" | "template",
-    space_id: "",
-    division_id: "",
-    instructions: "",
-    write_policy: "propose_writes" as WorkflowAgent["write_policy"],
-    approver_mode: "owner" as WorkflowAgent["approver_mode"],
-    output_mode: "room" as WorkflowAgent["output_mode"],
-    cron_expr: "",
-    timezone: "America/New_York",
-    event_pattern: "",
-    source_filter: "",
-    debounce_seconds: 0,
-  });
+  const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
+  /** The workflow being changed; none while making a new one. */
+  const [editing, setEditing] = useState<WorkflowAgent | null>(null);
+
+  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
+
+  const openNewWorkflow = () => {
+    if (editing) setWfForm(EMPTY_WORKFLOW);
+    setEditing(null);
+    setWfModalOpen(true);
+  };
+
+  const openEditWorkflow = (wf: WorkflowAgent) => {
+    setWfForm(formOf(wf));
+    setEditing(wf);
+    setWfModalOpen(true);
+  };
 
   // Create Event Source Modal
   const defaultAdminDiv = useMemo(() => [...adminDivisions][0] ?? "", [adminDivisions]);
@@ -260,26 +341,20 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
     }
   };
 
-  const handleCreateWorkflow = async (e: React.FormEvent) => {
+  const handleSaveWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wfForm.name.trim() || wfSaving) return;
     setWfSaving(true);
     try {
-      const triggers: WorkflowTrigger[] = [];
-      if (wfForm.cron_expr.trim()) {
-        triggers.push({
-          kind: "cron",
-          cron_expr: wfForm.cron_expr.trim(),
-          timezone: wfForm.timezone.trim() || "America/New_York",
-        });
-      }
-      if (wfForm.event_pattern.trim()) {
-        triggers.push({
-          kind: "event",
-          event_pattern: wfForm.event_pattern.trim(),
-          source_filter: wfForm.source_filter.trim(),
-          debounce_seconds: Math.max(0, Number(wfForm.debounce_seconds) || 0),
-        });
+      if (editing) {
+        const body = changesTo(editing, wfForm);
+        if (Object.keys(body).length) {
+          await api.patchWorkflow(editing.workflow_id, body);
+          toast.success(`Saved ${wfForm.name.trim()}`);
+        }
+        setWfModalOpen(false);
+        await loadAll();
+        return;
       }
       const chosenDivSpace = divisionSpaces.find((s) => s.space_id === wfForm.space_id);
       await api.createWorkflow({
@@ -301,13 +376,14 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
             ? (wfForm.approver_mode === "owner" ? "division_admin" : wfForm.approver_mode)
             : "owner",
         output_mode: wfForm.output_mode,
-        triggers,
+        triggers: triggersOf(wfForm),
       });
       toast.success(`Created workflow agent "${wfForm.name.trim()}"`);
       setWfModalOpen(false);
+      setWfForm(EMPTY_WORKFLOW);
       await loadAll();
     } catch (err) {
-      toast.error((err as Error).message || "Could not create workflow agent");
+      toast.error((err as Error).message || (editing ? "Could not save the workflow" : "Could not create workflow agent"));
     } finally {
       setWfSaving(false);
     }
@@ -376,7 +452,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
               <Plus size={14} /> New event source
             </Button>
           ) : (
-            <Button variant="accent" onClick={() => setWfModalOpen(true)}>
+            <Button variant="accent" onClick={openNewWorkflow}>
               <Plus size={14} /> New workflow
             </Button>
           )}
@@ -408,7 +484,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                 <Workflow size={22} />
                 <h2>No workflows yet</h2>
                 <p>A workflow runs an agent for you on a schedule, or when something happens, like a new file or an incoming event.</p>
-                <Button variant="accent" onClick={() => setWfModalOpen(true)}>
+                <Button variant="accent" onClick={openNewWorkflow}>
                   <Plus size={14} /> New workflow
                 </Button>
               </div>
@@ -447,7 +523,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                           </div>
                         )}
                         <div className="lbl" style={{ marginTop: 4, fontSize: 12 }}>
-                          Target: <strong>{sp?.name || wf.space_id || "Personal"}</strong> · Runs as{" "}
+                          Target: <strong>{sp?.name || (wf.scope === "user" ? "My workspace" : wf.space_id)}</strong> · Runs as{" "}
                           <code>{wf.run_as === "space_service" ? "division service (human-approved writes)" : wf.owner_principal_id}</code>
                         </div>
                       </div>
@@ -475,6 +551,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                         >
                           {wf.enabled ? "Pause" : draft ? "Turn on" : "Resume"}
                         </Button>
+                        {wf.can_manage && (
+                          <Button size="sm" variant="outline" disabled={busyId === wf.workflow_id} onClick={() => openEditWorkflow(wf)}>
+                            Edit
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -559,6 +640,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                       {tpl.description && <div className="lbl">{tpl.description}</div>}
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>
+                      {tpl.can_manage && (
+                        <Button size="sm" variant="outline" disabled={busyId === tpl.workflow_id} onClick={() => openEditWorkflow(tpl)}>
+                          Edit
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="accent"
@@ -782,16 +868,16 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
       <Modal
         open={wfModalOpen}
         onOpenChange={setWfModalOpen}
-        title="New workflow"
+        title={editing ? `Edit ${editing.name}` : "New workflow"}
         formId="wf-create-form"
-        onSubmit={(e) => void handleCreateWorkflow(e)}
+        onSubmit={(e) => void handleSaveWorkflow(e)}
         footer={
           <>
             <Button variant="outline" onClick={() => setWfModalOpen(false)}>
               Cancel
             </Button>
             <Button type="submit" variant="accent" disabled={wfSaving}>
-              {wfSaving ? "Creating…" : "Create workflow"}
+              {editing ? (wfSaving ? "Saving…" : "Save changes") : wfSaving ? "Creating…" : "Create workflow"}
             </Button>
           </>
         }
@@ -809,6 +895,8 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                 <label className="form-field">
                   <span className="lbl">Runs in</span>
                   <select
+                    disabled={Boolean(editing)}
+                    title={editing ? "To run it somewhere else, make a new workflow" : undefined}
                     value={wfForm.scope}
                     onChange={(e) => {
                       const sc = e.target.value as typeof wfForm.scope;
@@ -821,7 +909,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                     }}
                   >
                     <option value="user">My private space</option>
-                    <option value="space">A space I belong to</option>
+                    <option value="space">{editing?.scope === "space" ? spaceName(editing.space_id) : "A space I belong to"}</option>
                     {canManageAdmin && (
                       <option value="division">A division, for everyone in it</option>
                     )}
@@ -830,7 +918,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                 </label>
               </div>
 
-              {wfForm.scope === "space" && (
+              {!editing && wfForm.scope === "space" && (
                 <label className="form-field">
                   <span className="lbl">Space</span>
                   <select
@@ -848,7 +936,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                 </label>
               )}
 
-              {wfForm.scope === "division" && (
+              {!editing && wfForm.scope === "division" && (
                 <label className="form-field">
                   <span className="lbl">Division space</span>
                   <select
@@ -956,6 +1044,10 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                   />
                 </label>
               </div>
+
+              {editing && triggersOf(EMPTY_WORKFLOW, editing.triggers).length > 0 && (
+                <p className="lbl">Its other schedules and events are not shown here and stay as they are.</p>
+              )}
 
               {wfForm.event_pattern.trim() && (
                 <div className="form-row-2">

@@ -28,6 +28,7 @@ import {
   signInAs,
   type ModelsCatalog,
   type Person,
+  type Skill,
   type Space,
   type ThemePreference,
   type UserPreferences,
@@ -210,7 +211,7 @@ export function App() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string } | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
@@ -1335,7 +1336,10 @@ export function App() {
                 me={me}
                 spaces={spaces}
                 focusSkillId={route.skillId}
-                onOpenSpace={(sid) => navigate({ view: "space", spaceId: sid })}
+                onUseSkill={(skill, sid) => {
+                  setPendingPrompt({ id: Date.now(), text: "", skill });
+                  navigate({ view: "space", spaceId: sid });
+                }}
               />
             )}
             {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}

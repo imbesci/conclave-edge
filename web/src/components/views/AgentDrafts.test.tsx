@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { api, type Person, type Skill, type WorkflowAgent } from "@/lib/api";
+import { api, type Person, type Skill, type Space, type WorkflowAgent } from "@/lib/api";
 import { parseRoute, routePath } from "@/lib/router";
 import { SkillsView } from "./SkillsView";
 import { WorkflowsView } from "./WorkflowsView";
@@ -49,7 +49,7 @@ it("asks to review an agent's skill before it is turned on", async () => {
     instructions: "Check {{loan}}", parameters: [], preferred_role: "lead", tags: [], enabled: false, created_by: "ivy", created_at: "", updated_at: "",
     can_manage: true, agent_made_for: "Ivy",
   } as Skill]);
-  render(<SkillsView me={me} spaces={[]} onOpenSpace={() => {}} />);
+  render(<SkillsView me={me} spaces={[]} onUseSkill={() => {}} />);
   await screen.findByText(/Written by an agent for Ivy/);
   fireEvent.click(screen.getByRole("button", { name: "Review" }));
   expect(screen.getByDisplayValue("Check {{loan}}")).toBeTruthy();
@@ -59,4 +59,80 @@ it("asks to review an agent's skill before it is turned on", async () => {
 it("has a link to one workflow", () => {
   expect(parseRoute("/workflows/wf_1")).toEqual({ view: "workflows", workflowId: "wf_1" });
   expect(routePath({ view: "workflows", workflowId: "wf_1" })).toBe("/workflows/wf_1");
+});
+
+const skill = (over: Partial<Skill>) => ({
+  skill_id: "skl_1", slug: "covenants", scope: "personal", division_id: null, owner_id: "ivy", kind: "skill", name: "Covenants", description: "",
+  instructions: "Check {{loan}}", parameters: [{ name: "loan", label: "Loan", type: "text", required: true }], preferred_role: "lead", tags: [],
+  enabled: true, created_by: "ivy", created_at: "", updated_at: "", can_manage: true, ...over,
+}) as Skill;
+const spaces = [
+  { space_id: "room", name: "Deal room", kind: "private", member: true },
+  { space_id: "credit", name: "Credit", kind: "division", division_id: "credit", member: true },
+  { space_id: "equity", name: "Equity", kind: "division", division_id: "equity", member: true },
+  { space_id: "mine", name: "My session", kind: "personal", member: true },
+  { space_id: "old", name: "Closed", kind: "personal", member: true, archived_at: "2026-01-01" },
+] as unknown as Space[];
+
+it.each([
+  [{ scope: "personal" }, ["mine"]],
+  [{ scope: "division", division_id: "credit" }, ["credit"]],
+  [{ scope: "global" }, ["room", "credit", "equity", "mine"]],
+] as [Partial<Skill>, string[]][])("asks only where to use a skill, and then goes there: %o", async (over, offered) => {
+  const it = skill(over);
+  vi.spyOn(api, "skills").mockResolvedValue([it]);
+  const run = vi.spyOn(api, "runSkill");
+  const onUseSkill = vi.fn();
+  render(<SkillsView me={me} spaces={spaces} onUseSkill={onUseSkill} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Use" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getAllByRole("option").map((o) => (o as HTMLOptionElement).value)).toEqual(offered);
+  expect(dialog.queryAllByRole("textbox")).toEqual([]);
+  fireEvent.change(dialog.getByRole("combobox"), { target: { value: offered.at(-1) } });
+  fireEvent.click(dialog.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(onUseSkill).toHaveBeenCalledWith(it, offered.at(-1)));
+  expect(run).not.toHaveBeenCalled();
+});
+
+const cron = { trigger_id: "t1", kind: "cron", cron_expr: "0 8 * * 1", timezone: "Europe/Amsterdam", max_runs_per_hour: 3, enabled: true } as const;
+const second = { ...cron, trigger_id: "t2", cron_expr: "0 9 * * 5" };
+const edit = async (wf: WorkflowAgent) => {
+  vi.spyOn(api, "workflows").mockResolvedValue([wf]);
+  const patch = vi.spyOn(api, "patchWorkflow").mockResolvedValue({} as WorkflowAgent);
+  render(<WorkflowsView me={me} spaces={[]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  return patch;
+};
+const save = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+};
+
+it("changes only what was edited in a workflow", async () => {
+  const patch = await edit(workflow({ can_manage: true, triggers: [cron] }));
+  fireEvent.change(screen.getByDisplayValue("Check the covenants"), { target: { value: "Check the rent roll" } });
+  await save();
+  expect(patch).toHaveBeenCalledWith("wf_1", { instructions: "Check the rent roll" });
+  // Making a new one afterwards starts empty.
+  fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
+  expect(screen.queryByDisplayValue("Weekly review")).toBeNull();
+});
+
+it("changes a schedule without losing its other settings or the other schedules", async () => {
+  const patch = await edit(workflow({ can_manage: true, triggers: [cron, second] }));
+  expect(screen.getByText(/other schedules and events/)).toBeTruthy();
+  fireEvent.change(screen.getByDisplayValue("0 8 * * 1"), { target: { value: "0 7 * * 1" } });
+  await save();
+  expect(patch).toHaveBeenCalledWith("wf_1", { triggers: [second, { ...cron, cron_expr: "0 7 * * 1" }] });
+});
+
+it("saves nothing when nothing changed, and offers no Edit to who may not", async () => {
+  const patch = await edit(workflow({ can_manage: true, triggers: [cron] }));
+  await save();
+  expect(patch).not.toHaveBeenCalled();
+  cleanup();
+  vi.spyOn(api, "workflows").mockResolvedValue([workflow({ can_manage: false })]);
+  render(<WorkflowsView me={me} spaces={[]} />);
+  await screen.findByText("Weekly review");
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 });

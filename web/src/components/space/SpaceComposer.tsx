@@ -91,6 +91,8 @@ export type SpaceComposerHandle = {
   stageFiles: (list: FileList | File[]) => void;
   stageArtifactForSandbox: (artifact: Artifact) => void;
   setPromptAndFocus: (prompt: string, role?: AgentRole) => void;
+  /** Put a skill in the box, ahead of what is typed there, or open its questions if it has any. */
+  startSkill: (skill: Skill) => void;
   /** Restore a failed message back into the composer preserving audience, role, files, artifacts, and existing text. */
   restoreDraft: (draft: {
     text?: string;
@@ -236,6 +238,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const [skillValues, setSkillValues] = useState<Record<string, string>>({});
     const [skillNote, setSkillNote] = useState("");
     const [runningSkill, setRunningSkill] = useState(false);
+    const skillFormRef = useRef<HTMLFormElement>(null);
     const [steering, setSteering] = useState(false);
     const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
 
@@ -416,6 +419,27 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       [isPersonal, chooseAudience, space],
     );
 
+    const openSkillForm = useCallback((skill: Skill) => {
+      setActiveSkill(skill);
+      setSkillValues(Object.fromEntries(skill.parameters.map((p) => [p.name, p.default ?? ""])));
+      setSkillNote("");
+    }, []);
+
+    const startSkill = useCallback(
+      (skill: Skill) => {
+        if (!skill.parameters.length) {
+          setPromptAndFocus(`/${skill.slug} ${draft.replace(/^\s*\/[a-z0-9_-]+(\s+|$)/i, "").trimStart()}`);
+          return;
+        }
+        if (!isPersonal) chooseAudience("agent");
+        askAgentRef.current = !space;
+        setSuggest(null);
+        openSkillForm(skill);
+        window.setTimeout(() => skillFormRef.current?.querySelector<HTMLElement>("input, select")?.focus(), 0);
+      },
+      [draft, setPromptAndFocus, openSkillForm, isPersonal, chooseAudience, space],
+    );
+
     const restoreDraft = useCallback(
       (incoming: {
         text?: string;
@@ -500,10 +524,11 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
         stageFiles,
         stageArtifactForSandbox,
         setPromptAndFocus,
+        startSkill,
         restoreDraft,
         dismissEscape,
       }),
-      [stageFiles, stageArtifactForSandbox, setPromptAndFocus, restoreDraft, dismissEscape],
+      [stageFiles, stageArtifactForSandbox, setPromptAndFocus, startSkill, restoreDraft, dismissEscape],
     );
 
     const detectSuggest = (value: string, cursor: number) => {
@@ -591,11 +616,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       if (item.kind === "skill" && item.skill) {
         setSuggest(null);
         if (item.skill.parameters.length > 0) {
-          const defaults: Record<string, string> = {};
-          for (const p of item.skill.parameters) defaults[p.name] = p.default ?? "";
-          setActiveSkill(item.skill);
-          setSkillValues(defaults);
-          setSkillNote("");
+          openSkillForm(item.skill);
           setDraft((head + tail).trim());
           return;
         }
@@ -735,11 +756,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       if (skillMatch) {
         const { skill: matched, extraNote } = skillMatch;
         if (matched.parameters.length > 0 && !extraNote) {
-          const defaults: Record<string, string> = {};
-          for (const p of matched.parameters) defaults[p.name] = p.default ?? "";
-          setActiveSkill(matched);
-          setSkillValues(defaults);
-          setSkillNote("");
+          openSkillForm(matched);
           setDraft("");
           return;
         }
@@ -945,7 +962,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       <div className="composer-wrap" data-testid="conclave-composer">
         {/* Active slash-skill parameter drawer */}
         {activeSkill && (
-          <form className="skill-runner-bar" onSubmit={(e) => void submitActiveSkill(e)}>
+          <form ref={skillFormRef} className="skill-runner-bar" onSubmit={(e) => void submitActiveSkill(e)}>
             <div className="skill-runner-head">
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <Wand2 size={14} className="text-blue-500" />
@@ -996,14 +1013,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 <input
                   value={skillNote}
                   onChange={(e) => setSkillNote(e.target.value)}
-                  placeholder="Any extra context for this run…"
+                  placeholder="Anything else it should know…"
                 />
               </label>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button type="submit" size="sm" variant="accent" disabled={runningSkill}>
                 <Sparkles size={13} />
-                {runningSkill ? "Starting…" : `Run /${activeSkill.slug}`}
+                {runningSkill ? "Starting…" : `Use /${activeSkill.slug}`}
               </Button>
             </div>
           </form>

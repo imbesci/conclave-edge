@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Skill, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
-import { SpaceComposer } from "./SpaceComposer";
+import { SpaceComposer, type SpaceComposerHandle } from "./SpaceComposer";
 import { activeRoomRun } from "./SpaceView";
 
 const room = (id: string) =>
@@ -141,12 +142,12 @@ describe("a /skill with a file attached from disk", () => {
     attach(container);
     type("/brief");
     fireEvent.submit(container.querySelector("form.composer")!);
-    const run = await screen.findByRole("button", { name: "Run /brief" });
+    const run = await screen.findByRole("button", { name: "Use /brief" });
     await act(async () => void fireEvent.submit(run.closest("form")!));
     expect(onRunSkill).toHaveBeenCalledOnce();
     expect(onRunSkill.mock.calls[0]![0].files).toEqual([lease]);
     expect(Boolean(screen.queryByText("lease.pdf"))).toBe(!ok);
-    expect(Boolean(screen.queryByRole("button", { name: "Run /brief" }))).toBe(!ok);
+    expect(Boolean(screen.queryByRole("button", { name: "Use /brief" }))).toBe(!ok);
   });
 });
 
@@ -301,5 +302,34 @@ describe("compact mobile composer (iPhone viewport)", () => {
         value: origMatchMedia,
       });
     }
+  });
+});
+
+describe("a skill chosen on the skills page", () => {
+  const chosen = (parameters: Skill["parameters"]) => ({ skill_id: "k1", slug: "brief", name: "Brief", enabled: true, parameters }) as unknown as Skill;
+
+  it("is put ahead of what was typed in that space, and is not sent", () => {
+    const ref = createRef<SpaceComposerHandle>();
+    const onRunSkill = vi.fn(async () => true);
+    render(<SpaceComposer {...props} ref={ref} onRunSkill={onRunSkill} roomId="a" space={room("a")} />);
+    act(() => ref.current!.startSkill(chosen([])));
+    expect(box().value).toBe("/brief ");
+    type("/other the Falcon lease");
+    act(() => ref.current!.startSkill(chosen([])));
+    expect(box().value).toBe("/brief the Falcon lease");
+    expect(onRunSkill).not.toHaveBeenCalled();
+  });
+
+  it("asks its questions there, and leaves what was typed", async () => {
+    const ref = createRef<SpaceComposerHandle>();
+    const onRunSkill = vi.fn(async (_: { values: Record<string, string> }) => true);
+    render(<SpaceComposer {...props} ref={ref} onRunSkill={onRunSkill} roomId="a" space={room("a")} />);
+    type("half a thought");
+    act(() => ref.current!.startSkill(chosen([{ name: "topic", label: "Topic", type: "text", required: true, default: "rent" } as Skill["parameters"][number]])));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByDisplayValue("rent")));
+    expect(screen.getByDisplayValue("half a thought")).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue("rent"), { target: { value: "covenants" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use /brief" }));
+    await waitFor(() => expect(onRunSkill.mock.calls[0]![0].values).toEqual({ topic: "covenants" }));
   });
 });

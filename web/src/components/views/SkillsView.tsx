@@ -1,5 +1,4 @@
 import {
-  Play,
   Plus,
   Search,
   Trash2,
@@ -24,6 +23,7 @@ import {
 } from "@/lib/api";
 import { can, divisionsWith } from "@/lib/access";
 import { Button } from "../ui/primitives";
+import { Modal } from "../ui/Modal";
 import { ModeSelect } from "../ui/ModeSelect";
 import { Page } from "../ui/Page";
 
@@ -31,7 +31,8 @@ type SkillsViewProps = {
   me: Person;
   spaces: Space[];
   focusSkillId?: string;
-  onOpenSpace: (spaceId: string) => void;
+  /** Go to the space with the skill ready in the message box. */
+  onUseSkill: (skill: Skill, spaceId: string) => void;
 };
 
 const EMPTY_FORM = {
@@ -48,7 +49,7 @@ const EMPTY_FORM = {
   parameters: [] as SkillParam[],
 };
 
-export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsViewProps) {
+export function SkillsView({ me, spaces, focusSkillId, onUseSkill }: SkillsViewProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [highlightedSkillId, setHighlightedSkillId] = useState<string | null>(null);
   const [skills, setSkills] = useState<Skill[]>(() => getCachedSkills() ?? []);
@@ -63,12 +64,9 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
-  // Run modal
-  const [runModal, setRunModal] = useState<Skill | null>(null);
-  const [runSpaceId, setRunSpaceId] = useState("");
-  const [runValues, setRunValues] = useState<Record<string, string>>({});
-  const [runExtra, setRunExtra] = useState("");
-  const [running, setRunning] = useState(false);
+  // Choosing where to use a skill
+  const [useModal, setUseModal] = useState<Skill | null>(null);
+  const [useSpaceId, setUseSpaceId] = useState("");
 
   const isPlatform = can(me, "skills.manage");
   const adminDivisions = divisionsWith(me, "skills.manage");
@@ -196,34 +194,24 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
     }
   };
 
-  const openRun = (sk: Skill) => {
-    const defaults: Record<string, string> = {};
-    for (const p of sk.parameters) defaults[p.name] = p.default ?? "";
-    setRunValues(defaults);
-    setRunExtra("");
-    setRunSpaceId(memberSpaces[0]?.space_id ?? "");
-    setRunModal(sk);
+  /** The spaces where the server lets this person use the skill. */
+  const spacesFor = (sk: Skill) =>
+    memberSpaces.filter(
+      (s) =>
+        sk.scope === "global" ||
+        (sk.scope === "personal" ? s.kind === "personal" : s.kind === "division" && s.division_id === sk.division_id),
+    );
+
+  const openUse = (sk: Skill) => {
+    setUseSpaceId(spacesFor(sk)[0]?.space_id ?? "");
+    setUseModal(sk);
   };
 
-  const executeRun = async (e: React.FormEvent) => {
+  const goToSpace = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!runModal || !runSpaceId || running) return;
-    setRunning(true);
-    try {
-      await api.runSkill(runModal.skill_id, {
-        space_id: runSpaceId,
-        values: runValues,
-        extra_note: runExtra.trim() || undefined,
-      });
-      toast.success(`Started /${runModal.slug}`);
-      const target = runSpaceId;
-      setRunModal(null);
-      onOpenSpace(target);
-    } catch (err) {
-      toast.error((err as Error).message || "Could not run skill");
-    } finally {
-      setRunning(false);
-    }
+    if (!useModal || !useSpaceId) return;
+    setUseModal(null);
+    onUseSkill(useModal, useSpaceId);
   };
 
   const addParam = () => {
@@ -287,7 +275,7 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
           <div className="page-empty">
             <Wand2 size={22} />
             <h2>{skills.length ? "No matching skills" : "No skills yet"}</h2>
-            <p>A skill is a request you save once and run again with a slash in any chat.</p>
+            <p>A skill is a request you save once and use again with a slash in any chat.</p>
           </div>
         )}
 
@@ -328,10 +316,11 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!sk.enabled || memberSpaces.length === 0}
-                  onClick={() => openRun(sk)}
+                  disabled={!sk.enabled || spacesFor(sk).length === 0}
+                  title={sk.enabled && spacesFor(sk).length === 0 ? "You have no open space where this skill can be used" : undefined}
+                  onClick={() => openUse(sk)}
                 >
-                  Run
+                  Use
                 </Button>
                 {sk.can_manage && (
                   <div style={{ display: "flex", gap: 4 }}>
@@ -597,105 +586,36 @@ export function SkillsView({ me, spaces, focusSkillId, onOpenSpace }: SkillsView
         </div>
       )}
 
-      {/* Run skill modal */}
-      {runModal && (
-        <div
-          className="overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Run skill"
-          onClick={() => setRunModal(null)}
-        >
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: 16 }}>
-                Run /{runModal.slug} · {runModal.name}
-              </h2>
-              <Button size="icon" variant="ghost" onClick={() => setRunModal(null)}>
-                <X size={15} />
-              </Button>
-            </div>
-            <form onSubmit={(e) => void executeRun(e)} className="modal-form">
-              <label className="form-field">
-                <span className="lbl">Target space *</span>
-                <select
-                  required
-                  value={runSpaceId}
-                  onChange={(e) => setRunSpaceId(e.target.value)}
-                >
-                  {memberSpaces.map((s) => (
-                    <option key={s.space_id} value={s.space_id}>
-                      {s.name} ({s.kind})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {runModal.parameters.map((p) => (
-                <label key={p.name} className="form-field">
-                  <span className="lbl">
-                    {p.label || p.name}
-                    {p.required ? " *" : ""}
-                  </span>
-                  {p.type === "select" && p.options?.length ? (
-                    <select
-                      required={p.required}
-                      value={runValues[p.name] ?? ""}
-                      onChange={(e) =>
-                        setRunValues((v) => ({ ...v, [p.name]: e.target.value }))
-                      }
-                    >
-                      <option value="">Choose…</option>
-                      {p.options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type={p.type === "number" ? "number" : "text"}
-                      required={p.required}
-                      placeholder={p.placeholder ?? ""}
-                      value={runValues[p.name] ?? ""}
-                      onChange={(e) =>
-                        setRunValues((v) => ({ ...v, [p.name]: e.target.value }))
-                      }
-                    />
-                  )}
-                </label>
+      <Modal
+        open={Boolean(useModal)}
+        onOpenChange={(open) => !open && setUseModal(null)}
+        title={useModal ? `Use /${useModal.slug}` : "Use skill"}
+        formId="skill-use-form"
+        onSubmit={goToSpace}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setUseModal(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="accent" disabled={!useSpaceId}>
+              Continue
+            </Button>
+          </>
+        }
+      >
+        <label className="form-field">
+          <span className="lbl">Which space?</span>
+          <select required value={useSpaceId} onChange={(e) => setUseSpaceId(e.target.value)}>
+            {useModal &&
+              spacesFor(useModal).map((s) => (
+                <option key={s.space_id} value={s.space_id}>
+                  {s.name} ({s.kind})
+                </option>
               ))}
-
-              <label className="form-field">
-                <span className="lbl">Extra instruction (optional)</span>
-                <textarea
-                  rows={2}
-                  value={runExtra}
-                  onChange={(e) => setRunExtra(e.target.value)}
-                  placeholder="Additional context for this run…"
-                />
-              </label>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <Button variant="outline" onClick={() => setRunModal(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="accent" disabled={running || !runSpaceId}>
-                  <Play size={13} />
-                  {running ? "Starting…" : "Run in space"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </select>
+        </label>
+        <p className="lbl">You can add details there before you send it.</p>
+      </Modal>
     </Page>
   );
 }

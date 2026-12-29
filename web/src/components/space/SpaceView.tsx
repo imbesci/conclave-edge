@@ -146,7 +146,7 @@ type SpaceViewProps = {
   /** Open the right panel scrolled to this pinned note. */
   focusNoteId?: string;
   /** Optional prompt prefilled from the command palette or search page. */
-  pendingPrompt?: { id: number; text: string } | null;
+  pendingPrompt?: { id: number; text: string; skill?: Skill } | null;
   onConsumedPrompt?: () => void;
   me: string;
   allSpaces: Space[];
@@ -844,13 +844,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     // Apply prompt prefill when navigating here from search / ⌘K "Ask the agent about ..."
     useEffect(() => {
-      if (!pendingPrompt?.text) return;
+      if (!pendingPrompt?.text && !pendingPrompt?.skill) return;
       const timer = window.setTimeout(() => {
-        composerRef.current?.setPromptAndFocus(pendingPrompt.text);
+        if (pendingPrompt.skill) composerRef.current?.startSkill(pendingPrompt.skill);
+        else composerRef.current?.setPromptAndFocus(pendingPrompt.text);
         callbacksRef.current.onConsumedPrompt?.();
       }, 40);
       return () => window.clearTimeout(timer);
-    }, [pendingPrompt?.id, pendingPrompt?.text]);
+    }, [pendingPrompt?.id, pendingPrompt?.text, pendingPrompt?.skill]);
 
     const flashHighlight = useCallback((messageId: string) => {
       window.clearTimeout(highlightTimerRef.current);
@@ -2142,7 +2143,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         onRefreshSpaces();
         return true;
       } catch (err) {
-        toast.error((err as Error).message || "Could not run skill");
+        toast.error((err as Error).message || "Could not use the skill");
         return false;
       } finally {
         setSending(false);
