@@ -1,4 +1,4 @@
-"""What people type in Slack and Teams reaches the room as they see it, and a passing failure never drops a message."""
+"""What people type in Teams reaches the room as they see it, and a passing failure never drops a message."""
 
 from __future__ import annotations
 
@@ -10,33 +10,10 @@ import time
 import httpx
 import jwt
 import pytest
-from chat_adapter import slack, teams
-from chat_adapter.slack import plain_text as slack_text
+from chat_adapter import teams
 from chat_adapter.teams import TeamsAdapter
 from chat_adapter.teams import plain_text as teams_text
 from cryptography.hazmat.primitives.asymmetric import rsa
-
-
-@pytest.mark.parametrize(
-    ("raw", "seen"),
-    [
-        ("AT&amp;T leverage &gt; 5x &lt; 6x", "AT&T leverage > 5x < 6x"),
-        ("see <https://x.example|the memo>", "see the memo (https://x.example)"),
-        ("see <https://x.example/a>", "see https://x.example/a"),
-        ("<http://acme.example|acme.example>", "http://acme.example"),
-        ("mail <mailto:ana@firm.example|ana@firm.example>", "mail ana@firm.example"),
-        ("ask <@U2> and <@U3|bo> in <#C1|deals>", "ask @Cy Lee and @bo in #deals"),
-        ("<@U9> look", "@someone look"),
-        ("<!here> <!subteam^S1|@desk> <!channel>", "@here @desk @channel"),
-        ("a &amp;lt; b", "a &lt; b"),
-    ],
-)
-def test_slack_text(raw, seen):
-    assert slack_text(raw, {"U2": "Cy Lee"}) == seen
-
-
-def test_errors_about_the_bot_itself_are_tried_again():
-    assert not {"token_revoked", "account_inactive", "invalid_auth"} & slack._GONE_ERRORS
 
 
 def _activity(text: str, entities: list | None = None) -> dict:

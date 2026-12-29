@@ -104,7 +104,7 @@ def test_another_website_cannot_make_changes_in_a_persons_name(client):
 
 def test_webhooks_and_email_unsubscribe_still_work_from_outside(client):
     outside = {"Origin": "https://mail.example", "Sec-Fetch-Site": "cross-site"}
-    assert client.post("/api/bridges/slack/webhook", headers=outside, json={}).status_code == 401  # no signature
+    assert client.post("/api/bridges/teams/webhook", headers=outside, json={}).status_code == 401  # no signature
     assert client.post("/api/notifications/unsubscribe?t=short", headers=outside).status_code == 400
 
 

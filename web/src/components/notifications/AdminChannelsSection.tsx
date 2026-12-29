@@ -17,7 +17,7 @@ import {
   type AdminNotificationChannels,
   type OutsideChannel,
 } from "@/lib/notifications";
-import { dateTime } from "@/lib/utils";
+import { dateTime, humanToolName } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 
 const CHECK_CLS = "flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text)]";
@@ -104,7 +104,7 @@ export function AdminChannelsSection() {
       );
       toast.success(
         allowed
-          ? "Approvals under this rule may be decided in Slack or Teams"
+          ? "Approvals under this rule may be decided in Teams"
           : "Approvals under this rule must be decided in Conclave",
       );
     } catch (err) {
@@ -123,7 +123,7 @@ export function AdminChannelsSection() {
         <div>
           <h2 className="m-0 text-[14.5px] font-semibold">Notification delivery channels</h2>
           <p className="lbl mt-[3px] mb-0">
-            Connection state and firm-wide controls for push, email, Slack, and Microsoft Teams.
+            Connection state and firm-wide controls for push, email, and Microsoft Teams.
             Message text stays inside Conclave unless allowed here and unrestricted.
           </p>
         </div>
@@ -148,7 +148,7 @@ export function AdminChannelsSection() {
           <div className="grid grid-cols-2 gap-2.5 max-[680px]:grid-cols-1">
             {data.channels.map((ch) => {
               const busy = busyKey === `ch:${ch.channel}`;
-              const isChat = ch.channel === "slack" || ch.channel === "teams";
+              const isChat = ch.channel === "teams";
               return (
                 <article
                   key={ch.channel}
@@ -219,7 +219,7 @@ export function AdminChannelsSection() {
             <div className="mt-1">
               <div className="mb-1.5 text-[13px] font-semibold">Approval rules allowed outside the app</div>
               <p className="lbl mt-0 mb-2">
-                Approve and decline buttons in Slack or Teams only appear when both the channel
+                Approve and decline buttons in Teams only appear when both the channel
                 above and the matching approval rule allow it.
               </p>
               <div className="flex flex-col gap-1.5">
@@ -233,7 +233,7 @@ export function AdminChannelsSection() {
                       <div className="min-w-0">
                         <div className="text-[13px] font-medium">{pol.name}</div>
                         <div className="lbl">
-                          {pol.owner_tier} rule · {pol.tool_pattern}
+                          {pol.owner_tier} rule · {humanToolName(pol.tool_pattern)}
                         </div>
                       </div>
                       <label className={CHECK_CLS}>
@@ -243,7 +243,7 @@ export function AdminChannelsSection() {
                           disabled={!pol.can_edit || busy}
                           onChange={(e) => void togglePolicyOutside(pol.policy_id, e.target.checked)}
                         />
-                        Allow in Slack &amp; Teams
+                        Allow in Teams
                       </label>
                     </div>
                   );

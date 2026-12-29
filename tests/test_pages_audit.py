@@ -1158,7 +1158,18 @@ def test_a70_a57_mark_a_region_on_the_drawn_page_and_keep_the_typed_comment():
         assert chrome.eval(offset) < chrome.eval(f"{scroll}.clientHeight")
         chrome.set_value(".pdf-doc-page input", "1")
         chrome.wait_for(f"{scroll}.scrollTop < 20")
+        # Turning marking on leaves the page where it is, also while the button changes: a drag may have begun by then.
+        chrome.eval(
+            """(() => { window.pageTops = new Set(); const look = () => {
+                 window.pageTops.add(document.querySelector('.pdf-page')?.getBoundingClientRect().top); requestAnimationFrame(look); };
+               look(); return true; })()"""
+        )
+        width = "document.querySelector('button[aria-label*=\"ark region\"]').offsetWidth"
+        before = chrome.eval(width)
         _wait_click_text(chrome, "Mark region")
+        time.sleep(0.4)
+        assert chrome.eval(width) == before
+        assert chrome.eval("window.pageTops.size") == 1, chrome.eval("[...window.pageTops]")
         chrome.wait_for(f"{canvas}?.width > 100 && Boolean(document.querySelector('.pdf-region-overlay'))")
 
         # The page is drawn in its own shape, with the black box where the file has it.

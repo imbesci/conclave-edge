@@ -1,4 +1,4 @@
-"""FastAPI app for the Conclave Slack and Microsoft Teams chat adapter.
+"""FastAPI app for the Conclave Microsoft Teams chat adapter.
 
 Kept separate from ``edge-api`` so public bot webhook endpoints and provider tokens stay isolated from the web app,
 and its service identity (``conclave-chat-adapter``) can reach only ``/v1/chat/*`` on core.
@@ -15,10 +15,11 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
 
 from .core_client import CoreChatClient
-from .slack import MAX_BODY_BYTES, SlackAdapter
 from .teams import TeamsAdapter
 
 log = logging.getLogger("conclave.chat")
+
+MAX_BODY_BYTES = 262_144
 
 
 async def _read_bounded(request: Request, limit: int = MAX_BODY_BYTES) -> bytes:
@@ -43,7 +44,6 @@ def create_app(
     *,
     session_url: str | None = None,
     core_transport: httpx.AsyncBaseTransport | None = None,
-    slack_transport: httpx.AsyncBaseTransport | None = None,
     teams_transport: httpx.AsyncBaseTransport | None = None,
     start_loops: bool = True,
 ) -> FastAPI:
@@ -52,7 +52,6 @@ def create_app(
         format="%(asctime)s %(name)s %(levelname)s %(message)s",
     )
     core = CoreChatClient(session_url, transport=core_transport)
-    slack = SlackAdapter(core, transport=slack_transport)
     teams = TeamsAdapter(core, transport=teams_transport)
 
     poll_interval = float(os.environ.get("CONCLAVE_CHAT_POLL_SECONDS", "2.0"))
@@ -85,9 +84,7 @@ def create_app(
 
         if start_loops:
             tasks = [
-                asyncio.create_task(_heartbeat_loop(slack)),
                 asyncio.create_task(_heartbeat_loop(teams)),
-                asyncio.create_task(_outbox_loop(slack)),
                 asyncio.create_task(_outbox_loop(teams)),
             ]
         try:
@@ -97,42 +94,21 @@ def create_app(
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await slack.wait_pending(timeout=5.0)
 
     app = FastAPI(title="conclave-chat-adapter", docs_url=None, redoc_url=None, lifespan=lifespan)
     app.state.core = core
-    app.state.slack = slack
     app.state.teams = teams
 
     @app.get("/healthz")
     def healthz() -> dict:
         return {
             "ok": True,
-            "slack": slack.configured(),
             "teams": teams.configured(),
         }
 
     @app.get("/readyz")
     def readyz() -> dict:
         return {"ok": True}
-
-    @app.post("/slack/events")
-    async def slack_events(
-        request: Request,
-        x_slack_request_timestamp: str | None = Header(default=None),
-        x_slack_signature: str | None = Header(default=None),
-    ) -> dict:
-        raw = await _read_bounded(request)
-        return await slack.handle_events_http(raw, x_slack_request_timestamp, x_slack_signature)
-
-    @app.post("/slack/interactions")
-    async def slack_interactions(
-        request: Request,
-        x_slack_request_timestamp: str | None = Header(default=None),
-        x_slack_signature: str | None = Header(default=None),
-    ) -> dict:
-        raw = await _read_bounded(request)
-        return await slack.handle_interactions_http(raw, x_slack_request_timestamp, x_slack_signature)
 
     @app.post("/teams/messages")
     async def teams_messages(

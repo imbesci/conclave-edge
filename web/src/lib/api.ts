@@ -5,6 +5,7 @@ import {
   ApiError, authHeaders, clearClientCaches, downloadBlob, enc, getCacheEpoch,
   onClearClientCaches, openWsStream, qs, req, reqForm,
 } from "./http";
+import type { CatalogServer } from "./tool-choice";
 import type { AgentQuestion, QuestionAnswer } from "./questions";
 
 export {
@@ -51,6 +52,18 @@ export type Division = {
   division_id: string; display_name: string; group_ids: string[]; enabled_tools: string[];
   label_mode: "per_person" | "strict"; token_budget_per_task: number;
   max_concurrent_tasks_per_room: number; allow_cross_division_rooms: boolean;
+};
+/** What an admin picks from for one division. */
+export type DivisionChoices = {
+  groups: {
+    group_id: string; display_name: string; people: number; also_in: string[];
+    /** False for a name the firm's directory doesn't have. */
+    known: boolean;
+    /** Rooms that let people in by this group. */
+    rooms: string[];
+  }[];
+  /** Empty for somebody who may not choose information barriers. */
+  barriers: string[];
 };
 export type PooledModel = {
   id: string; name: string; note: string;
@@ -186,13 +199,13 @@ export type CitationEvidence = {
 };
 export type ChannelBinding = {
   binding_id: string; space_id: string; space_name?: string; space_kind?: string; division_id?: string | null;
-  provider: "teams" | "slack"; external_channel_id: string; external_channel_name: string; webhook_url: string;
+  provider: "teams"; external_channel_id: string; external_channel_name: string; webhook_url: string;
   signing_secret?: string; allowed_external_users: Record<string, string>; mapped_user_count?: number;
   confirmed_users?: string[]; can_manage?: boolean; my_pending_links?: string[]; my_confirmed_links?: string[];
   post_agent_answers: boolean; post_approvals: boolean; enabled: boolean; created_by: string; created_at: string;
 };
 export type ChannelDelivery = {
-  delivery_id: string; binding_id: string; space_id: string; epoch: number; provider: "teams" | "slack";
+  delivery_id: string; binding_id: string; space_id: string; epoch: number; provider: "teams";
   kind: "agent_answer" | "approval_card" | "playbook_alert" | "approval_update";
   reference_id: string; card_payload: Record<string, any>; status: string; error?: string | null; created_at: string;
 };
@@ -746,6 +759,7 @@ export const api = {
   me: () => req<Person>("GET", "/api/me"),
   preferences: () => req<UserPreferences>("GET", "/api/preferences"),
   updatePreferences: (patch: UserPreferencesPatch) => req<UserPreferences>("PATCH", "/api/preferences", patch),
+  peopleById: (ids: string[]) => req<Person[]>("GET", `/api/people?ids=${enc(ids.join(","))}`),
   people: (q = "") => req<Person[]>("GET", `/api/people?q=${enc(q)}`),
   inbox: () => req<InboxData>("GET", "/api/inbox"),
   spaces: (includeArchived = false) =>
@@ -915,6 +929,9 @@ export const api = {
   updateDigestItem: (itemId: string, status: "active" | "saved" | "dismissed" | "acted") =>
     req<{ ok: boolean; item_id: string; status: string }>("PATCH", `/api/digest/${enc(itemId)}`, { status }),
   divisions: () => req<Division[]>("GET", "/api/divisions"),
+  toolCatalog: () => req<CatalogServer[]>("GET", "/api/tool-catalog"),
+  groupNames: () => req<{ group_id: string; display_name: string }[]>("GET", "/api/group-names"),
+  divisionChoices: (id: string) => req<DivisionChoices>("GET", `/api/divisions/${enc(id)}/choices`),
   patchDivision: (id: string, body: Record<string, any>) => req<Division>("PATCH", `/api/divisions/${id}`, body),
   createDivisionSpace: (divisionId: string, body: Record<string, any>) =>
     req<{ space_id: string; epoch: number }>("POST", `/api/divisions/${divisionId}/spaces`, body),

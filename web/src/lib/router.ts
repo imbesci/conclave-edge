@@ -40,7 +40,7 @@ export type AppRoute =
   | { view: "grid"; gridId: string; review?: boolean }
   | { view: "monitors"; monitorId?: string }
   | { view: "notifications"; tab?: NotificationTab; settings?: boolean }
-  | { view: "connect-chat"; provider: "slack" | "teams" }
+  | { view: "connect-chat"; provider: "teams" }
   | { view: "scenarios" }
   | { view: "scenario"; scenarioId: string }
   | { view: "calculator-builder"; calcId?: string; scenarioId?: string; fromCalcId?: string }
@@ -137,7 +137,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
       sub === "settings" ? "settings" : sub === "brief" ? "brief" : "list";
     return { view: "notifications", tab, settings: tab === "settings" };
   }
-  if (head === "connect" && (segs[1] === "slack" || segs[1] === "teams")) {
+  if (head === "connect" && (segs[1] === "teams")) {
     return { view: "connect-chat", provider: segs[1] };
   }
   if (head === "connect" && segs[1] === "files") {

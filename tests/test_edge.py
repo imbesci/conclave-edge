@@ -863,7 +863,7 @@ def test_pass2_upload_truncation_raw_sha_and_edge_limits(client, room, monkeypat
 
     # LOW: Bridge webhook rejects >256 KB bodies before JSON parsing with 413
     oversized = client.post(
-        "/api/bridges/slack/webhook",
+        "/api/bridges/teams/webhook",
         content=b"{" + b"a" * 300_000 + b"}",
         headers={"Content-Type": "application/json", "X-Conclave-Bridge-Signature": "deadbeef", "X-Conclave-Bridge-Timestamp": "1700000000"},
     )

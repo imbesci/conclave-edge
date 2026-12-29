@@ -23,7 +23,7 @@ membership; everything else is core's (scope, per-viewer message filtering, flow
 - **Questions**: an agent that can't sensibly go on may ask, with a card for a yes or no, a choice, an order, a number, some
   text, assumptions to confirm, or several of these at once. Anyone in the room who may read the question can answer, and
   the first answer counts. The run waits up to three days. An answer is never an approval. Only runs started from the
-  conversation in the web app ask, by a page that says it can show questions (`can_ask`). Runs from Slack or Teams and
+  conversation in the web app ask, by a page that says it can show questions (`can_ask`). Runs from Teams and
   revisions of a file don't; scheduled ones and workflows assume and say so. Admins turn it off under Features.
 - **Files**: artifacts agents export, downloadable by people who can read every source behind them.
 
@@ -44,8 +44,8 @@ filtered exactly as their own reads are.
 | `POST /api/questions/{id}/answer` | Answer an agent's question, which also wakes the agent; 409 says who was first |
 | `GET /api/spaces/{id}/artifacts`, `GET /api/artifacts/{id}` | Files; download after a flow check for you |
 | `GET /api/citations` | Click-to-Verify Citation Drawer (passage, SQL row/aggregate, CRM note, or sandbox cell re-checked live) |
-| `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams/Slack channel bridges & self-confirmed external identity links |
-| `POST /api/bridges/{provider}/webhook` | HMAC-SHA256 + replay-protected interactive Adaptive Card / Slack Block Kit callbacks |
+| `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams channel bridges & self-confirmed external identity links |
+| `POST /api/bridges/{provider}/webhook` | HMAC-SHA256 + replay-protected interactive Adaptive Card callbacks |
 
 | `/api/access/roles` | Roles as sets of permissions; give them for the firm or one division |
 | `GET /api/spend`, `PUT /api/spend/caps` | Cost by month, division, person and model; monthly caps |

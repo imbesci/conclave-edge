@@ -57,7 +57,7 @@ class PreferencesBody(BaseModel):
     brief_enabled: bool | None = None
     brief_time: str | None = Field(default=None, max_length=10)
     brief_days: list[int] | None = Field(default=None, max_length=7)
-    brief_channels: list[Literal["push", "email", "slack", "teams"]] | None = Field(default=None, max_length=4)
+    brief_channels: list[Literal["push", "email", "teams"]] | None = Field(default=None, max_length=3)
     brief_when_empty: Literal["short", "none"] | None = None
 
 
@@ -114,14 +114,14 @@ register_proxy_routes(
         ProxySpec(
             "POST",
             "/api/chat-accounts/{provider}/unlink",
-            path_types={"provider": Literal["slack", "teams"]},
+            path_types={"provider": Literal["teams"]},
             user_key="principal_id",
         ),
         ProxySpec("GET", "/api/notification-channels", guard="platform_reader", user_key="viewer"),
         ProxySpec(
             "PATCH",
             "/api/notification-channels/{channel}",
-            path_types={"channel": Literal["push", "email", "slack", "teams"]},
+            path_types={"channel": Literal["push", "email", "teams"]},
             body=ChannelPatchBody,
             exclude_none=True,
             user_key="actor",

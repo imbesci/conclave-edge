@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
 import type { PageAnchor, ReviewAnchor } from "@/lib/review";
+import { cn } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { PdfDocument } from "./PdfDocument";
 
@@ -145,19 +146,22 @@ export function PdfReviewViewer({
         tools={
           onRequestComment && (
             <>
+              {/* The same size in both states: if it grew, the bar could wrap and move the page under a drag that has begun. */}
               <Button
                 size="sm"
                 variant={regionMode ? "accent" : "outline"}
-                className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
+                className={cn("border max-sm:h-7 max-sm:w-7 max-sm:px-0", regionMode && "border-transparent")}
                 aria-label={regionMode ? "Drag on a page to mark region" : "Mark region"}
-                title={regionMode ? "Drag on a page…" : "Mark region"}
+                title={regionMode ? "Drag on a page to mark a region" : "Mark region"}
                 onClick={() => {
                   setRegionMode((r) => !r);
                   setDrag(null);
                 }}
               >
                 <Crop size={13} />
-                <span className="max-sm:hidden">{regionMode ? "Drag on a page…" : "Mark region"}</span>
+                <span className="max-sm:hidden after:invisible after:block after:h-0 after:overflow-hidden after:content-['Drag_a_box…']">
+                  {regionMode ? "Drag a box…" : "Mark region"}
+                </span>
               </Button>
               <Button
                 size="sm"

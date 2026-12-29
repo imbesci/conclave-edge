@@ -1,26 +1,10 @@
 # conclave-chat-adapter
 
-Separate service that connects Conclave to Slack and Microsoft Teams. Its public webhook endpoints and provider
+Separate service that connects Conclave to Microsoft Teams. Its public webhook endpoints and its
 credentials stay apart from `edge-api`, and `conclave-core` confines its service account (`conclave-chat-adapter`)
 strictly to `/v1/chat/*`.
 
-Both providers are completely off until their credentials are configured. No message bodies are written to logs.
-
-## Slack setup
-
-1. Create a Slack app in your workspace (**From scratch**).
-2. Under **OAuth & Permissions → Bot Token Scopes**, add:
-   - `app_mentions:read` — hear `@Conclave` questions in bridged channels
-   - `chat:write` — post replies, notifications, morning briefs, and approval cards
-   - `im:history`, `im:read`, `im:write` — receive and send direct messages
-   - `users:read` — show a person's Slack display name when linking their account
-3. Under **Event Subscriptions**, enable events, set the Request URL to `https://<adapter-host>/slack/events`, and
-   subscribe to bot events: `app_mention`, `message.im`.
-4. Under **Interactivity & Shortcuts**, enable interactivity and set the Request URL to
-   `https://<adapter-host>/slack/interactions`.
-5. Install the app to the workspace and configure:
-   - `CONCLAVE_SLACK_BOT_TOKEN` — Bot User OAuth Token (`xoxb-...`)
-   - `CONCLAVE_SLACK_SIGNING_SECRET` — Basic Information → Signing Secret
+It is completely off until its credentials are configured. No message bodies are written to logs.
 
 ## Microsoft Teams setup
 
@@ -44,8 +28,8 @@ Both providers are completely off until their credentials are configured. No mes
 
 ## Account linking & governance
 
-- Unlinked Slack/Teams users receive only a one-time link to `/connect/<provider>#<token>`. After signing in to
+- Unlinked Teams users receive only a one-time link to `/connect/<provider>#<token>`. After signing in to
   Conclave they receive a 6-digit code to send back in a direct message, so forwarded links connect nothing.
 - Channel answers and approval cards are checked again by `conclave-core`'s `bridge.py` immediately before sending.
-- Approve/Decline buttons work in Slack or Teams only when the platform admin enables outside decisions for that
+- Approve/Decline buttons work in Teams only when the platform admin enables outside decisions for that
   channel **and** the approval policy owner enables outside decisions on that policy.

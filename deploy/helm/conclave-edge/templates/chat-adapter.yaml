@@ -32,12 +32,6 @@ spec:
             - { name: CONCLAVE_SESSION_URL, value: {{ .Values.core.sessionUrl | quote }} }
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
-            {{- if .Values.chatAdapter.slack.secretName }}
-            - name: CONCLAVE_SLACK_BOT_TOKEN
-              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.slack.secretName | quote }}, key: botToken } }
-            - name: CONCLAVE_SLACK_SIGNING_SECRET
-              valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.slack.secretName | quote }}, key: signingSecret } }
-            {{- end }}
             {{- if .Values.chatAdapter.teams.secretName }}
             - name: CONCLAVE_TEAMS_APP_ID
               valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.teams.secretName | quote }}, key: appId } }
@@ -89,9 +83,6 @@ spec:
     - host: {{ .Values.chatAdapter.ingress.host }}
       http:
         paths:
-          - path: /slack
-            pathType: Prefix
-            backend: { service: { name: conclave-chat-adapter, port: { number: 80 } } }
           - path: /teams
             pathType: Prefix
             backend: { service: { name: conclave-chat-adapter, port: { number: 80 } } }
@@ -114,7 +105,7 @@ spec:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: core }
       ports: [{ port: 80 }, { port: 8080 }] # core listens on 8080; its Service on 80
-    - ports: [{ port: 443 }]      # Slack API, Bot Framework JWKS/OAuth/Connector
+    - ports: [{ port: 443 }]      # Bot Framework JWKS/OAuth/Connector
     - ports: [{ port: 4318 }]     # OTel collector
     - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]

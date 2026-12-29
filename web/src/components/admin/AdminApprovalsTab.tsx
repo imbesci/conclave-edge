@@ -3,13 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type ApprovalPolicy, type ApprovalRole, type Division, type PlatformConfig, type Space } from "@/lib/api";
+import { toolInWords } from "@/lib/tool-choice";
 import { cn, humanToolName, stageWords } from "@/lib/utils";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Modal } from "../ui/Modal";
 import { Badge, Button } from "../ui/primitives";
+import { PickField, PickList, ToolSelect, useToolCatalog, type GroupOption } from "./AdminPickers";
 import {
   AdminAlertBanner, AdminCard, AdminCardHeader, AdminEmptyState, AdminField, AdminFieldset,
-  AdminFilterBar, AdminMetaGrid, AdminMetaItem, AdminShowMore, AdminToggle, AdminToggleChip, ConfirmDeleteAction,
+  AdminFilterBar, AdminMetaGrid, AdminMetaItem, AdminShowMore, AdminToggle, ConfirmDeleteAction,
 } from "./AdminPrimitives";
 
 type StageDraft = ApprovalPolicy["stages"][number];
@@ -23,17 +25,42 @@ type PolicyFormState = {
   space_id: string;
   tool_pattern: string;
   require_when_untrusted_only: boolean;
-  label_groups: string;
-  arg_rules_json: string;
+  label_groups: string[];
+  arg_rules: Record<string, unknown>;
   ttl_minutes: string;
   stages: StageDraft[];
   enabled: boolean;
 };
 
-const TOOL_PRESETS = ["actions.email_send", "actions.*", "store1.export", "docs.export", "sandbox.export", "sandbox.exec",
-  "conclave.start_session", "conclave.copy_to_room", "conclave.create_grid", "conclave.post_to_room"];
 const PAGE_SIZE = 30;
 const STAGE_NUM_CLS = "inline-flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--primary)] text-[10px] font-bold text-[var(--primary-foreground)]";
+
+const TTLS = [60, 240, 480, 1440, 4320, 10080];
+const RECIPIENTS = [2, 3, 5, 10, 25, 50, 100];
+const MB = 1024 * 1024;
+const SIZES = [100 * 1024, MB, 10 * MB, 50 * MB];
+const sizeInWords = (n: number) => (n % MB === 0 ? `${n / MB} MB` : n % 1024 === 0 ? `${n / 1024} KB` : `${n} bytes`);
+const listOf = (raw: string) => raw.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+
+// The server matches the subject against a pattern. People type plain words, so the words are escaped on the way there.
+const asPattern = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function wordsOf(pattern: unknown): string | null {
+  if (typeof pattern !== "string") return "";
+  const words = pattern.replace(/\\([.*+?^${}()|[\]\\])/g, "$1");
+  return asPattern(words) === pattern ? words : null;
+}
+
+/** A number from a list, or none. */
+function MaybeNumber({ none, presets, words, value, onChange }: { none: string; presets: number[]; words: (n: number) => string; value: unknown; onChange: (n: number | undefined) => void }) {
+  const now = value === undefined ? "" : String(value);
+  const all = [...new Set([...presets, ...(now ? [Number(now)] : [])])].sort((a, b) => a - b);
+  return (
+    <select value={now} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}>
+      <option value="">{none}</option>
+      {all.map((n) => <option key={n} value={n}>{words(n)}</option>)}
+    </select>
+  );
+}
 
 type AdminApprovalsTabProps = {
   policies: ApprovalPolicy[];
@@ -53,6 +80,9 @@ function formatArgRulesBadges(rules?: Record<string, unknown>): string[] {
   if (!rules || typeof rules !== "object") return [];
   return Object.entries(rules).flatMap(([k, v]) => {
     if (k === "min_recipients") return [`Recipients ≥ ${v}`];
+    if (k === "min_bytes") return [`${sizeInWords(Number(v))} or more`];
+    if (k === "external_domain") return v ? [typeof v === "string" ? `To ${v.replace(/^@/, "")}` : "To an email address"] : [];
+    if (k === "subject_regex") return [`Subject has “${wordsOf(v) ?? String(v)}”`];
     if (k === "max_recipients") return [`Recipients ≤ ${v}`];
     if (k === "external_only" || k === "external_recipient_only") return v ? ["External recipients"] : [];
     if (k === "min_amount") return [`Amount ≥ ${v}`];
@@ -79,17 +109,30 @@ export function AdminApprovalsTab({
   const [editing, setEditing] = useState<ApprovalPolicy | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const { servers: catalog, failed: noCatalog } = useToolCatalog(platform);
+  const servers = useMemo(() => catalog ?? [], [catalog]);
+  const nameOfTool = (pattern: string) => toolInWords(servers, pattern) ?? humanToolName(pattern);
+  /** A single tool that a rule for `pattern` is about. */
+  const exampleOf = (pattern: string) =>
+    pattern.endsWith(".*") ? servers.find((s) => pattern === `${s.server_id}.*`)?.tools[0]?.name ?? "actions.email_send" : pattern;
+  const [groups, setGroups] = useState<GroupOption[]>([]);
+  useEffect(() => { api.groupNames().then(setGroups).catch(() => undefined); }, []);
+  const groupOptions = (chosen: string[]) => [
+    ...groups.map((g) => ({ id: g.group_id, label: g.display_name })),
+    ...chosen.filter((id) => !groups.some((g) => g.group_id === id)).map((id) => ({ id, label: id, about: "Not in the directory" })),
+  ];
+
   const defaultTier: PolicyFormState["owner_tier"] = isPlatform ? "platform" : isCompliance ? "compliance" : "division";
   const [form, setForm] = useState<PolicyFormState>({
     name: "", description: "", owner_tier: defaultTier, division_id: adminDivisions[0] ?? "",
     space_kind: "", space_id: "", tool_pattern: "actions.email_send", require_when_untrusted_only: false,
-    label_groups: "", arg_rules_json: "{}", ttl_minutes: "", stages: [{ role: "requester" }], enabled: true,
+    label_groups: [], arg_rules: {}, ttl_minutes: "", stages: [{ role: "requester" }], enabled: true,
   });
 
   const [simOpen, setSimOpen] = useState(false);
   const [sim, setSim] = useState({
     tool: "actions.email_send", spaceKind: "private" as "personal" | "private" | "division",
-    division: "", untrusted: false, labels: "", argsJson: "{}",
+    division: "", untrusted: false, labels: [] as string[], to: "", subject: "", bytes: undefined as number | undefined,
   });
   const [simRunning, setSimRunning] = useState(false);
   const [simResult, setSimResult] = useState<{
@@ -124,13 +167,21 @@ export function AdminApprovalsTab({
 
   const shown = filtered.slice(0, visibleLimit);
 
+  const setRule = (key: string, value: unknown) =>
+    setForm((f) => {
+      const { [key]: _, ...rest } = f.arg_rules;
+      return { ...f, arg_rules: value === undefined ? rest : { ...rest, [key]: value } };
+    });
+
+  const domain = form.arg_rules.external_domain || (form.arg_rules.external_domain === "" ? "" : undefined);
+
   const openCreate = () => {
     setEditing(null);
     const divId = adminDivisions[0] ?? divisions[0]?.division_id ?? "";
     setForm({
       name: "", description: "", owner_tier: defaultTier, division_id: defaultTier === "division" ? divId : "",
       space_kind: "", space_id: "", tool_pattern: "actions.email_send", require_when_untrusted_only: false,
-      label_groups: "", arg_rules_json: "{}", ttl_minutes: "", enabled: true,
+      label_groups: [], arg_rules: {}, ttl_minutes: "", enabled: true,
       stages: [{
         role: defaultTier === "compliance" ? "compliance" : defaultTier === "division" ? "division_admin" : "requester",
         ...(defaultTier === "division" && divId ? { division_id: divId } : {}),
@@ -152,8 +203,8 @@ export function AdminApprovalsTab({
       space_id: p.space_id ?? "",
       tool_pattern: p.tool_pattern,
       require_when_untrusted_only: Boolean(p.require_when_untrusted_only),
-      label_groups: (p.label_groups ?? []).join(", "),
-      arg_rules_json: JSON.stringify(p.arg_rules ?? {}, null, 2),
+      label_groups: p.label_groups ?? [],
+      arg_rules: p.arg_rules ?? {},
       ttl_minutes: p.ttl_minutes ? String(p.ttl_minutes) : "",
       stages: (p.stages?.length ? p.stages : [{ role: "requester" as const }]).map((s): StageDraft => ({
         role: s.role,
@@ -169,9 +220,9 @@ export function AdminApprovalsTab({
     setSimResult(null);
     if (p) {
       setSim((s) => ({
-        ...s, tool: p.tool_pattern.replace("*", "email_send"), spaceKind: p.space_kind || "private",
+        ...s, tool: exampleOf(p.tool_pattern), spaceKind: p.space_kind || "private",
         division: p.division_id || "", untrusted: Boolean(p.require_when_untrusted_only),
-        labels: (p.label_groups ?? []).join(", "),
+        labels: p.label_groups ?? [],
       }));
     }
     setSimOpen(true);
@@ -179,11 +230,9 @@ export function AdminApprovalsTab({
 
   const savePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.tool_pattern.trim() || saving) return;
+    if (!form.name.trim() || !form.tool_pattern || saving) return;
     if (form.stages.some((s) => s.role === "access_role" && !s.role_id)) return void toast.error("Choose which role has to approve");
-    let parsedArgRules: Record<string, unknown> = {};
-    try { parsedArgRules = form.arg_rules_json.trim() ? JSON.parse(form.arg_rules_json) : {}; }
-    catch { return void toast.error("Argument rules must be valid JSON"); }
+    if (form.owner_tier === "division" && !form.division_id) return void toast.error("Choose the division.");
     setSaving(true);
     try {
       const parsedTtl = form.ttl_minutes.trim() ? Number(form.ttl_minutes.trim()) : null;
@@ -191,9 +240,9 @@ export function AdminApprovalsTab({
         ...(form.policy_id ? { policy_id: form.policy_id } : {}),
         name: form.name.trim(), description: form.description.trim(), owner_tier: form.owner_tier,
         division_id: form.division_id || null, space_kind: form.space_kind || null, space_id: form.space_id || null,
-        tool_pattern: form.tool_pattern.trim(), require_when_untrusted_only: form.require_when_untrusted_only,
-        label_groups: form.label_groups.split(",").map((s) => s.trim()).filter(Boolean),
-        arg_rules: parsedArgRules,
+        tool_pattern: form.tool_pattern, require_when_untrusted_only: form.require_when_untrusted_only,
+        label_groups: form.label_groups,
+        arg_rules: form.arg_rules,
         ...(parsedTtl && Number.isFinite(parsedTtl) && parsedTtl > 0 ? { ttl_minutes: Math.round(parsedTtl) } : {}),
         stages: form.stages.map((st) => ({
           role: st.role,
@@ -228,14 +277,15 @@ export function AdminApprovalsTab({
   const runSimulation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sim.tool.trim() || simRunning) return;
-    let parsedArgs: Record<string, unknown> = {};
-    try { parsedArgs = sim.argsJson.trim() ? JSON.parse(sim.argsJson) : {}; }
-    catch { return void toast.error("Tool arguments must be valid JSON"); }
     setSimRunning(true);
     try {
       setSimResult(await api.simulateApproval({
         tool: sim.tool.trim(), space_kind: sim.spaceKind, division_id: sim.division || null, untrusted: sim.untrusted,
-        label_groups: sim.labels.split(",").map((s) => s.trim()).filter(Boolean), args: parsedArgs,
+        label_groups: sim.labels,
+        args: {
+          ...(sim.to.trim() ? { to: listOf(sim.to) } : {}), ...(sim.subject.trim() ? { subject: sim.subject.trim() } : {}),
+          ...(sim.bytes ? { bytes: sim.bytes } : {}),
+        },
       }));
     } catch (err) { toast.error((err as Error).message || "Simulation failed"); }
     finally { setSimRunning(false); }
@@ -245,14 +295,14 @@ export function AdminApprovalsTab({
     if (!platform || !sim.tool.trim()) return null;
     const tool = sim.tool.trim();
     const srv = tool.split(".")[0] ?? "";
-    if (platform.actions_frozen && srv === "actions") return "Platform kill-switch active: ALL actions.* tools are currently frozen before approval rules even run.";
-    if ((platform.disabled_servers ?? []).includes(srv)) return `Server "${srv}" is currently disabled at the Platform layer.`;
+    if (platform.actions_frozen && srv === "actions") return "Outgoing actions are stopped for the whole firm right now, so this is refused before any rule is looked at.";
+    if ((platform.disabled_servers ?? []).includes(srv)) return `${nameOfTool(tool)} is turned off for the whole firm right now.`;
     for (const pat of platform.disabled_tools ?? []) {
       const re = new RegExp(`^${pat.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
-      if (re.test(tool)) return `Tool "${tool}" matches blocked Platform pattern "${pat}".`;
+      if (re.test(tool)) return `${nameOfTool(tool)} is turned off for the whole firm right now.`;
     }
     return null;
-  }, [platform, sim.tool]);
+  }, [platform, sim.tool, servers]);
 
   /** How many people hold a step's role where the rule applies. Unknown until the roles are loaded. */
   const heldBy = (st: StageDraft): number | undefined => {
@@ -264,12 +314,13 @@ export function AdminApprovalsTab({
   };
 
   const plainEnglishPreview = useMemo(() => {
-    const scopeText = form.space_id ? `in space ${form.space_id}` : form.division_id ? `in division ${form.division_id}` : "firmwide";
-    const kindText = form.space_kind ? ` (${form.space_kind} spaces only)` : "";
-    const triggerText = form.require_when_untrusted_only ? "when agent context contains untrusted / external data" : "on every call";
-    const stageText = form.stages.map((s, i) => `${i + 1}. ${stageWords(s, nameOfRole(s.role_id))}`).join(" → ");
-    return `Whenever an agent invokes ${form.tool_pattern || "<tool>"} ${scopeText}${kindText} ${triggerText}, require sign-off by: ${stageText || "none"}.`;
-  }, [form, roles]);
+    const where = form.space_id ? `in ${spaces.find((x) => x.space_id === form.space_id)?.name ?? form.space_id}`
+      : form.division_id ? `in ${divisions.find((d) => d.division_id === form.division_id)?.display_name ?? form.division_id}` : "anywhere in the firm";
+    const kind = form.space_kind ? ` (${form.space_kind} rooms only)` : "";
+    const when = form.require_when_untrusted_only ? ", after reading something from outside" : "";
+    const who = form.stages.map((s) => stageWords(s, nameOfRole(s.role_id))).join(", then ");
+    return `When an agent wants to use “${nameOfTool(form.tool_pattern)}” ${where}${kind}${when}, these people approve first: ${who || "nobody"}.`;
+  }, [form, roles, servers, spaces, divisions]);
 
   return (
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
@@ -305,7 +356,7 @@ export function AdminApprovalsTab({
         }
         actions={
           <>
-            <Button size="sm" variant="outline" onClick={() => openSimulatorFor()}>Test policy</Button>
+            <Button size="sm" variant="outline" onClick={() => openSimulatorFor()}>Try the rules</Button>
             {(isPlatform || isCompliance || adminDivisions.length > 0) && (
               <Button size="sm" variant="accent" onClick={openCreate}><Plus size={13} /> New approval rule</Button>
             )}
@@ -365,7 +416,7 @@ export function AdminApprovalsTab({
                   }
                 />
                 <AdminMetaGrid>
-                  <AdminMetaItem label="Tool"><span title={p.tool_pattern}>{humanToolName(p.tool_pattern)}</span></AdminMetaItem>
+                  <AdminMetaItem label="Tool"><span title={p.tool_pattern}>{nameOfTool(p.tool_pattern)}</span></AdminMetaItem>
                   <AdminMetaItem label="When"><span>{p.require_when_untrusted_only ? "Only after reading untrusted content" : "Always"}</span></AdminMetaItem>
                   {p.ttl_minutes ? <AdminMetaItem label="Expires after"><span>{duration(p.ttl_minutes)}</span></AdminMetaItem> : null}
                   {(p.label_groups?.length ?? 0) > 0 && <AdminMetaItem label="Labels"><span>{p.label_groups.join(", ")}</span></AdminMetaItem>}
@@ -400,7 +451,7 @@ export function AdminApprovalsTab({
         onOpenChange={setModalOpen}
         portal={false}
         className="admin-modal"
-        title={editing ? `Edit rule · ${editing.name}` : "New Approval Rule"}
+        title={editing ? `Edit ${editing.name}` : "New approval rule"}
         ariaLabel="Approval rule editor"
         formId="policy-editor-form"
         onSubmit={(e) => void savePolicy(e)}
@@ -412,13 +463,13 @@ export function AdminApprovalsTab({
         }
       >
         <AdminAlertBanner tone="info" className="text-[12.5px] leading-relaxed">
-          <strong>Plain-English preview:</strong> {plainEnglishPreview}
+          {plainEnglishPreview}
         </AdminAlertBanner>
         <div className="form-row-2">
-          <AdminField label="Rule name *">
+          <AdminField label="Name">
             <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Dual-approve external email sends" />
           </AdminField>
-          <AdminField label="Owner tier">
+          <AdminField label="Whose rule it is">
             <select
               value={form.owner_tier}
               onChange={(e) => {
@@ -441,58 +492,68 @@ export function AdminApprovalsTab({
         <AdminField label="Description">
           <input value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Why this guardrail exists…" />
         </AdminField>
-        <AdminFieldset title="Trigger & Scope">
-          <AdminField label="Tool pattern * (supports * wildcard)">
-            <input required value={form.tool_pattern} onChange={(e) => setForm((f) => ({ ...f, tool_pattern: e.target.value }))} placeholder="actions.email_send" />
+        <AdminFieldset title="What needs approval">
+          <AdminField label="Tool" hint={noCatalog ? "The list of tools didn’t load. Refresh the page to choose another." : undefined}>
+            <ToolSelect required servers={servers} value={form.tool_pattern} onChange={(tool_pattern) => setForm((f) => ({ ...f, tool_pattern }))} />
           </AdminField>
-          <div className="flex flex-wrap gap-[5px]">
-            {TOOL_PRESETS.map((preset) => (
-              <AdminToggleChip key={preset} selected={form.tool_pattern === preset} onClick={() => setForm((f) => ({ ...f, tool_pattern: preset }))}>{preset}</AdminToggleChip>
-            ))}
-          </div>
           <div className="form-row-3">
-            <AdminField label="Division scope">
+            <AdminField label="Division">
               <select value={form.division_id} onChange={(e) => setForm((f) => ({ ...f, division_id: e.target.value }))}>
-                {form.owner_tier !== "division" && <option value="">Firmwide</option>}
+                {form.owner_tier !== "division" && <option value="">The whole firm</option>}
                 {divisions.filter((d) => isPlatform || isCompliance || adminDivisions.includes(d.division_id) || d.division_id === form.division_id).map((d) => (
                   <option key={d.division_id} value={d.division_id}>{d.display_name}</option>
                 ))}
               </select>
             </AdminField>
-            <AdminField label="Space kind">
+            <AdminField label="Kind of room">
               <select value={form.space_kind} onChange={(e) => setForm((f) => ({ ...f, space_kind: e.target.value as PolicyFormState["space_kind"] }))}>
-                <option value="">Any space kind</option>
+                <option value="">Any</option>
                 <option value="personal">Personal</option>
                 <option value="private">Private</option>
                 <option value="division">Division</option>
               </select>
             </AdminField>
-            <AdminField label="Specific space (optional)">
+            <AdminField label="Room">
               <select value={form.space_id} onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}>
-                <option value="">Any space</option>
+                <option value="">Any</option>
                 {spaces.map((s) => <option key={s.space_id} value={s.space_id}>{s.name}</option>)}
               </select>
             </AdminField>
           </div>
+        </AdminFieldset>
+
+        <AdminFieldset title="Only when… (leave as is for every time)">
+          <AdminToggle checked={form.require_when_untrusted_only} onChange={(require_when_untrusted_only) => setForm((f) => ({ ...f, require_when_untrusted_only }))} label="The agent has read something from outside the firm" />
           <div className="form-row-2">
-            <AdminField label="Label groups (comma-separated, optional)">
-              <input value={form.label_groups} onChange={(e) => setForm((f) => ({ ...f, label_groups: e.target.value }))} placeholder="e.g. mnpi, deal-orion" />
+            <AdminField label="It goes to">
+              <MaybeNumber none="Any number of people" presets={RECIPIENTS} words={(n) => `${n} people or more`} value={form.arg_rules.min_recipients} onChange={(n) => setRule("min_recipients", n)} />
             </AdminField>
-            <AdminToggle className="mt-[18px]" checked={form.require_when_untrusted_only} onChange={(require_when_untrusted_only) => setForm((f) => ({ ...f, require_when_untrusted_only }))} label="Only require when untrusted data is in context (FIDES)" />
+            <AdminField label="It is">
+              <MaybeNumber none="Any size" presets={SIZES} words={(n) => `${sizeInWords(n)} or more`} value={form.arg_rules.min_bytes} onChange={(n) => setRule("min_bytes", n)} />
+            </AdminField>
+            <PickField label="Somebody it goes to">
+              <select
+                aria-label="Where it goes" value={domain === undefined ? "" : domain === true ? "any" : "one"}
+                onChange={(e) => setRule("external_domain", { any: true, one: "" }[e.target.value])}
+              >
+                <option value="">Can be anybody</option>
+                <option value="any">Has an email address</option>
+                <option value="one">Has an address at…</option>
+              </select>
+              {typeof domain === "string" && <input className="field-input" aria-label="Email domain" required value={domain} onChange={(e) => setRule("external_domain", e.target.value.trim())} placeholder="example.com" />}
+            </PickField>
+            <AdminField label="The subject has the words" hint={wordsOf(form.arg_rules.subject_regex) === null ? `Now the pattern ${String(form.arg_rules.subject_regex)}. Typing here replaces it.` : undefined}>
+              <input maxLength={90} value={wordsOf(form.arg_rules.subject_regex) ?? ""} onChange={(e) => setRule("subject_regex", e.target.value ? asPattern(e.target.value) : undefined)} placeholder="term sheet" />
+            </AdminField>
           </div>
-          <div className="form-row-2">
-            <AdminField label="Argument rules JSON (optional)">
-              <textarea rows={2} className="font-mono text-[12px]" value={form.arg_rules_json} onChange={(e) => setForm((f) => ({ ...f, arg_rules_json: e.target.value }))} />
-            </AdminField>
-            <AdminField label="Approval expiry TTL in minutes (optional)">
-              <input type="number" min={1} max={43200} value={form.ttl_minutes} onChange={(e) => setForm((f) => ({ ...f, ttl_minutes: e.target.value }))} placeholder="e.g. 60 (default: 4320 min / 72h)" />
-            </AdminField>
-          </div>
+          <PickField label="The agent has read content of">
+            <PickList label="Groups" options={groupOptions(form.label_groups)} value={form.label_groups} onChange={(label_groups) => setForm((f) => ({ ...f, label_groups }))} empty="The directory has no groups to choose from." />
+          </PickField>
         </AdminFieldset>
 
         <AdminFieldset
-          title={`Approval Stages (${form.stages.length})`}
-          action={<Button size="sm" variant="outline" onClick={() => setForm((f) => ({ ...f, stages: [...f.stages, { role: "compliance" }] }))}><Plus size={12} /> Add stage</Button>}
+          title="Who approves, in this order"
+          action={<Button size="sm" variant="outline" onClick={() => setForm((f) => ({ ...f, stages: [...f.stages, { role: "compliance" }] }))}><Plus size={12} /> Add a step</Button>}
         >
           {form.stages.map((st, idx) => (
             <div key={idx} className="flex flex-wrap items-center gap-2">
@@ -505,10 +566,10 @@ export function AdminApprovalsTab({
                   stages: f.stages.map((s, i) => i === idx ? { role: e.target.value as StageDraft["role"], ...(e.target.value === "division_admin" ? { division_id: s.division_id || divisions[0]?.division_id } : {}) } : s),
                 }))}
               >
-                <option value="requester">Requester (human-in-the-loop)</option>
-                <option value="peer">Peer (4-eyes room member)</option>
-                <option value="division_admin">Division Admin</option>
-                <option value="compliance">Compliance Officer</option>
+                <option value="requester">The person who asked</option>
+                <option value="peer">Another room member</option>
+                <option value="division_admin">A division admin</option>
+                <option value="compliance">Compliance</option>
                 <option value="access_role">Somebody with a role</option>
               </select>
               {st.role === "access_role" && (
@@ -542,7 +603,7 @@ export function AdminApprovalsTab({
                 </select>
               )}
               {form.stages.length > 1 && (
-                <button type="button" className="icon-tiny" aria-label="Remove stage" onClick={() => setForm((f) => ({ ...f, stages: f.stages.filter((_, i) => i !== idx) }))}>
+                <button type="button" className="icon-tiny" aria-label="Remove this step" onClick={() => setForm((f) => ({ ...f, stages: f.stages.filter((_, i) => i !== idx) }))}>
                   <Trash2 size={12} />
                 </button>
               )}
@@ -551,7 +612,13 @@ export function AdminApprovalsTab({
           {form.stages.some((s) => s.role === "access_role") && (
             <p className="lbl">The person who asked always confirms first. Then somebody else with the role approves.</p>
           )}
-          <AdminToggle checked={form.enabled} onChange={(enabled) => setForm((f) => ({ ...f, enabled }))} label="Rule enabled immediately upon save" />
+          <AdminToggle checked={form.enabled} onChange={(enabled) => setForm((f) => ({ ...f, enabled }))} label="In force as soon as it is saved" />
+          <AdminField label="A request runs out after">
+            <select value={form.ttl_minutes} onChange={(e) => setForm((f) => ({ ...f, ttl_minutes: e.target.value }))}>
+              <option value="">3 days (the usual)</option>
+              {[...new Set([...TTLS.filter((n) => n !== 4320), ...(form.ttl_minutes ? [Number(form.ttl_minutes)] : [])])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{duration(n)}</option>)}
+            </select>
+          </AdminField>
         </AdminFieldset>
       </Modal>
 
@@ -561,13 +628,13 @@ export function AdminApprovalsTab({
         portal={false}
         className="admin-modal"
         ariaLabel="Policy simulator"
-        title={<><FlaskConical size={16} className="mr-1.5 inline" />Approval Policy Simulator</>}
+        title={<><FlaskConical size={16} className="mr-1.5 inline" />Try the approval rules</>}
         formId="policy-sim-form"
         onSubmit={(e) => void runSimulation(e)}
         footer={
           <>
             <Button variant="outline" onClick={() => setSimOpen(false)}>Close</Button>
-            <Button type="submit" variant="accent" disabled={simRunning}>{simRunning ? "Simulating…" : "Run simulation"}</Button>
+            <Button type="submit" variant="accent" disabled={simRunning}>{simRunning ? "Checking…" : "Check"}</Button>
           </>
         }
       >
@@ -577,10 +644,10 @@ export function AdminApprovalsTab({
           </AdminAlertBanner>
         )}
         <div className="form-row-2">
-          <AdminField label="Tool call *">
-            <input required value={sim.tool} onChange={(e) => setSim((s) => ({ ...s, tool: e.target.value }))} placeholder="actions.email_send" />
+          <AdminField label="Tool">
+            <ToolSelect required wholeServers={false} servers={servers} value={sim.tool} onChange={(tool) => setSim((s) => ({ ...s, tool }))} />
           </AdminField>
-          <AdminField label="Space kind">
+          <AdminField label="Kind of room">
             <select value={sim.spaceKind} onChange={(e) => setSim((s) => ({ ...s, spaceKind: e.target.value as typeof sim.spaceKind }))}>
               <option value="personal">Personal</option>
               <option value="private">Private</option>
@@ -591,29 +658,35 @@ export function AdminApprovalsTab({
         <div className="form-row-2">
           <AdminField label="Division">
             <select value={sim.division} onChange={(e) => setSim((s) => ({ ...s, division: e.target.value }))}>
-              <option value="">None / Firmwide</option>
+              <option value="">None</option>
               {divisions.map((d) => <option key={d.division_id} value={d.division_id}>{d.display_name}</option>)}
             </select>
           </AdminField>
-          <AdminField label="Context labels (comma-separated)">
-            <input value={sim.labels} onChange={(e) => setSim((s) => ({ ...s, labels: e.target.value }))} placeholder="e.g. mnpi, credit" />
+          <AdminField label="Size">
+            <MaybeNumber none="Not given" presets={SIZES} words={sizeInWords} value={sim.bytes} onChange={(bytes) => setSim((s) => ({ ...s, bytes }))} />
+          </AdminField>
+          <AdminField label="Goes to (email addresses)">
+            <input value={sim.to} onChange={(e) => setSim((s) => ({ ...s, to: e.target.value }))} placeholder="ana@example.com, ben@example.com" />
+          </AdminField>
+          <AdminField label="Subject">
+            <input value={sim.subject} onChange={(e) => setSim((s) => ({ ...s, subject: e.target.value }))} />
           </AdminField>
         </div>
-        <AdminToggle checked={sim.untrusted} onChange={(untrusted) => setSim((s) => ({ ...s, untrusted }))} label="Simulate untrusted / external data in context (FIDES taint)" />
-        <AdminField label="Tool arguments JSON">
-          <textarea rows={2} className="font-mono text-[12px]" value={sim.argsJson} onChange={(e) => setSim((s) => ({ ...s, argsJson: e.target.value }))} />
-        </AdminField>
+        <AdminToggle checked={sim.untrusted} onChange={(untrusted) => setSim((s) => ({ ...s, untrusted }))} label="The agent has read something from outside the firm" />
+        <PickField label="The agent has read content of">
+          <PickList label="Groups" options={groupOptions(sim.labels)} value={sim.labels} onChange={(labels) => setSim((s) => ({ ...s, labels }))} empty="The directory has no groups to choose from." />
+        </PickField>
         {simResult && (
           <AdminAlertBanner tone={simResult.required ? "info" : "success"} className="flex-col items-start gap-1.5">
             <div className="flex flex-col gap-1.5">
               <strong>
                 {simResult.required
-                  ? `Approval REQUIRED (${simResult.matched_policies.length} matching rule${simResult.matched_policies.length === 1 ? "" : "s"})`
-                  : "No approval required — tool executes directly"}
+                  ? "Somebody has to approve this"
+                  : "This runs without approval"}
               </strong>
               {simResult.matched_policies.length > 0 && (
                 <div className="flex flex-wrap gap-[5px]">
-                  {simResult.matched_policies.map((m) => <Badge key={m.policy_id} variant="outline">{m.name} ({m.owner_tier})</Badge>)}
+                  {simResult.matched_policies.map((m) => <Badge key={m.policy_id} variant="outline">{m.name}</Badge>)}
                 </div>
               )}
               {simResult.stages.length > 0 && (

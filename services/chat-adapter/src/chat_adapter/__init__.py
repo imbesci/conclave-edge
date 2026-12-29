@@ -1,1 +1,1 @@
-"""Slack and Microsoft Teams adapter for Conclave."""
+"""Microsoft Teams adapter for Conclave."""

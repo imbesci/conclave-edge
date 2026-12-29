@@ -120,9 +120,10 @@ it("opens the platform settings for a role that may only manage models, with the
     model_pools: { openrouter: [{ id: "lab/one", name: "One", note: "" }], bedrock: [] },
   } as unknown as PlatformConfig);
   render(<AdminView me={me} spaces={[]} initialTab="platform" onSpacesChanged={() => {}} />);
-  const name = (await screen.findByLabelText("Friendly name of lab/one")) as HTMLInputElement;
-  expect(name.disabled).toBe(false);
-  expect((screen.getByLabelText("Model provider") as HTMLSelectElement).disabled).toBe(false);
-  expect(screen.getByRole("button", { name: "Add model" })).toBeTruthy();
-  expect((screen.getByRole("checkbox", { name: /Freeze all/ }) as HTMLInputElement).disabled).toBe(true);
+  const change = await screen.findByRole("button", { name: "Change models people can pick" });
+  expect((screen.getByLabelText("Provider") as HTMLSelectElement).disabled).toBe(false);
+  expect((screen.getByLabelText("Stop everything agents send out") as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(change);
+  fireEvent.click(screen.getByRole("button", { name: /^Edit / }));
+  expect((screen.getByLabelText("Friendly name of lab/one") as HTMLInputElement).disabled).toBe(false);
 });

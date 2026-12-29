@@ -124,8 +124,8 @@ async def me(user: str = Depends(current_user)) -> dict:
 
 
 @router.get("/api/people")
-async def people(q: str = "", user: str = Depends(current_user)) -> list[dict]:
-    return await svc.core("GET", "/v1/principals", params={"q": q, "limit": 20, "viewer": user})
+async def people(q: str = "", ids: str = "", user: str = Depends(current_user)) -> list[dict]:
+    return await svc.core("GET", "/v1/principals", params={"q": q, "ids": ids, "limit": 20, "viewer": user})
 
 
 @router.post("/api/personal/sessions", status_code=201)

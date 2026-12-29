@@ -3,10 +3,12 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type ConnectorConfig, type Division, type Space } from "@/lib/api";
+import { confirmDialog } from "@/lib/confirm";
 import { dateTime } from "@/lib/utils";
 import { Modal } from "../ui/Modal";
-import { Badge, Button } from "../ui/primitives";
-import { AdminField, AdminSubRow, AdminToggle, AdminToggleChip } from "./AdminPrimitives";
+import { Button } from "../ui/primitives";
+import { NumberSelect, PickField, PickList } from "./AdminPickers";
+import { AdminDetailsBox, AdminField, AdminSubRow, AdminToggle } from "./AdminPrimitives";
 import { FileSourcesSection } from "./FileSourcesSection";
 
 /** The tool servers Conclave ships with. They can be turned off, not deleted. */
@@ -33,19 +35,33 @@ type ConnectorForm = {
   rollout_scope: "global" | "divisions" | "spaces";
   allowed_divisions: string[];
   allowed_spaces: string[];
-  replay_safe_tools: string;
+  replay_safe_tools: string[];
   read_only_tools: string;
   label_groups: string;
   is_public_data: boolean;
-  timeout_seconds: number;
+  timeout_seconds: string;
 };
 
 const EMPTY_CONN: ConnectorForm = {
   server_id: "", display_name: "", url: "", description: "", instructions: "",
   access_mode: "read_only", auth_type: "bearer_secret", allow_shared_room_reads: false,
   enabled: true, rollout_scope: "global", allowed_divisions: [], allowed_spaces: [],
-  replay_safe_tools: "", read_only_tools: "", label_groups: "", is_public_data: false, timeout_seconds: 30,
+  replay_safe_tools: [], read_only_tools: "", label_groups: "", is_public_data: false, timeout_seconds: "30",
 };
+
+type SignIn = ConnectorForm["auth_type"];
+const SIGN_INS: { id: SignIn; label: string; short: string; about: string }[] = [
+  { id: "bearer_secret", label: "One shared key", short: "Shared key", about: "You give Conclave a key once. It is kept encrypted and sent only to this server. Agents never see it, and nobody can read it back here." },
+  { id: "user_oauth", label: "Each person’s own key", short: "Each person’s own key", about: "There is no shared key. People add their own under Preferences, where it is kept encrypted, and agents reach only what that person can." },
+  { id: "broker_jwt", label: "No key: Conclave signs each call", short: "Signed by Conclave", about: "For a server you run. It checks a signature that lasts a few minutes, so there is no secret to hand over or replace." },
+  { id: "none", label: "No sign-in", short: "No sign-in", about: "Only for a server inside your own network that is open to Conclave." },
+];
+const SCOPES = { global: "Everybody", divisions: "Only some divisions", spaces: "Only some rooms" } as const;
+const seconds = (n: number) => (n === 1 ? "1 second" : n < 60 || n % 60 ? `${n} seconds` : n === 60 ? "1 minute" : `${n / 60} minutes`);
+/** The short name a connector's tools start with, made from its name. */
+export const shortNameFrom = (name: string) =>
+  name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+/, "").slice(0, 24).replace(/_+$/, "");
+const origin = (url: string) => { try { return new URL(url.trim()).origin; } catch { return url.trim(); } };
 
 export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onChanged }: AdminConnectorsTabProps) {
   const [connSearch, setConnSearch] = useState("");
@@ -68,11 +84,11 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
       instructions: c.instructions ?? "", access_mode: c.access_mode ?? "read_only", auth_type: c.auth_type ?? "broker_jwt",
       allow_shared_room_reads: Boolean(c.allow_shared_room_reads), enabled: c.enabled, rollout_scope: c.rollout_scope,
       allowed_divisions: c.allowed_divisions ?? [], allowed_spaces: c.allowed_spaces ?? [],
-      replay_safe_tools: (c.replay_safe_tools ?? []).join(", "),
+      replay_safe_tools: c.replay_safe_tools ?? [],
       read_only_tools: (c.read_only_tools ?? []).join(", "),
       label_groups: (c.label_groups ?? []).join(", "),
       is_public_data: Boolean(c.is_public_data),
-      timeout_seconds: c.timeout_seconds ?? 30,
+      timeout_seconds: String(c.timeout_seconds ?? 30),
     } : EMPTY_CONN);
     setConnSecretInput("");
     setConnModal(c ? { editing: c } : {});
@@ -82,6 +98,8 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
     e.preventDefault();
     const sid = connForm.server_id.trim().toLowerCase();
     if (!sid || !connForm.url.trim() || connSaving) return;
+    if (connForm.rollout_scope === "divisions" && connForm.allowed_divisions.length === 0) return void toast.error("Tick at least one division.");
+    if (connForm.rollout_scope === "spaces" && connForm.allowed_spaces.length === 0) return void toast.error("Tick at least one room.");
     setConnSaving(true);
     try {
       await api.saveConnector({
@@ -90,7 +108,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
         access_mode: connForm.access_mode, auth_type: connForm.auth_type,
         allow_shared_room_reads: connForm.allow_shared_room_reads, enabled: connForm.enabled,
         rollout_scope: connForm.rollout_scope, allowed_divisions: connForm.allowed_divisions, allowed_spaces: connForm.allowed_spaces,
-        replay_safe_tools: connForm.replay_safe_tools.split(",").map((s) => s.trim()).filter(Boolean),
+        replay_safe_tools: connForm.replay_safe_tools,
         read_only_tools: connForm.read_only_tools.split(",").map((s) => s.trim()).filter(Boolean),
         label_groups: connForm.label_groups.split(",").map((s) => s.trim()).filter(Boolean),
         is_public_data: connForm.is_public_data,
@@ -100,7 +118,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
         await api.setConnectorSecret(sid, connSecretInput.trim());
         setConnSecretInput("");
       }
-      toast.success(`Saved connector ${sid}`);
+      toast.success(`Saved ${connForm.display_name.trim() || sid}`);
       setConnModal(null);
       onChanged();
     } catch (err) { toast.error((err as Error).message || "Could not save connector"); }
@@ -113,9 +131,9 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
     try {
       await api.deleteConnectorSecret(serverId);
       setConnModal((prev) => (prev?.editing ? { editing: { ...prev.editing, has_secret: false, secret_hint: "" } } : prev));
-      toast.success(`Cleared bearer secret for ${serverId}`);
+      toast.success("Deleted the saved key");
       onChanged();
-    } catch (err) { toast.error((err as Error).message || "Could not clear connector secret"); }
+    } catch (err) { toast.error((err as Error).message || "Could not delete the key"); }
     finally { setConnSecretBusy(false); }
   };
 
@@ -124,8 +142,8 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
     setRefreshingId(serverId);
     try {
       const res = await api.refreshConnector(serverId);
-      if (res.ok) toast.success(`Synced ${res.tools.length} tool${res.tools.length === 1 ? "" : "s"} from ${serverId}`);
-      else toast.error(`Refresh failed for ${serverId}: ${res.error || "unreachable"}`);
+      if (res.ok) toast.success(res.tools.length === 1 ? "Found 1 tool" : `Found ${res.tools.length} tools`);
+      else toast.error(`Could not read its tools: ${res.error || "it can’t be reached"}`);
       onChanged();
     } catch (err) { toast.error((err as Error).message || `Could not refresh ${serverId}`); }
     finally { setRefreshingId(null); }
@@ -133,14 +151,24 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
 
   const deleteConnector = async (serverId: string) => {
     if (deletingId) return;
+    const yes = await confirmDialog({
+      title: "Delete this connector?", body: "Agents lose its tools, and any keys kept for it are deleted.", confirm: "Delete", danger: true,
+    });
+    if (!yes) return;
     setDeletingId(serverId);
-    try { await api.deleteConnector(serverId); toast.success(`Deleted connector ${serverId}`); setConnModal(null); onChanged(); }
+    try { await api.deleteConnector(serverId); toast.success("Deleted the connector"); setConnModal(null); onChanged(); }
     catch (err) { toast.error((err as Error).message || `Could not delete ${serverId}`); }
     finally { setDeletingId(null); }
   };
 
-  const toggleScope = (field: "allowed_divisions" | "allowed_spaces", id: string) =>
-    setConnForm((f) => ({ ...f, [field]: f[field].includes(id) ? f[field].filter((x) => x !== id) : [...f[field], id] }));
+  const set = (patch: Partial<ConnectorForm>) => setConnForm((f) => ({ ...f, ...patch }));
+  const editing = connModal?.editing;
+  const losesKey = Boolean(editing?.has_secret) && (connForm.auth_type !== "bearer_secret" || origin(connForm.url) !== origin(editing!.url));
+  // The tools it was last seen to have, and any ticked before that it no longer lists.
+  const itsTools = [
+    ...(editing?.catalog_tools ?? []).map((t) => ({ id: `${editing!.server_id}.${t.name}`, label: t.name, about: t.description })),
+    ...connForm.replay_safe_tools.filter((t) => !(editing?.catalog_tools ?? []).some((x) => `${editing!.server_id}.${x.name}` === t)).map((t) => ({ id: t, label: t, about: "Not in its list of tools now" })),
+  ];
 
   return (
     <div data-testid="conclave-admin-connectors-tab" className="flex flex-col gap-4">
@@ -176,33 +204,33 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
               <AdminSubRow key={c.server_id} className="flex-col items-stretch gap-1.5">
                 <div className="flex flex-wrap items-start justify-between gap-2.5">
                   <div className="min-w-0 flex-[1_1_220px]">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <strong>{c.display_name}</strong>
-                      <code className="lbl">{c.server_id}</code>
-                      <Badge variant={c.enabled ? "success" : "secondary"}>{c.enabled ? "Enabled" : "Disabled"}</Badge>
-                      <Badge variant="outline">{c.rollout_scope}</Badge>
-                      <Badge variant={accessMode === "read_write" ? "accent" : "outline"}>{accessMode === "read_write" ? "Read / Write" : "Read-only"}</Badge>
-                      <Badge variant="outline">
-                        {authType === "bearer_secret" ? (c.has_secret ? `Bearer secret (${c.secret_hint || "set"})` : "Bearer secret (missing)") : authType === "user_oauth" ? "Per-user OAuth" : authType === "none" ? "No auth" : "Broker JWT"}
-                      </Badge>
-                      {(c.label_groups ?? []).length > 0 ? (
-                        <Badge variant="outline">Groups: {(c.label_groups ?? []).join(", ")}</Badge>
-                      ) : c.is_public_data ? (
-                        <Badge variant="secondary">Public data</Badge>
-                      ) : null}
-                      {c.catalog_error ? <Badge variant="destructive">Sync error</Badge> : tools.length > 0 ? <Badge variant="secondary">{tools.length} tool{tools.length === 1 ? "" : "s"}</Badge> : null}
+                      {!c.enabled && <span className="state lbl">Off</span>}
+                      {c.enabled && c.catalog_error && <span className="state lbl is-bad">Can’t be reached</span>}
+                      {c.enabled && authType === "bearer_secret" && !c.has_secret && <span className="state lbl is-warn">Needs a key</span>}
+                    </div>
+                    <div className="lbl mt-0.5">
+                      {[
+                        accessMode === "read_write" ? "Reads and changes" : "Reads only",
+                        c.rollout_scope === "divisions" ? divisions.filter((d) => c.allowed_divisions.includes(d.division_id)).map((d) => d.display_name).join(", ") || SCOPES.divisions
+                          : c.rollout_scope === "spaces" ? SCOPES.spaces : SCOPES.global,
+                        `${SIGN_INS.find((x) => x.id === authType)?.short}${authType === "bearer_secret" && c.has_secret && c.secret_hint ? ` (${c.secret_hint})` : ""}`,
+                        (c.label_groups ?? []).length > 0 ? `Groups: ${(c.label_groups ?? []).join(", ")}` : c.is_public_data ? "Public data" : "",
+                        tools.length > 0 && (tools.length === 1 ? "1 tool" : `${tools.length} tools`),
+                      ].filter(Boolean).join(" · ")}
                     </div>
                     {c.description && <div className="lbl mt-[3px] text-[var(--text)]">{c.description}</div>}
                     <div className="lbl mt-0.5 [overflow-wrap:anywhere]">
-                      {c.url} · timeout {c.timeout_seconds}s{c.catalog_synced_at ? ` · synced ${dateTime(c.catalog_synced_at)}` : ""}
+                      {c.url}{c.catalog_synced_at ? ` · tools read ${dateTime(c.catalog_synced_at)}` : ""}
                     </div>
-                    {c.catalog_error && <div className="lbl mt-[3px] text-[var(--alert-ink)]">Last refresh error: {c.catalog_error}</div>}
+                    {c.catalog_error && <div className="lbl mt-[3px] text-[var(--alert-ink)]">{c.catalog_error}</div>}
                   </div>
                   {mayEdit && (
                     <div className="flex max-w-full flex-wrap items-center gap-1">
                       <Button size="sm" variant="outline" disabled={Boolean(refreshingId)} onClick={() => void refreshConnectorTools(c.server_id)}>
                         <RefreshCw size={12} className={isRefreshing ? "animate-spin" : undefined} />
-                        {isRefreshing ? "Syncing…" : "Refresh tools"}
+                        {isRefreshing ? "Reading…" : "Refresh tools"}
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}><Pencil size={12} /> Edit</Button>
                     </div>
@@ -210,7 +238,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                 </div>
                 {tools.length > 0 && (
                   <details className="lbl pl-0.5">
-                    <summary className="cursor-pointer select-none">Discovered tools ({tools.length})</summary>
+                    <summary className="cursor-pointer select-none">See its tools</summary>
                     <div className="mt-1.5 flex flex-col gap-[3px] pl-2.5">
                       {tools.map((t) => (
                         <div key={t.name} className="flex flex-wrap items-baseline gap-2">
@@ -229,8 +257,8 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
 
       <Modal
         open={Boolean(connModal)} onOpenChange={(v) => !v && setConnModal(null)}
-        title={connModal?.editing ? `Edit Connector · ${connModal.editing.server_id}` : "Register MCP Connector"}
-        ariaLabel="MCP Connector editor" formId="conn-editor-form" onSubmit={(e) => void saveConnector(e)}
+        title={editing ? `Edit ${editing.display_name}` : "Add a connector"}
+        ariaLabel="Connector editor" formId="conn-editor-form" onSubmit={(e) => void saveConnector(e)}
         footerClassName="justify-between"
         footer={
           <>
@@ -249,33 +277,50 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
         }
       >
         <div className="form-row-2">
-          <AdminField label="Server ID *"><input required maxLength={24} disabled={Boolean(connModal?.editing)} value={connForm.server_id} onChange={(e) => setConnForm((f) => ({ ...f, server_id: e.target.value }))} placeholder="bloomberg_mcp" /></AdminField>
-          <AdminField label="Display name"><input value={connForm.display_name} onChange={(e) => setConnForm((f) => ({ ...f, display_name: e.target.value }))} placeholder="Bloomberg Terminal Feed" /></AdminField>
-        </div>
-        <AdminField label="Endpoint URL * (Streamable HTTP MCP)"><input required value={connForm.url} onChange={(e) => setConnForm((f) => ({ ...f, url: e.target.value }))} placeholder="https://mcp.internal.example/mcp" /></AdminField>
-        <AdminField label="Description (shown to agents in the tool directory)"><input value={connForm.description} onChange={(e) => setConnForm((f) => ({ ...f, description: e.target.value }))} placeholder="e.g. NetSuite ERP vendor invoices, POs, and GL balances" /></AdminField>
-        <AdminField label="Agent instructions (optional usage guidance)">
-          <textarea rows={2} className="w-full resize-y text-[12.5px]" value={connForm.instructions} onChange={(e) => setConnForm((f) => ({ ...f, instructions: e.target.value }))} placeholder="e.g. Always check purchase order match before posting a vendor bill." />
-        </AdminField>
-        <div className="form-row-2">
-          <AdminField label="Access mode">
-            <select value={connForm.access_mode} onChange={(e) => setConnForm((f) => ({ ...f, access_mode: e.target.value as ConnectorForm["access_mode"] }))}>
-              <option value="read_only">Read-only</option>
-              <option value="read_write">Read / Write (approval-gated by default)</option>
-            </select>
+          <AdminField label="Name">
+            <input
+              required value={connForm.display_name} placeholder="NetSuite"
+              onChange={(e) => set({ display_name: e.target.value, ...(!editing && connForm.server_id === shortNameFrom(connForm.display_name) ? { server_id: shortNameFrom(e.target.value) } : {}) })}
+            />
           </AdminField>
-          <AdminField label="Authentication">
-            <select value={connForm.auth_type} onChange={(e) => setConnForm((f) => ({ ...f, auth_type: e.target.value as ConnectorForm["auth_type"] }))}>
-              <option value="bearer_secret">Bearer token (shared encrypted secret)</option>
-              <option value="user_oauth">Per-user OAuth / Personal token</option>
-              <option value="broker_jwt">Conclave Broker JWT (internal servers)</option>
-              <option value="none">No outbound auth header</option>
-            </select>
+          <AdminField label="Short name" hint={editing ? undefined : `Its tools are called ${connForm.server_id || "netsuite"}.something. This can’t be changed later.`}>
+            <input required minLength={2} maxLength={24} pattern="[a-z][a-z0-9_\-]+" title="Small letters, digits, _ and -" disabled={Boolean(editing)} value={connForm.server_id} onChange={(e) => set({ server_id: e.target.value.toLowerCase() })} placeholder="netsuite" />
           </AdminField>
         </div>
-        {connForm.auth_type === "user_oauth" && (
-          <AdminToggle boxed checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => setConnForm((f) => ({ ...f, allow_shared_room_reads }))} label="Allow reads inside shared rooms" description="Keep unchecked (recommended) so users' personal OAuth accounts (e.g. Outlook Calendar/Mail) are only readable inside their Personal space and never spill into shared rooms. Shared-room OAuth requires Read-only mode and an explicit read-only tool allowlist." />
-        )}
+        <AdminField label="Address" hint="An MCP server over HTTP."><input required value={connForm.url} onChange={(e) => set({ url: e.target.value })} placeholder="https://mcp.example.com/mcp" /></AdminField>
+        <AdminField label="What it is for" hint="Agents read this when they decide which tools to use."><input value={connForm.description} onChange={(e) => set({ description: e.target.value })} placeholder="Vendor invoices, purchase orders and balances" /></AdminField>
+
+        <PickField label="How Conclave signs in to it">
+          <div className="row-list" role="radiogroup" aria-label="How Conclave signs in to it">
+            {SIGN_INS.map((o) => {
+              const on = connForm.auth_type === o.id;
+              return (
+                <div key={o.id} className="pick-group">
+                  <label className="pick-row">
+                    <input type="radio" name="conn-sign-in" checked={on} onChange={() => set({ auth_type: o.id })} />
+                    <span className="min-w-0 flex-1"><span className="block">{o.label}</span><span className="lbl block">{o.about}</span></span>
+                  </label>
+                  {on && o.id === "bearer_secret" && (
+                    <div className="flex flex-wrap items-center gap-1.5 pr-3 pb-3 pl-[35px]">
+                      <input
+                        type="password" autoComplete="new-password" aria-label="Key"
+                        className="h-[34px] min-w-0 flex-[1_1_200px] rounded-lg border border-[var(--input)] bg-[var(--card)] px-2.5 text-[13px] text-[var(--text)]"
+                        value={connSecretInput} onChange={(e) => setConnSecretInput(e.target.value)}
+                        placeholder={editing?.has_secret ? `Saved (${editing.secret_hint || "hidden"}). Paste a new one to replace it` : "Paste the key or token from the service"}
+                      />
+                      {editing?.has_secret && <Button size="sm" variant="outline" disabled={connSecretBusy} onClick={() => void clearConnectorSecret(editing.server_id)}>Delete the key</Button>}
+                    </div>
+                  )}
+                  {on && o.id === "user_oauth" && (
+                    <div className="pr-3 pb-3 pl-[35px]">
+                      <AdminToggle checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => set({ allow_shared_room_reads })} label="Also in shared rooms, where others see what was read" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </PickField>
         {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (connForm.access_mode === "read_only" || (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
           <AdminField
             label={
@@ -284,66 +329,58 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                 : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
             }
           >
-            <input value={connForm.read_only_tools} onChange={(e) => setConnForm((f) => ({ ...f, read_only_tools: e.target.value }))} placeholder="search, get, list_items" />
+            <input value={connForm.read_only_tools} onChange={(e) => set({ read_only_tools: e.target.value })} placeholder="search, get, list_items" />
           </AdminField>
         )}
         {connForm.auth_type !== "user_oauth" && !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
           <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
             <div className="lbl font-semibold">Data classification (required — choose either restricted groups OR public data)</div>
-            <AdminToggle checked={connForm.is_public_data} onChange={(is_public_data) => setConnForm((f) => ({ ...f, is_public_data, ...(is_public_data ? { label_groups: "" } : {}) }))} label="Firmwide / public data (no restricted access groups)" />
+            <AdminToggle checked={connForm.is_public_data} onChange={(is_public_data) => set({ is_public_data, ...(is_public_data ? { label_groups: "" } : {}) })} label="Firmwide / public data (no restricted access groups)" />
             {!connForm.is_public_data && (
               <AdminField label="Required access groups (comma-separated group IDs)">
-                <input value={connForm.label_groups} onChange={(e) => setConnForm((f) => ({ ...f, label_groups: e.target.value }))} placeholder="deal_titan, ib_mna" />
+                <input value={connForm.label_groups} onChange={(e) => set({ label_groups: e.target.value })} placeholder="deal_titan, ib_mna" />
               </AdminField>
             )}
           </div>
         )}
-        {connForm.access_mode === "read_write" && (
-          <div className="lbl -mt-1">Non-replay-safe calls on Read / Write connectors require human approval unless an explicit policy overrides them, and respect the platform action freeze.</div>
-        )}
-        {connForm.auth_type === "bearer_secret" && (
-          <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="lbl font-semibold">Bearer secret (AES-256-GCM write-only)</span>
-              {connModal?.editing?.has_secret && <Badge variant="success">Configured · {connModal.editing.secret_hint || "stored"}</Badge>}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="password" autoComplete="new-password" aria-label="Connector bearer secret"
-                className="h-[34px] flex-1 rounded-lg border border-[var(--input)] bg-[var(--card)] px-2.5 text-[13px] text-[var(--text)]"
-                value={connSecretInput} onChange={(e) => setConnSecretInput(e.target.value)}
-                placeholder={connModal?.editing?.has_secret ? "Enter a new token to rotate secret…" : "Paste API / MCP bearer token…"}
-              />
-              {connModal?.editing?.has_secret && (
-                <Button type="button" size="sm" variant="outline" disabled={connSecretBusy} onClick={() => void clearConnectorSecret(connModal.editing!.server_id)}>Clear secret</Button>
-              )}
-            </div>
-          </div>
-        )}
+        {losesKey && !connSecretInput.trim() && <span role="status" className="lbl text-[var(--warn-ink)]">Saving this deletes the saved key, so it can’t be sent to another place.</span>}
+
         <div className="form-row-2">
-          <AdminField label="Rollout scope">
-            <select value={connForm.rollout_scope} onChange={(e) => setConnForm((f) => ({ ...f, rollout_scope: e.target.value as ConnectorForm["rollout_scope"] }))}>
-              <option value="global">Global</option>
-              <option value="divisions">Specific divisions</option>
-              <option value="spaces">Specific spaces</option>
+          <AdminField label="What agents may do with it" hint={connForm.access_mode === "read_write" ? "Somebody approves each change, unless an approval rule says otherwise." : undefined}>
+            <select value={connForm.access_mode} onChange={(e) => set({ access_mode: e.target.value as ConnectorForm["access_mode"] })}>
+              <option value="read_only">Only read</option>
+              <option value="read_write">Read and make changes</option>
             </select>
           </AdminField>
-          <AdminField label="Timeout (seconds)">
-            <input type="number" min={5} max={300} value={connForm.timeout_seconds} onChange={(e) => setConnForm((f) => ({ ...f, timeout_seconds: Number(e.target.value) || 30 }))} />
+          <AdminField label="Who can use it">
+            <select value={connForm.rollout_scope} onChange={(e) => set({ rollout_scope: e.target.value as ConnectorForm["rollout_scope"] })}>
+              {Object.entries(SCOPES).map(([id, words]) => <option key={id} value={id}>{words}</option>)}
+            </select>
           </AdminField>
         </div>
         {connForm.rollout_scope === "divisions" && (
-          <div className="flex flex-wrap gap-1.5">
-            {divisions.map((d) => <AdminToggleChip key={d.division_id} selected={connForm.allowed_divisions.includes(d.division_id)} onClick={() => toggleScope("allowed_divisions", d.division_id)}>{d.display_name}</AdminToggleChip>)}
-          </div>
+          <PickList label="Divisions" options={divisions.map((d) => ({ id: d.division_id, label: d.display_name }))} value={connForm.allowed_divisions} onChange={(allowed_divisions) => set({ allowed_divisions })} />
         )}
         {connForm.rollout_scope === "spaces" && (
-          <div className="flex flex-wrap gap-1.5">
-            {spaces.map((s) => <AdminToggleChip key={s.space_id} selected={connForm.allowed_spaces.includes(s.space_id)} onClick={() => toggleScope("allowed_spaces", s.space_id)}>{s.name}</AdminToggleChip>)}
-          </div>
+          <PickList label="Rooms" options={spaces.map((s) => ({ id: s.space_id, label: s.name }))} value={connForm.allowed_spaces} onChange={(allowed_spaces) => set({ allowed_spaces })} />
         )}
-        <AdminField label="Replay-safe read tools (comma-separated)"><input value={connForm.replay_safe_tools} onChange={(e) => setConnForm((f) => ({ ...f, replay_safe_tools: e.target.value }))} placeholder="search, get" /></AdminField>
-        <AdminToggle checked={connForm.enabled} onChange={(enabled) => setConnForm((f) => ({ ...f, enabled }))} label="Connector enabled" />
+        <AdminToggle checked={connForm.enabled} onChange={(enabled) => set({ enabled })} label="Agents can use it now" />
+
+        <AdminDetailsBox summary="More">
+          <div className="mt-2.5 flex flex-col gap-3">
+            <AdminField label="Advice for agents (optional)">
+              <textarea rows={2} className="w-full resize-y" value={connForm.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="Check that the purchase order matches before you post a bill." />
+            </AdminField>
+            <AdminField label="Give up on a call after">
+              <NumberSelect presets={[10, 30, 60, 120, 300]} words={seconds} value={connForm.timeout_seconds} onChange={(timeout_seconds) => set({ timeout_seconds })} />
+            </AdminField>
+            <PickField label="Tools that only read" hint={itsTools.length ? "These run without approval, and are tried again when something goes wrong." : undefined}>
+              {itsTools.length
+                ? <PickList label="Tools that only read" options={itsTools} value={connForm.replay_safe_tools} onChange={(replay_safe_tools) => set({ replay_safe_tools })} />
+                : <span className="lbl">Save the connector and press “Refresh tools”. Then you can tick them here.</span>}
+            </PickField>
+          </div>
+        </AdminDetailsBox>
       </Modal>
     </div>
   );

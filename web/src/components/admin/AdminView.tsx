@@ -31,7 +31,7 @@ type AdminData = Parameters<typeof setCachedAdmin>[0];
 const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }[] }[] = [
   { id: "access", label: "Access", tabs: [{ id: "roles", label: "Roles" }, { id: "divisions", label: "Divisions" }] },
   { id: "rules", label: "Rules", tabs: [{ id: "approvals", label: "Approval rules" }, { id: "playbooks", label: "Playbooks" }] },
-  { id: "connections", label: "Connections", tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Slack and Teams" }] },
+  { id: "connections", label: "Connections", tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Microsoft Teams" }] },
   { id: "platform", label: "Platform", tabs: [{ id: "platform", label: "Settings" }, { id: "runs", label: "Running agents" }, { id: "features", label: "Features" }, { id: "quality", label: "Model quality" }] },
   { id: "slide-packs", label: "Slide packs", tabs: [{ id: "slide-packs", label: "Slide packs" }] },
   { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
@@ -126,10 +126,10 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
   const activeSafeguards = useMemo(() => {
     const p = data.platform;
     return [
-      p?.actions_frozen && "ALL actions.* frozen",
-      p?.disabled_servers?.length && `${p.disabled_servers.length} server(s) disabled`,
-      p?.disabled_tools?.length && `${p.disabled_tools.length} blocked tool pattern${p.disabled_tools.length === 1 ? "" : "s"}`,
-      p?.export_deny_regex?.trim() && "Export DLP regex active",
+      p?.actions_frozen && "Outgoing actions are stopped",
+      p?.disabled_servers?.length && `${p.disabled_servers.length} tool ${p.disabled_servers.length === 1 ? "source" : "sources"} turned off`,
+      p?.disabled_tools?.length && `${p.disabled_tools.length} blocked ${p.disabled_tools.length === 1 ? "tool" : "tools"}`,
+      p?.export_deny_regex?.trim() && "Exports are checked for banned text",
     ].filter(Boolean) as string[];
   }, [data.platform]);
 
@@ -171,13 +171,13 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
           tone={data.platform?.actions_frozen ? "danger" : "warn"}
           action={
             canViewPlatform && tab !== "platform" ? (
-              <Button size="sm" variant="outline" onClick={() => setTab("platform")}>Review guardrails</Button>
+              <Button size="sm" variant="outline" onClick={() => setTab("platform")}>Review</Button>
             ) : undefined
           }
         >
           <div className="flex flex-wrap items-center gap-2">
             <AlertTriangle size={15} />
-            <strong>Active Platform Safeguards:</strong>
+            <strong>In force for the firm:</strong>
             <span>{activeSafeguards.join(" · ")}</span>
           </div>
         </AdminAlertBanner>
@@ -241,6 +241,9 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
             divisionSpaces={data.adminDivSpaces}
             settingsIn={divisionsFrom(data.divisions, me, "divisions.manage", "divisions.settings")}
             spacesIn={divisionsFrom(data.divisions, me, "spaces.manage")}
+            manageIn={divisionsFrom(data.divisions, me, "divisions.manage")}
+            mayRelax={can(me, "sharing.relax")}
+            platform={data.platform}
             onChanged={() => { void loadAll(); onSpacesChanged(); }}
           />
         </div>

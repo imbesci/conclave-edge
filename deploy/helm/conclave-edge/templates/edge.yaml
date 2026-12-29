@@ -182,7 +182,7 @@ spec:
             backend: { service: { name: conclave-edge-api, port: { number: 80 } } }
 {{- if .Values.bridgeWebhook.ingress.enabled }}
 ---
-# Dedicated non-OIDC ALB Ingress for HMAC-SHA256-verified Microsoft Teams & Slack interactive card webhooks.
+# Dedicated non-OIDC ALB Ingress for HMAC-SHA256-verified Microsoft Teams interactive card webhooks.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
