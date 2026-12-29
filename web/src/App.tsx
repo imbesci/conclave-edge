@@ -84,6 +84,9 @@ const ComplianceView = lazy(() =>
 const InboxView = lazy(() =>
   import("./components/views/InboxView").then((m) => ({ default: m.InboxView })),
 );
+const MemoriesView = lazy(() =>
+  import("./components/views/MemoriesView").then((m) => ({ default: m.MemoriesView })),
+);
 const NewRoomView = lazy(() =>
   import("./components/views/NewRoomView").then((m) => ({ default: m.NewRoomView })),
 );
@@ -1328,6 +1331,15 @@ export function App() {
                 navigate={navigate}
                 onAskAgent={handleAskAgent}
                 onAuthExpired={handleAuthExpired}
+              />
+            )}
+            {route.view === "memories" && (
+              <MemoriesView
+                me={me}
+                spaces={spaces}
+                initialTab={route.tab}
+                focusMemoryId={route.memoryId}
+                navigate={navigate}
               />
             )}
             {route.view === "skills" && (

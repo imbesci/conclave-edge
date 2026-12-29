@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   BellOff,
+  Brain,
   Calculator,
   ChevronRight,
   ChevronsUpDown,
@@ -47,6 +48,7 @@ const PLACES: {
   anyFlags?: { flag: string; route: AppRoute }[];
 }[] = [
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
+  { label: "Memories", icon: Brain, route: { view: "memories" }, views: ["memories"] },
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
   { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario", "calculator-builder"], flag: "calculators" },
   { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },

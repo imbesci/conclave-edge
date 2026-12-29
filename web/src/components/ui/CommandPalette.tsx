@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import {
-  AlertTriangle, Archive, ArrowRight, Bot, Calculator, CornerDownLeft, FileText, Hash, Inbox, Loader2, Lock,
+  AlertTriangle, Archive, ArrowRight, Bot, Brain, Calculator, CornerDownLeft, FileText, Hash, Inbox, Loader2, Lock,
   MessageSquare, Moon, Pin, Plus, Radar, Search, Settings, Shapes, Shield, SlidersHorizontal, Sparkles, Sun,
   Table2, User, Wand2, X,
 } from "lucide-react";
@@ -219,6 +219,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       { id: "new-room", label: "Start a shared space", kw: "new room shared space create invite", meta: "Invite teammates", href: routePath({ view: "new-room" }), icon: <Plus size={14} />, run: () => closeAnd(() => cbRef.current.onNewRoom()) },
       { id: "open-search", label: "Open full search page", kw: "search all filters results history", meta: "Filters & sort", href: routePath({ view: "search" }), icon: <Search size={14} />, run: () => closeAnd(() => cbRef.current.onOpenSearchPage({ q: trimmed, spaceId: scopedSpace?.space_id ?? null })) },
       { id: "inbox", label: "Open Inbox & approvals", kw: "inbox approvals notifications mentions", pill: pendingApprovals > 0 ? `${pendingApprovals} pending` : undefined, href: routePath({ view: "inbox" }), icon: <Inbox size={14} />, run: () => closeAnd(() => cbRef.current.onOpenInbox()) },
+      { id: "memories", label: "Memories", kw: "memories remember preferences corrections directives governance", meta: "Agent memory", href: routePath({ view: "memories" }), icon: <Brain size={14} />, run: () => closeAnd(() => cbRef.current.onNavigate({ view: "memories" })) },
       ...(features["automations.skills"] !== false ? [{ id: "skills", label: "Skills", kw: "skills templates slash commands prompts", meta: "Slash commands", href: routePath({ view: "skills" }), icon: <Wand2 size={14} />, run: () => closeAnd(() => cbRef.current.onOpenSkills()) }] : []),
       ...FEATURE_NAV.filter((f) => f.ready && (!f.flag || features[f.flag] !== false)).map((f) => ({
         id: `feature:${f.label.toLowerCase()}`, label: f.label, kw: `${f.label.toLowerCase()} ${f.views.join(" ")}`,

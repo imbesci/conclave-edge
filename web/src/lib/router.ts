@@ -36,6 +36,7 @@ export type AppRoute =
   | { view: "task"; taskId: string }
   | { view: "inbox"; approvalId?: string }
   | { view: "skills"; skillId?: string }
+  | { view: "memories"; tab?: string; memoryId?: string }
   | { view: "grids" }
   | { view: "grid"; gridId: string; review?: boolean }
   | { view: "monitors"; monitorId?: string }
@@ -129,6 +130,10 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   if (head === "tasks" && segs[1]) return { view: "task", taskId: segs[1] };
   if (head === "inbox") return { view: "inbox", approvalId: segs[1] };
   if (head === "skills") return { view: "skills", skillId: segs[1] };
+  if (head === "memories") {
+    const sp = search ? new URLSearchParams(search) : new URLSearchParams();
+    return { view: "memories", memoryId: segs[1], tab: sp.get("tab") || undefined };
+  }
   if (head === "grids") return segs[1] ? { view: "grid", gridId: segs[1], ...(segs[2] === "review" ? { review: true } : {}) } : { view: "grids" };
   if (head === "monitors") return { view: "monitors", monitorId: segs[1] };
   if (head === "notifications") {
@@ -214,6 +219,10 @@ export function routePath(route: AppRoute): string {
         : "/inbox";
     case "skills":
       return route.skillId ? `/skills/${encodeURIComponent(route.skillId)}` : "/skills";
+    case "memories": {
+      const base = route.memoryId ? `/memories/${encodeURIComponent(route.memoryId)}` : "/memories";
+      return route.tab ? `${base}?tab=${encodeURIComponent(route.tab)}` : base;
+    }
     case "grids":
       return "/grids";
     case "grid":

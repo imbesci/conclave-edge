@@ -95,6 +95,21 @@ def _state_of(message: dict) -> tuple:
     return (message.get("reply_count", 0), message.get("last_reply_at"), (message.get("body") or {}).get(changes) if changes else None)
 
 
+def _memories_sig(mems: list[dict]) -> tuple[tuple, ...]:
+    """Signature detecting in-place edits, authority upgrades, or status changes (not just ID set)."""
+    return tuple(
+        (
+            m.get("memory_id", ""),
+            m.get("version"),
+            m.get("body_sha256"),
+            m.get("authority"),
+            m.get("status"),
+            m.get("agent_visible"),
+        )
+        for m in mems
+    )
+
+
 @router.websocket("/api/spaces/{space_id}/live")
 async def live(ws: WebSocket, space_id: str) -> None:
     """Real-time room stream: sub-50ms token & tool-activity deltas plus immediate message/file/approval updates."""
@@ -106,7 +121,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
     seen: dict[str, tuple] = {}
     approvals: set[str] = set()
     files_sig: tuple[str, ...] = ()
-    memories_sig: tuple[str, ...] = ()
+    memories_sig: tuple[tuple, ...] = ()
     last_presence: list[dict] = []
     last_typing: list[dict] = []
     interval = max(float(os.environ.get("CONCLAVE_LIVE_INTERVAL") or SNAPSHOT_SECONDS), 0.25)
@@ -173,7 +188,7 @@ async def live(ws: WebSocket, space_id: str) -> None:
         mine = [a for a in mine if a.get("space_id") in (None, space_id)]
         pending = {a["approval_id"] for a in mine}
         cur_files = tuple(a["artifact_id"] for a in arts)
-        cur_mems = tuple(m["memory_id"] for m in mems)
+        cur_mems = _memories_sig(mems)
         if initial or fresh or pending != approvals or cur_files != files_sig or cur_mems != memories_sig or force_files:
             approvals, files_sig, memories_sig = pending, cur_files, cur_mems
             payload: dict = {"messages": fresh, "approvals": mine, "files": arts, "memories": mems}

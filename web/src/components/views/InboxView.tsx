@@ -12,6 +12,12 @@ import {
 } from "@/lib/api";
 import { featureFlagsApi, type FeatureChangeRequest } from "@/lib/feature-flags";
 import { calculatorLibraryApi, type CalculatorPromotion } from "@/lib/scenarios";
+import {
+  memoriesApi,
+  type MemoryChangeRequest,
+  type MemoryGraduationReady,
+  type MemoryShare,
+} from "@/lib/memories";
 import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotionReviewModal";
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
@@ -201,9 +207,18 @@ export function InboxView({
   const approvals = data?.approvals ?? [];
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
+  const memoryChangeRequests: MemoryChangeRequest[] = data?.memory_change_requests ?? [];
+  const memorySharesPending: MemoryShare[] = data?.memory_shares_pending ?? [];
+  const memoryGraduationReady: MemoryGraduationReady[] = data?.memory_graduation_ready ?? [];
   const alerts: InboxAlert[] = data?.alerts ?? [];
   const mentions = data?.mentions ?? [];
-  const approvalTotal = approvals.length + featureRequests.length + calculatorPromotions.length;
+  const approvalTotal =
+    approvals.length +
+    featureRequests.length +
+    calculatorPromotions.length +
+    memoryChangeRequests.length +
+    memorySharesPending.length +
+    memoryGraduationReady.length;
   const questions = data?.questions ?? [];
   const openQuestions = questions.filter((q) => q.status === "pending").length;
   const totalCount =
@@ -332,6 +347,39 @@ export function InboxView({
                 <CalculatorPromotionInboxCard
                   key={cp.request_id}
                   promotion={cp}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+              ))}
+              {memoryChangeRequests.map((mr) => (
+                <MemoryChangeInboxCard
+                  key={mr.request_id}
+                  request={mr}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+              ))}
+              {memorySharesPending.map((sh) => (
+                <MemoryShareInboxCard
+                  key={sh.share_id}
+                  share={sh}
+                  paused={settling}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
+              ))}
+              {memoryGraduationReady.map((cand) => (
+                <MemoryGraduationInboxCard
+                  key={cand.memory_id}
+                  candidate={cand}
                   paused={settling}
                   onDecided={() => {
                     void load();
@@ -683,5 +731,220 @@ function CalculatorPromotionInboxCard({
         />
       )}
     </>
+  );
+}
+
+function MemoryChangeInboxCard({
+  request,
+  paused,
+  onDecided,
+}: {
+  request: MemoryChangeRequest;
+  paused: boolean;
+  onDecided: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [attested, setAttested] = useState(false);
+  const needsAttestation = request.request_kind !== "remove_active";
+
+  const decide = async (allow: boolean) => {
+    if (busy || paused) return;
+    if (allow && needsAttestation && !attested) {
+      toast.error("Please confirm you reviewed the exact frozen memory text first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await memoriesApi.decideChangeRequest(request.request_id, {
+        allow,
+        reason: note.trim(),
+        reviewed_sha256: allow ? request.snapshot_sha256 : undefined,
+      });
+      toast.success(allow ? "Memory request approved and applied" : "Memory request declined");
+      onDecided();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not decide memory request");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kindTitle: Record<MemoryChangeRequest["request_kind"], string> = {
+    remove_active: "Agent memory removal",
+    upgrade_room_directive: "Room directive confirmation",
+    publish_space: "Publish memory to room",
+    publish_division: "Publish memory to division",
+  };
+
+  return (
+    <div
+      className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
+      data-testid={`memory-change-card-${request.request_id}`}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Badge variant="outline">Memory</Badge>
+          <strong style={{ fontSize: 13.5 }}>{request.snapshot_title || kindTitle[request.request_kind]}</strong>
+          <span className="lbl">
+            {kindTitle[request.request_kind]}
+            {request.target_division_name ? ` → ${request.target_division_name}` : ""}
+            {request.target_space_name ? ` → ${request.target_space_name}` : ""}
+          </span>
+          {request.untrusted_source && (
+            <Badge variant="warning">Warning: run read untrusted external data</Badge>
+          )}
+        </div>
+        <span className="lbl">{dateTime(request.created_at)}</span>
+      </div>
+      <div className="lbl">Requested by {request.requested_by_name || request.requested_by}</div>
+      {request.rationale && <p style={{ margin: 0, fontSize: 13 }}>{request.rationale}</p>}
+      {request.snapshot_body && (
+        <div style={{ padding: 10, borderRadius: 8, background: "var(--bg)", fontSize: 12.5, whiteSpace: "pre-wrap" }}>
+          {request.snapshot_body}
+        </div>
+      )}
+      {needsAttestation && (
+        <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+          <input type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} />
+          I reviewed this frozen memory snapshot (<code>{request.snapshot_sha256.slice(0, 12)}…</code>)
+        </label>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Input
+          style={{ flex: "1 1 200px", maxWidth: 320 }}
+          placeholder="Optional note…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          disabled={busy}
+        />
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={busy || paused || (needsAttestation && !attested)}
+          onClick={() => void decide(true)}
+        >
+          {request.request_kind === "remove_active" ? "Approve removal" : "Approve & apply"}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void decide(false)}>
+          Decline
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function MemoryShareInboxCard({
+  share,
+  paused,
+  onDecided,
+}: {
+  share: MemoryShare;
+  paused: boolean;
+  onDecided: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const respond = async (action: "accept" | "reaccept" | "decline") => {
+    if (busy || paused) return;
+    setBusy(true);
+    try {
+      await memoriesApi.respondShare(share.share_id, action);
+      toast.success(action === "decline" ? "Shared memory declined" : "Shared memory accepted");
+      onDecided();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update share");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Badge variant="outline">Shared memory</Badge>
+          <strong style={{ fontSize: 13.5 }}>{share.title}</strong>
+          {share.needs_reacceptance && <Badge variant="warning">Updated to v{share.version}</Badge>}
+        </div>
+        <span className="lbl">From {share.owner_name || share.owner_id}</span>
+      </div>
+      {share.body && <p style={{ margin: 0, fontSize: 13 }}>{share.body}</p>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={busy || paused}
+          onClick={() => void respond(share.needs_reacceptance ? "reaccept" : "accept")}
+        >
+          {share.needs_reacceptance ? `Re-accept v${share.version}` : "Accept & inherit"}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || paused} onClick={() => void respond("decline")}>
+          Decline
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function MemoryGraduationInboxCard({
+  candidate,
+  paused,
+  onDecided,
+}: {
+  candidate: MemoryGraduationReady;
+  paused: boolean;
+  onDecided: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <Badge variant="outline">Recurring preference</Badge>
+          <strong style={{ fontSize: 13.5 }}>{candidate.title}</strong>
+          <Badge>Seen in {candidate.distinct_sessions} sessions</Badge>
+        </div>
+      </div>
+      <p style={{ margin: 0, fontSize: 13 }}>{candidate.body}</p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={busy || paused}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await memoriesApi.confirm(candidate.memory_id);
+              toast.success("Saved across sessions");
+              onDecided();
+            } catch (err) {
+              toast.error((err as Error).message || "Could not confirm preference");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Save across sessions
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || paused}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await memoriesApi.remove(candidate.memory_id);
+              toast.success("Dismissed suggestion");
+              onDecided();
+            } catch (err) {
+              toast.error((err as Error).message || "Could not dismiss suggestion");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    </div>
   );
 }

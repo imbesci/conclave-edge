@@ -944,6 +944,55 @@ export function CitationDrawer({
                   </div>
                 )}
               </>
+            ) : citation.kind === "memory" || citation.server === "memory" ? (
+              <div
+                style={{
+                  border: "1px solid var(--line)",
+                  borderRadius: 10,
+                  padding: 12,
+                  background: "var(--bg)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 14 }}>
+                    {String(citation.evidence["title"] || "Agent Memory")}
+                  </strong>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {citation.evidence["scope"] && (
+                      <span className="pill">{String(citation.evidence["scope"])}</span>
+                    )}
+                    {citation.evidence["authority"] && (
+                      <span className="pill">{String(citation.evidence["authority"])}</span>
+                    )}
+                    {citation.evidence["memory_kind"] && (
+                      <span className="pill">{String(citation.evidence["memory_kind"])}</span>
+                    )}
+                  </div>
+                </div>
+                {citation.evidence["text"] && (
+                  <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
+                    {String(citation.evidence["text"])}
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="lbl">
+                    {citation.evidence["created_by"] ? `By ${String(citation.evidence["created_by"])}` : ""}
+                    {citation.evidence["memory_id"] ? ` · ${String(citation.evidence["memory_id"])}` : ""}
+                  </span>
+                  {citation.evidence["memory_id"] && (
+                    <a
+                      href={`/memories/${encodeURIComponent(String(citation.evidence["memory_id"]))}`}
+                      className="link-btn"
+                      style={{ fontSize: 12 }}
+                    >
+                      Manage in Memories →
+                    </a>
+                  )}
+                </div>
+              </div>
             ) : (
               <pre className="email-body" style={{ margin: 0, fontSize: 12 }}>
                 {JSON.stringify(citation.evidence ?? {}, null, 2)}

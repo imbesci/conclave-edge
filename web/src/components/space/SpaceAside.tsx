@@ -798,17 +798,22 @@ export function SpaceAside({
                 <section className="sidecard-sec" aria-label="Pinned for agents">
                   <div className="sidecard-head">
                     <span className="sidecard-title">Pinned for agents</span>
-                    {!closed && (
-                      <button
-                        type="button"
-                        className="icon-tiny"
-                        title="Add a note the agents always keep in mind"
-                        aria-label="Add a pinned note"
-                        onClick={() => setPinFormOpen((o) => !o)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    )}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <a href="/memories" className="link-btn" style={{ fontSize: 11.5 }}>
+                        All memories
+                      </a>
+                      {!closed && (
+                        <button
+                          type="button"
+                          className="icon-tiny"
+                          title="Add a note the agents always keep in mind"
+                          aria-label="Add a pinned note"
+                          onClick={() => setPinFormOpen((o) => !o)}
+                        >
+                          <Plus size={14} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {pinFormOpen && (
