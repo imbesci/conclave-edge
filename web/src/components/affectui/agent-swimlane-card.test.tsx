@@ -377,6 +377,285 @@ describe("AgentSwimlaneCard rendering, interaction & accessibility", () => {
     });
   });
 
+  it("allows dragging to pan from task pills, time axis, and extended edge pads while preserving pill clicks", () => {
+    const onTaskClick = vi.fn();
+    const onLaneClick = vi.fn();
+    render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={18}
+        totalDuration={40}
+        onTaskClick={onTaskClick}
+        onLaneClick={onLaneClick}
+      />,
+    );
+
+    const vp = screen.getByTestId("swimlane-timeline-viewport");
+    const axis = screen.getByTestId("swimlane-axis");
+    const pill = screen.getByTestId("swimlane-task-build");
+
+    // Non-scrubbable pannable axis is grabbable without turning into a scrub slider,
+    // and clickable pills keep cursor-pointer until actively dragging
+    expect(axis.style.pointerEvents).toBe("auto");
+    expect(axis.getAttribute("data-scrub-axis")).toBeNull();
+    expect(axis.getAttribute("role")).toBeNull();
+    expect(pill.className).toContain("cursor-pointer");
+
+    // Small press/release jitter (< 4px) on a pill is still treated as a normal click
+    const initialScroll = vp.scrollLeft;
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 10, clientX: 200 });
+    fireEvent.pointerMove(pill, { buttons: 1, pointerId: 10, clientX: 202 });
+    fireEvent.pointerUp(pill, { pointerId: 10 });
+    fireEvent.click(pill);
+    expect(onTaskClick).toHaveBeenCalledTimes(1);
+    expect(vp.scrollLeft).toBe(initialScroll);
+    expect(screen.queryByTestId("swimlane-jump-live")).toBeNull();
+
+    // Dragging directly on a task pill (>= 4px) pans smoothly (rebased at the 4px threshold) and suppresses the trailing click
+    onTaskClick.mockClear();
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 11, clientX: 200 });
+    fireEvent.pointerMove(pill, { buttons: 1, pointerId: 11, clientX: 120 });
+    fireEvent.pointerUp(pill, { pointerId: 11 });
+    fireEvent.click(pill);
+    expect(onTaskClick).not.toHaveBeenCalled();
+    expect(vp.scrollLeft).toBe(initialScroll + 76);
+    expect(axis.scrollLeft).toBe(initialScroll + 76);
+    expect(screen.getByTestId("swimlane-jump-live")).toBeTruthy();
+
+    // Dragging starting on the time axis also pans the timeline (staying outside the 24px live relock zone)
+    const afterPillDrag = vp.scrollLeft;
+    fireEvent.pointerDown(axis, { button: 0, buttons: 1, pointerId: 12, clientX: 200 });
+    fireEvent.pointerMove(axis, { buttons: 1, pointerId: 12, clientX: 231 });
+    fireEvent.pointerUp(axis, { pointerId: 12 });
+    expect(vp.scrollLeft).toBe(afterPillDrag - 30);
+    expect(axis.scrollLeft).toBe(afterPillDrag - 30);
+
+    // Dragging from the top and bottom extended grab pads pans the timeline
+    const topPad = screen.getByTestId("swimlane-pan-pad-top");
+    const bottomPad = screen.getByTestId("swimlane-pan-pad-bottom");
+    const beforePadDrag = vp.scrollLeft;
+    fireEvent.pointerDown(topPad, { button: 0, buttons: 1, pointerId: 13, clientX: 200 });
+    fireEvent.pointerMove(topPad, { buttons: 1, pointerId: 13, clientX: 169 });
+    fireEvent.pointerUp(topPad, { pointerId: 13 });
+    expect(vp.scrollLeft).toBe(beforePadDrag + 30);
+
+    fireEvent.pointerDown(bottomPad, { button: 0, buttons: 1, pointerId: 14, clientX: 200 });
+    fireEvent.pointerMove(bottomPad, { buttons: 1, pointerId: 14, clientX: 221 });
+    fireEvent.pointerUp(bottomPad, { pointerId: 14 });
+    expect(vp.scrollLeft).toBe(beforePadDrag + 10);
+
+    // Native horizontal scroll over the axis stays in sync with the viewport
+    axis.scrollLeft = 45;
+    fireEvent.scroll(axis);
+    expect(vp.scrollLeft).toBe(45);
+
+    // Left lane rail does not start a timeline pan and still invokes onLaneClick
+    const laneBtn = screen.getByTestId("swimlane-lane-btn-lane-a");
+    fireEvent.pointerDown(laneBtn, { button: 0, buttons: 1, pointerId: 15, clientX: 200 });
+    fireEvent.pointerMove(laneBtn, { buttons: 1, pointerId: 15, clientX: 120 });
+    fireEvent.pointerUp(laneBtn, { pointerId: 15 });
+    fireEvent.click(laneBtn);
+    expect(vp.scrollLeft).toBe(45);
+    expect(onLaneClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("rebases pan drags after a hold on a live run so auto-follow advances do not cause a jump", () => {
+    const { rerender } = render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={18}
+        totalDuration={40}
+      />,
+    );
+
+    const vp = screen.getByTestId("swimlane-timeline-viewport");
+    const pill = screen.getByTestId("swimlane-task-build");
+
+    // Press down, then let live auto-follow advance while holding before dragging
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 18, clientX: 200 });
+    rerender(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={20}
+        totalDuration={40}
+      />,
+    );
+    const heldScroll = vp.scrollLeft;
+
+    // Move 5px right past the 4px threshold: pans smoothly by 1px from heldScroll, no backward jump
+    fireEvent.pointerMove(pill, { buttons: 1, pointerId: 18, clientX: 205 });
+    expect(vp.scrollLeft).toBe(heldScroll - 1);
+    fireEvent.pointerUp(pill, { pointerId: 18 });
+  });
+
+  it("keeps small pan drags away from live, resumes auto-follow when dragging back, and ignores scrollbar presses", async () => {
+    const manyLanes: SwimlaneAgent[] = Array.from({ length: 5 }, (_, i) => ({
+      id: `lane-${i}`,
+      name: `Lane ${i + 1}`,
+    }));
+    render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={manyLanes}
+        tasks={[{ id: "t1", laneId: "lane-0", label: "Work", start: 0, end: 40 }]}
+        currentTime={18}
+        totalDuration={40}
+        maxVisibleLanes={2}
+      />,
+    );
+
+    const stage = screen.getByTestId("swimlane-stage");
+    const vp = screen.getByTestId("swimlane-timeline-viewport");
+    const verticalScroll = vp.parentElement!;
+    const startSl = vp.scrollLeft;
+
+    // Pressing on the vertical scroll container itself (e.g. its classic scrollbar) does not start a pan
+    fireEvent.pointerDown(verticalScroll, { button: 0, buttons: 1, pointerId: 19, clientX: 200 });
+    expect(stage.getAttribute("data-panning")).toBeNull();
+    fireEvent.pointerMove(verticalScroll, { buttons: 1, pointerId: 19, clientX: 120 });
+    fireEvent.pointerUp(verticalScroll, { pointerId: 19 });
+    expect(vp.scrollLeft).toBe(startSl);
+
+    // Drag 12px away from live (within the 24px relock zone) and simulate async scroll events
+    fireEvent.pointerDown(vp, { button: 0, buttons: 1, pointerId: 20, clientX: 200 });
+    fireEvent.pointerMove(vp, { buttons: 1, pointerId: 20, clientX: 213 });
+    fireEvent.scroll(vp);
+    fireEvent.pointerUp(vp, { pointerId: 20 });
+    fireEvent.scroll(vp);
+
+    expect(vp.scrollLeft).toBe(startSl - 12);
+    expect(screen.getByTestId("swimlane-jump-live")).toBeTruthy();
+
+    // Drag further away, then drag back into the 24px live focal zone: auto-follow resumes
+    fireEvent.pointerDown(vp, { button: 0, buttons: 1, pointerId: 21, clientX: 200 });
+    fireEvent.pointerMove(vp, { buttons: 1, pointerId: 21, clientX: 281 });
+    fireEvent.pointerUp(vp, { pointerId: 21 });
+    expect(vp.scrollLeft).toBe(startSl - 92);
+
+    fireEvent.pointerDown(vp, { button: 0, buttons: 1, pointerId: 22, clientX: 200 });
+    fireEvent.pointerMove(vp, { buttons: 1, pointerId: 22, clientX: 119 });
+    fireEvent.pointerUp(vp, { pointerId: 22 });
+    await waitFor(() => {
+      const liveJump = screen
+        .queryAllByTestId("swimlane-jump-live")
+        .filter((el) => !el.hasAttribute("inert"));
+      expect(liveJump).toHaveLength(0);
+    });
+    expect(vp.scrollLeft).toBe(startSl);
+  });
+
+  it("does not pull the viewport back when a classic vertical scrollbar makes the axis maxScrollLeft smaller", () => {
+    render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={18}
+        totalDuration={40}
+      />,
+    );
+
+    const vp = screen.getByTestId("swimlane-timeline-viewport");
+    const axis = screen.getByTestId("swimlane-axis");
+
+    // Simulate a 15px classic scrollbar narrowing vp relative to axis (vp max = 1777, axis max = 1762)
+    Object.defineProperty(vp, "scrollWidth", { value: 2210, configurable: true });
+    Object.defineProperty(vp, "clientWidth", { value: 433, configurable: true });
+    Object.defineProperty(axis, "scrollWidth", { value: 2210, configurable: true });
+    Object.defineProperty(axis, "clientWidth", { value: 448, configurable: true });
+
+    // Scrolling viewport to the very right end clamps axis at 1762; the echoed axis scroll must not rewind vp
+    vp.scrollLeft = 1777;
+    fireEvent.scroll(vp);
+    expect(axis.scrollLeft).toBe(1762);
+
+    fireEvent.scroll(axis);
+    expect(vp.scrollLeft).toBe(1777);
+
+    // Even a subsequent echoed axis scroll at 1762 still leaves vp at 1777
+    fireEvent.scroll(axis);
+    expect(vp.scrollLeft).toBe(1777);
+  });
+
+  it("recovers cleanly after pointercancel mid-drag and keeps Enter/Space pill activation working after a drag", () => {
+    const onTaskClick = vi.fn();
+    render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={18}
+        totalDuration={40}
+        onTaskClick={onTaskClick}
+      />,
+    );
+
+    const stage = screen.getByTestId("swimlane-stage");
+    const pill = screen.getByTestId("swimlane-task-build");
+
+    // Cancel mid-drag, then verify panning state clears and a normal click works
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 25, clientX: 200 });
+    fireEvent.pointerMove(pill, { buttons: 1, pointerId: 25, clientX: 150 });
+    expect(stage.getAttribute("data-panning")).toBe("true");
+    fireEvent.pointerCancel(pill, { pointerId: 25 });
+    expect(stage.getAttribute("data-panning")).toBeNull();
+
+    // A fresh pointer press+release+click fires onTaskClick
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 26, clientX: 200 });
+    fireEvent.pointerUp(pill, { pointerId: 26 });
+    fireEvent.click(pill);
+    expect(onTaskClick).toHaveBeenCalledTimes(1);
+
+    // Drag, then immediately press Enter and Space on the pill (without waiting for the click-suppression timer)
+    onTaskClick.mockClear();
+    fireEvent.pointerDown(pill, { button: 0, buttons: 1, pointerId: 27, clientX: 200 });
+    fireEvent.pointerMove(pill, { buttons: 1, pointerId: 27, clientX: 140 });
+    fireEvent.pointerUp(pill, { pointerId: 27 });
+    fireEvent.keyDown(pill, { key: "Enter" });
+    fireEvent.keyDown(pill, { key: " " });
+    expect(onTaskClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("expands scrub hit area above the axis without blocking pill clicks behind the playhead", () => {
+    const onSeek = vi.fn();
+    const onTaskClick = vi.fn();
+    render(
+      <AgentSwimlaneCard
+        title="Pricing Page"
+        lanes={DEMO_LANES}
+        tasks={DEMO_TASKS}
+        currentTime={10}
+        totalDuration={30}
+        scrubbable
+        onSeek={onSeek}
+        onTaskClick={onTaskClick}
+      />,
+    );
+
+    const playhead = screen.getByTestId("swimlane-playhead");
+    const scrubPad = screen.getByTestId("swimlane-scrub-pad-top");
+    const buildPill = screen.getByTestId("swimlane-task-build");
+
+    // Playhead stays pointer-events-none so clicking a pill beneath it still triggers onTaskClick, not onSeek
+    expect(playhead.className).toContain("pointer-events-none");
+    expect(playhead.getAttribute("data-scrub-axis")).toBeNull();
+    fireEvent.click(buildPill);
+    expect(onTaskClick).toHaveBeenCalledTimes(1);
+    expect(onSeek).not.toHaveBeenCalled();
+
+    // Top scrub buffer extends the scrubbable axis hit area upward
+    fireEvent.pointerDown(scrubPad, { button: 0, buttons: 1, pointerId: 31, clientX: 140 });
+    fireEvent.pointerMove(scrubPad, { buttons: 1, pointerId: 31, clientX: 170 });
+    fireEvent.pointerUp(scrubPad, { pointerId: 31 });
+    expect(onSeek).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps time axis pinned outside vertical scroll container when maxVisibleLanes is set and windows large durations", () => {
     const manyLanes: SwimlaneAgent[] = Array.from({ length: 6 }, (_, i) => ({
       id: `l-${i}`,

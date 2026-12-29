@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -314,6 +315,8 @@ const LABEL_CHAR_WIDTH = 7.2;
 const MIN_LABEL_ROOM = 34;
 /** An open-ended pill is never drawn as finished. */
 const OPEN_FILL_MAX = 0.999;
+/** Horizontal pointer travel (px) before a press on a task pill becomes a timeline pan drag. */
+const DRAG_PAN_THRESHOLD = 4;
 /** Horizontal room the card itself takes beside the time line: its padding and the lane rail. */
 export const SWIMLANE_CHROME_WIDTH = 2 * 18 + 36;
 /** Room a fitted time line leaves before 0:00 and after its end. */
@@ -1737,6 +1740,7 @@ export function AgentSwimlaneCard({
   }, [timeToX, totalDuration, fitToWidth, viewportWidth]);
 
   const maxScrollLeft = Math.max(0, canvasWidth - viewportWidth);
+  const canPanTimeline = interactiveTimeline && !fitToWidth && maxScrollLeft > 0;
   const playheadX = timeToX(clampValue(currentTime, 0, totalDuration));
   const targetFollowScroll = useMemo(() => {
     if (fitToWidth || !autoFollowPlayhead) return 0;
@@ -1744,12 +1748,64 @@ export function AgentSwimlaneCard({
     return clampValue(playheadX - focalX, 0, maxScrollLeft);
   }, [fitToWidth, autoFollowPlayhead, viewportWidth, playheadX, maxScrollLeft]);
 
-  // Reset manual pan on fitToWidth, expand, or loop wrap-around
+  const maxScrollLeftRef = useRef(maxScrollLeft);
+  maxScrollLeftRef.current = maxScrollLeft;
+  const targetFollowScrollRef = useRef(targetFollowScroll);
+  targetFollowScrollRef.current = targetFollowScroll;
+
+  const [isPanning, setIsPanning] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    originClientX: number;
+    startClientX: number;
+    startScrollLeft: number;
+    moved: boolean;
+    fromPill: boolean;
+    captured: boolean;
+    wasPanned: boolean;
+    captureEl: HTMLDivElement;
+  } | null>(null);
+  const windowDragCleanupRef = useRef<(() => void) | null>(null);
+  const suppressPillClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
+  const dragScrollTargetRef = useRef<number | null>(null);
+  const lastAxisSyncedRef = useRef<number | null>(null);
+
+  const syncAxisScrollLeft = useCallback((sl: number) => {
+    const axis = axisScrollRef.current;
+    if (!axis) return;
+    const axisMax = axis.scrollWidth - axis.clientWidth;
+    const target = axisMax > 0 ? clampValue(sl, 0, axisMax) : sl;
+    if (Math.abs(axis.scrollLeft - target) > 0.5) {
+      lastAxisSyncedRef.current = target;
+      axis.scrollLeft = target;
+    }
+  }, []);
+
+  const detachWindowDragListeners = useCallback(() => {
+    windowDragCleanupRef.current?.();
+    windowDragCleanupRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      detachWindowDragListeners();
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
+    };
+  }, [detachWindowDragListeners]);
+
+  // Reset manual pan & active drag on fitToWidth, collapse, or loop wrap-around
   useEffect(() => {
     if (fitToWidth || !isExpanded) {
       setUserPanned(false);
+      detachWindowDragListeners();
+      dragRef.current = null;
+      setIsPanning(false);
     }
-  }, [fitToWidth, isExpanded]);
+  }, [fitToWidth, isExpanded, detachWindowDragListeners]);
 
   useEffect(() => {
     if (currentTime < prevTimeForLoopRef.current - 1) {
@@ -1766,27 +1822,32 @@ export function AgentSwimlaneCard({
     if (fitToWidth) {
       programmaticScrollRef.current = true;
       vp.scrollLeft = 0;
-      if (axisScrollRef.current) axisScrollRef.current.scrollLeft = 0;
+      syncAxisScrollLeft(0);
       setScrollLeft(0);
       programmaticScrollRef.current = false;
       return;
     }
-    if (autoFollowPlayhead && !userPanned) {
+    if (autoFollowPlayhead && !userPanned && !dragRef.current?.moved) {
       programmaticScrollRef.current = true;
       vp.scrollLeft = targetFollowScroll;
-      if (axisScrollRef.current) axisScrollRef.current.scrollLeft = targetFollowScroll;
+      syncAxisScrollLeft(targetFollowScroll);
       setScrollLeft(targetFollowScroll);
       programmaticScrollRef.current = false;
     }
-  }, [isExpanded, fitToWidth, autoFollowPlayhead, userPanned, targetFollowScroll]);
+  }, [isExpanded, fitToWidth, autoFollowPlayhead, userPanned, targetFollowScroll, syncAxisScrollLeft]);
 
   const handleViewportScroll = () => {
     const vp = viewportRef.current;
     if (!vp) return;
     const sl = vp.scrollLeft;
-    if (axisScrollRef.current) axisScrollRef.current.scrollLeft = sl;
+    syncAxisScrollLeft(sl);
     setScrollLeft(sl);
-    if (programmaticScrollRef.current) return;
+    if (programmaticScrollRef.current || dragRef.current?.moved) return;
+    if (dragScrollTargetRef.current !== null) {
+      const matchesDrag = Math.abs(sl - dragScrollTargetRef.current) <= 2;
+      dragScrollTargetRef.current = null;
+      if (matchesDrag) return;
+    }
     if (autoFollowPlayhead && !fitToWidth) {
       // Re-lock automatically if user scrolled back within 24px of live focal position
       if (Math.abs(sl - targetFollowScroll) <= 24) {
@@ -1797,72 +1858,223 @@ export function AgentSwimlaneCard({
     }
   };
 
-  const jumpToPlayhead = useCallback(() => {
-    setUserPanned(false);
+  const handleAxisScroll = () => {
+    const axis = axisScrollRef.current;
     const vp = viewportRef.current;
-    if (!vp) return;
-    programmaticScrollRef.current = true;
-    vp.scrollLeft = targetFollowScroll;
-    if (axisScrollRef.current) axisScrollRef.current.scrollLeft = targetFollowScroll;
-    setScrollLeft(targetFollowScroll);
-    programmaticScrollRef.current = false;
-  }, [targetFollowScroll]);
-
-  /* ---- Primary-Button Pointer Drag-to-Pan (Fixes M2) ---- */
-  const dragRef = useRef<{
-    pointerId: number;
-    startClientX: number;
-    startScrollLeft: number;
-  } | null>(null);
-
-  const endDrag = (e: PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current?.pointerId === e.pointerId) {
-      dragRef.current = null;
-      try {
-        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // Ignore synthetic/expired pointer capture errors
+    if (!axis || !vp) return;
+    if (programmaticScrollRef.current || dragRef.current?.moved) return;
+    const sl = axis.scrollLeft;
+    if (lastAxisSyncedRef.current !== null) {
+      const echoed = Math.abs(sl - lastAxisSyncedRef.current) <= 1;
+      lastAxisSyncedRef.current = null;
+      if (echoed) return;
+    }
+    const axisMax = axis.scrollWidth - axis.clientWidth;
+    const expectedAxis = axisMax > 0 ? Math.min(vp.scrollLeft, axisMax) : vp.scrollLeft;
+    if (Math.abs(sl - expectedAxis) <= 0.5) return;
+    vp.scrollLeft = sl;
+    setScrollLeft(sl);
+    if (autoFollowPlayhead && !fitToWidth) {
+      if (Math.abs(sl - targetFollowScroll) <= 24) {
+        setUserPanned(false);
+      } else {
+        setUserPanned(true);
       }
     }
   };
 
-  const handleViewportPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!interactiveTimeline || fitToWidth || maxScrollLeft <= 0) return;
+  const jumpToPlayhead = useCallback(() => {
+    setUserPanned(false);
+    dragScrollTargetRef.current = null;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    programmaticScrollRef.current = true;
+    vp.scrollLeft = targetFollowScroll;
+    syncAxisScrollLeft(targetFollowScroll);
+    setScrollLeft(targetFollowScroll);
+    programmaticScrollRef.current = false;
+  }, [targetFollowScroll, syncAxisScrollLeft]);
+
+  /* ---- Primary-Button Pointer Drag-to-Pan Across Full Timeline Stage (Fixes M2) ---- */
+  const finishPanDrag = useCallback(
+    (pointerId?: number) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (pointerId !== undefined && drag.pointerId !== pointerId) return;
+
+      dragRef.current = null;
+      detachWindowDragListeners();
+      setIsPanning(false);
+
+      if (drag.captured) {
+        try {
+          if (drag.captureEl.hasPointerCapture?.(drag.pointerId)) {
+            drag.captureEl.releasePointerCapture(drag.pointerId);
+          }
+        } catch {
+          // Ignore synthetic/expired pointer capture errors
+        }
+      }
+
+      if (drag.moved && drag.fromPill) {
+        suppressPillClickRef.current = true;
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+        }
+        suppressClickTimerRef.current = window.setTimeout(() => {
+          suppressPillClickRef.current = false;
+          suppressClickTimerRef.current = null;
+        }, 0);
+      }
+
+      // Resume live auto-follow if the user was panned away and dragged back onto the focal zone.
+      const vp = viewportRef.current;
+      if (
+        vp &&
+        drag.moved &&
+        drag.wasPanned &&
+        autoFollowPlayhead &&
+        !fitToWidth &&
+        Math.abs(vp.scrollLeft - targetFollowScrollRef.current) <= 24
+      ) {
+        setUserPanned(false);
+      }
+    },
+    [detachWindowDragListeners, autoFollowPlayhead, fitToWidth],
+  );
+
+  const applyPanMove = useCallback(
+    (clientX: number, buttons: number, pointerId: number) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== pointerId) return;
+      if ((buttons & 1) === 0) {
+        finishPanDrag(pointerId);
+        return;
+      }
+      const vp = viewportRef.current;
+      if (!vp) return;
+
+      let dx = clientX - drag.startClientX;
+      const threshold = drag.fromPill ? DRAG_PAN_THRESHOLD : 1;
+      if (!drag.moved) {
+        if (Math.abs(dx) < threshold) return;
+        drag.moved = true;
+        // Rebase on the current scroll position so live auto-follow during a press-and-hold doesn't jump.
+        drag.startScrollLeft = vp.scrollLeft;
+        drag.startClientX += Math.sign(dx) * threshold;
+        dx = clientX - drag.startClientX;
+        if (drag.fromPill) suppressPillClickRef.current = true;
+        setIsPanning(true);
+        if (!drag.captured && typeof drag.captureEl.setPointerCapture === "function") {
+          try {
+            drag.captureEl.setPointerCapture(drag.pointerId);
+            drag.captured = true;
+            detachWindowDragListeners();
+          } catch {
+            // Keep window listeners active if OS pointer capture is unavailable
+          }
+        }
+      }
+
+      const nextSl = clampValue(drag.startScrollLeft - dx, 0, maxScrollLeftRef.current);
+      dragScrollTargetRef.current = nextSl;
+      vp.scrollLeft = nextSl;
+      syncAxisScrollLeft(nextSl);
+      setScrollLeft(nextSl);
+      const totalDx = clientX - drag.originClientX;
+      if ((drag.fromPill || Math.abs(totalDx) > 3) && autoFollowPlayhead) {
+        setUserPanned(true);
+      }
+    },
+    [finishPanDrag, detachWindowDragListeners, syncAxisScrollLeft, autoFollowPlayhead],
+  );
+
+  const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current) finishPanDrag();
+    suppressPillClickRef.current = false;
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = null;
+    }
+    if (!canPanTimeline) return;
     if (e.button !== 0 || e.pointerType === "touch") return; // touch uses native scroll smoothly
-    if ((e.target as HTMLElement).closest("[data-task-pill],[data-scrub-axis],[data-jump-live]")) {
+    if (e.target === verticalScrollRef.current) return; // ignore presses on the vertical lane scrollbar
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest("[data-lane-rail],[data-scrub-axis],[data-jump-live]")) {
       return;
     }
     const vp = viewportRef.current;
     if (!vp) return;
-    try {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    } catch {
-      // Ignore synthetic pointer ids without OS capture
+
+    const fromPill = Boolean(target?.closest("[data-task-pill]"));
+    const captureEl = e.currentTarget;
+    let captured = false;
+
+    // Delay pointer capture when pressing on a task pill so plain clicks still target the pill.
+    if (!fromPill && typeof captureEl.setPointerCapture === "function") {
+      try {
+        captureEl.setPointerCapture(e.pointerId);
+        captured = true;
+      } catch {
+        // Ignore synthetic pointer ids without OS capture
+      }
     }
+
     dragRef.current = {
       pointerId: e.pointerId,
+      originClientX: e.clientX,
       startClientX: e.clientX,
       startScrollLeft: vp.scrollLeft,
+      moved: false,
+      fromPill,
+      captured,
+      wasPanned: userPanned,
+      captureEl,
     };
+
+    if (!fromPill) {
+      setIsPanning(true);
+    }
+
+    if (!captured) {
+      detachWindowDragListeners();
+      const onWinMove = (ev: globalThis.PointerEvent) => {
+        applyPanMove(ev.clientX, ev.buttons, ev.pointerId);
+      };
+      const onWinEnd = (ev: globalThis.PointerEvent) => {
+        finishPanDrag(ev.pointerId);
+      };
+      window.addEventListener("pointermove", onWinMove);
+      window.addEventListener("pointerup", onWinEnd);
+      window.addEventListener("pointercancel", onWinEnd);
+      windowDragCleanupRef.current = () => {
+        window.removeEventListener("pointermove", onWinMove);
+        window.removeEventListener("pointerup", onWinEnd);
+        window.removeEventListener("pointercancel", onWinEnd);
+      };
+    }
   };
 
-  const handleViewportPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    if ((e.buttons & 1) === 0) {
-      endDrag(e);
-      return;
+  const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    applyPanMove(e.clientX, e.buttons, e.pointerId);
+  };
+
+  const handleStagePointerEnd = (e: PointerEvent<HTMLDivElement>) => {
+    finishPanDrag(e.pointerId);
+  };
+
+  const handleStageClickCapture = (e: MouseEvent<HTMLDivElement>) => {
+    if (!suppressPillClickRef.current) return;
+    suppressPillClickRef.current = false;
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = null;
     }
-    const vp = viewportRef.current;
-    if (!vp) return;
-    const dx = e.clientX - drag.startClientX;
-    const nextSl = clampValue(drag.startScrollLeft - dx, 0, maxScrollLeft);
-    vp.scrollLeft = nextSl;
-    if (axisScrollRef.current) axisScrollRef.current.scrollLeft = nextSl;
-    setScrollLeft(nextSl);
-    if (Math.abs(dx) > 3 && autoFollowPlayhead) setUserPanned(true);
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest("[data-task-pill]")) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   };
 
   /* ---- Continuous Pointer & Keyboard Scrubbing (Fixes M3) ---- */
@@ -2460,10 +2672,63 @@ export function AgentSwimlaneCard({
                     className="pt-[14px]"
                   >
                     {/* ---- Swimlane Stage: Pinned Axis + Scrollable Lanes + Unclipped Tooltip Overlay ---- */}
-                    <div className="relative">
+                    <div
+                      data-testid="swimlane-stage"
+                      data-panning={isPanning ? "true" : undefined}
+                      onClickCapture={handleStageClickCapture}
+                      onDragStart={canPanTimeline ? (e) => e.preventDefault() : undefined}
+                      onPointerDown={handleStagePointerDown}
+                      onPointerMove={handleStagePointerMove}
+                      onPointerUp={handleStagePointerEnd}
+                      onPointerCancel={handleStagePointerEnd}
+                      onLostPointerCapture={handleStagePointerEnd}
+                      className={cn(
+                        "relative",
+                        canPanTimeline && "select-none",
+                        isPanning && "ui-asc-panning",
+                      )}
+                    >
+                      {/* Extended invisible grab buffers around the timeline without shifting layout */}
+                      {isScrubActive ? (
+                        <div
+                          aria-hidden="true"
+                          data-scrub-axis="true"
+                          data-testid="swimlane-scrub-pad-top"
+                          onPointerDown={handleAxisPointerDown}
+                          onPointerMove={handleAxisPointerMove}
+                          onPointerUp={handleAxisPointerEnd}
+                          onPointerCancel={handleAxisPointerEnd}
+                          onLostPointerCapture={handleAxisPointerEnd}
+                          className="absolute -top-[10px] left-[36px] right-0 h-[10px] cursor-ew-resize"
+                        />
+                      ) : canPanTimeline ? (
+                        <div
+                          aria-hidden="true"
+                          data-testid="swimlane-pan-pad-top"
+                          className="absolute -top-[10px] left-[36px] -right-[10px] h-[10px] cursor-grab active:cursor-grabbing"
+                        />
+                      ) : null}
+                      {canPanTimeline && (
+                        <>
+                          <div
+                            aria-hidden="true"
+                            data-testid="swimlane-pan-pad-bottom"
+                            className="absolute -bottom-[10px] left-[36px] -right-[10px] h-[10px] cursor-grab active:cursor-grabbing"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="absolute bottom-0 -right-[10px] top-0 w-[10px] cursor-grab active:cursor-grabbing"
+                          />
+                        </>
+                      )}
+
                       {/* 1. Pinned Time Axis Row (never scrolls vertically when maxVisibleLanes is set) */}
                       <div className="flex items-stretch" style={{ height: AXIS_HEIGHT }}>
-                        <div className="w-[36px] shrink-0" aria-hidden="true" />
+                        <div
+                          className="w-[36px] shrink-0"
+                          aria-hidden="true"
+                          data-lane-rail="true"
+                        />
                         <div
                           ref={axisScrollRef}
                           data-testid="swimlane-axis"
@@ -2479,6 +2744,7 @@ export function AgentSwimlaneCard({
                             isScrubActive ? Math.round(currentTime * 10) / 10 : undefined
                           }
                           aria-valuetext={isScrubActive ? formatTick(currentTime) : undefined}
+                          onScroll={handleAxisScroll}
                           onPointerDown={isScrubActive ? handleAxisPointerDown : undefined}
                           onPointerMove={isScrubActive ? handleAxisPointerMove : undefined}
                           onPointerUp={isScrubActive ? handleAxisPointerEnd : undefined}
@@ -2487,9 +2753,14 @@ export function AgentSwimlaneCard({
                           onKeyDown={isScrubActive ? handleAxisKeyDown : undefined}
                           className={cn(
                             "ui-asc-viewport ui-asc-scroll-x ui-asc-focus relative min-w-0 flex-1 select-none rounded-[6px]",
-                            isScrubActive && "cursor-ew-resize",
+                            isScrubActive
+                              ? "cursor-ew-resize"
+                              : canPanTimeline && "cursor-grab active:cursor-grabbing",
                           )}
-                          style={{ height: AXIS_HEIGHT, pointerEvents: isScrubActive ? "auto" : "none" }}
+                          style={{
+                            height: AXIS_HEIGHT,
+                            pointerEvents: isScrubActive || canPanTimeline ? "auto" : "none",
+                          }}
                         >
                           <div className="relative h-full" style={{ width: canvasWidth }}>
                             {visibleTicks.map((t) => {
@@ -2548,6 +2819,7 @@ export function AgentSwimlaneCard({
                         <div
                           role="group"
                           aria-label={labels.lanesGroup}
+                          data-lane-rail="true"
                           className="relative z-20 flex w-[36px] shrink-0 flex-col items-center select-none"
                         >
                           {lanes.map((lane, rowIdx) => {
@@ -2601,17 +2873,9 @@ export function AgentSwimlaneCard({
                           data-fade-left={fadeLeft ? "true" : "false"}
                           data-fade-right={fadeRight ? "true" : "false"}
                           onScroll={handleViewportScroll}
-                          onPointerDown={handleViewportPointerDown}
-                          onPointerMove={handleViewportPointerMove}
-                          onPointerUp={endDrag}
-                          onPointerCancel={endDrag}
-                          onLostPointerCapture={endDrag}
                           className={cn(
                             "ui-asc-viewport ui-asc-scroll-x relative min-w-0 flex-1",
-                            interactiveTimeline &&
-                              !fitToWidth &&
-                              maxScrollLeft > 0 &&
-                              "cursor-grab active:cursor-grabbing",
+                            canPanTimeline && "cursor-grab active:cursor-grabbing select-none",
                           )}
                           style={{ height: lanesBodyHeight }}
                         >
@@ -2911,6 +3175,9 @@ export function AgentSwimlaneCard({
                                     "ui-asc-focus absolute z-[6] rounded-[9px]",
                                     interactive &&
                                       "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
+                                    !interactive &&
+                                      canPanTimeline &&
+                                      "cursor-grab active:cursor-grabbing",
                                   )}
                                   style={{ left, top, width, height: PILL_HEIGHT }}
                                 >
