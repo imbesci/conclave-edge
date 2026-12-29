@@ -27,6 +27,20 @@ def _sql(q: str, *args) -> None:
         conn.execute(q, args)
 
 
+def _default_private_room_policy() -> None:
+    """The firm's private-room policy is one of core's platform settings, which are only ever added to: going back to
+    the default is a new version of them."""
+    from psycopg.rows import dict_row
+    from session_svc.config_common import append_platform_config, latest_platform_config, lock_platform_config
+
+    with psycopg.connect(os.environ["CONCLAVE_APP_DB_URL"], row_factory=dict_row) as conn:
+        lock_platform_config(conn)
+        if latest_platform_config(conn)["feature_private_room_policy"] != "acting_user":
+            append_platform_config(
+                conn, {"feature_private_room_policy": "acting_user"}, changed_by="system", reason="test reset"
+            )
+
+
 def _reset_flags(*, full: bool = False) -> None:
     from edge_api.routes.features import invalidate_feature_cache
 
@@ -34,7 +48,7 @@ def _reset_flags(*, full: bool = False) -> None:
     _sql("delete from feature_flag_rule")
     _sql(_DEFAULT_POLICY_SQL)
     if full:
-        _sql("update feature_flag_settings set private_room_policy = 'acting_user'")
+        _default_private_room_policy()
         _sql("delete from principal_role where principal_id = 'ff_super'")
     invalidate_feature_cache()
 
