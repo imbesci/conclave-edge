@@ -946,12 +946,51 @@ def _slide_notes_target(zf: zipfile.ZipFile, names: set[str], sfile: str, budget
     return None
 
 
+def _pptx_has_template_content_type(zf: zipfile.ZipFile, names: set[str], budget: list[int]) -> bool:
+    if "[Content_Types].xml" not in names:
+        return False
+    for event, tag, attrs, _txt in _iter_zip_xml(zf, "[Content_Types].xml", budget, "PPTX", text_tags=frozenset()):
+        if event == "start" and tag == "Override":
+            ct = (attrs.get("ContentType") or "").lower()
+            if "presentationml.template.main+xml" in ct or "powerpoint.template.macroenabled.main+xml" in ct:
+                return True
+    return False
+
+
+def _pptx_template_summary(
+    zf: zipfile.ZipFile, names: set[str], budget: list[int]
+) -> tuple[list[str], str]:
+    layout_files = sorted(
+        (n for n in names if re.match(r"^ppt/slideLayouts/slideLayout\d+\.xml$", n)),
+        key=lambda n: int(re.search(r"slideLayout(\d+)\.xml$", n).group(1)),  # type: ignore[union-attr]
+    )
+    layout_names: list[str] = []
+    for lf in layout_files[:40]:
+        for event, tag, attrs, _txt in _iter_zip_xml(zf, lf, budget, "PPTX", text_tags=frozenset()):
+            if event == "start" and tag == "cSld":
+                lname = (attrs.get("name") or "").strip()
+                if lname:
+                    layout_names.append(lname[:80])
+                break
+    theme_name = ""
+    theme_files = sorted(n for n in names if re.match(r"^ppt/theme/theme\d+\.xml$", n))
+    if theme_files:
+        for event, tag, attrs, _txt in _iter_zip_xml(zf, theme_files[0], budget, "PPTX", text_tags=frozenset()):
+            if event == "start" and tag == "theme":
+                theme_name = (attrs.get("name") or "").strip()[:80]
+                break
+    return layout_names, theme_name
+
+
 def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     zf = _open_ooxml_zip(source, "PPTX")
     budget = [MAX_OOXML_UNCOMPRESSED]
     try:
         with zf:
             names = set(zf.namelist())
+            is_template = _pptx_has_template_content_type(zf, names, budget) or (
+                isinstance(source, Path) and source.suffix.lower() == ".potx"
+            )
             slide_files = _presentation_slide_order(zf, names, budget)
             if not slide_files:
                 layout_files = sorted(
@@ -960,33 +999,18 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 )
                 if "ppt/presentation.xml" not in names or not layout_files:
                     raise ValueError("PPTX archive has no slides")
-                layout_names: list[str] = []
-                for lf in layout_files[:40]:
-                    for event, tag, attrs, _txt in _iter_zip_xml(zf, lf, budget, "PPTX", text_tags=frozenset()):
-                        if event == "start" and tag == "cSld":
-                            lname = (attrs.get("name") or "").strip()
-                            if lname:
-                                layout_names.append(lname[:80])
-                            break
-                theme_name = ""
-                theme_files = sorted(n for n in names if re.match(r"^ppt/theme/theme\d+\.xml$", n))
-                if theme_files:
-                    for event, tag, attrs, _txt in _iter_zip_xml(
-                        zf, theme_files[0], budget, "PPTX", text_tags=frozenset()
-                    ):
-                        if event == "start" and tag == "theme":
-                            theme_name = (attrs.get("name") or "").strip()[:80]
-                            break
-                summary_parts = [f"PowerPoint template ({len(layout_files)} slide layouts)"]
+                layout_names, theme_name = _pptx_template_summary(zf, names, budget)
+                kind_lbl = "PowerPoint template" if is_template else "PowerPoint deck (0 slides)"
+                summary_parts = [f"{kind_lbl} ({len(layout_files)} slide layouts)"]
                 if theme_name:
                     summary_parts.append(f"Theme: {theme_name}")
                 if layout_names:
                     summary_parts.append("Layouts: " + ", ".join(layout_names[:30]))
-                for ch in _pack_chunks("\n".join(summary_parts), page=1, heading="PowerPoint Template"):
+                for ch in _pack_chunks("\n".join(summary_parts), page=1, heading=kind_lbl):
                     sink.add(ch, pages_read=1)
                 meta: dict[str, Any] = {
                     "slides": 0,
-                    "is_template": True,
+                    "is_template": is_template,
                     "layouts": layout_names[:30],
                     "truncated": False,
                 }
@@ -1017,6 +1041,13 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     break
             notice = " ".join(dict.fromkeys(notices))[:600]
             meta: dict[str, Any] = {"slides": len(slide_files), "truncated": truncated}
+            if is_template:
+                layout_names, theme_name = _pptx_template_summary(zf, names, budget)
+                meta["is_template"] = True
+                if layout_names:
+                    meta["layouts"] = layout_names[:30]
+                if theme_name:
+                    meta["theme"] = theme_name
             if notice:
                 meta["notice"] = notice
             return len(slide_files), meta, notice

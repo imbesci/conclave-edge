@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from edge_api.routes.reviews import _infer_mode
 from edge_api.uploads import ALLOWED_EXTENSIONS, check_upload_head, parse_upload_path
 
 
@@ -94,7 +95,28 @@ def test_potx_upload_allowed_and_zero_slide_template_parses(tmp_path: Path):
     potx_with_slide = _make_potx(with_slide=True)
     parsed2 = _parse_bytes(tmp_path, "Acme_With_Sample.potx", potx_with_slide)
     assert parsed2.page_count == 1
+    assert parsed2.meta["is_template"] is True
+    assert parsed2.meta["theme"] == "AcmeCorp"
+    assert parsed2.meta["layouts"] == ["Title Slide", "Title and Content"]
     assert any("Corporate Cover" in ch["text"] for ch in parsed2.chunks)
+
+    # Empty .pptx (presentation main CT, not template CT) with layouts is NOT marked is_template
+    empty_pptx = potx_empty
+    with zipfile.ZipFile(io.BytesIO(potx_empty), "r") as zin:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                raw = zin.read(item.filename)
+                if item.filename == "[Content_Types].xml":
+                    raw = raw.replace(b"presentationml.template.main+xml", b"presentationml.presentation.main+xml")
+                zout.writestr(item.filename, raw)
+        empty_pptx = buf.getvalue()
+    parsed3 = _parse_bytes(tmp_path, "Empty_Deck.pptx", empty_pptx)
+    assert parsed3.page_count == 0
+    assert parsed3.meta["is_template"] is False
+
+    # Review API mode inference treats .potx as PowerPoint
+    assert _infer_mode({"name": "Corporate.potx", "kind": "file"}) == "pptx"
 
 
 def test_non_template_empty_pptx_archive_still_rejected(tmp_path: Path):

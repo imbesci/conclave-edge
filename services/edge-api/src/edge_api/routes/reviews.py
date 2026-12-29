@@ -73,6 +73,7 @@ def _infer_mode(art: dict) -> str:
         (".docx", "docx"),
         (".xlsx", "xlsx"),
         (".pptx", "pptx"),
+        (".potx", "pptx"),
         (".md", "markdown"),
         (".markdown", "markdown"),
         (".html", "html"),
