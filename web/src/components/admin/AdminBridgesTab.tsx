@@ -20,9 +20,17 @@ type AdminBridgesTabProps = {
   onChanged: () => void;
 };
 
+let nextKey = 1;
+
+/** A Teams channel's ID, from its link or typed as it is. */
+export function channelIdFrom(text: string): string {
+  const part = /\/channel\/([^/?#]+)/.exec(text)?.[1] ?? text;
+  try { return /%/.test(part) ? decodeURIComponent(part) : part; } catch { return part; }
+}
+
 const EMPTY_FORM = {
   space_id: "", external_channel_id: "", external_channel_name: "",
-  webhook_url: "", users: [] as { account: string; person: string }[], post_agent_answers: true, post_approvals: true,
+  webhook_url: "", users: [] as { key: number; account: string; person: string }[], post_agent_answers: true, post_approvals: true,
 };
 
 export function AdminBridgesTab({ bindings, spaces, canViewPlatform = false, onChanged }: AdminBridgesTabProps) {
@@ -56,7 +64,7 @@ export function AdminBridgesTab({ bindings, spaces, canViewPlatform = false, onC
     setForm(b ? {
       space_id: b.space_id, external_channel_id: b.external_channel_id,
       external_channel_name: b.external_channel_name || "", webhook_url: b.webhook_url || "",
-      users: Object.entries(b.allowed_external_users ?? {}).map(([account, person]) => ({ account, person })),
+      users: Object.entries(b.allowed_external_users ?? {}).map(([account, person]) => ({ key: nextKey++, account, person })),
       post_agent_answers: b.post_agent_answers, post_approvals: b.post_approvals,
     } : { ...EMPTY_FORM, space_id: spaces.find((s) => s.kind !== "personal")?.space_id ?? "" });
     setModalOpen(true);
@@ -223,8 +231,8 @@ export function AdminBridgesTab({ bindings, spaces, canViewPlatform = false, onC
             <input value={form.external_channel_name} onChange={(e) => setForm((f) => ({ ...f, external_channel_name: e.target.value }))} placeholder="Credit desk" />
           </AdminField>
           {!editing && (
-            <AdminField label="Channel ID" hint="In Teams, choose “Get link to channel”. The ID is the part that starts with 19:">
-              <input required value={form.external_channel_id} onChange={(e) => setForm((f) => ({ ...f, external_channel_id: e.target.value }))} placeholder="19:abc…@thread.tacv2" />
+            <AdminField label="Channel" hint="In Teams, choose “Get link to channel” and paste the link here.">
+              <input required value={form.external_channel_id} onChange={(e) => setForm((f) => ({ ...f, external_channel_id: channelIdFrom(e.target.value) }))} placeholder="The link, or 19:abc…@thread.tacv2" />
             </AdminField>
           )}
         </div>
@@ -233,7 +241,7 @@ export function AdminBridgesTab({ bindings, spaces, canViewPlatform = false, onC
         </AdminField>
         <PickField label="Who may act from this channel" hint="Each person confirms the link in Conclave before it counts. A private room needs at least one.">
           {form.users.map((u, i) => (
-            <div key={i} className="flex flex-wrap items-start gap-1.5">
+            <div key={u.key} className="flex flex-wrap items-start gap-1.5">
               <input
                 className="field-input flex-[1_1_200px]" aria-label={`Teams user ID ${i + 1}`} placeholder="Teams user ID" value={u.account}
                 onChange={(e) => setUser(i, { account: e.target.value })}
@@ -242,7 +250,7 @@ export function AdminBridgesTab({ bindings, spaces, canViewPlatform = false, onC
               <Button size="sm" variant="ghost" aria-label={`Remove line ${i + 1}`} onClick={() => setForm((f) => ({ ...f, users: f.users.filter((_, n) => n !== i) }))}><X size={12} /></Button>
             </div>
           ))}
-          <div><Button size="sm" variant="outline" onClick={() => setForm((f) => ({ ...f, users: [...f.users, { account: "", person: "" }] }))}><Plus size={12} /> Add a person</Button></div>
+          <div><Button size="sm" variant="outline" onClick={() => setForm((f) => ({ ...f, users: [...f.users, { key: nextKey++, account: "", person: "" }] }))}><Plus size={12} /> Add a person</Button></div>
         </PickField>
         <div className="flex flex-wrap gap-4">
           <AdminToggle checked={form.post_agent_answers} onChange={(post_agent_answers) => setForm((f) => ({ ...f, post_agent_answers }))} label="Post agents’ answers" />

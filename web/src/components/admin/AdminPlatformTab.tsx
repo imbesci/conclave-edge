@@ -440,9 +440,9 @@ export function AdminPlatformTab({ platform, platformHistory, connectors, secret
           <PickList label="Stop when it has" disabled={!may.safety} options={EXPORT_CHECKS} value={exportCheck.ticked} onChange={(ticked) => setExport(ticked, exportCheck.own)} />
         </PickField>
         <AdminField label="Your own pattern (optional)" hint="A regular expression, for example a project’s code name: Project (Orion|Vega)">
-          <input disabled={!may.safety} className="font-mono" maxLength={300} value={exportCheck.own} onChange={(e) => setExport(exportCheck.ticked, e.target.value)} />
+          <input disabled={!may.safety} className="font-mono" maxLength={Math.max(exportCheck.own.length, 499 - writeExportPattern(exportCheck.ticked, "").length)} value={exportCheck.own} onChange={(e) => setExport(exportCheck.ticked, e.target.value)} />
         </AdminField>
-        {"problem" in exportTrial && <span role="alert" className="lbl text-[var(--alert-ink)]">This pattern isn’t right: {exportTrial.problem}</span>}
+        {"problem" in exportTrial && <span role="alert" className="lbl text-[var(--alert-ink)]">This pattern may not work: {exportTrial.problem}. It is checked again when you save.</span>}
         <AdminField label="Try it">
           <input value={sample} onChange={(e) => setSample(e.target.value)} placeholder="Type or paste some text" />
         </AdminField>

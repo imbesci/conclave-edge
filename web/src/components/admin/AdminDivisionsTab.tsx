@@ -93,7 +93,8 @@ export function AdminDivisionsTab({ divisions, divisionSpaces, settingsIn, space
   } | null>(null);
   const [admBusy, setAdmBusy] = useState(false);
 
-  const { servers, failed: noCatalog } = useToolCatalog(divisions);
+  const { servers: catalog, failed: noCatalog } = useToolCatalog(divisions);
+  const servers = useMemo(() => catalog && catalog.filter((s) => !s.firm_only), [catalog]);
   const openId = editDiv?.division_id ?? createSpaceDiv?.division_id ?? admSpace?.division_id ?? null;
   const [choices, setChoices] = useState<{ of: string; from: DivisionChoices | null } | null>(null);
   useEffect(() => {

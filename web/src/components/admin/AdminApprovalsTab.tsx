@@ -173,6 +173,8 @@ export function AdminApprovalsTab({
       return { ...f, arg_rules: value === undefined ? rest : { ...rest, [key]: value } };
     });
 
+  const domain = form.arg_rules.external_domain || (form.arg_rules.external_domain === "" ? "" : undefined);
+
   const openCreate = () => {
     setEditing(null);
     const divId = adminDivisions[0] ?? divisions[0]?.division_id ?? "";
@@ -529,9 +531,17 @@ export function AdminApprovalsTab({
             <AdminField label="It is">
               <MaybeNumber none="Any size" presets={SIZES} words={(n) => `${sizeInWords(n)} or more`} value={form.arg_rules.min_bytes} onChange={(n) => setRule("min_bytes", n)} />
             </AdminField>
-            <AdminField label="Somebody it goes to is at" hint={form.arg_rules.external_domain === true ? "Now: any email address." : undefined}>
-              <input value={typeof form.arg_rules.external_domain === "string" ? form.arg_rules.external_domain : ""} onChange={(e) => setRule("external_domain", e.target.value.trim() || undefined)} placeholder="example.com" />
-            </AdminField>
+            <PickField label="Somebody it goes to">
+              <select
+                aria-label="Where it goes" value={domain === undefined ? "" : domain === true ? "any" : "one"}
+                onChange={(e) => setRule("external_domain", { any: true, one: "" }[e.target.value])}
+              >
+                <option value="">Can be anybody</option>
+                <option value="any">Has an email address</option>
+                <option value="one">Has an address at…</option>
+              </select>
+              {typeof domain === "string" && <input className="field-input" aria-label="Email domain" required value={domain} onChange={(e) => setRule("external_domain", e.target.value.trim())} placeholder="example.com" />}
+            </PickField>
             <AdminField label="The subject has the words" hint={wordsOf(form.arg_rules.subject_regex) === null ? `Now the pattern ${String(form.arg_rules.subject_regex)}. Typing here replaces it.` : undefined}>
               <input maxLength={90} value={wordsOf(form.arg_rules.subject_regex) ?? ""} onChange={(e) => setRule("subject_regex", e.target.value ? asPattern(e.target.value) : undefined)} placeholder="term sheet" />
             </AdminField>

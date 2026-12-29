@@ -1,6 +1,9 @@
 /** Choosing tools from the catalogue: which are on, and how a choice is written down (`docs.*` or `docs.search`). */
 export type CatalogTool = { name: string; label: string };
-export type CatalogServer = { server_id: string; label: string; about: string; built_in: boolean; tools: CatalogTool[] };
+export type CatalogServer = { server_id: string; label: string; about: string; built_in: boolean; tools: CatalogTool[];
+  /** Only the firm can turn it off: a division's list doesn't count for it. */
+  firm_only?: boolean;
+};
 
 /** One server's choice. `whole` also covers tools it gets later. */
 export type ServerChoice = { whole: boolean; on: string[] };

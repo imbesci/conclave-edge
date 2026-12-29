@@ -758,6 +758,7 @@ export const api = {
   me: () => req<Person>("GET", "/api/me"),
   preferences: () => req<UserPreferences>("GET", "/api/preferences"),
   updatePreferences: (patch: UserPreferencesPatch) => req<UserPreferences>("PATCH", "/api/preferences", patch),
+  peopleById: (ids: string[]) => req<Person[]>("GET", `/api/people?ids=${enc(ids.join(","))}`),
   people: (q = "") => req<Person[]>("GET", `/api/people?q=${enc(q)}`),
   inbox: () => req<InboxData>("GET", "/api/inbox"),
   spaces: (includeArchived = false) =>

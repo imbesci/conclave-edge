@@ -3,7 +3,6 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 
 import { api, type Person } from "@/lib/api";
 import { toolInWords, type CatalogServer, type ToolChoices } from "@/lib/tool-choice";
-import { Button } from "../ui/primitives";
 
 /** The tool catalogue, read again whenever `key` changes. Null until it is here. */
 export function useToolCatalog(key?: unknown): { servers: CatalogServer[] | null; failed: boolean } {
@@ -179,7 +178,7 @@ export function ToolPicker({ servers, choices, may, disabled }: {
       </div>
       {choices.unknown.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="lbl">Also listed, but not a tool Conclave knows:</span>
+          <span className="lbl">Also listed, but not found among the tools here:</span>
           {choices.unknown.map((entry) => (
             <span key={entry} className="chip"><code>{entry}</code>
               {!disabled && <button type="button" className="icon-tiny" aria-label={`Remove ${entry}`} onClick={() => choices.forget(entry)}><X size={11} /></button>}
@@ -241,38 +240,27 @@ export function admissionInWords(rule: string[][], groups: GroupOption[]): strin
     .join(", or ");
 }
 
-/** Who may join a room: people in every group of any one line. */
+/** Who may join a room: people in every group of any one list. */
 export function AdmissionPicker({ rule, groups, onChange }: { rule: string[][]; groups: GroupOption[]; onChange: (rule: string[][]) => void }) {
   const lines = rule.length ? rule : [[]];
-  const set = (i: number, line: string[]) => onChange(lines.map((l, n) => (n === i ? line : l)));
   const words = admissionInWords(rule, groups);
   return (
-    <PickField label="Who can join" hint={words ? `Anybody in ${words}.` : "Choose at least one group."}>
-      {lines.map((line, i) => {
-        const left = groups.filter((g) => !line.includes(g.group_id));
-        return (
-          <div key={i} className="flex flex-col gap-1.5">
-            {i > 0 && <span className="lbl">or</span>}
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Way in ${i + 1}`}>
-              {line.map((g) => (
-                <span key={g} className="chip">
-                  <span>{groupName(groups, g)}</span>
-                  <button type="button" className="icon-tiny" aria-label={`Remove ${groupName(groups, g)}`} onClick={() => set(i, line.filter((x) => x !== g))}><X size={11} /></button>
-                </span>
-              ))}
-              {left.length > 0 && (
-                <select className="admin-select-compact" aria-label={line.length ? "And also in" : "Group"} value="" onChange={(e) => set(i, [...line, e.target.value])}>
-                  <option value="" disabled>{line.length ? "and also in…" : "Choose a group"}</option>
-                  {left.map((g) => <option key={g.group_id} value={g.group_id}>{g.display_name}</option>)}
-                </select>
-              )}
-              {lines.length > 1 && (
-                <Button size="sm" variant="ghost" aria-label={`Remove way in ${i + 1}`} onClick={() => onChange(lines.filter((_, n) => n !== i))}><X size={12} /></Button>
-              )}
-            </div>
-          </div>
-        );
-      })}
+    <PickField label="Who can join" hint={words ? `Anybody in ${words}.` : "Tick at least one group."}>
+      {lines.map((line, i) => (
+        <PickField
+          key={i} label={i === 0 ? "People who are in every group you tick" : "Or people who are in every group you tick here"}
+          right={lines.length > 1 && <button type="button" className="link-btn" onClick={() => onChange(lines.filter((_, n) => n !== i))}>Remove</button>}
+        >
+          <PickList
+            label="Groups" value={line} onChange={(next) => onChange(lines.map((l, n) => (n === i ? next : l)))}
+            empty="This division has no groups yet."
+            options={[
+              ...groups.map((g) => ({ id: g.group_id, label: g.display_name })),
+              ...line.filter((id) => !groups.some((g) => g.group_id === id)).map((id) => ({ id, label: id, about: "No longer one of the division’s groups" })),
+            ]}
+          />
+        </PickField>
+      ))}
       {groups.length > 1 && lines.every((l) => l.length > 0) && (
         <button type="button" className="link-btn is-icon-link self-start" onClick={() => onChange([...lines, []])}><Plus size={12} /> Another way in</button>
       )}
@@ -284,12 +272,16 @@ export function AdmissionPicker({ rule, groups, onChange }: { rule: string[][]; 
 export function PersonPick({ value, onChange, label }: { value: string; onChange: (id: string) => void; label: string }) {
   const [find, setFind] = useState("");
   const [found, setFound] = useState<Person[] | null>(null);
-  const [name, setName] = useState("");
+  const [at, setAt] = useState(0);
+  // Kept with the person it belongs to: this row may be given another one.
+  const [known, setKnown] = useState<{ id: string; name: string } | null>(null);
+  const name = known?.id === value ? known.name : "";
   const listId = useId();
   useEffect(() => {
     if (!value || name) return;
     let current = true;
-    api.people(value).then((ps) => current && setName(ps.find((p) => p.principal_id === value)?.display_name ?? value)).catch(() => current && setName(value));
+    const as = (n: string) => { if (current) setKnown({ id: value, name: n }); };
+    api.peopleById([value]).then((ps) => as(ps[0]?.display_name ?? value)).catch(() => as(value));
     return () => { current = false; };
   }, [value, name]);
   const q = find.trim();
@@ -297,34 +289,40 @@ export function PersonPick({ value, onChange, label }: { value: string; onChange
     if (!q) return void setFound(null);
     let current = true;
     const wait = setTimeout(() => {
-      api.people(q).then((ps) => current && setFound(ps)).catch(() => current && setFound([]));
+      api.people(q).then((ps) => { if (current) { setFound(ps.slice(0, 8)); setAt(0); } }).catch(() => current && setFound([]));
     }, 180);
     return () => { current = false; clearTimeout(wait); };
   }, [q]);
+  const choose = (p: Person) => { setKnown({ id: p.principal_id, name: p.display_name }); setFind(""); onChange(p.principal_id); };
 
   if (value) {
     return (
       <span className="chip self-center"><span>{name || "…"}</span>
-        <button type="button" className="icon-tiny" aria-label={`Choose somebody other than ${name}`} onClick={() => { setName(""); setFind(""); onChange(""); }}><X size={11} /></button>
+        <button type="button" className="icon-tiny" aria-label={`Choose somebody other than ${name}`} onClick={() => onChange("")}><X size={11} /></button>
       </span>
     );
   }
   return (
     <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-1">
       <input
-        className="field-input" role="combobox" aria-label={label} aria-expanded={Boolean(found)} aria-controls={listId} autoComplete="off"
+        className="field-input" role="combobox" aria-label={label} aria-expanded={Boolean(found)} aria-controls={listId} aria-autocomplete="list" autoComplete="off"
+        aria-activedescendant={found?.[at] ? `${listId}-${at}` : undefined}
         value={find} placeholder="Type a name" onChange={(e) => setFind(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          if (found?.length === 1) { setName(found[0]!.display_name); onChange(found[0]!.principal_id); }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (found?.[at]) choose(found[at]!);
+          } else if (found?.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            setAt((at + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length);
+          }
         }}
       />
       {found && (
         <div id={listId} role="listbox" aria-label={label} className="row-list pick-list">
           {found.length === 0 && <div className="lbl px-3 py-2.5">Nobody by that name.</div>}
-          {found.slice(0, 8).map((p) => (
-            <button key={p.principal_id} type="button" role="option" aria-selected={false} className="pick-person" onClick={() => { setName(p.display_name); onChange(p.principal_id); }}>{p.display_name}</button>
+          {found.map((p, i) => (
+            <button key={p.principal_id} id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === at} className="pick-person" onClick={() => choose(p)}>{p.display_name}</button>
           ))}
         </div>
       )}
