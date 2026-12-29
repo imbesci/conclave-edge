@@ -351,7 +351,12 @@ async def stream_upload_to_storage(
                 break
             size += len(part)
             if size > max_bytes:
-                raise OverflowError(f"file exceeds {max_bytes // (1024 * 1024)} MB limit")
+                limit_lbl = (
+                    f"{max_bytes // (1024 * 1024)} MB"
+                    if max_bytes % (1024 * 1024) == 0
+                    else f"{max_bytes / 1_000_000:.1f} MB"
+                )
+                raise OverflowError(f"file exceeds {limit_lbl} limit")
             hasher.update(part)
             if len(head) < 4096:
                 head.extend(part[: 4096 - len(head)])

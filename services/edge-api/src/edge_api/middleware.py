@@ -17,8 +17,10 @@ from .uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
 _UPLOAD_PATH_RE = re.compile(
     r"^(?:/api/spaces/[^/]+/(?:files(?:/zip)?|artifacts/[^/]+/versions)|/api/slide-packs(?:/[^/]+)?)$"
 )
+_SLIDE_PACK_UPLOAD_RE = re.compile(r"^/api/slide-packs(?:/[^/]+)?$")
 _MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
 _MAX_ZIP_HTTP_BYTES = MAX_ZIP_UPLOAD_BYTES + 262_144
+_MAX_SLIDE_PACK_HTTP_BYTES = 25 * 1024 * 1024  # M10: slide packs have a 9.5 MB asset cap + multipart headroom
 
 
 _GZIP_CONTENT_TYPES = (
@@ -177,8 +179,16 @@ class _UploadSizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
         is_zip = path.endswith("/files/zip")
-        limit_bytes = _MAX_ZIP_HTTP_BYTES if is_zip else _MAX_UPLOAD_HTTP_BYTES
-        limit_mb = (MAX_ZIP_UPLOAD_BYTES if is_zip else MAX_UPLOAD_BYTES) // (1024 * 1024)
+        is_pack = bool(_SLIDE_PACK_UPLOAD_RE.match(path))
+        if is_pack:
+            limit_bytes = _MAX_SLIDE_PACK_HTTP_BYTES
+            limit_mb = _MAX_SLIDE_PACK_HTTP_BYTES // (1024 * 1024)
+        elif is_zip:
+            limit_bytes = _MAX_ZIP_HTTP_BYTES
+            limit_mb = MAX_ZIP_UPLOAD_BYTES // (1024 * 1024)
+        else:
+            limit_bytes = _MAX_UPLOAD_HTTP_BYTES
+            limit_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         cl = headers.get(b"content-length")
         if cl is not None:

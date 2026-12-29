@@ -368,6 +368,15 @@ async def index_slide_pack_isolated(path: Path, filename: str) -> dict[str, Any]
     return dict(res["catalog"])
 
 
+async def validate_slide_pack_logo_isolated(path: Path) -> None:
+    """Validate an uploaded slide pack logo via Pillow inside the isolated worker subprocess (H4)."""
+    await _run_worker(
+        "validate_slide_pack_logo",
+        {"path": str(path)},
+        timeout=15.0,
+    )
+
+
 async def review_list_blocks_isolated(
     mode: str, data: bytes, near: list[tuple[str, str]] | None = None
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -664,6 +673,12 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
 
         cat = pptx_catalog.index_slide_pack_path(Path(args["path"]), str(args.get("filename") or "pack.potx"))
         return {"catalog": cat}
+
+    if op == "validate_slide_pack_logo":
+        from . import pptx_catalog
+
+        pptx_catalog.validate_logo_path(Path(args["path"]))
+        return {"ok": True}
 
     if op == "review_apply_edits":
         data = Path(args["in_path"]).read_bytes()

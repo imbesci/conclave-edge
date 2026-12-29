@@ -18,8 +18,10 @@ from __future__ import annotations
 import posixpath
 import re
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from lxml import etree as LET
 
@@ -36,7 +38,9 @@ _REL_THEME = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 
 _XML_PARSER = LET.XMLParser(resolve_entities=False, no_network=True, huge_tree=False, recover=False)
 
-MAX_TEMPLATE_BYTES = 10_000_000
+MAX_TEMPLATE_BYTES = 9_500_000
+MAX_ICON_MEDIA_BYTES = 5_000_000
+MAX_LOGO_PIXELS = 25_000_000
 MAX_ARCHIVE_ENTRIES = 5_000
 MAX_ARCHIVE_ENTRY_BYTES = 10_000_000
 MAX_ARCHIVE_TOTAL_BYTES = 50_000_000
@@ -44,7 +48,22 @@ MAX_ARCHIVE_RATIO = 100
 
 _ICON_MIN_EMU = 137_160
 _ICON_MAX_EMU = 2_286_000
-_MAX_HARVESTED_ICONS = 250
+_MAX_HARVESTED_ICONS = 200
+_SAFE_ICON_MEDIA_EXTS = frozenset({".svg", ".png", ".jpg", ".jpeg", ".gif"})
+_DISALLOWED_ICON_LOCAL_TAGS = frozenset(
+    {
+        "AlternateContent",
+        "graphicFrame",
+        "oleObj",
+        "chart",
+        "videoFile",
+        "audioFile",
+        "wavAudioFile",
+        "quickTimeFile",
+        "control",
+        "contentPart",
+    }
+)
 _ICON_SHEET_KEYWORDS = (
     "icon",
     "icons",
@@ -86,6 +105,30 @@ def validate_logo_head(head: bytes) -> None:
     raise ValueError("logo must be a valid PNG or JPEG image")
 
 
+def validate_logo_path(path: Path) -> None:
+    """Validate an uploaded corporate logo file with Pillow (format, decode, and <= 25 MP cap, H4)."""
+    from PIL import Image, UnidentifiedImageError
+
+    raw_size = path.stat().st_size
+    if raw_size <= 0 or raw_size > MAX_ICON_MEDIA_BYTES:
+        raise ValueError(f"logo must be non-empty and at most {MAX_ICON_MEDIA_BYTES // 1_000_000} MB")
+    prev_max = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = MAX_LOGO_PIXELS
+    try:
+        with Image.open(path) as img:
+            fmt = (img.format or "").upper()
+            if fmt not in ("PNG", "JPEG", "MPO"):
+                raise ValueError("logo must be a valid PNG or JPEG image")
+            w, h = img.size
+            if w <= 0 or h <= 0 or w * h > MAX_LOGO_PIXELS:
+                raise ValueError(f"logo dimensions exceed maximum pixel limit ({MAX_LOGO_PIXELS} pixels)")
+            img.verify()
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as exc:
+        raise ValueError("logo must be a valid, uncorrupted PNG or JPEG image within safe dimensions") from exc
+    finally:
+        Image.MAX_IMAGE_PIXELS = prev_max
+
+
 def validate_font_head(head: bytes) -> None:
     if not head or len(head) < 12 or head[:4] not in _SFNT_MAGICS:
         raise ValueError("font must be a valid TrueType (.ttf) or OpenType (.otf) font file")
@@ -125,39 +168,145 @@ def _parse_xml(raw: bytes) -> LET._Element:
     return LET.fromstring(raw, parser=_XML_PARSER)
 
 
-def _load_bounded_zip(path: Path) -> dict[str, bytes]:
+def _load_bounded_zip(path: Path) -> tuple[dict[str, bytes], dict[str, int]]:
     raw_size = path.stat().st_size
     if raw_size <= 0 or raw_size > MAX_TEMPLATE_BYTES:
-        raise ValueError(f"slide pack template must be between 1 byte and {MAX_TEMPLATE_BYTES // 1_000_000} MB")
+        raise ValueError(f"slide pack template must be between 1 byte and {MAX_TEMPLATE_BYTES / 1_000_000:.1f} MB")
     with path.open("rb") as fh:
         if fh.read(4) != b"PK\x03\x04":
             raise ValueError("slide pack template must be a valid OOXML .pptx or .potx file")
     parts: dict[str, bytes] = {}
+    entry_sizes: dict[str, int] = {}
     total_uncomp = 0
-    with zipfile.ZipFile(path, "r") as zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_ARCHIVE_ENTRIES:
-            raise ValueError("slide pack template contains too many ZIP entries")
-        for info in infos:
-            name = info.filename.replace("\\", "/")
-            if name.startswith("/") or ".." in name.split("/"):
-                raise ValueError("slide pack template contains unsafe archive path")
-            if info.is_dir():
-                continue
-            if info.file_size > MAX_ARCHIVE_ENTRY_BYTES:
-                raise ValueError("slide pack template contains an oversized entry")
-            if info.compress_size > 0 and info.file_size / info.compress_size > MAX_ARCHIVE_RATIO:
-                raise ValueError("slide pack template exceeds safe compression ratio")
-            total_uncomp += info.file_size
-            if total_uncomp > MAX_ARCHIVE_TOTAL_BYTES:
-                raise ValueError("slide pack template uncompressed size exceeds safety limit")
-            # Only read XML & .rels needed for catalog/icon indexing (skip large media binaries in RAM)
-            low = name.lower()
-            if low.endswith((".xml", ".rels")):
-                parts[name] = zf.read(info)
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_ARCHIVE_ENTRIES:
+                raise ValueError("slide pack template contains too many ZIP entries")
+            for info in infos:
+                name = info.filename.replace("\\", "/")
+                if name.startswith("/") or ".." in name.split("/"):
+                    raise ValueError("slide pack template contains unsafe archive path")
+                if info.is_dir():
+                    continue
+                if info.file_size > MAX_ARCHIVE_ENTRY_BYTES:
+                    raise ValueError("slide pack template contains an oversized entry")
+                if info.compress_size > 0 and info.file_size / info.compress_size > MAX_ARCHIVE_RATIO:
+                    raise ValueError("slide pack template exceeds safe compression ratio")
+                total_uncomp += info.file_size
+                if total_uncomp > MAX_ARCHIVE_TOTAL_BYTES:
+                    raise ValueError("slide pack template uncompressed size exceeds safety limit")
+                entry_sizes[name] = int(info.file_size)
+                # Only read XML & .rels needed for catalog/icon indexing (skip large media binaries in RAM)
+                low = name.lower()
+                if low.endswith((".xml", ".rels")):
+                    parts[name] = zf.read(info)
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, zlib.error, RuntimeError) as exc:
+        raise ValueError("slide pack template is not a valid PowerPoint archive") from exc
     if "ppt/presentation.xml" not in parts or "ppt/_rels/presentation.xml.rels" not in parts:
         raise ValueError("slide pack template is missing ppt/presentation.xml")
-    return parts
+    return parts, entry_sizes
+
+
+def _rel_map_for_slide(parts: dict[str, bytes], slide_part: str) -> dict[str, tuple[str, str, str]]:
+    rpath = _rel_path(slide_part)
+    if rpath not in parts:
+        return {}
+    out: dict[str, tuple[str, str, str]] = {}
+    try:
+        for rel in _parse_xml(parts[rpath]).findall(f"{{{_NS_REL}}}Relationship"):
+            rid = (rel.get("Id") or "").strip()
+            rtype = (rel.get("Type") or "").strip()
+            tgt = (rel.get("Target") or "").strip()
+            tmode = (rel.get("TargetMode") or "").strip().lower()
+            if rid:
+                out[rid] = (rtype, tgt, tmode)
+    except Exception:  # noqa: BLE001
+        return {}
+    return out
+
+
+def _resolve_media_entry_ci(entry_sizes: dict[str, int], owner_part: str, target: str) -> str | None:
+    raw = _resolve_target(owner_part, target)
+    if raw and raw in entry_sizes:
+        return raw
+    dec = _resolve_target(owner_part, unquote(target or ""))
+    if dec and dec in entry_sizes:
+        return dec
+    lower_map = {k.lower(): k for k in entry_sizes}
+    for cand in (raw, dec):
+        if cand and cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return None
+
+
+def _el_has_disallowed_icon_xml(el: LET._Element) -> bool:
+    for node in el.iter():
+        if not isinstance(node.tag, str):
+            continue
+        if node.tag.rsplit("}", 1)[-1] in _DISALLOWED_ICON_LOCAL_TAGS:
+            return True
+    return False
+
+
+def _el_icon_media_safe(
+    el: LET._Element,
+    entry_sizes: dict[str, int],
+    slide_part: str,
+    src_rels: dict[str, tuple[str, str, str]],
+) -> bool:
+    r_embed_attr = f"{{{_NS_OREL}}}embed"
+    pic_nodes = [el] if el.tag.rsplit("}", 1)[-1] == "pic" else list(el.findall(f".//{{{_NS_P}}}pic"))
+    for pnode in pic_nodes:
+        bf = pnode.find(f"{{{_NS_P}}}blipFill")
+        blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
+        if blip is None or not (blip.get(r_embed_attr) or "").strip():
+            return False
+    for node in el.iter():
+        if not isinstance(node.tag, str):
+            continue
+        local = node.tag.rsplit("}", 1)[-1]
+        if local not in ("blip", "svgBlip"):
+            continue
+        rid = (node.get(r_embed_attr) or "").strip()
+        if not rid:
+            return False
+        rel_info = src_rels.get(rid)
+        if not rel_info or rel_info[2] == "external":
+            return False
+        src_media = _resolve_media_entry_ci(entry_sizes, slide_part, rel_info[1])
+        if not src_media or src_media not in entry_sizes:
+            return False
+        ext = posixpath.splitext(src_media)[1].lower()
+        if ext not in _SAFE_ICON_MEDIA_EXTS:
+            return False
+        msize = entry_sizes[src_media]
+        if msize <= 0 or msize > MAX_ICON_MEDIA_BYTES:
+            return False
+    return True
+
+
+def _extract_slide_heading(sroot: LET._Element) -> str:
+    sp_tree = sroot.find(f"{{{_NS_P}}}cSld/{{{_NS_P}}}spTree")
+    if sp_tree is None:
+        return ""
+    for sp in sp_tree.findall(f"{{{_NS_P}}}sp"):
+        ph = sp.find(f"{{{_NS_P}}}nvSpPr/{{{_NS_P}}}nvPr/{{{_NS_P}}}ph")
+        if ph is not None and (ph.get("type") or "").lower() in ("title", "ctrtitle"):
+            txt = _el_text(sp)
+            if txt:
+                return txt[:64]
+    # Fallback: top-most text shape on the slide (matches sandbox_mcp.pptx_templates identically, M4)
+    best: tuple[int, str] | None = None
+    for sp in sp_tree.findall(f"{{{_NS_P}}}sp"):
+        txt = _el_text(sp)
+        if not txt or len(txt) < 2:
+            continue
+        box = _el_box(sp)
+        y = box[1] if box else 9_999_999
+        if best is None or y < best[0]:
+            best = (y, txt[:64])
+    return best[1] if best else ""
 
 
 def _el_cnvpr(el: LET._Element) -> LET._Element | None:
@@ -216,9 +365,12 @@ def _infer_layout_role(ltype: str, lname: str, ph_types: list[str]) -> str:
 
 def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, Any]:
     """Validate and index a corporate `.pptx`/`.potx` slide pack from disk into a compact catalog JSON dict."""
-    parts = _load_bounded_zip(path)
-    pres_root = _parse_xml(parts["ppt/presentation.xml"])
-    pres_rels_root = _parse_xml(parts["ppt/_rels/presentation.xml.rels"])
+    parts, entry_sizes = _load_bounded_zip(path)
+    try:
+        pres_root = _parse_xml(parts["ppt/presentation.xml"])
+        pres_rels_root = _parse_xml(parts["ppt/_rels/presentation.xml.rels"])
+    except (LET.XMLSyntaxError, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("slide pack template contains malformed PowerPoint XML") from exc
     pres_rels: dict[str, tuple[str, str]] = {}
     for rel in pres_rels_root.findall(f"{{{_NS_REL}}}Relationship"):
         rid = rel.get("Id", "")
@@ -336,20 +488,9 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
         if sp_tree is None:
             continue
 
-        # Slide heading
-        slide_heading = ""
-        for sp in sp_tree.findall(f"{{{_NS_P}}}sp"):
-            ph = sp.find(f"{{{_NS_P}}}nvSpPr/{{{_NS_P}}}nvPr/{{{_NS_P}}}ph")
-            if ph is not None and (ph.get("type") or "").lower() in ("title", "ctrtitle"):
-                slide_heading = _el_text(sp)[:64]
-                if slide_heading:
-                    break
-        if not slide_heading:
-            for t_el in sroot.findall(f".//{{{_NS_A}}}t"):
-                tx = _clean(t_el.text, 64)
-                if tx:
-                    slide_heading = tx
-                    break
+        # Slide heading (identical top-most text fallback to sandbox_mcp.pptx_templates, M4)
+        slide_heading = _extract_slide_heading(sroot)
+        slide_rels = _rel_map_for_slide(parts, spath)
 
         title_hints_icons = any(kw in slide_heading.lower() for kw in _ICON_SHEET_KEYWORDS)
         candidates: list[dict[str, Any]] = []
@@ -383,6 +524,12 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 continue
             aspect_ic = cx / float(cy)
             if not (0.35 <= aspect_ic <= 2.85):
+                continue
+
+            # M4/M5/M6: reject unclonable elements & unsupported media (EMF/WMF/TIFF/missing/external) at harvest time
+            if _el_has_disallowed_icon_xml(child):
+                continue
+            if not _el_icon_media_safe(child, entry_sizes, spath, slide_rels):
                 continue
 
             descr = _clean(cnv.get("descr"), 200)
@@ -470,10 +617,17 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
         for cand in candidates:
             if len(icons) >= _MAX_HARVESTED_ICONS:
                 break
-            label = cand["title"] or cand.get("caption", "") or cand["name"] or (cand["descr"][:64] if cand["descr"] else "")
+            descr = cand["descr"]
+            title_attr = cand["title"]
+            caption = cand.get("caption", "")
+            label = title_attr or caption or cand["name"] or (descr[:64] if descr else "")
             if not label:
                 continue
-            alt_text = cand["descr"] or label
+            alt_text = descr or (
+                f"{title_attr}: {caption}"
+                if title_attr and caption and title_attr.lower() != caption.lower()
+                else label
+            )
             clean_lbl = re.sub(r"^(?:icon\s*[-:_]\s*|ic_)", "", label, flags=re.IGNORECASE).strip() or label
             base_slug = _slug_icon(clean_lbl)
             ic_id = base_slug
@@ -483,17 +637,18 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 sfx += 1
             used_icon_ids.add(ic_id)
             cat = slide_heading if is_icon_sheet else ""
+            tags = _icon_tokens(f"{clean_lbl} {alt_text} {cat}")[:10]
             icons.append(
                 {
                     "id": ic_id,
                     "label": clean_lbl[:80],
-                    **({"alt_text": alt_text[:200]} if alt_text != clean_lbl else {}),
+                    **({"alt_text": alt_text[:200]} if alt_text and alt_text != clean_lbl else {}),
                     **({"category": cat[:64]} if cat else {}),
                     "kind": cand["kind"],
                     "slide_index": s_idx,
                     "shape_id": cand["sid"],
                     "aspect_ratio": round(cand["aspect"], 3),
-                    "tags": _icon_tokens(f"{clean_lbl} {alt_text} {cat}")[:10],
+                    **({"tags": tags} if tags else {}),
                 }
             )
             slide_ic_count += 1
