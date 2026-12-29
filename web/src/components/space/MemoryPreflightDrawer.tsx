@@ -1,37 +1,153 @@
-import { Brain, ExternalLink, Lock, Shield, Sparkles, X } from "lucide-react";
+import { Brain, ChevronDown, ExternalLink, Lock, Shield, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
-import { memoriesApi, type EligibleMemoriesResponse } from "@/lib/memories";
+import {
+  isTitleDerivedFromBody,
+  memoriesApi,
+  memoryScopeMeta,
+  type EligibleMemoriesResponse,
+  type EligibleMemoryItem,
+} from "@/lib/memories";
 import { Badge, Button } from "../ui/primitives";
 
 type MemoryPreflightDrawerProps = {
+  open?: boolean;
   spaceId: string;
   threadRootId?: string;
   prompt?: string;
+  draftText?: string;
   onClose: () => void;
   onManageMemories: (memoryId?: string) => void;
 };
 
+function MemoryCard({
+  item,
+  onEdit,
+  showRecallBadges = false,
+}: {
+  item: EligibleMemoryItem;
+  onEdit: (memoryId: string) => void;
+  showRecallBadges?: boolean;
+}) {
+  const scope = memoryScopeMeta(item.scope);
+  const derived = isTitleDerivedFromBody(item.title, item.body);
+  const bodyClip = item.body.length > 220 ? `${item.body.slice(0, 220).trimEnd()}…` : item.body;
+
+  return (
+    <div
+      style={{
+        border: "1px solid var(--line)",
+        borderRadius: 10,
+        padding: "12px 14px",
+        background: "var(--card)",
+        boxShadow: "var(--shadow-card)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
+      {derived ? (
+        <div
+          style={{
+            fontSize: 13.5,
+            fontWeight: 500,
+            lineHeight: 1.48,
+            color: "var(--text)",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {bodyClip}
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div
+            style={{
+              fontSize: 13.5,
+              fontWeight: 600,
+              lineHeight: 1.4,
+              color: "var(--text)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {item.title}
+          </div>
+          <div
+            style={{
+              fontSize: 12.5,
+              lineHeight: 1.5,
+              color: "var(--muted-text)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {bodyClip}
+          </div>
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+          paddingTop: 8,
+          borderTop: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+        }}
+      >
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <Badge variant={scope.variant} title={scope.hint}>
+            {scope.label}
+          </Badge>
+          <Badge variant={item.authority === "directive" ? "success" : "secondary"}>
+            {item.authority === "directive" ? "Directive" : "Reference"}
+          </Badge>
+          {showRecallBadges && item.predicted_push && <Badge variant="success">Matches draft</Badge>}
+          {showRecallBadges && item.has_labels && (
+            <Badge variant="warning">
+              <Lock size={10} /> Pull only
+            </Badge>
+          )}
+        </div>
+        <button
+          type="button"
+          className="link-btn"
+          style={{ fontSize: 12, fontWeight: 500, flexShrink: 0 }}
+          onClick={() => onEdit(item.memory_id)}
+        >
+          Edit
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Pre-flight task inspector ("What could this task source?"). Calls the exact same server-side
  * eligibility query in dry-run mode (writes zero read_log rows) and never leaks teammates' personal memories. */
 export function MemoryPreflightDrawer({
+  open = true,
   spaceId,
   threadRootId,
   prompt,
+  draftText,
   onClose,
   onManageMemories,
 }: MemoryPreflightDrawerProps) {
   const [data, setData] = useState<EligibleMemoriesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [exclusionsOpen, setExclusionsOpen] = useState(false);
+
+  const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
 
   const load = useCallback(async () => {
+    if (!open) return;
     setLoading(true);
     setError(null);
     try {
       const res = await memoriesApi.eligible(spaceId, {
         threadRootId,
-        prompt: prompt?.trim() || undefined,
+        prompt: effectivePrompt,
       });
       setData(res);
     } catch (err) {
@@ -39,21 +155,34 @@ export function MemoryPreflightDrawer({
     } finally {
       setLoading(false);
     }
-  }, [spaceId, threadRootId, prompt]);
+  }, [open, spaceId, threadRootId, effectivePrompt]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  return (
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const drawerContent = (
     <div
       role="dialog"
+      aria-modal="true"
       aria-label="What memories this task can source"
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 80,
-        background: "rgba(0,0,0,0.42)",
+        zIndex: 95,
+        background: "rgba(9, 9, 11, 0.56)",
+        backdropFilter: "blur(2px)",
         display: "flex",
         justifyContent: "flex-end",
       }}
@@ -61,171 +190,267 @@ export function MemoryPreflightDrawer({
     >
       <div
         style={{
-          width: "min(520px, 95vw)",
+          width: "min(480px, 94vw)",
           height: "100%",
-          background: "var(--surface)",
+          background: "var(--panel)",
+          color: "var(--text)",
           borderLeft: "1px solid var(--line)",
-          padding: 18,
+          boxShadow: "var(--shadow-float)",
           display: "flex",
           flexDirection: "column",
-          gap: 14,
-          overflowY: "auto",
+          overflow: "hidden",
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Brain size={16} />
-            <strong style={{ fontSize: 15 }}>What this task can source</strong>
+        {/* Fixed header */}
+        <div
+          style={{
+            flex: "none",
+            padding: "16px 18px 14px",
+            background: "var(--card)",
+            borderBottom: "1px solid var(--line)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  background: "var(--accent-bg)",
+                  border: "1px solid var(--accent-line)",
+                  color: "var(--accent-ink)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Brain size={15} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--text)" }}>
+                  What this task can source
+                </h2>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+              <Button size="sm" variant="outline" onClick={() => onManageMemories()}>
+                Manage all <ExternalLink size={12} />
+              </Button>
+              <button
+                type="button"
+                className="head-icon-btn"
+                onClick={onClose}
+                aria-label="Close"
+                style={{ width: 28, height: 28 }}
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <Button size="sm" variant="outline" onClick={() => onManageMemories()}>
-              Manage all <ExternalLink size={12} />
-            </Button>
-            <button type="button" className="icon-tiny" onClick={onClose} aria-label="Close">
-              <X size={16} />
-            </button>
-          </div>
-        </div>
 
-        <div className="lbl">
-          Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or logged.
-        </div>
+          <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: "var(--muted-text)" }}>
+            Dry-run preview using the exact same eligibility rules the agent runtime uses. Nothing is read or logged.
+          </p>
 
-        {loading && <div className="lbl">Checking eligible memories…</div>}
-        {error && <div className="alert-box">{error}</div>}
-
-        {data && (
-          <>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <Badge>{data.total_eligible} eligible</Badge>
-              <Badge>{data.always_active.length} always active</Badge>
-              <Badge>{data.available_to_recall.length} searchable</Badge>
+          {data && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <Badge variant="outline">{data.total_eligible} eligible</Badge>
+              <Badge variant={data.always_active.length > 0 ? "success" : "outline"}>
+                {data.always_active.length} always active
+              </Badge>
+              <Badge variant="outline">{data.available_to_recall.length} searchable</Badge>
               {(data.bridged || data.teams_bridged) && (
                 <Badge variant="warning">Bridged room · personal memories suppressed</Badge>
               )}
               {!data.autonomous_memory_enabled && <Badge variant="warning">Autonomous memory off</Badge>}
             </div>
+          )}
+        </div>
 
-            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl" style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
-                <Shield size={13} /> Always active ({data.always_active.length})
-              </div>
-              {data.always_active.length === 0 ? (
-                <div className="lbl">No standing corrections, directives, or pinned notes in this room.</div>
-              ) : (
-                data.always_active.map((m) => (
-                  <div
-                    key={m.memory_id}
-                    style={{
-                      border: "1px solid var(--line)",
-                      borderRadius: 8,
-                      padding: 10,
-                      background: "var(--bg)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: 13 }}>{m.title}</strong>
-                        <Badge>{m.scope}</Badge>
-                        <Badge variant={m.authority === "directive" ? "success" : "secondary"}>{m.authority}</Badge>
-                      </div>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        style={{ fontSize: 11.5 }}
-                        onClick={() => onManageMemories(m.memory_id)}
-                      >
-                        Edit
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: "var(--muted-text)" }}>
-                      {m.body.slice(0, 180)}
-                      {m.body.length > 180 ? "…" : ""}
-                    </div>
-                  </div>
-                ))
-              )}
-            </section>
+        {/* Scrollable body */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: "auto",
+            padding: "16px 18px 24px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          {loading && (
+            <div
+              style={{
+                padding: "18px 14px",
+                borderRadius: 10,
+                border: "1px solid var(--line)",
+                background: "var(--card)",
+                fontSize: 13,
+                color: "var(--muted-text)",
+              }}
+            >
+              Checking eligible memories…
+            </div>
+          )}
+          {error && <div className="alert-box">{error}</div>}
 
-            <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="lbl" style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6 }}>
-                <Sparkles size={13} /> Available to recall ({data.available_to_recall.length})
-              </div>
-              {data.available_to_recall.length === 0 ? (
-                <div className="lbl">No additional searchable memories in scope.</div>
-              ) : (
-                data.available_to_recall.map((m) => (
-                  <div
-                    key={m.memory_id}
-                    style={{
-                      border: "1px solid var(--line)",
-                      borderRadius: 8,
-                      padding: 10,
-                      background: "var(--bg)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 4,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        <strong style={{ fontSize: 13 }}>{m.title}</strong>
-                        <Badge>{m.scope}</Badge>
-                        {m.predicted_push && <Badge variant="success">Matches draft</Badge>}
-                        {m.has_labels && (
-                          <Badge variant="warning">
-                            <Lock size={10} /> Pull only
-                          </Badge>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        style={{ fontSize: 11.5 }}
-                        onClick={() => onManageMemories(m.memory_id)}
-                      >
-                        Edit
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: "var(--muted-text)" }}>
-                      {m.body.slice(0, 160)}
-                      {m.body.length > 160 ? "…" : ""}
-                    </div>
-                  </div>
-                ))
-              )}
-            </section>
-
-            {data.exclusions.length > 0 && (
-              <details>
-                <summary className="lbl" style={{ cursor: "pointer", fontWeight: 600 }}>
-                  Excluded memories of yours ({data.exclusions.length})
-                </summary>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
-                  {data.exclusions.map((ex) => (
-                    <div
-                      key={ex.memory_id}
-                      style={{
-                        border: "1px dashed var(--line)",
-                        borderRadius: 8,
-                        padding: 8,
-                        fontSize: 12,
-                      }}
-                    >
-                      <strong>{ex.title}</strong> <span className="lbl">({ex.scope})</span>
-                      <div className="lbl">{ex.reason}</div>
-                    </div>
-                  ))}
+          {data && (
+            <>
+              <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    letterSpacing: "0.02em",
+                    textTransform: "uppercase",
+                    color: "var(--muted-text)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Shield size={13} /> Always active ({data.always_active.length})
                 </div>
-              </details>
-            )}
-          </>
-        )}
+                {data.always_active.length === 0 ? (
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      border: "1px dashed var(--line)",
+                      background: "var(--surface-subtle)",
+                      fontSize: 12.5,
+                      color: "var(--muted-text)",
+                    }}
+                  >
+                    No standing corrections, directives, or pinned notes in this room.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {data.always_active.map((m) => (
+                      <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    letterSpacing: "0.02em",
+                    textTransform: "uppercase",
+                    color: "var(--muted-text)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Sparkles size={13} /> Available to recall ({data.available_to_recall.length})
+                </div>
+                {data.available_to_recall.length === 0 ? (
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      border: "1px dashed var(--line)",
+                      background: "var(--surface-subtle)",
+                      fontSize: 12.5,
+                      color: "var(--muted-text)",
+                    }}
+                  >
+                    No additional searchable memories in scope.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {data.available_to_recall.map((m) => (
+                      <MemoryCard key={m.memory_id} item={m} onEdit={onManageMemories} showRecallBadges />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {data.exclusions.length > 0 && (
+                <section
+                  style={{
+                    border: "1px solid var(--line)",
+                    borderRadius: 10,
+                    background: "var(--card)",
+                    overflow: "hidden",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setExclusionsOpen((v) => !v)}
+                    aria-expanded={exclusionsOpen}
+                    style={{
+                      width: "100%",
+                      padding: "11px 14px",
+                      border: 0,
+                      background: "transparent",
+                      color: "var(--muted-text)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      cursor: "pointer",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      textAlign: "left",
+                    }}
+                  >
+                    <span>Excluded memories of yours ({data.exclusions.length})</span>
+                    <ChevronDown
+                      size={14}
+                      style={{
+                        transform: exclusionsOpen ? "rotate(180deg)" : "rotate(0deg)",
+                        transition: "transform 140ms ease",
+                      }}
+                    />
+                  </button>
+                  {exclusionsOpen && (
+                    <div style={{ borderTop: "1px solid var(--line)", display: "flex", flexDirection: "column" }}>
+                      {data.exclusions.map((ex, idx) => {
+                        const sc = memoryScopeMeta(ex.scope);
+                        return (
+                          <div
+                            key={ex.memory_id}
+                            style={{
+                              padding: "10px 14px",
+                              borderTop: idx > 0 ? "1px solid var(--line)" : undefined,
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 4,
+                              background: "var(--surface-subtle)",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                              <span style={{ fontSize: 12.5, fontWeight: 550, color: "var(--text)", overflowWrap: "anywhere" }}>
+                                {ex.title}
+                              </span>
+                              <Badge variant={sc.variant}>{sc.label}</Badge>
+                            </div>
+                            <div style={{ fontSize: 12, color: "var(--muted-text)" }}>{ex.reason}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(drawerContent, document.body) : drawerContent;
 }

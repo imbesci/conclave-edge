@@ -803,7 +803,17 @@ function MemoryChangeInboxCard({
       <div className="lbl">Requested by {request.requested_by_name || request.requested_by}</div>
       {request.rationale && <p style={{ margin: 0, fontSize: 13 }}>{request.rationale}</p>}
       {request.snapshot_body && (
-        <div style={{ padding: 10, borderRadius: 8, background: "var(--bg)", fontSize: 12.5, whiteSpace: "pre-wrap" }}>
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--line)",
+            background: "var(--surface-subtle)",
+            fontSize: 12.5,
+            lineHeight: 1.5,
+            whiteSpace: "pre-wrap",
+          }}
+        >
           {request.snapshot_body}
         </div>
       )}

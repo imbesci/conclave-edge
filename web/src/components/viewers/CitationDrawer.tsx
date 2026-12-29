@@ -949,8 +949,9 @@ export function CitationDrawer({
                 style={{
                   border: "1px solid var(--line)",
                   borderRadius: 10,
-                  padding: 12,
-                  background: "var(--bg)",
+                  padding: "12px 14px",
+                  background: "var(--card)",
+                  boxShadow: "var(--shadow-card)",
                   display: "flex",
                   flexDirection: "column",
                   gap: 8,
@@ -972,7 +973,9 @@ export function CitationDrawer({
                     )}
                   </div>
                 </div>
-                {citation.evidence["text"] && (
+                {citation.evidence["text"] &&
+                  String(citation.evidence["text"]).trim().toLowerCase() !==
+                    String(citation.evidence["title"] || "").trim().toLowerCase() && (
                   <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
                     {String(citation.evidence["text"])}
                   </div>

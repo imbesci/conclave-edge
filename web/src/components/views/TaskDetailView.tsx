@@ -8,7 +8,7 @@ import { SourceChip } from "@/components/affectui/source-badge";
 import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { ToolCallCard } from "@/components/affectui/tool-call-card";
 import { api, type TaskDetails } from "@/lib/api";
-import { memoriesApi, type TaskSourcedMemory } from "@/lib/memories";
+import { isTitleDerivedFromBody, memoriesApi, type TaskSourcedMemory } from "@/lib/memories";
 import { fromTaskStep, nestSteps, type RunStep } from "@/lib/run-steps";
 import { groupedCitationToSource } from "@/lib/thinking-adapter";
 import {
@@ -480,7 +480,7 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                           </a>
                         )}
                       </div>
-                      {m.snippet && (
+                      {m.snippet && !isTitleDerivedFromBody(m.title, m.snippet) && (
                         <div className="lbl" style={{ marginTop: 4 }}>
                           {m.snippet}
                         </div>

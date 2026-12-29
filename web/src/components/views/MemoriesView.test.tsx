@@ -226,4 +226,44 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     expect(screen.getByText("USD millions standard")).toBeTruthy();
     expect(screen.getByText(/Excluded memories of yours/i)).toBeTruthy();
   });
+
+  it("renders verbatim directives once without duplicating identical title and body, using solid surface tokens", async () => {
+    vi.spyOn(memoriesApi, "eligible").mockResolvedValue({
+      space_id: "sp_personal",
+      epoch: 1,
+      teams_bridged: false,
+      autonomous_memory_enabled: true,
+      always_active: [
+        {
+          memory_id: "mem_dup",
+          scope: "session",
+          kind: "correction",
+          authority: "directive",
+          title: "report every figure in GBP millions",
+          body: "report every figure in GBP millions",
+          pinned: false,
+          untrusted: false,
+          has_labels: false,
+          predicted_push: true,
+        },
+      ],
+      available_to_recall: [],
+      exclusions: [],
+      total_eligible: 1,
+    });
+
+    render(
+      <MemoryPreflightDrawer
+        spaceId="sp_personal"
+        onClose={() => {}}
+        onManageMemories={() => {}}
+      />,
+    );
+    await settle();
+
+    // Must appear exactly ONCE (not duplicated bold title + muted body!)
+    expect(screen.getAllByText("report every figure in GBP millions")).toHaveLength(1);
+    const dialog = screen.getByRole("dialog", { name: /What memories this task can source/i });
+    expect(dialog.innerHTML).not.toContain("var(--surface)");
+  });
 });
