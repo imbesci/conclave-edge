@@ -544,6 +544,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setScopeFilter(opt.id)}
                     style={{
                       height: 26,
@@ -944,6 +945,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                       tabIndex={0}
                       onClick={() => setSelectedId(m.memory_id)}
                       onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           setSelectedId(m.memory_id);
@@ -1123,6 +1125,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                           </Badge>
                           <Badge variant="outline">{detail.kind}</Badge>
                           {detail.status === "candidate" && <Badge variant="warning">Suggested</Badge>}
+                          {detail.untrusted && (
+                            <Badge variant="warning">
+                              <AlertTriangle size={11} /> Untrusted data
+                            </Badge>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -1246,7 +1253,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                                 <Check size={12} /> Save across sessions
                               </Button>
                             )}
-                            {detail.scope === "session" && detail.status === "active" && detail.can_edit && detail.label_ids.length === 0 && (
+                            {detail.scope === "session" &&
+                              detail.status === "active" &&
+                              detail.can_edit &&
+                              detail.label_ids.length === 0 &&
+                              !detail.untrusted && (
                               <Button
                                 size="sm"
                                 variant="outline"

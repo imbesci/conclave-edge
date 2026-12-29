@@ -1,5 +1,5 @@
 import { Brain, ChevronDown, ExternalLink, Lock, Shield, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -137,6 +137,7 @@ export function MemoryPreflightDrawer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exclusionsOpen, setExclusionsOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   const effectivePrompt = (prompt ?? draftText ?? "").trim() || undefined;
 
@@ -163,11 +164,43 @@ export function MemoryPreflightDrawer({
 
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panelRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (e.shiftKey) {
+          if (document.activeElement === first || document.activeElement === panelRef.current) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -189,6 +222,8 @@ export function MemoryPreflightDrawer({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         style={{
           width: "min(480px, 94vw)",
           height: "100%",
@@ -199,6 +234,7 @@ export function MemoryPreflightDrawer({
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          outline: "none",
         }}
         onClick={(e) => e.stopPropagation()}
       >

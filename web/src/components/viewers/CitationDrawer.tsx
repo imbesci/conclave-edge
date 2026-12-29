@@ -2,6 +2,7 @@ import { Check, Shield } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
+import { isTitleDerivedFromBody } from "@/lib/memories";
 import { findQuote } from "@/lib/quote";
 import { useSpace } from "@/lib/space-context";
 import { dateTime, exactNumber, sourceLabel } from "@/lib/utils";
@@ -944,7 +945,11 @@ export function CitationDrawer({
                   </div>
                 )}
               </>
-            ) : citation.kind === "memory" || citation.server === "memory" ? (
+            ) : citation.kind === "memory" || citation.server === "memory" ? (() => {
+              const memTitle = String(citation.evidence["title"] || "Agent Memory");
+              const memText = citation.evidence["text"] ? String(citation.evidence["text"]) : "";
+              const derivedMem = Boolean(memText && isTitleDerivedFromBody(memTitle, memText));
+              return (
               <div
                 style={{
                   border: "1px solid var(--line)",
@@ -958,9 +963,11 @@ export function CitationDrawer({
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <strong style={{ fontSize: 14 }}>
-                    {String(citation.evidence["title"] || "Agent Memory")}
-                  </strong>
+                  {!derivedMem && (
+                    <strong style={{ fontSize: 14 }}>
+                      {memTitle}
+                    </strong>
+                  )}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {citation.evidence["scope"] && (
                       <span className="pill">{String(citation.evidence["scope"])}</span>
@@ -973,11 +980,9 @@ export function CitationDrawer({
                     )}
                   </div>
                 </div>
-                {citation.evidence["text"] &&
-                  String(citation.evidence["text"]).trim().toLowerCase() !==
-                    String(citation.evidence["title"] || "").trim().toLowerCase() && (
-                  <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
-                    {String(citation.evidence["text"])}
+                {memText && (
+                  <div style={{ fontSize: derivedMem ? 13.5 : 13, fontWeight: derivedMem ? 500 : 400, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
+                    {memText}
                   </div>
                 )}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1004,7 +1009,8 @@ export function CitationDrawer({
                   )}
                 </div>
               </div>
-            ) : (
+              );
+            })() : (
               <pre className="email-body" style={{ margin: 0, fontSize: 12 }}>
                 {JSON.stringify(citation.evidence ?? {}, null, 2)}
               </pre>

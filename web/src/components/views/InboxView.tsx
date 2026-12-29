@@ -13,6 +13,7 @@ import {
 import { featureFlagsApi, type FeatureChangeRequest } from "@/lib/feature-flags";
 import { calculatorLibraryApi, type CalculatorPromotion } from "@/lib/scenarios";
 import {
+  isTitleDerivedFromBody,
   memoriesApi,
   type MemoryChangeRequest,
   type MemoryGraduationReady,
@@ -777,6 +778,10 @@ function MemoryChangeInboxCard({
     publish_division: "Publish memory to division",
   };
 
+  const derivedTitle = Boolean(
+    request.snapshot_body && isTitleDerivedFromBody(request.snapshot_title, request.snapshot_body),
+  );
+
   return (
     <div
       className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
@@ -785,12 +790,14 @@ function MemoryChangeInboxCard({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Memory</Badge>
-          <strong style={{ fontSize: 13.5 }}>{request.snapshot_title || kindTitle[request.request_kind]}</strong>
+          <strong style={{ fontSize: 13.5 }}>
+            {derivedTitle ? kindTitle[request.request_kind] : request.snapshot_title || kindTitle[request.request_kind]}
+          </strong>
           <Badge variant={request.target_authority === "directive" ? "success" : "secondary"}>
             {request.target_authority}
           </Badge>
           <span className="lbl">
-            {kindTitle[request.request_kind]}
+            {!derivedTitle ? kindTitle[request.request_kind] : ""}
             {request.target_division_name ? ` → ${request.target_division_name}` : ""}
             {request.target_space_name ? ` → ${request.target_space_name}` : ""}
           </span>
@@ -870,12 +877,13 @@ function MemoryShareInboxCard({
       setBusy(false);
     }
   };
+  const derivedShareTitle = Boolean(share.body && isTitleDerivedFromBody(share.title, share.body));
   return (
     <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Shared memory</Badge>
-          <strong style={{ fontSize: 13.5 }}>{share.title}</strong>
+          {!derivedShareTitle && <strong style={{ fontSize: 13.5 }}>{share.title}</strong>}
           {share.needs_reacceptance && <Badge variant="warning">Updated to v{share.version}</Badge>}
         </div>
         <span className="lbl">From {share.owner_name || share.owner_id}</span>
@@ -909,12 +917,13 @@ function MemoryGraduationInboxCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [verifiedUntrusted, setVerifiedUntrusted] = useState(false);
+  const derivedCandTitle = Boolean(candidate.body && isTitleDerivedFromBody(candidate.title, candidate.body));
   return (
     <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Recurring preference</Badge>
-          <strong style={{ fontSize: 13.5 }}>{candidate.title}</strong>
+          {!derivedCandTitle && <strong style={{ fontSize: 13.5 }}>{candidate.title}</strong>}
           <Badge>Seen in {candidate.distinct_sessions} sessions</Badge>
           {candidate.untrusted && <Badge variant="warning">Untrusted external data</Badge>}
         </div>

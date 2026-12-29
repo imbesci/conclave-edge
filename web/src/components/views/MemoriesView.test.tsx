@@ -266,4 +266,56 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     const dialog = screen.getByRole("dialog", { name: /What memories this task can source/i });
     expect(dialog.innerHTML).not.toContain("var(--surface)");
   });
+
+  it("hides Save to Personal and shows untrusted badge for untrusted session memories (M2), exposes aria-pressed (L2), and preserves >90-char derived bodies (M3)", async () => {
+    const longBody =
+      "Always present senior secured leverage, total net leverage, and minimum liquidity covenant headroom in GBP millions across every summary table.";
+    const truncatedTitle = longBody.slice(0, 90);
+    const untrustedSession: GovernedMemory = {
+      ...samplePersonal,
+      memory_id: "mem_sess_untrusted",
+      scope: "session",
+      effective_scope: "session",
+      authority: "data",
+      untrusted: true,
+      title: truncatedTitle,
+      body: longBody,
+    };
+    const untrustedDetail: MemoryDetail = {
+      ...sampleDetail,
+      ...untrustedSession,
+    };
+
+    vi.spyOn(memoriesApi, "list").mockImplementation(async (params) => ({
+      memories: params?.status === "candidate" ? [] : [untrustedSession],
+      autonomous_memory_enabled: true,
+    }));
+    vi.spyOn(memoriesApi, "listShares").mockResolvedValue({ incoming: [], outgoing: [] });
+    vi.spyOn(memoriesApi, "listChangeRequests").mockResolvedValue([]);
+    vi.spyOn(memoriesApi, "get").mockResolvedValue(untrustedDetail);
+    vi.spyOn(api, "divisions").mockResolvedValue([]);
+    vi.spyOn(api, "people").mockResolvedValue([]);
+
+    render(
+      <MemoriesView
+        me={{ principal_id: "ana", display_name: "Ana" }}
+        spaces={[{ space_id: "sp_1", kind: "personal", name: "Personal", current_epoch: 1, member: true }]}
+        navigate={() => {}}
+      />,
+    );
+    await settle();
+
+    // L2: scope filter exposes aria-pressed
+    const allBtn = screen.getByRole("button", { name: /All \(1\)/i });
+    expect(allBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // M3: full >90-char body is shown without truncating to 90 chars or duplicating
+    expect(screen.getAllByText(longBody)).toHaveLength(1);
+
+    // Open detail inspector -> M2: Untrusted badge present & Save to Personal hidden!
+    fireEvent.click(screen.getByText(longBody));
+    await settle();
+    expect(screen.getAllByText("Untrusted data").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole("button", { name: /Save to Personal/i })).toBeNull();
+  });
 });
