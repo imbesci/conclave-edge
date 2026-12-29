@@ -140,7 +140,7 @@ function effectiveRenderMode(artifact?: Artifact): string {
   if (kind === "markdown" || name.endsWith(".md") || name.endsWith(".markdown")) return "markdown";
   if (kind === "docx" || name.endsWith(".docx")) return "docx";
   if (kind === "xlsx" || name.endsWith(".xlsx")) return "xlsx";
-  if (kind === "pptx" || name.endsWith(".pptx")) return "pptx";
+  if (kind === "pptx" || name.endsWith(".pptx") || name.endsWith(".potx")) return "pptx";
   if (kind === "pdf" || name.endsWith(".pdf")) return "pdf";
   if (
     kind === "image" ||

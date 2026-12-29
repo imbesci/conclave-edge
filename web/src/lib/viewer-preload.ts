@@ -102,7 +102,7 @@ export function inferModeHint(kind?: string | null, name?: string | null): strin
   if (k === "pdf" || n.endsWith(".pdf")) return "pdf";
   if (k === "docx" || n.endsWith(".docx")) return "docx";
   if (k === "xlsx" || n.endsWith(".xlsx")) return "xlsx";
-  if (k === "pptx" || n.endsWith(".pptx")) return "pptx";
+  if (k === "pptx" || n.endsWith(".pptx") || n.endsWith(".potx")) return "pptx";
   if (k === "image" || /\.(png|jpe?g|gif|webp|bmp)$/i.test(n)) return "image";
   return k || "file";
 }

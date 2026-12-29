@@ -173,7 +173,7 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           Drag in files, a whole folder, or a .zip archive
         </div>
         <div className="lbl max-w-[480px]">
-          PDF (up to 2,000 pages), Excel (.xlsx), Word (.docx), PowerPoint (.pptx), CSV, Markdown, TXT or JSON — up to
+          PDF (up to 2,000 pages), Excel (.xlsx), Word (.docx), PowerPoint (.pptx, .potx), CSV, Markdown, TXT or JSON — up to
           100 MB each. Files already in this room are skipped automatically.
         </div>
         <div className="flex gap-2 flex-wrap justify-center mt-1">
@@ -193,7 +193,7 @@ export function BulkUploader({ spaceId, onArtifactsAdded }: { spaceId: string; o
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,.xlsx,.docx,.pptx,.csv,.md,.txt,.json,.zip"
+          accept=".pdf,.xlsx,.docx,.pptx,.potx,.csv,.md,.txt,.json,.zip"
           className="hidden"
           onChange={(e) => { enqueueFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }}
         />

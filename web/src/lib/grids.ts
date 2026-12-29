@@ -97,7 +97,7 @@ export const RULES_BY_TYPE: Record<AnswerType, { value: FlagRuleWhen; label: str
 export const ANSWER_TYPE_LABELS: Record<AnswerType, string> = {
   text: "Text", number: "Number", date: "Date", yes_no: "Yes / No", choice: "Choice", list: "List",
 };
-export const ALLOWED_UPLOAD_EXTS = new Set([".pdf", ".xlsx", ".docx", ".pptx", ".csv", ".md", ".txt", ".json"]);
+export const ALLOWED_UPLOAD_EXTS = new Set([".pdf", ".xlsx", ".docx", ".pptx", ".potx", ".csv", ".md", ".txt", ".json"]);
 
 type QuestionSetBody = { name: string; description: string; questions: GridQuestion[]; space_id: string | null };
 type UploadOpts = { skipKnown?: boolean; postMessage?: boolean; signal?: AbortSignal };

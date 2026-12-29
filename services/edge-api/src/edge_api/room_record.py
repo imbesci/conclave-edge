@@ -27,7 +27,7 @@ from .uploads import sanitize_filename
 
 log = logging.getLogger("conclave.edge.room_record")
 
-_PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg"}  # no use packing these again
+_PACKED = {".zip", ".pdf", ".docx", ".xlsx", ".pptx", ".potx", ".png", ".jpg", ".jpeg"}  # no use packing these again
 
 _LEFT_OUT = "Left out: it couldn't be read"
 
