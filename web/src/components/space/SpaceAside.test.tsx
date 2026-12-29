@@ -1,9 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Artifact, RoomMemory, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
 import { FeaturesProvider } from "@/lib/feature-flags";
+import { ScenarioChatCard } from "../scenarios/ScenarioCard";
 import { SpaceAside } from "./SpaceAside";
+
+const mockConfirmDialog = vi.fn(async () => true);
+vi.mock("@/lib/confirm", () => ({
+  confirmDialog: (...args: unknown[]) => mockConfirmDialog(...args),
+}));
 
 vi.mock("@/lib/grids", () => ({
   gridsApi: {
@@ -66,6 +72,7 @@ const files: Artifact[] = [
     size_bytes: 4000,
     created_at: "2026-12-25T00:00:00Z",
     task_id: null,
+    can_remove: true,
     meta: {
       kind: "scenario",
       headline: [{ label: "Pro-forma", text: "4.13x" }],
@@ -111,6 +118,7 @@ function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}) 
         onUploadFiles={vi.fn()}
         onOpenInvite={vi.fn()}
         onMemoriesChanged={vi.fn()}
+        onRemoveScenario={vi.fn(async () => {})}
         onBindingsChanged={vi.fn()}
         onApprovalsChanged={vi.fn()}
         {...overrides}
@@ -211,11 +219,112 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
           onUploadFiles={vi.fn()}
           onOpenInvite={vi.fn()}
           onMemoriesChanged={vi.fn()}
+          onRemoveScenario={vi.fn(async () => {})}
           onBindingsChanged={vi.fn()}
           onApprovalsChanged={vi.fn()}
         />
       </FeaturesProvider>,
     );
     expect(screen.getByText("EBITDA definition")).toBeTruthy();
+  });
+
+  it("confirms and invokes onRemoveScenario when removing a linked calculator, and hides remove when not allowed or closed", async () => {
+    mockConfirmDialog.mockResolvedValueOnce(true);
+    const onRemoveScenario = vi.fn(async () => {});
+    const { rerender } = renderAside({ onRemoveScenario });
+
+    const removeBtn = screen.getByRole("button", { name: "Remove Covenant Headroom from room" });
+    fireEvent.click(removeBtn);
+
+    await waitFor(() => {
+      expect(mockConfirmDialog).toHaveBeenCalledTimes(1);
+      expect(onRemoveScenario).toHaveBeenCalledWith(expect.objectContaining({ artifact_id: "a2" }));
+    });
+
+    // Hidden when can_remove is false or missing (L10 rollout safety)
+    rerender(
+      <FeaturesProvider features={{}}>
+        <SpaceAside
+          space={space}
+          files={files.map((f) => (f.artifact_id === "a2" ? { ...f, can_remove: false } : f))}
+          memories={memories}
+          tasks={tasks}
+          approvals={[]}
+          presence={[]}
+          bindings={[]}
+          onOpenArtifact={vi.fn()}
+          onCompareFiles={vi.fn()}
+          onAttachArtifactToSandbox={vi.fn()}
+          onOpenTask={vi.fn()}
+          onUploadFiles={vi.fn()}
+          onOpenInvite={vi.fn()}
+          onMemoriesChanged={vi.fn()}
+          onRemoveScenario={vi.fn(async () => {})}
+          onBindingsChanged={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+        />
+      </FeaturesProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Remove Covenant Headroom from room" })).toBeNull();
+
+    rerender(
+      <FeaturesProvider features={{}}>
+        <SpaceAside
+          space={space}
+          files={files.map((f) => (f.artifact_id === "a2" ? { ...f, can_remove: undefined } : f))}
+          memories={memories}
+          tasks={tasks}
+          approvals={[]}
+          presence={[]}
+          bindings={[]}
+          onOpenArtifact={vi.fn()}
+          onCompareFiles={vi.fn()}
+          onAttachArtifactToSandbox={vi.fn()}
+          onOpenTask={vi.fn()}
+          onUploadFiles={vi.fn()}
+          onOpenInvite={vi.fn()}
+          onMemoriesChanged={vi.fn()}
+          onRemoveScenario={vi.fn(async () => {})}
+          onBindingsChanged={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+        />
+      </FeaturesProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Remove Covenant Headroom from room" })).toBeNull();
+
+    // Hidden when room is closed
+    rerender(
+      <FeaturesProvider features={{}}>
+        <SpaceAside
+          space={{ ...space, closed_at: "2026-12-28T00:00:00Z" } as unknown as SpaceDetail}
+          files={files}
+          memories={memories}
+          tasks={tasks}
+          approvals={[]}
+          presence={[]}
+          bindings={[]}
+          onOpenArtifact={vi.fn()}
+          onCompareFiles={vi.fn()}
+          onAttachArtifactToSandbox={vi.fn()}
+          onOpenTask={vi.fn()}
+          onUploadFiles={vi.fn()}
+          onOpenInvite={vi.fn()}
+          onMemoriesChanged={vi.fn()}
+          onRemoveScenario={vi.fn(async () => {})}
+          onBindingsChanged={vi.fn()}
+          onApprovalsChanged={vi.fn()}
+        />
+      </FeaturesProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Remove Covenant Headroom from room" })).toBeNull();
+  });
+
+  it("renders removed chat cards without action buttons or headline figures (M6)", () => {
+    render(<ScenarioChatCard artifact={files[1]!} removed onInspectDetails={vi.fn()} />);
+    expect(screen.getByText("Covenant Headroom")).toBeTruthy();
+    expect(screen.getByText("Removed from this room")).toBeTruthy();
+    expect(screen.queryByText("4.13x")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Open calculator/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Details/i })).toBeNull();
   });
 });

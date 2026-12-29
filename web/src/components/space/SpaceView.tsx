@@ -94,6 +94,7 @@ import {
   type PendingRoomSend,
 } from "@/lib/pending-sends";
 import { reviewApi, type AudienceMode } from "@/lib/review";
+import { scenariosApi } from "@/lib/scenarios";
 import { searchApi } from "@/lib/search";
 import { cn, nameOf, typingInField } from "@/lib/utils";
 import "../search/search.css";
@@ -128,6 +129,77 @@ import {
 } from "../verification/ProofContext";
 import { ProofDrawer } from "../verification/ProofDrawer";
 import { ifDiscardable } from "@/lib/unsaved-guard";
+
+function markRemovedArtifactsInMessages(
+  list: Message[],
+  removedById: Map<string, Partial<Artifact>>,
+): Message[] {
+  if (removedById.size === 0) return list;
+  let anyChanged = false;
+  const next = list.map((m) => {
+    const body = m.body;
+    if (!body || typeof body !== "object") return m;
+    let msgChanged = false;
+    const nextBody: Record<string, unknown> = { ...body };
+    if (Array.isArray(body.attachments)) {
+      let attChanged = false;
+      const nextAtts = body.attachments.map((att: Record<string, unknown>) => {
+        if (att && typeof att === "object" && typeof att.artifact_id === "string" && removedById.has(att.artifact_id) && !att.removed) {
+          attChanged = true;
+          return { ...att, removed: true };
+        }
+        return att;
+      });
+      if (attChanged) {
+        nextBody.attachments = nextAtts;
+        msgChanged = true;
+      }
+    }
+    if (Array.isArray(body.artifacts)) {
+      let artChanged = false;
+      const nextArts = body.artifacts.map((art: unknown) => {
+        const aid = typeof art === "string" ? art.trim() : (art && typeof art === "object" && typeof (art as { artifact_id?: unknown }).artifact_id === "string" ? (art as { artifact_id: string }).artifact_id : "");
+        const info = aid ? removedById.get(aid) : undefined;
+        if (info && !(art && typeof art === "object" && (art as { removed?: boolean }).removed)) {
+          artChanged = true;
+          const stub = {
+            artifact_id: aid,
+            title: info.title || info.name || aid,
+            name: info.name || info.title || aid,
+            kind: info.kind || "scenario",
+            render_mode: info.render_mode || info.kind || "scenario",
+            version: info.version,
+            removed: true,
+          };
+          return art && typeof art === "object" ? { ...(art as Record<string, unknown>), ...stub } : stub;
+        }
+        return art;
+      });
+      if (artChanged) {
+        nextBody.artifacts = nextArts;
+        msgChanged = true;
+      }
+    }
+    if (Array.isArray(body.calculations)) {
+      let calcChanged = false;
+      const nextCalcs = body.calculations.map((c: Record<string, unknown>) => {
+        if (c && typeof c === "object" && typeof c.scenario_id === "string" && removedById.has(c.scenario_id) && !c.scenario_removed) {
+          calcChanged = true;
+          return { ...c, scenario_removed: true };
+        }
+        return c;
+      });
+      if (calcChanged) {
+        nextBody.calculations = nextCalcs;
+        msgChanged = true;
+      }
+    }
+    if (!msgChanged) return m;
+    anyChanged = true;
+    return { ...m, body: nextBody };
+  });
+  return anyChanged ? next : list;
+}
 
 export type SpaceViewHandle = {
   reconnectLive: () => void;
@@ -707,6 +779,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     loadingNewerRef.current = loadingNewer;
 
     const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
+    const filesRef = useRef<Artifact[]>(files);
+    filesRef.current = files;
     const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
     const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
     const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -1432,6 +1506,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
         if (u.files) {
           invalidateArtifactDetail();
+          const prevFiles = filesRef.current;
+          const nextIds = new Set(u.files.map((f) => f.artifact_id));
+          const vanishedById = new Map<string, Partial<Artifact>>();
+          for (const f of prevFiles) {
+            if (!nextIds.has(f.artifact_id)) vanishedById.set(f.artifact_id, f);
+          }
+          if (vanishedById.size > 0) {
+            if (activeArtifactRef.current && vanishedById.has(activeArtifactRef.current.id)) {
+              closeArtifactRef.current();
+              toast.info("This item was removed from the room");
+            }
+            setMessages((prev) => markRemovedArtifactsInMessages(prev, vanishedById));
+          }
           setFiles(u.files);
           setCachedSpace(spaceId, { files: u.files }, ep);
         }
@@ -2470,6 +2557,64 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           });
         }
         toast.error((err as Error).message || "Could not remove pinned note");
+      }
+    };
+
+    const handleRemoveScenario = async (artifact: Artifact) => {
+      const targetSpaceId = spaceId;
+      const ep = getCacheEpoch();
+      const seriesKey = artifact.series_id || artifact.artifact_id;
+      const removedById = new Map<string, Partial<Artifact>>();
+      for (const x of filesRef.current) {
+        if ((x.series_id || x.artifact_id) === seriesKey) {
+          removedById.set(x.artifact_id, x);
+        }
+      }
+      if (!removedById.has(artifact.artifact_id)) {
+        removedById.set(artifact.artifact_id, artifact);
+      }
+      setFiles((prev) => {
+        const optimistic = prev.filter(
+          (x) => (x.series_id || x.artifact_id) !== seriesKey,
+        );
+        setCachedSpace(targetSpaceId, { files: optimistic }, ep);
+        return optimistic;
+      });
+      const finalizeRemoval = (showToast = true) => {
+        if (lastSpaceIdRef.current !== targetSpaceId) return;
+        if (activeArtifactRef.current && removedById.has(activeArtifactRef.current.id)) {
+          closeArtifactRef.current();
+        }
+        setMessages((prev) => {
+          const updated = markRemovedArtifactsInMessages(prev, removedById);
+          if (updated !== prev) setCachedSpace(targetSpaceId, { messages: updated }, ep);
+          return updated;
+        });
+        if (showToast) {
+          toast.success(`Removed “${artifact.title || artifact.name}” from this room`);
+        }
+      };
+      try {
+        await scenariosApi.remove(artifact.artifact_id);
+        finalizeRemoval();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          finalizeRemoval();
+          return;
+        }
+        // Reconcile from server (covers both permission errors and timeout-after-commit) even if the user switched rooms.
+        void api
+          .artifacts(targetSpaceId)
+          .then((fresh) => {
+            setCachedSpace(targetSpaceId, { files: fresh }, ep);
+            if (lastSpaceIdRef.current === targetSpaceId) {
+              setFiles(fresh);
+              const stillThere = fresh.some((f) => (f.series_id || f.artifact_id) === seriesKey);
+              if (!stillThere) finalizeRemoval(false);
+            }
+          })
+          .catch(() => invalidateSpaceCache(targetSpaceId));
+        toast.error((err as Error).message || "Could not remove calculator");
       }
     };
 
@@ -3630,6 +3775,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               });
             }}
             onDeleteMemory={handleUnpinMemory}
+            onRemoveScenario={handleRemoveScenario}
             onBindingsChanged={() => {
               const sid = spaceId;
               void api.channelBindings(sid).then((b) => {

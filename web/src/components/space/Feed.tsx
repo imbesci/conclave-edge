@@ -740,28 +740,44 @@ export function AgentCard({
               ))}
             </div>
           )}
-          {scenarioArtifacts.map((sc) => <ScenarioChatCard key={sc.artifact_id} artifact={sc} onInspectDetails={onOpenArtifact} />)}
+          {scenarioArtifacts.map((sc) => (
+            <ScenarioChatCard
+              key={sc.artifact_id}
+              artifact={sc}
+              removed={Boolean(sc.removed)}
+              onInspectDetails={sc.removed ? undefined : onOpenArtifact}
+            />
+          ))}
           {diagramArtifacts.map((dg) => <DiagramChatCard key={dg.artifact_id} artifact={dg} onInspectDetails={onOpenArtifact} />)}
           {nonScenarioArtifacts.length > 0 && (
             <div className="artifact-chips">
               {nonScenarioArtifacts.map((a) => (
-                <div key={a.artifact_id} className="artifact-chip">
-                  <button type="button" className="artifact-chip-main" title={a.title || a.name} onClick={() => onOpenArtifact?.(a.artifact_id)}>
-                    <FileText size={13} className="text-blue-500 shrink-0" />
-                    <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>{a.title || a.name}</span>
-                    {a.version && <Badge variant="outline" className="shrink-0">v{a.version}</Badge>}
-                    {a.size_bytes ? <span className="lbl shrink-0">{formatBytes(a.size_bytes)}</span> : null}
-                  </button>
-                  <button
-                    type="button"
-                    className="artifact-chip-dl"
-                    title={`Download ${a.name}`}
-                    aria-label={`Download ${a.name}`}
-                    onClick={() => void api.download(a)}
-                  >
-                    <Download size={12} />
-                  </button>
-                </div>
+                a.removed ? (
+                  <div key={a.artifact_id} className="artifact-chip opacity-60">
+                    <span className="artifact-chip-main">
+                      <FileText size={13} className="shrink-0" />
+                      <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>{a.title || a.name} · Removed</span>
+                    </span>
+                  </div>
+                ) : (
+                  <div key={a.artifact_id} className="artifact-chip">
+                    <button type="button" className="artifact-chip-main" title={a.title || a.name} onClick={() => onOpenArtifact?.(a.artifact_id)}>
+                      <FileText size={13} className="text-blue-500 shrink-0" />
+                      <span className="truncate" style={{ minWidth: 0, flex: "1 1 auto" }}>{a.title || a.name}</span>
+                      {a.version && <Badge variant="outline" className="shrink-0">v{a.version}</Badge>}
+                      {a.size_bytes ? <span className="lbl shrink-0">{formatBytes(a.size_bytes)}</span> : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="artifact-chip-dl"
+                      title={`Download ${a.name}`}
+                      aria-label={`Download ${a.name}`}
+                      onClick={() => void api.download(a)}
+                    >
+                      <Download size={12} />
+                    </button>
+                  </div>
+                )
               ))}
             </div>
           )}
@@ -817,15 +833,35 @@ export function AgentCard({
 function AttachmentList({
   attachments, files, onOpenArtifact,
 }: { attachments: unknown; files: Artifact[]; onOpenArtifact?: (artifactId: string) => void }) {
-  const items = (Array.isArray(attachments) ? attachments : []) as { artifact_id?: string; name?: string; title?: string }[];
+  const items = (Array.isArray(attachments) ? attachments : []) as {
+    artifact_id?: string; name?: string; title?: string; removed?: boolean;
+  }[];
   if (!items.length) return null;
   return (
     <div className="msg-attachments">
       {items.map((att, idx) => {
         if (!att.artifact_id) return null;
+        const removed = Boolean(att.removed);
         const resolved = files.find((f) => f.artifact_id === att.artifact_id) ?? (att as Artifact);
-        if (isScenarioArtifact(resolved)) return <ScenarioChatCard key={`${att.artifact_id}-${idx}`} artifact={resolved} onInspectDetails={onOpenArtifact} />;
+        if (isScenarioArtifact(resolved)) {
+          return (
+            <ScenarioChatCard
+              key={`${att.artifact_id}-${idx}`}
+              artifact={resolved}
+              removed={removed}
+              onInspectDetails={removed ? undefined : onOpenArtifact}
+            />
+          );
+        }
         if (isDiagramArtifact(resolved)) return <DiagramChatCard key={`${att.artifact_id}-${idx}`} artifact={resolved} onInspectDetails={onOpenArtifact} />;
+        if (removed) {
+          return (
+            <span key={`${att.artifact_id}-${idx}`} className="chip opacity-60">
+              <FileText size={12} />
+              <span>{att.title || att.name || "Attachment"} · Removed</span>
+            </span>
+          );
+        }
         return (
           <button key={`${att.artifact_id}-${idx}`} type="button" className="chip" title={att.title || att.name || "Open attachment"} onClick={() => onOpenArtifact?.(att.artifact_id!)}>
             <FileText size={12} />

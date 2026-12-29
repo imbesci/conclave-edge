@@ -86,7 +86,9 @@ export function CalculationDialog({ run, onClose, onOpenArtifact }: {
         {run.inputs.some((i) => i.example) && (
           <p className="lbl m-0">Nobody gave a value for the inputs marked as examples, so the calculator used its own starting ones.</p>
         )}
-        {run.scenario_id && onOpenArtifact ? (
+        {run.scenario_id && run.scenario_removed ? (
+          <p className="lbl m-0">This calculator was removed from the room. The inputs and results above are kept from when it ran.</p>
+        ) : run.scenario_id && onOpenArtifact ? (
           <button type="button" className="link-btn self-start" onClick={() => { onClose(); onOpenArtifact(run.scenario_id!); }}>Open the calculator</button>
         ) : run.source === "library" && run.slug ? (
           <a className="link-btn self-start" href="/scenarios">Find it under Calculators</a>

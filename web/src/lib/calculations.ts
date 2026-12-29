@@ -7,6 +7,7 @@ export type Calculation = {
   calc_id?: string;
   slug?: string;
   scenario_id?: string;
+  scenario_removed?: boolean;
   /** The case's name when several were run at once. */
   case?: string;
   /** `example`: nobody gave a value, so the calculator used its own starting one. */

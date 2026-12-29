@@ -219,7 +219,7 @@ export type Artifact = {
   name: string; title?: string; kind: string; render_mode?: ArtifactRenderMode | string; mime_type?: string;
   content_sha256?: string; inline_content?: string | null; size_bytes: number | null; created_at: string;
   task_id: string | null; uploaded_by?: string | null; page_count?: number | null; epoch?: number;
-  meta?: Record<string, any>;
+  can_remove?: boolean; removed?: boolean; meta?: Record<string, any>;
 };
 /** A line read from a picture of a page: its text, then left, top, width and height as shares of the page. */
 export type ScannedLine = [string, number, number, number, number];

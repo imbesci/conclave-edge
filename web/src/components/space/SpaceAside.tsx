@@ -26,6 +26,7 @@ import {
   type SpaceDetail,
   type SpaceTaskSummary,
 } from "@/lib/api";
+import { confirmDialog } from "@/lib/confirm";
 import { gridsApi, type RoomFileItem } from "@/lib/grids";
 import { useFeature } from "@/lib/feature-flags";
 import { isScenarioArtifact, navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
@@ -90,6 +91,7 @@ type SpaceAsideProps = {
   onOpenInvite: () => void;
   onMemoriesChanged: () => void;
   onDeleteMemory?: (memoryId: string) => Promise<void>;
+  onRemoveScenario: (artifact: Artifact) => Promise<void>;
   onBindingsChanged: () => void;
   onApprovalsChanged: () => void;
 };
@@ -117,6 +119,7 @@ export function SpaceAside({
   onOpenInvite,
   onMemoriesChanged,
   onDeleteMemory,
+  onRemoveScenario,
   onBindingsChanged,
   onApprovalsChanged,
 }: SpaceAsideProps) {
@@ -144,6 +147,7 @@ export function SpaceAside({
     runs: null,
   });
   const asideScrollRef = useRef<HTMLDivElement>(null);
+  const calcHeadingRef = useRef<HTMLSpanElement>(null);
   const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -196,6 +200,7 @@ export function SpaceAside({
   const [compareLeft, setCompareLeft] = useState("");
   const [compareRight, setCompareRight] = useState("");
   const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
+  const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
 
   const roomScenarios = useMemo(() => {
     const bySeries = new Map<string, Artifact>();
@@ -328,6 +333,32 @@ export function SpaceAside({
       onMemoriesChanged();
     } catch (err) {
       toast.error((err as Error).message || "Could not remove pinned note");
+    }
+  };
+
+  const removeScenario = async (sc: Artifact) => {
+    if (removingScenarioId) return;
+    const title = sc.title || sc.name;
+    const ok = await confirmDialog({
+      title: `Remove “${title}” from this room?`,
+      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
+      confirm: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    setRemovingScenarioId(sc.artifact_id);
+    try {
+      await onRemoveScenario(sc);
+      window.requestAnimationFrame(() => {
+        const nextCard = asideScrollRef.current?.querySelector<HTMLButtonElement>(
+          ".sidecard-calc-card .link-cover",
+        );
+        (nextCard ?? calcHeadingRef.current)?.focus();
+      });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not remove calculator");
+    } finally {
+      setRemovingScenarioId(null);
     }
   };
 
@@ -688,7 +719,7 @@ export function SpaceAside({
               {canCalculators && (
                 <section className="sidecard-sec" aria-label="Calculators">
                   <div className="sidecard-head">
-                    <span className="sidecard-title">
+                    <span ref={calcHeadingRef} tabIndex={-1} className="sidecard-title">
                       {roomScenarios.length === 1 ? "Linked calculator" : "Calculators"}
                     </span>
                     {!closed && (
@@ -706,21 +737,38 @@ export function SpaceAside({
                   {roomScenarios.length > 0 ? (
                     <div className="sidecard-list">
                       {roomScenarios.map((sc) => {
+                        const title = sc.title || sc.name;
                         const hl = Array.isArray(sc.meta?.headline)
                           ? (sc.meta.headline as ScenarioHeadline[]).slice(0, 2)
                           : [];
                         return (
-                          <button
+                          <div
                             key={sc.artifact_id}
-                            type="button"
-                            className="sidecard-calc-card"
-                            onClick={() => navigateToScenario(sc.artifact_id)}
+                            className="sidecard-calc-card is-link"
                           >
                             <div className="sidecard-calc-top">
-                              <strong className="truncate">{sc.title || sc.name}</strong>
+                              <button
+                                type="button"
+                                className="link-cover sidecard-calc-title truncate"
+                                onClick={() => navigateToScenario(sc.artifact_id)}
+                              >
+                                {title}
+                              </button>
                               <span className="sidecard-calc-open">
                                 {sc.version ? <span className="lbl">v{sc.version}</span> : null}
-                                <ArrowUpRight size={13} />
+                                <ArrowUpRight size={13} aria-hidden="true" />
+                                {!closed && sc.can_remove === true && (
+                                  <button
+                                    type="button"
+                                    className="icon-tiny sidecard-row-act above"
+                                    title="Remove calculator from this room"
+                                    aria-label={`Remove ${title} from room`}
+                                    disabled={removingScenarioId === sc.artifact_id}
+                                    onClick={() => void removeScenario(sc)}
+                                  >
+                                    <Trash2 size={11} />
+                                  </button>
+                                )}
                               </span>
                             </div>
                             {hl.length > 0 && (
@@ -733,7 +781,7 @@ export function SpaceAside({
                                 ))}
                               </div>
                             )}
-                          </button>
+                          </div>
                         );
                       })}
                     </div>

@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError, invalidateSpaceCache } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import { useFeature } from "@/lib/feature-flags";
@@ -52,6 +53,7 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
   const [spaceFilter, setSpaceFilter] = useState("all");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [promoteTarget, setPromoteTarget] = useState<{ calc: LibraryCalculatorSummary; kind: "publish" | "update" | "enable_discovery" } | null>(null);
   const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
@@ -180,6 +182,33 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
       loadAll();
     } catch (err) {
       toast.error((err as Error).message || "Could not archive calculator.");
+    }
+  };
+
+  const removeRoomScenario = async (sc: ScenarioSummary) => {
+    if (removingId) return;
+    if (!(await confirmDialog({
+      title: `Remove "${sc.title}" from ${sc.space_name}?`,
+      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
+      confirm: "Remove",
+      danger: true,
+    }))) return;
+    setRemovingId(sc.scenario_id);
+    try {
+      await scenariosApi.remove(sc.scenario_id);
+      invalidateSpaceCache(sc.space_id);
+      toast.success(`Removed "${sc.title}" from ${sc.space_name}`);
+      loadAll();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        invalidateSpaceCache(sc.space_id);
+        toast.success(`Removed "${sc.title}" from ${sc.space_name}`);
+        loadAll();
+        return;
+      }
+      toast.error((err as Error).message || "Could not remove calculator.");
+    } finally {
+      setRemovingId(null);
     }
   };
 
@@ -480,6 +509,19 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
                         {sc.cases_count > 0 ? ` · ${sc.cases_count} saved ${sc.cases_count === 1 ? "case" : "cases"}` : ""}
                       </div>
                     </div>
+                    {sc.can_remove === true && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="above shrink-0"
+                        aria-label={`Remove ${sc.title} from ${sc.space_name}`}
+                        title="Remove from room"
+                        disabled={removingId === sc.scenario_id}
+                        onClick={() => void removeRoomScenario(sc)}
+                      >
+                        <Trash2 size={12} />
+                      </Button>
+                    )}
                   </div>
                   {sc.description && (
                     <div className="lbl leading-[1.45] [overflow-wrap:anywhere]">

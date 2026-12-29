@@ -7,15 +7,44 @@ import { HeadlineMetrics } from "./ui";
 
 export function ScenarioChatCard({
   artifact,
+  removed = false,
   onInspectDetails,
 }: {
   artifact: Artifact;
+  removed?: boolean;
   onInspectDetails?: (artifactId: string) => void;
 }) {
   const headline = Array.isArray(artifact.meta?.headline)
     ? (artifact.meta.headline as ScenarioHeadline[])
     : [];
   const description = typeof artifact.meta?.description === "string" ? artifact.meta.description : "";
+
+  if (removed) {
+    return (
+      <div
+        className="mt-2.5 border border-[var(--line)] rounded-xl bg-[var(--surface-subtle)] px-[15px] py-[11px] flex items-center justify-between gap-2.5 flex-wrap max-w-[640px] opacity-80"
+        data-testid="scenario-chat-card"
+        data-removed="true"
+      >
+        <div className="flex items-center gap-[9px] min-w-0 flex-[1_1_220px]">
+          <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[var(--card)] text-[var(--muted-text)] border border-[var(--line)] flex-none">
+            <Calculator size={14} aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <strong className="text-sm [overflow-wrap:anywhere] text-[var(--muted-text)]">
+                {artifact.title || artifact.name}
+              </strong>
+              {artifact.version ? (
+                <Badge variant="outline" className="shrink-0 whitespace-nowrap">{`v${artifact.version}`}</Badge>
+              ) : null}
+            </div>
+          </div>
+        </div>
+        <Badge variant="outline" className="shrink-0">Removed from this room</Badge>
+      </div>
+    );
+  }
 
   return (
     <div

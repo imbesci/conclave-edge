@@ -172,3 +172,31 @@ it("says who shared an answer, and that an agent did it for them", () => {
   render(<MessageRow message={shared} me="ben" people={[]} files={[]} />);
   expect(screen.getByText(/Shared by Ana Diaz from their workspace, through an agent/)).toBeTruthy();
 });
+
+it("renders a removed agent-created calculator in body.artifacts without dead buttons", () => {
+  const answer = {
+    ...message,
+    kind: "agent" as const,
+    author: "agent:lead",
+    body: {
+      text: "Built the model.",
+      artifacts: [
+        {
+          artifact_id: "art_removed_1",
+          title: "Covenant Headroom",
+          name: "covenant.scenario.json",
+          kind: "scenario",
+          render_mode: "scenario",
+          version: 1,
+          removed: true,
+        },
+      ],
+    },
+  };
+  render(<MessageRow message={answer} me="ana" people={[]} files={[]} onOpenArtifact={vi.fn()} />);
+  expect(screen.getByText("Covenant Headroom")).toBeTruthy();
+  expect(screen.getByText("Removed from this room")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Open calculator/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Details/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download/i })).toBeNull();
+});

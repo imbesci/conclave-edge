@@ -162,6 +162,7 @@ register_proxy_routes(
             response_model=list[dict[str, Any]],
         ),
         ProxySpec("GET", "/api/scenarios/{scenario_id}", id_checks=_SCEN_CHK, user_key="viewer"),
+        ProxySpec("DELETE", "/api/scenarios/{scenario_id}", guard="active", id_checks=_SCEN_CHK, user_key="actor"),
         ProxySpec(
             "GET",
             "/api/calculators",

@@ -18,7 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api";
+import { ApiError, invalidateSpaceCache } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import { useFeature } from "@/lib/feature-flags";
 import type { FeatureViewProps } from "@/lib/features";
@@ -418,6 +418,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const [saveNote, setSaveNote] = useState("");
   const [postToRoom, setPostToRoom] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [openingConflictVersion, setOpeningConflictVersion] = useState(false);
   const [versionConflict, setVersionConflict] = useState<{ conflict: ScenarioVersionConflict; pending: PendingSave } | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -552,6 +553,16 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     } catch (err) {
       const conflict = parseScenarioVersionConflict(err);
       if (conflict) return setVersionConflict({ conflict, pending });
+      if (err instanceof ApiError && err.status === 404) {
+        shownIdRef.current = null;
+        setSaveModalMode("closed");
+        setVersionConflict(null);
+        setDetail(null);
+        setErrorKind("access");
+        setErrorMsg("This calculator was removed from the room.");
+        toast.error("This calculator was removed from the room.");
+        return;
+      }
       toast.error((err as Error).message || (pending.kind === "case" ? "Could not save case." : pending.kind === "base" ? "Could not save new version." : "Could not remove case."));
     } finally {
       setSaving(false);
@@ -618,6 +629,34 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       caseName: nameToDelete,
       payload: { cases: remaining, note: `Removed case "${nameToDelete}"`, base_version: detail.version },
     });
+  };
+
+  const handleRemoveFromRoom = async () => {
+    if (!detail || saving || removing) return;
+    const ok = await confirmDialog({
+      title: `Remove “${detail.title}” from ${detail.space_name}?`,
+      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
+      confirm: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    setRemoving(true);
+    try {
+      await scenariosApi.remove(detail.scenario_id);
+      invalidateSpaceCache(detail.space_id);
+      toast.success(`Removed “${detail.title}” from ${detail.space_name}`);
+      navigate({ view: "space", spaceId: detail.space_id }, true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        invalidateSpaceCache(detail.space_id);
+        toast.success(`Removed “${detail.title}” from ${detail.space_name}`);
+        navigate({ view: "space", spaceId: detail.space_id }, true);
+        return;
+      }
+      toast.error((err as Error).message || "Could not remove calculator.");
+    } finally {
+      setRemoving(false);
+    }
   };
 
   const handleCopyLink = async () => {
@@ -703,6 +742,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const doc = detail.document;
   const isOlderVersion = Boolean(detail.latest_scenario_id && detail.latest_scenario_id !== detail.scenario_id);
   const canEdit = detail.can_edit !== false && !detail.archived;
+  const canRemove = detail.can_remove === true && !detail.archived;
   const exportSaveReason = detail.export_save_reason || "";
   const canSaveExport = detail.can_save_export !== false && !exportSaveReason;
   const sens = doc.sensitivity;
@@ -813,6 +853,16 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               )}
               <MenuItem icon={<Plus size={14} />} onClick={() => setTemplateModalOpen(true)}>New from library</MenuItem>
               <MenuItem icon={<Calculator size={14} />} onClick={() => navigate({ view: "scenarios" })}>All calculators</MenuItem>
+              {canRemove && (
+                <MenuItem
+                  icon={<Trash2 size={14} />}
+                  className="text-[var(--alert-ink)]"
+                  disabled={removing || saving}
+                  onClick={() => void handleRemoveFromRoom()}
+                >
+                  {removing ? "Removing…" : "Remove from room"}
+                </MenuItem>
+              )}
             </Menu>
           </div>
 

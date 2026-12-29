@@ -44,7 +44,7 @@ export type ScenarioResultItem = {
 export type ScenarioDetail = {
   scenario_id: string; artifact_id: string; series_id: string; version: number;
   parent_scenario_id: string | null; latest_scenario_id: string; space_id: string; space_name: string;
-  archived?: boolean; can_edit?: boolean; can_save_export?: boolean; export_save_reason?: string;
+  archived?: boolean; can_edit?: boolean; can_remove?: boolean; can_save_export?: boolean; export_save_reason?: string;
   title: string; description: string; document: ScenarioDocument; order: string[][]; per_period: string[];
   results: ScenarioResultItem[]; headline: ScenarioHeadline[]; working: WorkingRow[];
   period_rows: { name: string; label: string; values: string[] }[]; versions: ScenarioVersionItem[];
@@ -56,7 +56,7 @@ export type ScenarioSummary = {
   version_count: number; title: string; description: string; headline: ScenarioHeadline[];
   inputs_count: number; outputs_count: number; cases_count: number; has_sensitivity: boolean;
   has_periods: boolean; saved_by: string | null; saved_by_name: string; author_role?: string | null;
-  template_id?: string | null; created_at: string;
+  template_id?: string | null; can_remove?: boolean; created_at: string;
 };
 export type ScenarioTemplate = {
   template_id: string; title: string; description: string; category: string; summary: string;
@@ -106,6 +106,11 @@ export const scenariosApi = {
   create: (spaceId: string, body: { template_id?: string; title?: string; document?: ScenarioDocument; post_message?: boolean }) =>
     req<ScenarioDetail>("POST", `/api/spaces/${enc(spaceId)}/scenarios`, body),
   get: (scenarioId: string) => req<ScenarioDetail>("GET", `/api/scenarios/${enc(scenarioId)}`),
+  remove: (scenarioId: string) =>
+    req<{ removed: boolean; scenario_id: string; series_id: string; versions_removed: number }>(
+      "DELETE",
+      `/api/scenarios/${enc(scenarioId)}`,
+    ),
   saveVersion: (scenarioId: string, body: SaveScenarioVersionPayload) =>
     req<ScenarioDetail>("POST", `/api/scenarios/${enc(scenarioId)}/versions`, body),
   exportExcel: (

@@ -789,6 +789,7 @@
   .sidecard-file-sub { font-size: 11px; color: var(--muted-text); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .sidecard-calc-card { width: 100%; text-align: left; padding: 11px 12px; border-radius: 11px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface-subtle) 55%, transparent); color: var(--text); display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
   .sidecard-calc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; }
+  .sidecard-calc-title { min-width: 0; flex: 1; font-size: 12.5px; font-weight: 600; }
   .sidecard-calc-open { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-text); flex: none; }
   .sidecard-calc-nums { display: flex; gap: 16px; flex-wrap: wrap; }
   .sidecard-calc-stat { display: flex; flex-direction: column; gap: 1px; }
@@ -1109,7 +1110,7 @@
     .msg-chat-actions:not(:has(.is-active)) { opacity: 0; }
     .msg-chat-actions:focus-within { opacity: 1; }
     .sidecard-row-act { opacity: 0; transition: opacity 120ms ease; }
-    .sidecard-file-row:hover .sidecard-row-act, .sidecard-pin-card:hover .sidecard-row-act, .sidecard-row-act:focus-visible { opacity: 1; }
+    .sidecard-file-row:hover .sidecard-row-act, .sidecard-pin-card:hover .sidecard-row-act, .sidecard-calc-card:hover .sidecard-row-act, .sidecard-row-act:focus-visible { opacity: 1; }
   }
   @media (hover: hover) and (min-width: 700px) {
     .is-link > .list-row-actions { position: absolute; right: 8px; bottom: 8px; margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); box-shadow: var(--shadow-card); opacity: 0; }

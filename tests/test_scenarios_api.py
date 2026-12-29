@@ -343,3 +343,52 @@ def test_the_list_across_rooms_asks_core_once(monkeypatch, what):
         ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 200, "q": "lbo"}),
         ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 100}),
     ]
+
+
+def test_edge_remove_room_calculator(client):
+    room_r = client.post(
+        "/api/spaces",
+        json={"kind": "private", "name": "Remove Calc Edge Room", "members": ["ben"]},
+        headers=as_("ana"),
+    )
+    assert room_r.status_code == 201, room_r.text
+    space_id = room_r.json()["space_id"]
+
+    v1 = client.post(
+        f"/api/spaces/{space_id}/scenarios",
+        json={"template_id": "rate-shock", "title": "Edge Removable Calc"},
+        headers=as_("ana"),
+    ).json()
+    v2 = client.post(
+        f"/api/scenarios/{v1['scenario_id']}/versions",
+        json={"defaults": {"rate_shock": 50}, "note": "v2"},
+        headers=as_("ben"),
+    ).json()
+
+    assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana")).json()["can_remove"] is True
+    assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ben")).json()["can_remove"] is False
+
+    # Outsider gets 404; non-owner peer gets 403.
+    assert client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("chloe")).status_code == 404
+    assert client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ben")).status_code == 403
+
+    # Creator / room owner removes it via Edge API.
+    rm = client.delete(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana"))
+    assert rm.status_code == 200, rm.text
+    assert rm.json()["removed"] is True
+    assert rm.json()["versions_removed"] == 2
+
+    # Disappears from detail, room scenario list, global list, and room artifacts list.
+    assert client.get(f"/api/scenarios/{v2['scenario_id']}", headers=as_("ana")).status_code == 404
+    assert not any(
+        x["series_id"] == v1["series_id"]
+        for x in client.get(f"/api/spaces/{space_id}/scenarios", headers=as_("ana")).json()
+    )
+    assert not any(
+        x["series_id"] == v1["series_id"]
+        for x in client.get("/api/scenarios", headers=as_("ana")).json()
+    )
+    assert not any(
+        a["series_id"] == v1["series_id"]
+        for a in client.get(f"/api/spaces/{space_id}/artifacts", headers=as_("ana")).json()
+    )
