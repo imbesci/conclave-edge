@@ -2,6 +2,7 @@ import { AlertTriangle, Bot, CheckCircle2, Loader2, ShieldCheck, XCircle } from 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { ApiError } from "@/lib/api";
 import { calculatorLibraryApi, type CalculatorPromotionDetail } from "@/lib/scenarios";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button, Input } from "../ui/primitives";
@@ -66,6 +67,13 @@ export function CalculatorPromotionReviewModal({
       onClose();
     } catch (err) {
       toast.error((err as Error).message || "Could not record decision.");
+      if (err instanceof ApiError && (err.status === 403 || err.status === 409)) {
+        onDecided?.();
+        void calculatorLibraryApi
+          .getPromotion(detail.request_id)
+          .then((d) => setDetail(d))
+          .catch(() => onClose());
+      }
     } finally {
       setBusy(false);
     }

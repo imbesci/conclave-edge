@@ -135,4 +135,15 @@ describe("Whisper Rail Sidebar", () => {
     expect(screen.getByRole("button", { name: "Close navigation" })).toBeTruthy();
     expect(screen.getByText("Q4 Covenant Analysis")).toBeTruthy();
   });
+
+  it("does not double-count unread approval notifications alongside pending approvals", () => {
+    const { container } = renderSidebar({
+      approvals: 1,
+      notifications: 2,
+      approvalNotifications: 1,
+    });
+    expect(container.querySelector(".nav-rail-badge")?.textContent).toBe("2");
+    const inboxBtn = screen.getByRole("button", { name: /Inbox/i });
+    expect(inboxBtn.getAttribute("title")).toBe("Inbox (1 to approve, 1 unread)");
+  });
 });

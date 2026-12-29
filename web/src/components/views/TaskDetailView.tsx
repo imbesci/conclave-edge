@@ -30,9 +30,10 @@ const FINISHED = ["done", "completed", "failed", "cancelled", "canceled"];
 type TaskDetailViewProps = {
   taskId: string;
   onBack: (spaceId?: string) => void;
+  onApprovalsChanged?: () => void;
 };
 
-export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
+export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetailViewProps) {
   const [details, setDetails] = useState<TaskDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -319,7 +320,10 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                       key={a.approval_id}
                       approval={{ ...a, space_id: a.space_id || details.space.space_id }}
                       canDecide={decidable.has(a.approval_id)}
-                      onDecided={() => void load()}
+                      onDecided={() => {
+                        void load();
+                        onApprovalsChanged?.();
+                      }}
                     />
                   ))}
                 </div>
@@ -331,7 +335,14 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                 <h2 className="page-sec-title run-h">Questions</h2>
                 <div className="inbox-stack">
                   {details.questions!.map((q) => (
-                    <QuestionCard key={q.question_id} question={q} onAnswered={() => void load()} />
+                    <QuestionCard
+                      key={q.question_id}
+                      question={q}
+                      onAnswered={() => {
+                        void load();
+                        onApprovalsChanged?.();
+                      }}
+                    />
                   ))}
                 </div>
               </section>

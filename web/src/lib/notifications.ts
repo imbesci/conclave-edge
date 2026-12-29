@@ -14,7 +14,12 @@ export type NotificationsPage = { items: NotificationItem[]; next: string | null
 export type RoomUnread = {
   space_id: string; muted: boolean; marked_unread: boolean; last_read_at: string; unread: number; mentions: number;
 };
-export type UnreadSummary = { rooms: RoomUnread[]; notifications: number; cap: number };
+export type UnreadSummary = {
+  rooms: RoomUnread[];
+  notifications: number;
+  approval_notifications?: number;
+  cap: number;
+};
 export type NotificationCategoryPref = { id: string; name: string; channels: Record<OutsideChannel, boolean> };
 export type NotificationChannelOffer = { id: OutsideChannel; reachable: boolean; account: string; bot_name: string };
 export type NotificationSettings = {

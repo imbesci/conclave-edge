@@ -79,6 +79,8 @@ type SidebarProps = {
   /** Everything waiting in the inbox: approvals to decide and unread notifications. */
   approvals: number;
   notifications: number;
+  /** Unread notifications that duplicate a pending approval row already counted in `approvals`. */
+  approvalNotifications?: number;
   hasAdmin: boolean;
   isDark: boolean;
   devSignIn: boolean;
@@ -146,7 +148,8 @@ export function Sidebar(p: SidebarProps) {
     ],
     [mine],
   );
-  const waiting = p.approvals + p.notifications;
+  const otherNotifications = Math.max(0, p.notifications - (p.approvalNotifications ?? 0));
+  const waiting = p.approvals + otherNotifications;
 
   const unreadOf = (s: Space) => p.unreadBySpace[s.space_id];
   const isUnread = (s: Space) => {
@@ -342,7 +345,7 @@ export function Sidebar(p: SidebarProps) {
                     className={cn("ri-badge", p.approvals > 0 ? "warn" : "mention")}
                     title={[
                       p.approvals && `${p.approvals} to approve`,
-                      p.notifications && `${p.notifications} unread`,
+                      otherNotifications && `${otherNotifications} unread`,
                     ]
                       .filter(Boolean)
                       .join(", ")}
@@ -411,7 +414,7 @@ export function Sidebar(p: SidebarProps) {
               aria-current={inboxPlace.views.includes(route.view) ? "page" : undefined}
               title={
                 waiting > 0
-                  ? `Inbox (${[p.approvals && `${p.approvals} to approve`, p.notifications && `${p.notifications} unread`].filter(Boolean).join(", ")})`
+                  ? `Inbox (${[p.approvals && `${p.approvals} to approve`, otherNotifications && `${otherNotifications} unread`].filter(Boolean).join(", ")})`
                   : "Inbox"
               }
               onMouseEnter={() => p.onHoverPlace(inboxPlace.route.view)}

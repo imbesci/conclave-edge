@@ -234,6 +234,7 @@ type SpaceViewProps = {
   onToggleRoomMute?: (spaceId: string, muted: boolean) => void;
   onMarkThreadRead?: (spaceId: string, threadRootId: string) => void;
   onRefreshSpaces: () => void;
+  onApprovalsChanged?: () => void;
   onSelectSpace: (spaceId: string) => void;
   onArtifactRouteChange?: (
     artifactId: string | undefined,
@@ -692,6 +693,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       onToggleRoomMute,
       onMarkThreadRead,
       onRefreshSpaces,
+      onApprovalsChanged,
       onSelectSpace,
       onArtifactRouteChange,
       onClearFocusMessage,
@@ -2939,6 +2941,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       openDiverge,
       handleRerun,
       onRefreshSpaces,
+      onApprovalsChanged,
       spaceId,
     });
     rowActionRef.current = {
@@ -2953,6 +2956,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       openDiverge,
       handleRerun,
       onRefreshSpaces,
+      onApprovalsChanged,
       spaceId,
     };
 
@@ -3002,7 +3006,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (lastSpaceIdRef.current !== sid) return;
         setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
       });
-      rowActionRef.current.onRefreshSpaces();
+      (rowActionRef.current.onApprovalsChanged ?? rowActionRef.current.onRefreshSpaces)();
+    }, []);
+    const stableQuestionAnswered = useCallback(() => {
+      (rowActionRef.current.onApprovalsChanged ?? rowActionRef.current.onRefreshSpaces)();
     }, []);
     const stableRerun = useCallback(
       (m: Message) => void rowActionRef.current.handleRerun(m),
@@ -3446,6 +3453,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 onDiverge={stableDiverge}
                 onLineage={stableLineage}
                 onApprovalDecided={stableApprovalDecided}
+                onQuestionAnswered={stableQuestionAnswered}
                 onRerun={closed ? undefined : stableRerun}
               />
 
@@ -3731,6 +3739,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               onLineage={stableLineage}
               onTaskLineage={(tid) => setLineageReq({ taskId: tid })}
               onApprovalDecided={stableApprovalDecided}
+              onQuestionAnswered={stableQuestionAnswered}
             />
           </ProofInspectorContext>
           </ProofActiveContext>
@@ -3788,7 +3797,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 if (lastSpaceIdRef.current !== sid) return;
                 setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
               });
-              onRefreshSpaces();
+              (onApprovalsChanged ?? onRefreshSpaces)();
             }}
           />
         ) : null}

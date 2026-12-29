@@ -442,12 +442,14 @@ export function App() {
   const spacesAskedAtRef = useRef(0);
   const spacesAskRef = useRef({ asked: 0, shown: 0 });
   const pendingAskedAtRef = useRef(0);
+  const pendingAskRef = useRef({ asked: 0, shown: 0 });
   const pendingFailedRef = useRef(false);
 
   /** What waits for this person's decision. */
   const refreshPending = useCallback(async () => {
     const session = sessionRef.current;
     pendingAskedAtRef.current = Date.now();
+    const ask = ++pendingAskRef.current.asked;
     const [apprList, featCount, calcPromoCount] = await Promise.all([
       api.approvals().catch(() => null),
       featureFlagsApi.pendingCount().catch(() => null),
@@ -455,7 +457,8 @@ export function App() {
         ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
         : Promise.resolve({ count: 0 }),
     ]);
-    if (sessionRef.current !== session) return;
+    if (sessionRef.current !== session || ask < pendingAskRef.current.shown) return;
+    pendingAskRef.current.shown = ask;
     pendingFailedRef.current = !apprList || !featCount || !calcPromoCount;
     // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
@@ -699,6 +702,8 @@ export function App() {
   /** Nothing of the previous person stays behind in this tab. */
   const forgetPerson = useCallback(() => {
     sessionRef.current += 1;
+    spacesAskRef.current = { asked: 0, shown: 0 };
+    pendingAskRef.current = { asked: 0, shown: 0 };
     clearClientCaches();
     clearDrafts();
     clearPendingSends();
@@ -804,12 +809,7 @@ export function App() {
           setUserPrefs(preferencesBeforeLoad(person.principal_id));
           setUserPrefsLoaded(true);
         }
-        void api
-          .approvals()
-          .then((a) => {
-            if (current()) setPendingApprovals(a.filter((x) => x.status === "pending").length);
-          })
-          .catch(() => undefined);
+        void refreshPending();
 
         if (isReauthAttempt && !switchedPrincipal) {
           // Same user signed back in: preserve mounted space + Office editor and reconnect live WS!
@@ -858,7 +858,7 @@ export function App() {
         }
       }
     },
-    [me?.principal_id, showArchived, forgetPerson],
+    [me?.principal_id, showArchived, forgetPerson, refreshPending],
   );
 
   // Initial auth bootstrap
@@ -889,7 +889,7 @@ export function App() {
   }, [me?.principal_id, activeSpaceId, refreshModels]);
 
   // Background polling, only while somebody can see the page, and seldom while the live connection tells what changes.
-  const { liveConnectedRef } = unread;
+  const { liveConnectedRef, refreshUnread } = unread;
   useEffect(() => {
     if (!me || reauthOverlay) return;
     const extra = Math.random() * 0.2; // pages opened together don't go on asking together
@@ -899,6 +899,7 @@ export function App() {
       const now = Date.now();
       const withPending = now - pendingAskedAtRef.current >= (told && !pendingFailedRef.current ? PENDING_BACKUP_MS : PENDING_POLL_MS);
       if (withPending) refreshModels();
+      if (!told) void refreshUnread();
       if (!told || now - spacesAskedAtRef.current >= SPACES_BACKUP_MS * (1 + extra)) void refreshSpaces(showArchived, withPending);
       else if (withPending) void refreshPending(); // in a busy room the list is always new, and this need not be
     };
@@ -906,6 +907,7 @@ export function App() {
       if (document.hidden) return;
       refreshModels();
       void refreshSpaces(showArchived);
+      void refreshUnread();
     };
     const timer = window.setInterval(poll, SPACES_POLL_MS);
     document.addEventListener("visibilitychange", looked);
@@ -913,7 +915,7 @@ export function App() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", looked);
     };
-  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshPending, refreshModels, liveConnectedRef]);
+  }, [me, reauthOverlay, showArchived, refreshSpaces, refreshPending, refreshModels, liveConnectedRef, refreshUnread]);
 
   useEffect(() => {
     if (!me || !activeSpaceId) return;
@@ -1172,6 +1174,7 @@ export function App() {
         unreadCap={unread.cap}
         approvals={pendingApprovals}
         notifications={unread.notificationCount}
+        approvalNotifications={unread.approvalNotificationCount}
         hasAdmin={hasAdminRole}
         isDark={isDark}
         devSignIn={authMode === "dev"}
@@ -1239,6 +1242,7 @@ export function App() {
               onToggleRoomMute={unread.toggleRoomMute}
               onMarkThreadRead={unread.markThreadRead}
               onRefreshSpaces={handleRoomsChanged}
+              onApprovalsChanged={handleInboxApprovalsChanged}
               onSelectSpace={handleSelectSpace}
               onArtifactRouteChange={(aid, page, highlight, opts) =>
                 navigate(
@@ -1355,7 +1359,13 @@ export function App() {
               />
             )}
             {route.view === "monitors" && (
-              <MonitorsView monitorId={route.monitorId} me={me} spaces={spaces} navigate={navigate} />
+              <MonitorsView
+                monitorId={route.monitorId}
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+                onNotificationsChanged={handleNotificationsChanged}
+              />
             )}
             {route.view === "notifications" && (
               <NotificationsView
@@ -1377,7 +1387,12 @@ export function App() {
               <ConnectFilesView code={route.code} state={route.state} problem={route.problem} navigate={navigate} />
             )}
             {route.view === "scenarios" && (
-              <ScenariosView me={me} spaces={spaces} navigate={navigate} />
+              <ScenariosView
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+                onApprovalsChanged={handleInboxApprovalsChanged}
+              />
             )}
             {route.view === "scenario" && (
               <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
@@ -1435,6 +1450,7 @@ export function App() {
                   navigate({ view: "admin", tab: t }, true, { confirmed: true }) // every part stays mounted, edits and all
                 }
                 onSpacesChanged={() => void refreshSpaces(showArchived)}
+                onApprovalsChanged={handleInboxApprovalsChanged}
                 onOpenTask={handleOpenTask}
               />
             )}
@@ -1470,6 +1486,7 @@ export function App() {
                     if (target) navigate({ view: "space", spaceId: target });
                     else navigate({ view: "inbox" });
                   }}
+                  onApprovalsChanged={handleInboxApprovalsChanged}
                 />
               </SpaceContext>
             )}

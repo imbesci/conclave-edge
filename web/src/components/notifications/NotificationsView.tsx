@@ -101,15 +101,15 @@ export function NotificationsView({
       else if (!sameList) setLoading(true);
       setError(null);
       try {
-        const page = await notificationsApi.list({
-          unread: unreadOnly,
-          category,
-          before: opts?.cursor,
-          limit: 40,
-        });
-        if (listSeq.current !== seq) return;
-        shownFilter.current = filterKey;
         if (append) {
+          const page = await notificationsApi.list({
+            unread: unreadOnly,
+            category,
+            before: opts?.cursor,
+            limit: 40,
+          });
+          if (listSeq.current !== seq) return;
+          shownFilter.current = filterKey;
           setItems((prev) => {
             const have = new Set(prev.map((x) => x.notification_id));
             return [...prev, ...page.items.filter((x) => !have.has(x.notification_id))];
@@ -117,11 +117,32 @@ export function NotificationsView({
           setNextCursor(page.next);
           return;
         }
-        const last = page.items[page.items.length - 1];
-        const at = sameList && last ? itemsRef.current.findIndex((x) => x.notification_id === last.notification_id) : -1;
-        const older = at >= 0 ? itemsRef.current.slice(at + 1) : [];
-        setItems([...page.items, ...older]);
-        if (older.length === 0) setNextCursor(page.next);
+        const target = sameList ? Math.max(40, itemsRef.current.length) : 40;
+        const collected: NotificationItem[] = [];
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        let next: string | null = null;
+        for (let i = 0; i < 5 && collected.length < target; i++) {
+          const page = await notificationsApi.list({
+            unread: unreadOnly,
+            category,
+            before: cursor,
+            limit: Math.min(100, Math.max(40, target - collected.length)),
+          });
+          if (listSeq.current !== seq) return;
+          for (const item of page.items) {
+            if (!seen.has(item.notification_id)) {
+              seen.add(item.notification_id);
+              collected.push(item);
+            }
+          }
+          next = page.next;
+          if (!next || page.items.length === 0) break;
+          cursor = next;
+        }
+        shownFilter.current = filterKey;
+        setItems(collected);
+        setNextCursor(next);
       } catch (err: any) {
         if (listSeq.current !== seq) return;
         setError(

@@ -98,6 +98,7 @@ type SpaceThreadDrawerProps = {
   onLineage?: (message: Message) => void;
   onTaskLineage?: (taskId: string) => void;
   onApprovalDecided?: (updated: Approval) => void;
+  onQuestionAnswered?: () => void;
 };
 
 export function SpaceThreadDrawer({
@@ -135,6 +136,7 @@ export function SpaceThreadDrawer({
   onLineage,
   onTaskLineage,
   onApprovalDecided,
+  onQuestionAnswered,
 }: SpaceThreadDrawerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -797,6 +799,7 @@ export function SpaceThreadDrawer({
               onShare={onShare}
               onLineage={onLineage}
               onApprovalDecided={onApprovalDecided}
+              onQuestionAnswered={onQuestionAnswered}
             />
           </div>
         ))}

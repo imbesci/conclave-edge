@@ -48,7 +48,13 @@ const CHECK_STATUS: Record<string, { variant: "success" | "warning" | "destructi
   running: { variant: "accent", label: "Checking…" },
 };
 
-function MonitorDetailPage({ monitorId, me, spaces, navigate }: FeatureViewProps & { monitorId: string }) {
+function MonitorDetailPage({
+  monitorId,
+  me,
+  spaces,
+  navigate,
+  onNotificationsChanged,
+}: FeatureViewProps & { monitorId: string; onNotificationsChanged?: () => void }) {
   const [detail, setDetail] = useState<MonitorDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
@@ -91,6 +97,7 @@ function MonitorDetailPage({ monitorId, me, spaces, navigate }: FeatureViewProps
       await monitorsApi.act(detail.monitor_id, action);
       invalidateSpaceMonitors(detail.space_id);
       toast.success(successMsg);
+      if (action === "confirm" || action === "resume" || action === "pause") onNotificationsChanged?.();
       await load(true);
     } catch (err) {
       toast.error((err as Error).message || "Action failed.");
@@ -106,6 +113,7 @@ function MonitorDetailPage({ monitorId, me, spaces, navigate }: FeatureViewProps
       await monitorsApi.remove(detail.monitor_id);
       invalidateSpaceMonitors(detail.space_id);
       toast.success("Monitor deleted");
+      onNotificationsChanged?.();
       navigate({ view: "monitors" });
     } catch (err) {
       toast.error((err as Error).message || "Could not delete monitor.");
@@ -572,7 +580,12 @@ function MonitorDetailPage({ monitorId, me, spaces, navigate }: FeatureViewProps
         fixedSpaceId={detail.space_id}
         existing={detail}
         onClose={() => setEditOpen(false)}
-        onSaved={() => { setEditOpen(false); toast.success("Monitor updated"); void load(true); }}
+        onSaved={() => {
+          setEditOpen(false);
+          toast.success("Monitor updated");
+          void load(true);
+          onNotificationsChanged?.();
+        }}
       />
 
       <MonitorDialog
@@ -603,11 +616,16 @@ function MonitorDetailPage({ monitorId, me, spaces, navigate }: FeatureViewProps
 
 type FilterTab = "all" | "attention" | "watching" | "paused";
 
-export function MonitorsView(props: FeatureViewProps & { monitorId?: string }) {
+export function MonitorsView(props: FeatureViewProps & { monitorId?: string; onNotificationsChanged?: () => void }) {
   return props.monitorId ? <MonitorDetailPage {...props} monitorId={props.monitorId} /> : <MonitorListPage {...props} />;
 }
 
-function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
+function MonitorListPage({
+  me,
+  spaces,
+  navigate,
+  onNotificationsChanged,
+}: FeatureViewProps & { onNotificationsChanged?: () => void }) {
   const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -677,6 +695,7 @@ function MonitorListPage({ me, spaces, navigate }: FeatureViewProps) {
       await monitorsApi.act(m.monitor_id, "confirm");
       invalidateSpaceMonitors(m.space_id);
       toast.success(`Started "${m.name}"`);
+      onNotificationsChanged?.();
       await load(true);
     } catch (err) {
       toast.error((err as Error).message || "Could not start monitor.");

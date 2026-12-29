@@ -36,6 +36,7 @@ export function useUnread({
   const [summary, setSummary] = useState<UnreadSummary>({
     rooms: [],
     notifications: 0,
+    approval_notifications: 0,
     cap: 100,
   });
   const [liveVersion, setLiveVersion] = useState(0);
@@ -45,19 +46,28 @@ export function useUnread({
   const probeTimesRef = useRef<number[]>([]);
   const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
+  const unreadSeqRef = useRef({ asked: 0, shown: 0 });
   const callbacksRef = useRef({ onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate });
   callbacksRef.current = { onAuthExpired, onRoomsChanged, onPendingChanged, onFeaturesChanged, navigate };
 
   const principalId = me?.principal_id ?? "";
+  const principalIdRef = useRef(principalId);
+  principalIdRef.current = principalId;
 
   const applySummary = useCallback((next: UnreadSummary) => {
+    const seq = ++unreadSeqRef.current.asked;
+    unreadSeqRef.current.shown = seq;
     setSummary(next);
   }, []);
 
   const refreshUnread = useCallback(async () => {
     if (!principalId) return;
+    const pid = principalId;
+    const ask = ++unreadSeqRef.current.asked;
     try {
       const data = await notificationsApi.unread();
+      if (principalIdRef.current !== pid || ask < unreadSeqRef.current.shown) return;
+      unreadSeqRef.current.shown = ask;
       setSummary(data);
     } catch {
       /* ignore transient fetch failure */
@@ -103,13 +113,16 @@ export function useUnread({
       liveRef.current?.close();
       liveRef.current = null;
       if (!principalId) {
-        setSummary({ rooms: [], notifications: 0, cap: 100 });
+        unreadSeqRef.current = { asked: 0, shown: 0 };
+        setSummary({ rooms: [], notifications: 0, approval_notifications: 0, cap: 100 });
         seenAlertsRef.current.clear();
         hydratedAlertsRef.current = false;
       }
       return;
     }
 
+    unreadSeqRef.current.asked += 1;
+    unreadSeqRef.current.shown = unreadSeqRef.current.asked;
     seenAlertsRef.current.clear();
     hydratedAlertsRef.current = false;
 
@@ -297,6 +310,7 @@ export function useUnread({
   return {
     unreadBySpace,
     notificationCount: summary.notifications,
+    approvalNotificationCount: summary.approval_notifications ?? 0,
     cap: summary.cap,
     liveVersion,
     /** False while changes aren't being told, so that whoever needs them has to ask. */
