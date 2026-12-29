@@ -76,6 +76,19 @@ async def _cleanup_uris(uris: list[str] | None) -> None:
                 await delete_artifact(u)
 
 
+async def _stored_blob_size(uri: str | None) -> int:
+    """Measure the exact byte size of an existing stored slide-pack asset for PATCH budget checks (v2 M2)."""
+    if not uri:
+        return 0
+    try:
+        size, stream = await open_artifact(uri)
+        with contextlib.suppress(Exception):
+            await stream.aclose()
+        return max(0, int(size))
+    except (FileNotFoundError, OutsideStorageError, OSError):
+        return 0
+
+
 def _check_pack_budget(total_bytes: int) -> None:
     if total_bytes > _MAX_PACK_TOTAL_BYTES:
         raise HTTPException(
@@ -339,11 +352,34 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
 
         tpl = form.get("template")
         replacing_tpl = isinstance(tpl, UploadFile) and bool(tpl.filename)
+        logo_light = form.get("logo_light")
+        replacing_ll = isinstance(logo_light, UploadFile) and bool(logo_light.filename)
+        logo_dark = form.get("logo_dark")
+        replacing_ld = isinstance(logo_dark, UploadFile) and bool(logo_dark.filename)
+        font_uploads = [item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename]
+        replacing_fonts = bool(font_uploads)
+
+        # v2 M2: Sum EVERY kept asset (template + kept light/dark logos + kept fonts) so PATCH cannot bypass 9.5 MB cap!
         total_bytes = 0
-        if not replacing_tpl:
-            existing = await svc.core("GET", f"/v1/slide-packs/{pack_id}", params={"viewer": user})
+        if not (replacing_tpl and replacing_ll and replacing_ld and replacing_fonts):
+            existing = await svc.core(
+                "GET", f"/v1/slide-packs/{pack_id}", params={"viewer": user, "include_uris": "true"}
+            )
             if isinstance(existing, dict):
-                total_bytes = int(existing.get("template_size_bytes") or 0)
+                if not replacing_tpl:
+                    total_bytes += int(existing.get("template_size_bytes") or 0)
+                if not replacing_ll and not payload.get("clear_logo_light") and existing.get("logo_light_uri"):
+                    total_bytes += await _stored_blob_size(str(existing["logo_light_uri"]))
+                if not replacing_ld and not payload.get("clear_logo_dark") and existing.get("logo_dark_uri"):
+                    total_bytes += await _stored_blob_size(str(existing["logo_dark_uri"]))
+                if not replacing_fonts and isinstance(existing.get("fonts"), list):
+                    for ef in existing["fonts"]:
+                        if isinstance(ef, dict):
+                            if ef.get("size_bytes"):
+                                total_bytes += int(ef["size_bytes"])
+                            elif ef.get("uri"):
+                                total_bytes += await _stored_blob_size(str(ef["uri"]))
+
         if replacing_tpl:
             assert isinstance(tpl, UploadFile)
             tpl_uri, tpl_fname, tpl_sha, tpl_size, catalog = await _store_template(tpl, stored_uris)
@@ -358,20 +394,19 @@ async def patch_slide_pack(pack_id: str, request: Request, user: str = _USER) ->
                     "catalog": catalog,
                 }
             )
-        logo_light = form.get("logo_light")
-        if isinstance(logo_light, UploadFile) and logo_light.filename:
+        if replacing_ll:
+            assert isinstance(logo_light, UploadFile)
             ll_uri, ll_fname, ll_sha, ll_size = await _store_logo(logo_light, stored_uris, "light logo")
             total_bytes += ll_size
             _check_pack_budget(total_bytes)
             payload.update({"logo_light_uri": ll_uri, "logo_light_filename": ll_fname, "logo_light_sha256": ll_sha})
-        logo_dark = form.get("logo_dark")
-        if isinstance(logo_dark, UploadFile) and logo_dark.filename:
+        if replacing_ld:
+            assert isinstance(logo_dark, UploadFile)
             ld_uri, ld_fname, ld_sha, ld_size = await _store_logo(logo_dark, stored_uris, "dark logo")
             total_bytes += ld_size
             _check_pack_budget(total_bytes)
             payload.update({"logo_dark_uri": ld_uri, "logo_dark_filename": ld_fname, "logo_dark_sha256": ld_sha})
-        font_uploads = [item for item in form.getlist("fonts") if isinstance(item, UploadFile) and item.filename]
-        if font_uploads:
+        if replacing_fonts:
             fonts = await _store_fonts(font_uploads, stored_uris)
             total_bytes += sum(int(f["size_bytes"]) for f in fonts)
             _check_pack_budget(total_bytes)

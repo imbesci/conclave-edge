@@ -256,11 +256,12 @@ def _el_icon_media_safe(
     src_rels: dict[str, tuple[str, str, str]],
 ) -> bool:
     r_embed_attr = f"{{{_NS_OREL}}}embed"
+    r_link_attr = f"{{{_NS_OREL}}}link"
     pic_nodes = [el] if el.tag.rsplit("}", 1)[-1] == "pic" else list(el.findall(f".//{{{_NS_P}}}pic"))
     for pnode in pic_nodes:
         bf = pnode.find(f"{{{_NS_P}}}blipFill")
         blip = bf.find(f"{{{_NS_A}}}blip") if bf is not None else None
-        if blip is None or not (blip.get(r_embed_attr) or "").strip():
+        if blip is None or not (blip.get(r_embed_attr) or "").strip() or (blip.get(r_link_attr) or "").strip():
             return False
     for node in el.iter():
         if not isinstance(node.tag, str):
@@ -268,6 +269,8 @@ def _el_icon_media_safe(
         local = node.tag.rsplit("}", 1)[-1]
         if local not in ("blip", "svgBlip"):
             continue
+        if (node.get(r_link_attr) or "").strip():
+            return False
         rid = (node.get(r_embed_attr) or "").strip()
         if not rid:
             return False
@@ -592,7 +595,11 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 }
             )
 
-        is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or len(candidates) >= 6
+        has_long_prose = any(
+            len(_el_text(sp)) > 80
+            for sp in sp_tree.findall(f"{{{_NS_P}}}sp")
+        )
+        is_icon_sheet = (title_hints_icons and len(candidates) >= 2) or (len(candidates) >= 6 and not has_long_prose)
         if is_icon_sheet and captions:
             used_caps: set[int] = set()
             candidates.sort(key=lambda c: (c["box"][1] // 200_000, c["box"][0]))
@@ -637,7 +644,7 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
                 sfx += 1
             used_icon_ids.add(ic_id)
             cat = slide_heading if is_icon_sheet else ""
-            tags = _icon_tokens(f"{clean_lbl} {alt_text} {cat}")[:10]
+            tags = _icon_tokens(f"{clean_lbl} {alt_text}")[:10]
             icons.append(
                 {
                     "id": ic_id,

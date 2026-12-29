@@ -520,10 +520,15 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
                         {pack.slug}
                       </code>
                       <Badge variant="secondary">{pack.scope_label}</Badge>
-                      {pack.is_default && pack.enabled && (
+                      {pack.is_default && pack.enabled && !pack.epoch_restricted && (
                         <Badge variant="accent">
                           <Star size={11} className="mr-1 inline" />
                           Default
+                        </Badge>
+                      )}
+                      {pack.epoch_restricted && (
+                        <Badge variant="warning" title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks">
+                          Epoch-restricted
                         </Badge>
                       )}
                       {!pack.enabled && <Badge variant="warning">Disabled</Badge>}

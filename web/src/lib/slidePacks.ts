@@ -65,6 +65,7 @@ export type SlidePack = {
   tags: string[];
   is_default: boolean;
   is_effective_default?: boolean;
+  epoch_restricted?: boolean;
   enabled: boolean;
   template_filename: string;
   template_sha256: string;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -121,6 +122,7 @@ def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False)
             '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/shield.svg"/>'
             + (
                 '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/legacy.emf"/>'
+                '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://evil.example/track.png" TargetMode="External"/>'
                 if include_tricky_edge_cases
                 else ""
             )
@@ -139,6 +141,12 @@ def _make_icon_pack_potx(path: Path, *, include_tricky_edge_cases: bool = False)
                 '<p:spPr><a:xfrm><a:off x="4500000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm>'
                 '<a:prstGeom prst="star5"/><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
                 '<mc:Choice Requires="a14"><a:noFill/></mc:Choice></mc:AlternateContent></p:spPr></p:sp>'
+                # External-linked picture inside a group MUST be skipped by BOTH edge & sandbox (Low 6)
+                '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="32" name="Nested Combo" descr="Has external blip link"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+                '<p:grpSpPr><a:xfrm><a:off x="5500000" y="1400000"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:grpSpPr>'
+                '<p:pic><p:nvPicPr><p:cNvPr id="33" name="Linked Pic"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+                '<p:blipFill><a:blip r:embed="rId2" r:link="rId5"/></p:blipFill>'
+                '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:spPr></p:pic></p:grpSp>'
             )
         zf.writestr(
             "ppt/slides/slide1.xml",
@@ -226,10 +234,16 @@ def test_index_slide_pack_extracts_theme_layouts_and_accessible_icons(tmp_path: 
 
 
 def test_edge_and_sandbox_harvester_golden_parity(tmp_path: Path):
-    """M4/M5/M6: Edge `pptx_catalog` and Sandbox `pptx_templates` MUST agree identically on harvested icons,
-    top-most heading fallback, alt-text construction, tag caps, and EMF/AlternateContent rejection."""
-    sbx_src = Path("/Users/thapa/dev/conclave/conclave-sandbox/services/sandbox-mcp/src")
-    if not sbx_src.is_dir():
+    """M4/M5/M6/Low 6: Edge `pptx_catalog` and Sandbox `pptx_templates` MUST agree identically on harvested icons,
+    top-most heading fallback, alt-text construction, tag caps, and EMF/AlternateContent/external-link rejection."""
+    env_sbx = os.environ.get("CONCLAVE_SANDBOX_DIR")
+    candidates = [
+        *([] if not env_sbx else [Path(env_sbx) / "services/sandbox-mcp/src"]),
+        Path(__file__).resolve().parents[2] / "conclave-sandbox/services/sandbox-mcp/src",
+        Path("/Users/thapa/dev/conclave/conclave-sandbox/services/sandbox-mcp/src"),
+    ]
+    sbx_src = next((c for c in candidates if c.is_dir()), None)
+    if sbx_src is None:
         pytest.skip("sibling conclave-sandbox checkout not present")
     if str(sbx_src) not in sys.path:
         sys.path.append(str(sbx_src))
@@ -345,8 +359,11 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
                 "template_filename": "Acme_Brand.potx",
                 "template_size_bytes": 1200,
                 "template_uri": stored_pack_uri[-1],
+                "fonts": existing_fonts,
             }
         return {"ok": True}
+
+    existing_fonts: list[dict] = []
 
     monkeypatch.setattr(sp_mod.svc, "core", fake_core)
     potx_bytes = _make_icon_pack_potx(tmp_path / "Acme_Brand.potx").read_bytes()
@@ -426,6 +443,21 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     assert r_repl.status_code == 200, r_repl.text
     assert "replaced_uris" not in r_repl.json()
     assert len(list(art_dir.rglob("*.potx"))) == 1  # old v1 deleted, only v2 remains!
+
+    # 3b. v2 M2: PATCH adding a logo when kept fonts + template + new logo > 9.5 MB returns 413 & cleans up logo!
+    existing_fonts.extend([{"uri": "file:///x/f1.ttf", "size_bytes": 3_900_000}, {"uri": "file:///x/f2.ttf", "size_bytes": 3_900_000}])
+    big_img = Image.frombytes("RGB", (900, 900), os.urandom(900 * 900 * 3))
+    big_buf = io.BytesIO()
+    big_img.save(big_buf, format="PNG")
+    big_logo_real = big_buf.getvalue()
+    assert len(big_logo_real) > 1_800_000
+    r_over_patch = client.patch(
+        "/api/slide-packs/spk_abc12345",
+        headers=admin_hdr,
+        files={"logo_light": ("huge_logo.png", big_logo_real, "image/png")},
+    )
+    assert r_over_patch.status_code == 413, r_over_patch.text
+    existing_fonts.clear()
 
     # 4. Download streams original template with nosniff & attachment disposition
     r_dl = client.get("/api/slide-packs/spk_abc12345/download", headers=admin_hdr)
