@@ -41,8 +41,11 @@ class _ClaimLostError(Exception):
 
 async def process_one_file() -> bool:
     """Claim and read one waiting file from core. Returns ``True`` if a file was claimed."""
+    from conclave_edge_obs import suppress_tracing
+
     try:
-        claimed = await svc.core("POST", "/v1/file-text/claim", json={})
+        with suppress_tracing():
+            claimed = await svc.core("POST", "/v1/file-text/claim", json={})
     except Upstream as exc:
         log.debug("file-text claim skipped (%s): %s", exc.status, exc.detail)
         return False

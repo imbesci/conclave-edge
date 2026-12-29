@@ -163,7 +163,10 @@ async def _report_applied(review_id: str, payload: dict[str, Any]) -> dict[str, 
 
 async def drain_reviews_once(limit: int = 4) -> int:
     """Claim up to ``limit`` waiting file reviews from core and apply them. Returns how many were processed."""
-    jobs = await svc.core("POST", "/v1/reviews/claim", json={"limit": limit})
+    from conclave_edge_obs import suppress_tracing
+
+    with suppress_tracing():
+        jobs = await svc.core("POST", "/v1/reviews/claim", json={"limit": limit})
     if not jobs:
         return 0
     for job in jobs:

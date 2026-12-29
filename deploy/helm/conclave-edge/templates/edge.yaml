@@ -115,6 +115,10 @@ spec:
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
             - { name: PORT, value: "8080" }
+            - { name: OTEL_SERVICE_NAME, value: conclave-edge-api }
+            {{- with .Values.otel.endpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            {{- end }}
             {{- with .Values.publicUrl }}
             - { name: CONCLAVE_PUBLIC_URL, value: {{ . | quote }} }
             {{- end }}

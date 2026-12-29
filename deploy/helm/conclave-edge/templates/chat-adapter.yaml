@@ -32,6 +32,10 @@ spec:
             - { name: CONCLAVE_SESSION_URL, value: {{ .Values.core.sessionUrl | quote }} }
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
+            - { name: OTEL_SERVICE_NAME, value: conclave-chat-adapter }
+            {{- with .Values.otel.endpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            {{- end }}
             {{- if .Values.chatAdapter.teams.secretName }}
             - name: CONCLAVE_TEAMS_APP_ID
               valueFrom: { secretKeyRef: { name: {{ .Values.chatAdapter.teams.secretName | quote }}, key: appId } }

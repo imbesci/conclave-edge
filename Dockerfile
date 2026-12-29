@@ -12,6 +12,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+COPY packages packages
 COPY services services
 RUN uv sync --frozen --no-default-groups --all-packages --no-editable
 

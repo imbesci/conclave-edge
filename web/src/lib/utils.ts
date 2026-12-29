@@ -104,6 +104,7 @@ const TOOL_FRIENDLY_NAMES: Record<string, string> = {
   "sandbox.list_files": "List Sandbox Files",
   "sandbox.snapshot": "Snapshot Sandbox Workspace",
   "sandbox.office_inspect": "Inspect Office Document",
+  "sandbox.office_preview_slides": "Preview PowerPoint Slides",
   "sandbox.office_export_html": "Extract Office Content",
   "sandbox.office_create": "Create Office Document",
   "sandbox.office_mutate": "Edit Office Document",

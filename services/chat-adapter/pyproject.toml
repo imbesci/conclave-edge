@@ -3,7 +3,7 @@ name = "chat-adapter"
 version = "0.1.0"
 description = "Conclave Microsoft Teams adapter: verifies external events and delivers outbox messages"
 requires-python = ">=3.12"
-dependencies = ["fastapi>=0.115", "uvicorn[standard]>=0.32", "httpx>=0.28", "pyjwt[crypto]>=2.9"]
+dependencies = ["conclave-edge-obs", "fastapi>=0.115", "uvicorn[standard]>=0.32", "httpx>=0.28", "pyjwt[crypto]>=2.9"]
 
 [project.scripts]
 chat-adapter = "chat_adapter.app:main"

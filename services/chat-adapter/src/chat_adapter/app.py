@@ -12,6 +12,7 @@ import os
 from contextlib import asynccontextmanager
 
 import httpx
+from conclave_edge_obs import instrument_asgi_app, setup_telemetry, suppress_tracing
 from fastapi import FastAPI, Header, HTTPException, Request
 
 from .core_client import CoreChatClient
@@ -47,10 +48,8 @@ def create_app(
     teams_transport: httpx.AsyncBaseTransport | None = None,
     start_loops: bool = True,
 ) -> FastAPI:
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-    )
+    service_name = os.environ.get("OTEL_SERVICE_NAME") or "conclave-chat-adapter"
+    setup_telemetry(service_name)
     core = CoreChatClient(session_url, transport=core_transport)
     teams = TeamsAdapter(core, transport=teams_transport)
 
@@ -65,7 +64,8 @@ def create_app(
         async def _heartbeat_loop(adapter) -> None:
             while not stop.is_set():
                 if adapter.configured():
-                    await adapter.check_connection()
+                    with suppress_tracing():
+                        await adapter.check_connection()
                 try:
                     await asyncio.wait_for(stop.wait(), timeout=heartbeat_interval)
                 except TimeoutError:
@@ -75,7 +75,8 @@ def create_app(
             while not stop.is_set():
                 sent = 0
                 if adapter.configured():
-                    sent = await adapter.drain_outbox()
+                    with suppress_tracing():
+                        sent = await adapter.drain_outbox()
                 if sent < 10:
                     try:
                         await asyncio.wait_for(stop.wait(), timeout=poll_interval)
@@ -95,7 +96,14 @@ def create_app(
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    app = FastAPI(title="conclave-chat-adapter", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(
+        title="conclave-chat-adapter",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+        telemetry={"tracing": False, "operation_spans": False, "logs": False, "metrics": False},
+    )
+    instrument_asgi_app(app, service_name=service_name)
     app.state.core = core
     app.state.teams = teams
 
@@ -127,4 +135,10 @@ app = create_app()
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8085")), proxy_headers=True)
+    uvicorn.run(
+        app,
+        host=os.environ.get("HOST", "127.0.0.1"),
+        port=int(os.environ.get("PORT", "8085")),
+        proxy_headers=True,
+        log_config=None,
+    )

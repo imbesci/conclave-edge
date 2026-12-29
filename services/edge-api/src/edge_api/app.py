@@ -132,12 +132,24 @@ async def _lifespan(_app: FastAPI):
             await stop_worker()
 
 
-app = FastAPI(title="conclave-edge", docs_url=None, redoc_url=None, lifespan=_lifespan)
+from conclave_edge_obs import instrument_asgi_app, setup_telemetry
+
+_EDGE_SERVICE = os.environ.get("OTEL_SERVICE_NAME") or "conclave-edge-api"
+setup_telemetry(_EDGE_SERVICE)
+
+app = FastAPI(
+    title="conclave-edge",
+    docs_url=None,
+    redoc_url=None,
+    lifespan=_lifespan,
+    telemetry={"tracing": False, "operation_spans": False, "logs": False, "metrics": False},
+)
 app.add_middleware(_SafeGZipMiddleware)
 app.add_middleware(_UploadSizeLimitMiddleware)
 app.add_middleware(_JsonSafetyMiddleware)
 app.add_middleware(_SameSiteMiddleware)
 app.add_middleware(_PlainPathMiddleware)
+instrument_asgi_app(app, service_name=_EDGE_SERVICE)
 bind_core_call(svc.core)
 
 
@@ -387,4 +399,10 @@ if (WEB / "index.html").is_file():
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8080")), proxy_headers=True)
+    uvicorn.run(
+        app,
+        host=os.environ.get("HOST", "127.0.0.1"),
+        port=int(os.environ.get("PORT", "8080")),
+        proxy_headers=True,
+        log_config=None,
+    )
