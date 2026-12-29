@@ -82,6 +82,8 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
             return {"value": [{"hitsContainers": [{"hits": [{"resource": hit}], "moreResultsAvailable": False}]}]}
         if path == "drives/b!one/items/f1":
             return _file("f1", "Terms 10.md", 20)
+        if path == "drives/b!one/items/f1/extractSensitivityLabels":
+            return {"labels": []}
         if path == "drives/b!one/items/d1":
             return _folder("d1", "Legal")
         if path == "drives/b!one/items/f1/content":

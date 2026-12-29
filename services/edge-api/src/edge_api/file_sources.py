@@ -309,27 +309,44 @@ class Microsoft:
         if not found or found[2] == "root":
             raise HTTPException(404, "no such file")
         path = f"/drives/{quote(found[1], safe='!')}/items/{quote(found[2], safe='!')}"
-        try:
-            item = await self.get(f"{path}?$select=id,name,size,file,sensitivityLabel")
-        except HTTPException as exc:
-            if exc.status_code in (404, 409, 429):
-                raise
-            item = await self.get(f"{path}?$select=id,name,size,file")
+        item = await self.get(f"{path}?$select=id,name,size,file")
         if "file" not in item:
             raise HTTPException(400, "Choose a file, not a folder.")
         if int(item.get("size") or 0) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+        # P2-H9: Query Microsoft Graph's authoritative extractSensitivityLabels action and fail closed on any error.
         sensitivity_labels: list[str] = []
-        raw_sl = item.get("sensitivityLabel")
-        if isinstance(raw_sl, dict):
-            sl_id = str(raw_sl.get("labelId") or raw_sl.get("id") or "").strip()
-            sl_name = str(raw_sl.get("displayName") or raw_sl.get("name") or "").strip()
-            if sl_id and sl_name:
-                sensitivity_labels.append(f"{sl_id}|{sl_name}")
-            elif sl_name or sl_id:
-                sensitivity_labels.append(sl_name or sl_id)
-        elif isinstance(raw_sl, str) and raw_sl.strip():
-            sensitivity_labels.append(raw_sl.strip())
+        r_sl = await self._send("POST", f"{path}/extractSensitivityLabels")
+        if r_sl.status_code == 200:
+            try:
+                sl_body = r_sl.json()
+            except ValueError as exc:
+                raise HTTPException(502, "Could not verify Microsoft sensitivity labels for this file.") from exc
+            raw_labels = sl_body.get("labels") if isinstance(sl_body, dict) else None
+            if not isinstance(raw_labels, list):
+                raise HTTPException(502, "Could not verify Microsoft sensitivity labels for this file.")
+            for entry in raw_labels:
+                if isinstance(entry, dict):
+                    sl_id = str(entry.get("sensitivityLabelId") or entry.get("labelId") or entry.get("id") or "").strip()
+                    sl_name = str(entry.get("displayName") or entry.get("name") or "").strip()
+                    if sl_id and sl_name:
+                        sensitivity_labels.append(f"{sl_id}|{sl_name}")
+                    elif sl_id or sl_name:
+                        sensitivity_labels.append(sl_id or sl_name)
+                elif isinstance(entry, str) and entry.strip():
+                    sensitivity_labels.append(entry.strip())
+        elif r_sl.status_code == 204:
+            pass
+        elif r_sl.status_code in (401, 403):
+            raise HTTPException(
+                403,
+                "Microsoft could not verify sensitivity labels for this file; access was denied to protect restricted data.",
+            )
+        else:
+            raise HTTPException(
+                502,
+                "Could not verify Microsoft sensitivity labels for this file. Try again in a moment.",
+            )
         meta = {"sensitivity_labels": sensitivity_labels}
         # Microsoft answers with a short-lived address that needs no sign-in, so ours isn't sent there.
         r = await self._send("GET", f"{path}/content")

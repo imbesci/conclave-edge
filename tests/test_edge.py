@@ -1294,6 +1294,7 @@ def test_dynamic_connectors_edge_proxy_and_authz(client):
                 "instructions": "Verify PO match before posting.",
                 "access_mode": "read_write",
                 "auth_type": "bearer_secret",
+                "is_public_data": True,
                 "replay_safe_tools": ["invoice_lookup"],
                 "enabled": True,
                 "rollout_scope": "global",

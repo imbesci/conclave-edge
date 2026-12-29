@@ -78,6 +78,7 @@ export type ConnectorConfig = {
   catalog_synced_at?: string | null; catalog_error?: string; enabled: boolean;
   rollout_scope: "global" | "divisions" | "spaces"; allowed_divisions: string[];
   allowed_spaces: string[]; replay_safe_tools: string[]; timeout_seconds: number;
+  label_groups?: string[]; is_public_data?: boolean; read_only_tools?: string[];
 };
 export type UserConnectorConnection = {
   server_id: string; display_name: string; description?: string; access_mode?: "read_only" | "read_write";

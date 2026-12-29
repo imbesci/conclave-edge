@@ -75,12 +75,13 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
     art = up.json()
     assert art["text_state"] == "waiting" and art["already_here"] is False
 
-    # Uploading the exact same file with skip_known=true skips it instead of adding a duplicate
-    dup = _upload_file(
-        client, room, "Indenture220-copy.pdf", big_pdf, "ben", post_message="false", background="true", skip_known="true"
+    # Uploading the exact same file with skip_known=true by the uploader skips it while pending (P2-H5 quarantines
+    # pending files from other members until classification finishes; ben's dedup is verified once ready below).
+    dup_own = _upload_file(
+        client, room, "Indenture220-copy.pdf", big_pdf, "ana", post_message="false", background="true", skip_known="true"
     )
-    assert dup.status_code == 201 and dup.json()["already_here"] is True
-    assert dup.json()["artifact_id"] == art["artifact_id"]
+    assert dup_own.status_code == 201 and dup_own.json()["already_here"] is True
+    assert dup_own.json()["artifact_id"] == art["artifact_id"]
 
     # 2. Scanned PDF (no text) uploaded in background mode
     up_scan = _upload_file(client, room, "Scanned.pdf", minimal_pdf(["", ""]), post_message="false", background="true")
@@ -113,6 +114,13 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
     assert w_data["state"] == "ready" and w_data["page_count"] == 220
     assert w_data["chunks"][0]["page"] == 215 and "4.25x" in w_data["chunks"][0]["text"]
     assert w_data["has_before"] is True and w_data["has_after"] is True
+
+    # Once classified 'ready', another member uploading the same file with skip_known=true hits dedup cleanly.
+    dup_ben = _upload_file(
+        client, room, "Indenture220-ben-copy.pdf", big_pdf, "ben", post_message="false", background="true", skip_known="true"
+    )
+    assert dup_ben.status_code == 201 and dup_ben.json()["already_here"] is True
+    assert dup_ben.json()["artifact_id"] == art["artifact_id"]
 
     found = client.get(
         f"/api/spaces/{room}/files/{art['artifact_id']}/text", params={"find": "4.25x"}, headers=as_user("ben")

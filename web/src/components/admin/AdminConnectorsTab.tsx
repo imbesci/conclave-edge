@@ -34,6 +34,9 @@ type ConnectorForm = {
   allowed_divisions: string[];
   allowed_spaces: string[];
   replay_safe_tools: string;
+  read_only_tools: string;
+  label_groups: string;
+  is_public_data: boolean;
   timeout_seconds: number;
 };
 
@@ -41,7 +44,7 @@ const EMPTY_CONN: ConnectorForm = {
   server_id: "", display_name: "", url: "", description: "", instructions: "",
   access_mode: "read_only", auth_type: "bearer_secret", allow_shared_room_reads: false,
   enabled: true, rollout_scope: "global", allowed_divisions: [], allowed_spaces: [],
-  replay_safe_tools: "", timeout_seconds: 30,
+  replay_safe_tools: "", read_only_tools: "", label_groups: "", is_public_data: false, timeout_seconds: 30,
 };
 
 export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onChanged }: AdminConnectorsTabProps) {
@@ -65,7 +68,11 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
       instructions: c.instructions ?? "", access_mode: c.access_mode ?? "read_only", auth_type: c.auth_type ?? "broker_jwt",
       allow_shared_room_reads: Boolean(c.allow_shared_room_reads), enabled: c.enabled, rollout_scope: c.rollout_scope,
       allowed_divisions: c.allowed_divisions ?? [], allowed_spaces: c.allowed_spaces ?? [],
-      replay_safe_tools: (c.replay_safe_tools ?? []).join(", "), timeout_seconds: c.timeout_seconds ?? 30,
+      replay_safe_tools: (c.replay_safe_tools ?? []).join(", "),
+      read_only_tools: (c.read_only_tools ?? []).join(", "),
+      label_groups: (c.label_groups ?? []).join(", "),
+      is_public_data: Boolean(c.is_public_data),
+      timeout_seconds: c.timeout_seconds ?? 30,
     } : EMPTY_CONN);
     setConnSecretInput("");
     setConnModal(c ? { editing: c } : {});
@@ -84,6 +91,9 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
         allow_shared_room_reads: connForm.allow_shared_room_reads, enabled: connForm.enabled,
         rollout_scope: connForm.rollout_scope, allowed_divisions: connForm.allowed_divisions, allowed_spaces: connForm.allowed_spaces,
         replay_safe_tools: connForm.replay_safe_tools.split(",").map((s) => s.trim()).filter(Boolean),
+        read_only_tools: connForm.read_only_tools.split(",").map((s) => s.trim()).filter(Boolean),
+        label_groups: connForm.label_groups.split(",").map((s) => s.trim()).filter(Boolean),
+        is_public_data: connForm.is_public_data,
         timeout_seconds: Number(connForm.timeout_seconds) || 30,
       });
       if (connForm.auth_type === "bearer_secret" && connSecretInput.trim()) {
@@ -173,8 +183,13 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                       <Badge variant="outline">{c.rollout_scope}</Badge>
                       <Badge variant={accessMode === "read_write" ? "accent" : "outline"}>{accessMode === "read_write" ? "Read / Write" : "Read-only"}</Badge>
                       <Badge variant="outline">
-                        {authType === "bearer_secret" ? (c.has_secret ? `Bearer secret (${c.secret_hint || "set"})` : "Bearer secret (missing)") : authType === "none" ? "No auth" : "Broker JWT"}
+                        {authType === "bearer_secret" ? (c.has_secret ? `Bearer secret (${c.secret_hint || "set"})` : "Bearer secret (missing)") : authType === "user_oauth" ? "Per-user OAuth" : authType === "none" ? "No auth" : "Broker JWT"}
                       </Badge>
+                      {(c.label_groups ?? []).length > 0 ? (
+                        <Badge variant="outline">Groups: {(c.label_groups ?? []).join(", ")}</Badge>
+                      ) : c.is_public_data ? (
+                        <Badge variant="secondary">Public data</Badge>
+                      ) : null}
                       {c.catalog_error ? <Badge variant="destructive">Sync error</Badge> : tools.length > 0 ? <Badge variant="secondary">{tools.length} tool{tools.length === 1 ? "" : "s"}</Badge> : null}
                     </div>
                     {c.description && <div className="lbl mt-[3px] text-[var(--text)]">{c.description}</div>}
@@ -259,7 +274,25 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
           </AdminField>
         </div>
         {connForm.auth_type === "user_oauth" && (
-          <AdminToggle boxed checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => setConnForm((f) => ({ ...f, allow_shared_room_reads }))} label="Allow reads inside shared rooms" description="Keep unchecked (recommended) so users' personal OAuth accounts (e.g. Outlook Calendar/Mail) are only readable inside their Personal space and never spill into shared rooms." />
+          <>
+            <AdminToggle boxed checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => setConnForm((f) => ({ ...f, allow_shared_room_reads }))} label="Allow reads inside shared rooms" description="Keep unchecked (recommended) so users' personal OAuth accounts (e.g. Outlook Calendar/Mail) are only readable inside their Personal space and never spill into shared rooms. Shared-room OAuth requires Read-only mode and an explicit read-only tool allowlist." />
+            {connForm.allow_shared_room_reads && (
+              <AdminField label="Read-only tool allowlist * (comma-separated, required for shared rooms)">
+                <input value={connForm.read_only_tools} onChange={(e) => setConnForm((f) => ({ ...f, read_only_tools: e.target.value }))} placeholder="search, get, list_items" />
+              </AdminField>
+            )}
+          </>
+        )}
+        {(connForm.auth_type === "bearer_secret" || connForm.auth_type === "none") && !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
+          <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
+            <div className="lbl font-semibold">Data classification (required — choose either restricted groups OR public data)</div>
+            <AdminToggle checked={connForm.is_public_data} onChange={(is_public_data) => setConnForm((f) => ({ ...f, is_public_data, ...(is_public_data ? { label_groups: "" } : {}) }))} label="Firmwide / public data (no restricted access groups)" />
+            {!connForm.is_public_data && (
+              <AdminField label="Required access groups (comma-separated group IDs)">
+                <input value={connForm.label_groups} onChange={(e) => setConnForm((f) => ({ ...f, label_groups: e.target.value }))} placeholder="deal_titan, ib_mna" />
+              </AdminField>
+            )}
+          </div>
         )}
         {connForm.access_mode === "read_write" && (
           <div className="lbl -mt-1">Non-replay-safe calls on Read / Write connectors require human approval unless an explicit policy overrides them, and respect the platform action freeze.</div>

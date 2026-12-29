@@ -98,10 +98,8 @@ ALLOWED_EXTENSIONS: dict[str, str] = {
 MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200  # a file system allows 255 bytes, and an id goes in front
 _CELL_COL_RE = re.compile(r"^([A-Za-z]+)")
 _MSIP_PROP_RE = re.compile(r"^MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)$", re.IGNORECASE)
-_MSIP_XMP_PAIR_RE = re.compile(
-    r"MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)[^>]*?(?:=[\"']([^\"']{1,200})[\"']|>([^<]{1,200})<)",
-    re.IGNORECASE,
-)
+MAX_PDF_XMP_BYTES = 262_144
+UNREADABLE_MIP_SENTINEL = "__conclave_unreadable_sensitivity_label__"
 _EMPTY_ATTRS: dict[str, str] = {}
 _ASCII = bytes(range(128))
 _UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
@@ -213,49 +211,222 @@ def _combine_msip_pairs(
     return out[:50]
 
 
+def _find_ooxml_label_info_member(
+    zf: zipfile.ZipFile, budget: list[int], label: str, names: set[str]
+) -> str | None:
+    """Resolve the modern Purview ``docMetadata/LabelInfo.xml`` part via OPC ``_rels/.rels`` (P2-H8)."""
+    if "_rels/.rels" in names:
+        for event, tag, attrs, _text in _iter_zip_xml(
+            zf, "_rels/.rels", budget, label, max_elements=10_000
+        ):
+            if event != "start" or tag.lower() != "relationship":
+                continue
+            rel_type = (attrs.get("Type") or attrs.get("type") or "").strip().lower()
+            target = (attrs.get("Target") or attrs.get("target") or "").strip()
+            if not target:
+                continue
+            norm_target = posixpath.normpath(target.lstrip("/"))
+            if "classificationlabels" in rel_type or norm_target.lower() == "docmetadata/labelinfo.xml":
+                if norm_target in names:
+                    return norm_target
+                for cand in names:
+                    if cand.lower() == norm_target.lower():
+                        return cand
+    for cand in names:
+        if cand.lower() == "docmetadata/labelinfo.xml":
+            return cand
+    return None
+
+
 def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], label: str) -> list[str]:
-    """Extract Microsoft Purview / MIP sensitivity labels from ``docProps/custom.xml`` safely via streaming expat."""
+    """Extract Microsoft Purview / MIP sensitivity labels from OOXML (P2-H8).
+
+    Modern co-authored Office documents store authoritative labels in ``docMetadata/LabelInfo.xml``
+    (resolved via OPC ``_rels/.rels``), including ``removed="1"`` tombstones that take precedence over
+    legacy ``docProps/custom.xml`` properties. Malformed classification parts fail closed.
+    """
     names = set(zf.namelist())
-    if "docProps/custom.xml" not in names:
-        return []
-    enabled_map: dict[str, bool] = {}
-    name_map: dict[str, str] = {}
-    extras: list[str] = []
-    cur_prop: str | None = None
-    cur_val_parts: list[str] = []
-    for event, tag, attrs, text in _iter_zip_xml(
-        zf,
-        "docProps/custom.xml",
-        budget,
-        label,
-        max_elements=100_000,
-        text_tags=frozenset({"lpwstr", "bstr", "bool"}),
-    ):
-        if event == "start" and tag == "property":
-            cur_prop = (attrs.get("name") or "").strip()
-            cur_val_parts.clear()
-        elif event == "end":
-            if cur_prop is not None and tag in ("lpwstr", "bstr", "bool") and text:
-                cur_val_parts.append(text)
-            elif tag == "property" and cur_prop is not None:
-                val = "".join(cur_val_parts).strip()
-                m = _MSIP_PROP_RE.match(cur_prop)
-                if m:
-                    guid = m.group(1).lower()
-                    field = m.group(2).lower()
-                    if field == "enabled":
-                        enabled_map[guid] = val.lower() in ("true", "1", "yes")
-                    elif field == "name" and val:
-                        name_map[guid] = val
-                elif cur_prop.casefold() == "sensitivity" and val:
-                    extras.append(val)
-                cur_prop = None
-                cur_val_parts.clear()
-    return _combine_msip_pairs(enabled_map, name_map, extras)
+    has_label_info = False
+    li_enabled: dict[str, bool] = {}
+    li_names: dict[str, str] = {}
+    li_removed: set[str] = set()
+
+    try:
+        label_info_member = _find_ooxml_label_info_member(zf, budget, label, names)
+        if label_info_member:
+            has_label_info = True
+            for event, tag, attrs, _text in _iter_zip_xml(
+                zf, label_info_member, budget, label, max_elements=50_000
+            ):
+                if event != "start" or tag.lower() != "label":
+                    continue
+                low_attrs = {k.rsplit(":", 1)[-1].lower(): (v or "").strip() for k, v in attrs.items()}
+                guid = low_attrs.get("id", "").strip("{}").lower()
+                if not guid:
+                    continue
+                removed = low_attrs.get("removed", "").lower() in ("1", "true", "yes")
+                enabled_raw = low_attrs.get("enabled", "")
+                enabled = (enabled_raw.lower() in ("1", "true", "yes")) if enabled_raw else True
+                if removed or not enabled:
+                    li_removed.add(guid)
+                    li_enabled[guid] = False
+                else:
+                    li_enabled[guid] = True
+                    nm = low_attrs.get("name", "")
+                    if nm:
+                        li_names[guid] = nm
+    except Exception:  # noqa: BLE001
+        return [UNREADABLE_MIP_SENTINEL]
+
+    custom_enabled: dict[str, bool] = {}
+    custom_names: dict[str, str] = {}
+    custom_extras: list[str] = []
+    if "docProps/custom.xml" in names:
+        try:
+            cur_prop: str | None = None
+            cur_val_parts: list[str] = []
+            for event, tag, attrs, text in _iter_zip_xml(
+                zf,
+                "docProps/custom.xml",
+                budget,
+                label,
+                max_elements=100_000,
+                text_tags=frozenset({"lpwstr", "bstr", "bool"}),
+            ):
+                if event == "start" and tag == "property":
+                    cur_prop = (attrs.get("name") or "").strip()
+                    cur_val_parts.clear()
+                elif event == "end":
+                    if cur_prop is not None and tag in ("lpwstr", "bstr", "bool") and text:
+                        cur_val_parts.append(text)
+                    elif tag == "property" and cur_prop is not None:
+                        val = "".join(cur_val_parts).strip()
+                        m = _MSIP_PROP_RE.match(cur_prop)
+                        if m:
+                            guid = m.group(1).strip("{}").lower()
+                            field = m.group(2).lower()
+                            if field == "enabled":
+                                custom_enabled[guid] = val.lower() in ("true", "1", "yes")
+                            elif field == "name" and val:
+                                custom_names[guid] = val
+                        elif cur_prop.casefold() == "sensitivity" and val:
+                            custom_extras.append(val)
+                        cur_prop = None
+                        cur_val_parts.clear()
+        except Exception:  # noqa: BLE001
+            return [UNREADABLE_MIP_SENTINEL]
+
+    if has_label_info:
+        merged_enabled: dict[str, bool] = {}
+        merged_names: dict[str, str] = {}
+        for guid, is_en in li_enabled.items():
+            if not is_en or guid in li_removed:
+                continue
+            merged_enabled[guid] = True
+            nm = li_names.get(guid) or custom_names.get(guid) or ""
+            if nm:
+                merged_names[guid] = nm
+        return _combine_msip_pairs(merged_enabled, merged_names, [])
+    return _combine_msip_pairs(custom_enabled, custom_names, custom_extras)
+
+
+def _parse_xmp_msip_linear(
+    raw_xmp: bytes, enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
+) -> bool:
+    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9).
+
+    Returns False if the XMP stream exceeds MAX_PDF_XMP_BYTES or is malformed so callers fail closed.
+    """
+    if len(raw_xmp) > MAX_PDF_XMP_BYTES:
+        return False
+    # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
+    start_idx = raw_xmp.find(b"<x:xmpmeta")
+    if start_idx == -1:
+        start_idx = raw_xmp.find(b"<rdf:RDF")
+    if start_idx == -1:
+        # Check if an MSIP marker appears inside non-standard XMP; if so, fail closed rather than ignoring.
+        return b"msip_label_" not in raw_xmp.lower()
+    end_tag = b"</x:xmpmeta>" if raw_xmp[start_idx : start_idx + 10] == b"<x:xmpmeta" else b"</rdf:RDF>"
+    end_idx = raw_xmp.find(end_tag, start_idx)
+    xml_bytes = raw_xmp[start_idx : end_idx + len(end_tag)] if end_idx != -1 else raw_xmp[start_idx:]
+
+    parser = expat.ParserCreate(namespace_separator=None)
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    elements = 0
+    cur_tag_match: tuple[str, str] | None = None
+    cur_is_sens = False
+    cur_text: list[str] = []
+
+    def _forbid_dtd(*_a: Any) -> None:
+        raise ValueError("DTD forbidden in PDF XMP")
+
+    def _record_pair(prop_name: str, val: str) -> None:
+        m = _MSIP_PROP_RE.match(prop_name)
+        if m:
+            guid = m.group(1).strip("{}").lower()
+            field = m.group(2).lower()
+            if field == "enabled":
+                enabled_map[guid] = val.lower() in ("true", "1", "yes")
+            elif field == "name" and val:
+                name_map[guid] = val
+        elif prop_name.casefold() == "sensitivity" and val:
+            extras.append(val)
+
+    def _start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal elements, cur_tag_match, cur_is_sens
+        elements += 1
+        if elements > 50_000:
+            raise ValueError("XMP element limit exceeded")
+        for ak, av in attrs.items():
+            local_ak = ak.rsplit(":", 1)[-1].strip()
+            _record_pair(local_ak, (av or "").strip())
+        local = name.rsplit(":", 1)[-1].strip()
+        m = _MSIP_PROP_RE.match(local)
+        cur_text.clear()
+        if m:
+            cur_tag_match = (m.group(1).strip("{}").lower(), m.group(2).lower())
+            cur_is_sens = False
+        elif local.casefold() == "sensitivity":
+            cur_tag_match = None
+            cur_is_sens = True
+        else:
+            cur_tag_match = None
+            cur_is_sens = False
+
+    def _char(data: str) -> None:
+        if cur_tag_match is not None or cur_is_sens:
+            if sum(len(p) for p in cur_text) < 512:
+                cur_text.append(data)
+
+    def _end(_name: str) -> None:
+        nonlocal cur_tag_match, cur_is_sens
+        val = "".join(cur_text).strip()
+        if cur_tag_match is not None:
+            guid, field = cur_tag_match
+            if field == "enabled":
+                enabled_map[guid] = val.lower() in ("true", "1", "yes")
+            elif field == "name" and val:
+                name_map[guid] = val
+        elif cur_is_sens and val:
+            extras.append(val)
+        cur_tag_match = None
+        cur_is_sens = False
+        cur_text.clear()
+
+    parser.StartDoctypeDeclHandler = _forbid_dtd
+    parser.EntityDeclHandler = _forbid_dtd
+    parser.StartElementHandler = _start
+    parser.CharacterDataHandler = _char
+    parser.EndElementHandler = _end
+    try:
+        parser.Parse(xml_bytes, True)
+    except Exception:  # noqa: BLE001
+        return False
+    return True
 
 
 def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
-    """Extract Microsoft Purview / MIP sensitivity labels from PDF /Info metadata and XMP metadata stream."""
+    """Extract Microsoft Purview / MIP sensitivity labels from PDF /Info and XMP metadata (fail-closed, P2-M2/M9)."""
     enabled_map: dict[str, bool] = {}
     name_map: dict[str, str] = {}
     extras: list[str] = []
@@ -266,7 +437,7 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
             v = str(raw_v or "").strip()
             m = _MSIP_PROP_RE.match(k)
             if m:
-                guid = m.group(1).lower()
+                guid = m.group(1).strip("{}").lower()
                 field = m.group(2).lower()
                 if field == "enabled":
                     enabled_map[guid] = v.lower() in ("true", "1", "yes")
@@ -275,7 +446,7 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
             elif k.casefold() == "sensitivity" and v:
                 extras.append(v)
     except Exception:  # noqa: BLE001
-        pass
+        return [UNREADABLE_MIP_SENTINEL]
     try:
         root = reader.trailer.get("/Root")
         if root is not None:
@@ -285,27 +456,23 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
                 xmp_obj = xmp_ref.get_object() if hasattr(xmp_ref, "get_object") else xmp_ref
                 raw_xmp = xmp_obj.get_data() if hasattr(xmp_obj, "get_data") else b""
                 if isinstance(raw_xmp, (bytes, bytearray)) and raw_xmp:
-                    snippet = raw_xmp[:262_144].decode("utf-8", errors="ignore")
-                    for m in _MSIP_XMP_PAIR_RE.finditer(snippet):
-                        guid = m.group(1).lower()
-                        field = m.group(2).lower()
-                        val = (m.group(3) or m.group(4) or "").strip()
-                        if field == "enabled":
-                            enabled_map[guid] = val.lower() in ("true", "1", "yes")
-                        elif field == "name" and val:
-                            name_map[guid] = val
+                    if not _parse_xmp_msip_linear(bytes(raw_xmp), enabled_map, name_map, extras):
+                        return [UNREADABLE_MIP_SENTINEL]
     except Exception:  # noqa: BLE001
-        pass
+        return [UNREADABLE_MIP_SENTINEL]
     return _combine_msip_pairs(enabled_map, name_map, extras)
 
 
 def extract_sensitivity_labels(path: Path, kind: str) -> list[str]:
-    """Fast metadata-only extraction of MIP/Purview sensitivity labels for deferred/large uploads."""
+    """Fast metadata-only extraction of MIP/Purview sensitivity labels for deferred/large uploads (fail-closed)."""
     if kind in ("docx", "xlsx", "pptx"):
-        zf = _open_ooxml_zip(path, kind.upper())
-        budget = [min(MAX_OOXML_UNCOMPRESSED, 8 * 1024 * 1024)]
-        with zf:
-            return _extract_ooxml_sensitivity_labels(zf, budget, kind.upper())
+        try:
+            zf = _open_ooxml_zip(path, kind.upper())
+            budget = [min(MAX_OOXML_UNCOMPRESSED, 8 * 1024 * 1024)]
+            with zf:
+                return _extract_ooxml_sensitivity_labels(zf, budget, kind.upper())
+        except Exception:  # noqa: BLE001
+            return [UNREADABLE_MIP_SENTINEL]
     if kind == "pdf":
         from pypdf import PdfReader
 
@@ -314,12 +481,12 @@ def extract_sensitivity_labels(path: Path, kind: str) -> list[str]:
             if reader.is_encrypted:
                 try:
                     if not bool(reader.decrypt("")):
-                        return []
+                        return [UNREADABLE_MIP_SENTINEL]
                 except Exception:  # noqa: BLE001
-                    return []
+                    return [UNREADABLE_MIP_SENTINEL]
             return _extract_pdf_sensitivity_labels(reader)
         except Exception:  # noqa: BLE001
-            return []
+            return [UNREADABLE_MIP_SENTINEL]
     return []
 
 

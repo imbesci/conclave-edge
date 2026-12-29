@@ -47,8 +47,8 @@ class CheckInvite(BaseModel):
 
 class NewRoom(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    members: list[str] = Field(default_factory=list)
-    admission: list[list[str]] = Field(default_factory=list)
+    members: list[str] = Field(default_factory=list, max_length=200)
+    admission: list[list[str]] = Field(default_factory=list, max_length=16)
 
 
 class Invite(BaseModel):

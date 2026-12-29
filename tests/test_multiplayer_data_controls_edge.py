@@ -167,3 +167,162 @@ def test_edge_deal_room_mip_enforcement_folder_labels_and_promote(stack, client,
             f"{session_url}/v1/groups",
             json={"group_id": "deal-falcon", "display_name": "deal-falcon", "allow_release": False, "sensitivity_labels": []},
         )
+
+
+def test_audit_regressions_ooxml_label_info_pdf_xmp_and_fail_closed_sentinels(tmp_path):
+    """Covers P2-H8 (docMetadata/LabelInfo.xml + removed='1'), P2-M2 (linear XMP), and P2-M9 (fail-closed PDF/XMP)."""
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    from edge_api.uploads import UNREADABLE_MIP_SENTINEL, extract_sensitivity_labels, parse_upload
+
+    guid_old = "11111111-2222-3333-4444-555555555555"
+    guid_new = "66666666-7777-8888-9999-aaaaaaaaaaaa"
+
+    # 1. P2-H8: LabelInfo.xml (resolved via _rels/.rels) takes precedence over docProps/custom.xml,
+    #    and removed="1" suppresses stale custom.xml labels!
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            "</Types>",
+        )
+        zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rIdLabel" Type="http://schemas.microsoft.com/office/2020/02/relationships/classificationlabels" Target="docMetadata/LabelInfo.xml"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Co-authored memo</w:t></w:r></w:p></w:body></w:document>",
+        )
+        # Stale custom.xml still lists guid_old, while LabelInfo.xml marks guid_old removed="1" and enables guid_new!
+        zf.writestr(
+            "docProps/custom.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"'
+            ' xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+            f'<property fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}" pid="2" name="MSIP_Label_{guid_old}_Enabled"><vt:lpwstr>true</vt:lpwstr></property>'
+            f'<property fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}" pid="3" name="MSIP_Label_{guid_old}_Name"><vt:lpwstr>Old Label</vt:lpwstr></property>'
+            "</Properties>",
+        )
+        zf.writestr(
+            "docMetadata/LabelInfo.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<clbl:labelList xmlns:clbl="http://schemas.microsoft.com/office/2020/mipLabelMetadata">'
+            f'<clbl:label id="{{{guid_old}}}" enabled="1" removed="1" name="Old Label" />'
+            f'<clbl:label id="{{{guid_new}}}" enabled="1" name="Confidential - Titan" />'
+            "</clbl:labelList>",
+        )
+    coauth_bytes = buf.getvalue()
+    parsed = parse_upload("coauth.docx", coauth_bytes)
+    assert parsed.meta["sensitivity_labels"] == [f"{guid_new}|Confidential - Titan"]
+
+    # 2. P2-M2: Linear-time XMP parsing extracts MSIP labels cleanly without backtracking regexes.
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    xmp = (
+        f'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+        f'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        f'<rdf:Description xmlns:pdfx="http://ns.adobe.com/pdfx/1.3/" '
+        f'pdfx:MSIP_Label_{guid_new}_Enabled="true" pdfx:MSIP_Label_{guid_new}_Name="Confidential - Titan"/>'
+        f"</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>"
+    ).encode("utf-8")
+    stream = DecodedStreamObject()
+    stream.set_data(xmp)
+    stream[NameObject("/Type")] = NameObject("/Metadata")
+    stream[NameObject("/Subtype")] = NameObject("/XML")
+    writer._root_object[NameObject("/Metadata")] = writer._add_object(stream)
+    p_xmp = tmp_path / "xmp.pdf"
+    with p_xmp.open("wb") as fh:
+        writer.write(fh)
+    assert extract_sensitivity_labels(p_xmp, "pdf") == [f"{guid_new}|Confidential - Titan"]
+
+    # 3. P2-M9: Oversized XMP (>256 KB), password-encrypted PDF, and corrupt PDF ALL fail closed with UNREADABLE_MIP_SENTINEL!
+    w_big = PdfWriter()
+    w_big.add_blank_page(width=200, height=200)
+    s_big = DecodedStreamObject()
+    s_big.set_data(b" " * 300_000)
+    w_big._root_object[NameObject("/Metadata")] = w_big._add_object(s_big)
+    p_big = tmp_path / "big_xmp.pdf"
+    with p_big.open("wb") as fh:
+        w_big.write(fh)
+    assert extract_sensitivity_labels(p_big, "pdf") == [UNREADABLE_MIP_SENTINEL]
+
+    w_enc = PdfWriter()
+    w_enc.add_blank_page(width=200, height=200)
+    w_enc.encrypt("topsecret-pw")
+    p_enc = tmp_path / "enc.pdf"
+    with p_enc.open("wb") as fh:
+        w_enc.write(fh)
+    assert extract_sensitivity_labels(p_enc, "pdf") == [UNREADABLE_MIP_SENTINEL]
+
+    p_corrupt = tmp_path / "corrupt.pdf"
+    p_corrupt.write_bytes(b"%PDF-1.7\nnot-a-valid-pdf-trailer")
+    assert extract_sensitivity_labels(p_corrupt, "pdf") == [UNREADABLE_MIP_SENTINEL]
+
+
+def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypatch):
+    """Covers P2-H9: Microsoft Graph extractSensitivityLabels extracts labels AND fails closed on errors."""
+    import asyncio
+    import json
+    import time
+    from fastapi import FastAPI, HTTPException
+    from fastapi.responses import JSONResponse, RedirectResponse
+    from edge_api import file_sources
+    from .conftest import Served
+
+    mode = {"status": 200, "labels": [{"sensitivityLabelId": "guid-ms-1", "displayName": "Confidential - Titan"}]}
+    app = FastAPI()
+
+    @app.get("/v1.0/drives/b!one/items/f1")
+    def get_item():
+        return {"id": "f1", "name": "deck.pdf", "size": 10, "file": {"mimeType": "application/pdf"}}
+
+    @app.post("/v1.0/drives/b!one/items/f1/extractSensitivityLabels")
+    def extract_sl():
+        if mode["status"] != 200:
+            return JSONResponse({"error": {"code": "AccessDenied"}}, status_code=mode["status"])
+        return {"labels": mode["labels"]}
+
+    @app.get("/v1.0/drives/b!one/items/f1/content")
+    def get_content():
+        return RedirectResponse(f"{served.url}/v1.0/dl/f1", 302)
+
+    @app.get("/v1.0/dl/f1")
+    def dl():
+        return b"%PDF-1.4\n"
+
+    served = Served(app, "ms-sl")
+    monkeypatch.setattr(file_sources, "GRAPH", f"{served.url}/v1.0")
+    try:
+        async def _run_ok():
+            src = {
+                "source_id": "src_test",
+                "token": json.dumps({"access_token": "tok", "expires_at": time.time() + 3600}),
+            }
+            ms = file_sources.Microsoft(src, "ana")
+            name, _blocks, meta = await ms.download_with_meta("drive:b!one:f1")
+            return name, meta
+
+        name, meta = asyncio.run(_run_ok())
+        assert name == "deck.pdf"
+        assert meta["sensitivity_labels"] == ["guid-ms-1|Confidential - Titan"]
+
+        # Fail closed on 403 and 500 — NEVER silently return empty labels!
+        for code in (403, 500):
+            mode["status"] = code
+            try:
+                asyncio.run(_run_ok())
+                raise AssertionError(f"expected HTTPException when extractSensitivityLabels returns {code}")
+            except HTTPException as exc:
+                assert exc.status_code in (403, 404, 502)
+    finally:
+        served.stop()
