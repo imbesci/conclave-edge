@@ -1,4 +1,4 @@
-"""Feature flag API, Temporal workflow orchestration bridge, and precise FastAPI route guards."""
+"""Feature flag API and precise FastAPI route guards."""
 
 from __future__ import annotations
 
@@ -7,13 +7,11 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import quote
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
 from ..auth import current_user
-from ..clients import Upstream
 from ..deps import _space_for, svc
 from ..proxy import ProxySpec, register_proxy_routes
 
@@ -168,26 +166,6 @@ class FeatureCancelIn(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
-async def _start_temporal_workflow(request_id: str) -> tuple[str | None, str | None]:
-    try:
-        res = await svc.agents_call("POST", f"/v1/feature-requests/{quote(request_id, safe='')}/start")
-        return (str(res.get("workflow_id") or "") or None), None
-    except (Upstream, httpx.HTTPError, OSError) as exc:
-        return None, f"Temporal workflow could not be started ({exc}); core backstop sweeper remains active."
-
-
-async def _maybe_start_workflow(res: dict) -> dict:
-    if res.get("needs_workflow") and isinstance(res.get("request"), dict):
-        rid = res["request"].get("request_id")
-        if rid:
-            wf_id, warn = await _start_temporal_workflow(str(rid))
-            if wf_id:
-                res["request"]["workflow_id"] = wf_id
-            elif warn:
-                res["workflow_warning"] = warn
-    return res
-
-
 register_proxy_routes(
     router,
     [
@@ -240,7 +218,7 @@ async def kill_feature(feature_key: str, body: FeatureKillIn, user: str = Depend
         json={"actor": user, "killed": body.killed, "reason": body.reason},
     )
     invalidate_feature_cache()
-    return await _maybe_start_workflow(res)
+    return res
 
 
 @router.post("/api/feature-requests", status_code=201)
@@ -252,7 +230,7 @@ async def create_request(body: FeatureRequestIn, user: str = Depends(current_use
     )
     if res.get("applied"):
         invalidate_feature_cache()
-    return await _maybe_start_workflow(res)
+    return res
 
 
 @router.post("/api/feature-requests/{request_id}/decide")
@@ -267,15 +245,6 @@ async def decide_request(
     req_obj = res.get("request") or {}
     if res.get("applied") or req_obj.get("status") in ("approved", "applied"):
         invalidate_feature_cache()
-    if req_obj.get("workflow_id"):
-        try:
-            await svc.agents_call(
-                "POST",
-                f"/v1/feature-requests/{quote(request_id, safe='')}/signal",
-                json={"decided_by": user},
-            )
-        except (Upstream, httpx.HTTPError, OSError) as exc:
-            res["workflow_warning"] = f"Temporal signal delivery failed ({exc}); decision is already persisted."
     return res
 
 
@@ -288,9 +257,4 @@ async def cancel_request(
         f"/v1/feature-requests/{quote(request_id, safe='')}/cancel",
         json={"actor": user, "reason": body.reason},
     )
-    if res.get("workflow_id"):
-        try:
-            await svc.agents_call("POST", f"/v1/feature-requests/{quote(request_id, safe='')}/cancel")
-        except (Upstream, httpx.HTTPError, OSError):
-            pass
     return res

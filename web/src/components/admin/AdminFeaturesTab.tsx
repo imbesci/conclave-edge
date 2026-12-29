@@ -90,7 +90,6 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
   const executeKillSwitch = (f: FeatureFlagItem, nextKilled: boolean, reason: string) =>
     runBusy(f.feature_key, async () => {
       const res = await featureFlagsApi.kill(f.feature_key, nextKilled, reason);
-      if (res.workflow_warning) toast.warning(res.workflow_warning);
       toast.success(res.applied
         ? nextKilled ? `Kill switch activated for ${f.display_name}` : `Kill switch lifted for ${f.display_name}`
         : `Submitted approval request to lift kill switch for ${f.display_name}`);
@@ -120,7 +119,6 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
         feature_key: f.feature_key, action,
         reason: `${action === "enable" ? "Enable" : "Disable"} ${f.display_name} globally`,
       });
-      if (res.workflow_warning) toast.warning(res.workflow_warning);
       toast.success(res.applied
         ? `${f.display_name} ${action === "enable" ? "enabled" : "disabled"} immediately`
         : `Approval workflow started to ${action} ${f.display_name}`);
@@ -179,7 +177,6 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
                     <strong className="text-[13px]">{req.feature_name || req.feature_key}</strong>
                     <Badge variant="outline">{summarizeRequest(req)}</Badge>
                     <Badge variant={req.status === "scheduled" ? "secondary" : "warning"}>{req.status}</Badge>
-                    {req.workflow_id && <span className="lbl">Temporal</span>}
                   </div>
                   <span className="lbl">
                     By {req.requested_by_name || req.requested_by} · {dateTime(req.created_at)}
@@ -339,7 +336,6 @@ function RuleRequestModal({
         feature_key: feature.feature_key, action: "set_rule", scope_kind: scopeKind,
         scope_id: scopeKind === "global" ? "*" : scopeId.trim(), effect, reason, scheduled_for, expires_at,
       });
-      if (res.workflow_warning) toast.warning(res.workflow_warning);
       toast.success(res.applied ? `Rule applied immediately for ${feature.display_name}` : `Temporal approval workflow started for ${feature.display_name}`);
       onDone();
     } catch (err) { toast.error((err as Error).message || "Could not submit rule"); }

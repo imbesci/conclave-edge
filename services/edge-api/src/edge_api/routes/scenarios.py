@@ -8,12 +8,10 @@ import re
 from typing import Any, Literal
 from urllib.parse import quote
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..clients import Upstream
 from ..deps import _ART_ID_RE, _require_active_user, _space_for, svc
 from ..generated import export_workbook_response
 from ..proxy import ProxySpec, register_proxy_routes
@@ -33,18 +31,6 @@ _PROMO_CHK = {"request_id": (_PROMO_ID_RE, 404, "promotion request not found")}
 async def _require_user_authoring(user: str, space_id: str | None = None) -> None:
     if not (await effective_features_for(user, space_id=space_id)).get("calculators.user_authoring", True):
         raise HTTPException(403, "User-created calculators are disabled by feature flag policy.")
-
-
-async def _agents_wf(action: str, request_id: str, json_body: dict | None = None) -> tuple[dict | None, str | None]:
-    try:
-        res = await svc.agents_call(
-            "POST",
-            f"/v1/calculator-promotions/{quote(request_id, safe='')}/{action}",
-            **({"json": json_body} if json_body is not None else {}),
-        )
-        return res, None
-    except (Upstream, httpx.HTTPError, OSError) as exc:
-        return None, str(exc)
 
 
 class CreateScenarioBody(BaseModel):
@@ -372,14 +358,6 @@ async def create_calculator_promotion(
         f"/v1/calculators/{quote(calc_id, safe='')}/promotions",
         json={**body.model_dump(exclude_none=True), "actor": user},
     )
-    if res.get("needs_workflow") and res.get("request", {}).get("request_id"):
-        wf_res, wf_err = await _agents_wf("start", res["request"]["request_id"])
-        wf_id = str((wf_res or {}).get("workflow_id") or "") or None
-        if wf_id:
-            res["workflow_id"] = wf_id
-            res["request"]["workflow_id"] = wf_id
-        elif wf_err:
-            res["workflow_warning"] = f"Promotion recorded; Temporal workflow start deferred: {wf_err}"
     return res
 
 
@@ -394,7 +372,6 @@ async def decide_calculator_promotion(
     await _require_active_user(user)
     payload: dict[str, Any] = {**body.model_dump(exclude_none=True), "principal_id": user}
     res = await svc.core("POST", f"/v1/calculator-promotions/{quote(request_id, safe='')}/decide", json=payload)
-    await _agents_wf("signal", request_id, {"decided_by": user})
     return res
 
 
@@ -413,5 +390,4 @@ async def cancel_calculator_promotion(
         f"/v1/calculator-promotions/{quote(request_id, safe='')}/cancel",
         json={"actor": user, "reason": req_body.reason},
     )
-    await _agents_wf("cancel", request_id)
     return res

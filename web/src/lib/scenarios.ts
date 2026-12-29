@@ -160,7 +160,7 @@ export type CalculatorPromotion = {
   desired_required_for?: string[];
   title: string; description: string; when_to_use: string; category: string; tags: string[];
   document_sha256: string; test_results: CalculatorTestResults; rationale: string;
-  requested_by: string; requested_by_name?: string | null; workflow_id: string; stages: PromotionStage[];
+  requested_by: string; requested_by_name?: string | null; stages: PromotionStage[];
   current_stage: number; status: "pending" | "approved" | "applied" | "declined" | "expired" | "cancelled";
   decision_reason?: string | null; applied_calc_id?: string | null; applied_version?: number | null;
   applied_at?: string | null; created_at: string; can_decide?: boolean; why_not?: string;
@@ -251,7 +251,7 @@ export const calculatorLibraryApi = {
       when_to_use?: string; category?: string; tags?: string[]; rationale?: string;
     },
   ) =>
-    req<{ applied: boolean; needs_workflow?: boolean; request: CalculatorPromotionDetail; workflow_warning?: string }>(
+    req<{ applied: boolean; request: CalculatorPromotionDetail }>(
       "POST", `/api/calculators/${enc(calcId)}/promotions`, body,
     ),
   listPromotions: (status?: string) => req<CalculatorPromotion[]>("GET", `/api/calculator-promotions${qs({ status })}`),

@@ -72,7 +72,7 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     # H6: Regular user cannot read full governance catalog
     assert client.get("/api/features/catalog", headers=h_user).status_code == 403
 
-    # 2. Configure named owner for calculators with 4-eyes approval so Temporal workflow approval triggers on re-enable
+    # 2. Configure named owner for calculators with 4-eyes approval so re-enabling needs an approval
     r = client.put(
         "/api/features/calculators/governance",
         headers=h_super,
@@ -115,7 +115,7 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     assert client.get("/api/scenarios", headers=h_user).status_code == 403
     assert client.get("/api/scenarios?space_id=div-credit", headers=h_user).status_code == 403
 
-    # 4. Request re-enable -> launches Temporal workflow via agents-api -> owner approves -> applied synchronously (M7)!
+    # 4. Request re-enable -> owner approves -> applied synchronously (M7)!
     req = client.post(
         "/api/feature-requests",
         headers=h_plat,
@@ -123,7 +123,6 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
     )
     assert req.status_code == 201 and req.json()["applied"] is False, req.text
     rid = req.json()["request"]["request_id"]
-    assert rid in ff_users["agents_seen"].get("feature_workflows", [])
 
     dec = client.post(
         f"/api/feature-requests/{rid}/decide",
@@ -131,7 +130,6 @@ def test_edge_me_route_guards_temporal_approval_and_live_ws_push(ff_users, clien
         json={"allow": True, "reason": "Looks good"},
     )
     assert dec.status_code == 200 and dec.json()["applied"] is True, dec.text
-    assert rid in ff_users["agents_seen"].get("feature_signals", [])
     assert client.get("/api/scenarios", headers=h_user).status_code == 200
 
     # 5. C1 & H1 regression check: disabling document_review and data_rooms must NEVER break baseline chat or room files!

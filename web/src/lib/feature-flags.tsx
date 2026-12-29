@@ -78,7 +78,6 @@ export type FeatureChangeRequest = {
   reason: string;
   requested_by: string;
   requested_by_name?: string | null;
-  workflow_id: string;
   stages: FeatureRequestStage[];
   current_stage: number;
   status: "pending" | "approved" | "scheduled" | "applied" | "declined" | "expired" | "cancelled";
@@ -128,7 +127,7 @@ export const featureFlagsApi = {
     },
   ) => req<FeatureFlagItem>("PUT", `/api/features/${enc(featureKey)}/governance`, body),
   kill: (featureKey: string, killed: boolean, reason = "") =>
-    req<{ applied: boolean; needs_workflow?: boolean; workflow_warning?: string; feature?: FeatureFlagItem; request?: FeatureChangeRequest }>(
+    req<{ applied: boolean; feature?: FeatureFlagItem; request?: FeatureChangeRequest }>(
       "POST",
       `/api/features/${enc(featureKey)}/kill`,
       { killed, reason },
@@ -151,7 +150,7 @@ export const featureFlagsApi = {
     scheduled_for?: string;
     expires_at?: string;
   }) =>
-    req<{ applied: boolean; needs_workflow?: boolean; workflow_warning?: string; request: FeatureChangeRequest }>(
+    req<{ applied: boolean; request: FeatureChangeRequest }>(
       "POST",
       "/api/feature-requests",
       body,
