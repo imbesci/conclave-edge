@@ -24,19 +24,17 @@ export class RenderErrorBoundary extends Component<Props, State> {
     }
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    /* Contained within boundary so the rest of the workspace stays usable. */
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // Emit structured client error name only (never raw error.message or unrelated API trace IDs).
+    console.error("[conclave.ui.render_error]", {
+      name: error?.name ?? "Error",
+      componentStack: info?.componentStack?.slice(0, 600),
+    });
   }
 
   render() {
     if (this.state.hasError) {
-      return (
-        this.props.fallback ?? (
-          <div className="alert-box" role="alert">
-            Could not render this block.
-          </div>
-        )
-      );
+      return this.props.fallback ?? <div className="alert-box" role="alert">Could not render this block.</div>;
     }
     return this.props.children;
   }

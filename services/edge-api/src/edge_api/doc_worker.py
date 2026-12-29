@@ -206,6 +206,28 @@ async def _run_worker(
     timeout: float = _DEFAULT_TIMEOUT,
     background: bool = False,
 ) -> tuple[dict[str, Any], bytes | None]:
+    from conclave_edge_obs import start_span
+
+    with start_span("edge.doc_worker", kind=op):
+        return await _run_worker_inner(
+            op,
+            args,
+            input_bytes=input_bytes,
+            expect_output_bytes=expect_output_bytes,
+            timeout=timeout,
+            background=background,
+        )
+
+
+async def _run_worker_inner(
+    op: str,
+    args: dict[str, Any],
+    *,
+    input_bytes: bytes | None = None,
+    expect_output_bytes: bool = False,
+    timeout: float = _DEFAULT_TIMEOUT,
+    background: bool = False,
+) -> tuple[dict[str, Any], bytes | None]:
     tmp_dir: str | None = None
     try:
         req = dict(args)

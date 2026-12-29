@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import ParseResult, unquote, urlparse
 
 import httpx
+from conclave_edge_obs import inject_trace_headers
 from fastapi import UploadFile
 
 
@@ -28,7 +29,7 @@ def _service_headers() -> dict[str, str]:
         token = Path(os.environ.get("CONCLAVE_PROJECTED_TOKEN", "/var/run/secrets/conclave/token")).read_text().strip()
     else:
         token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
-    return {"Authorization": f"Bearer {token}", "X-Conclave-Service": "edge"}
+    return inject_trace_headers({"Authorization": f"Bearer {token}", "X-Conclave-Service": "edge"})
 
 
 @functools.cache
@@ -74,7 +75,12 @@ class Services:
     async def call(self, method: str, base: str, path: str, **kw: Any) -> Any:
         _check_path(path)
         extra_headers = kw.pop("headers", None)
-        merged_headers = {**(extra_headers or {}), **_service_headers()}
+        cleaned_extra = (
+            {k: v for k, v in extra_headers.items() if k.lower() not in ("traceparent", "tracestate")}
+            if extra_headers
+            else {}
+        )
+        merged_headers = {**cleaned_extra, **_service_headers()}
         shared = self._shared
         if shared is not None and shared[0] is asyncio.get_running_loop():
             r = await shared[1].request(method, f"{base}{path}", headers=merged_headers, **kw)

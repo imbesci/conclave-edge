@@ -1,5 +1,7 @@
 /** Shared HTTP, auth, multipart upload, download, query-string, cache-epoch, and WebSocket helpers. */
 
+import { extractTraceId } from "./telemetry";
+
 const USER_KEY = "conclave.user";
 const BEARER_KEY = "conclave.bearer";
 const GRAPH_TOKEN_KEY = "conclave.graphToken";
@@ -105,14 +107,17 @@ export function qs(params?: Record<string, string | number | boolean | null | un
 export class ApiError extends Error {
   status: number;
   detail: any;
-  constructor(status: number, message: string, detail?: any) {
+  traceId?: string;
+  constructor(status: number, message: string, detail?: any, traceId?: string) {
     super(message);
     this.status = status;
     this.detail = detail;
+    this.traceId = traceId;
   }
 }
 
 export async function parseApiError(r: Response): Promise<ApiError> {
+  const traceId = extractTraceId(r.headers);
   let message = r.statusText || "Request failed";
   let rawDetail: any;
   try {
@@ -127,7 +132,7 @@ export async function parseApiError(r: Response): Promise<ApiError> {
       message = d.detail?.reason ?? JSON.stringify(d.detail);
     }
   } catch { /* keep statusText */ }
-  return new ApiError(r.status, message, rawDetail);
+  return new ApiError(r.status, message, rawDetail, traceId);
 }
 
 /** One JSON call to the edge API with sign-in and error handling. */
@@ -153,7 +158,8 @@ export async function reqForm<T>(
   signal?: AbortSignal,
   method: "POST" | "PATCH" = "POST",
 ): Promise<T> {
-  const r = await fetch(path, { method, headers: authHeaders(), body: formData, signal });
+  const headers = authHeaders();
+  const r = await fetch(path, { method, headers, body: formData, signal });
   if (!r.ok) throw await parseApiError(r);
   return (await r.json()) as T;
 }
@@ -233,7 +239,8 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
     const path = typeof pathOrGetter === "function" ? pathOrGetter() : pathOrGetter;
     const wsProtos = wsAuthProtocols();
     const who = wsProtos ? null : signedInAs();
-    const url = `${proto}://${location.host}${path}${who ? `?as=${enc(who)}` : ""}`;
+    const qsPart = who ? `${path.includes("?") ? "&" : "?"}as=${enc(who)}` : "";
+    const url = `${proto}://${location.host}${path}${qsPart}`;
     const sock = wsProtos ? new WebSocket(url, wsProtos) : new WebSocket(url);
     ws = sock;
     sock.onopen = () => {

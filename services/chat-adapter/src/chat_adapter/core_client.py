@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from conclave_edge_obs import inject_trace_headers
 
 
 def _service_headers() -> dict[str, str]:
@@ -20,7 +21,7 @@ def _service_headers() -> dict[str, str]:
         ).read_text().strip()
     else:
         token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
-    return {"Authorization": f"Bearer {token}", "X-Conclave-Service": "conclave-chat-adapter"}
+    return inject_trace_headers({"Authorization": f"Bearer {token}", "X-Conclave-Service": "conclave-chat-adapter"})
 
 
 class CoreError(Exception):

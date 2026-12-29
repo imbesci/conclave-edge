@@ -638,42 +638,51 @@ class TeamsAdapter:
         return len(items)
 
     async def _deliver_item(self, item: dict[str, Any]) -> None:
+        from conclave_edge_obs import start_span
+
         did = str(item["delivery_id"])
         attempt = int(item["attempt"])
-        to = item.get("to") or {}
-        conv_id = str(to.get("conversation_id") or "")
-        service_url = str(to.get("service_url") or "")
-        if not conv_id or not service_url or not service_url_ok(service_url):
-            await self.core.report_sent(
-                "teams", did, attempt=attempt, ok=False, gone=True, error="invalid conversation reference"
-            )
-            return
-        try:
-            card = item["card"] if item.get("kind") == "room" else _personal_card(item)
-            target_conv = conv_id
-            thread_ref = str(to.get("thread_ref") or "")
-            if thread_ref and to.get("scope") == "channel":
-                target_conv = thread_ref if ";messageid=" in thread_ref else f"{conv_id};messageid={thread_ref}"
-            update_ref = str(to.get("update_ref") or "")
-            payload: dict[str, Any] = {
-                "type": "message",
-                "attachments": [_adaptive_card_attachment(card)],
-            }
-            if update_ref:
-                payload["id"] = update_ref
-                ok, ref, retry, gone, err = await self._connector_send(
-                    "PUT", service_url, target_conv, payload, activity_id=update_ref
+        parent_carrier = {"traceparent": item["traceparent"]} if item.get("traceparent") else None
+        with start_span(
+            "chat.teams.deliver",
+            parent_carrier=parent_carrier,
+            delivery_id=did,
+            kind=str(item.get("kind") or ""),
+        ):
+            to = item.get("to") or {}
+            conv_id = str(to.get("conversation_id") or "")
+            service_url = str(to.get("service_url") or "")
+            if not conv_id or not service_url or not service_url_ok(service_url):
+                await self.core.report_sent(
+                    "teams", did, attempt=attempt, ok=False, gone=True, error="invalid conversation reference"
                 )
-            else:
-                ok, ref, retry, gone, err = await self._connector_send(
-                    "POST", service_url, target_conv, payload
-                )
-            await self.core.report_sent(
-                "teams", did, attempt=attempt, ok=ok, ref=ref, retry_after=retry, gone=gone, error=err
-            )
-        except Exception as exc:  # noqa: BLE001
-            log.warning("teams delivery %s failed: %s", did, type(exc).__name__)
+                return
             try:
-                await self.core.report_sent("teams", did, attempt=attempt, ok=False, error=type(exc).__name__)
-            except (httpx.HTTPError, CoreError):
-                pass
+                card = item["card"] if item.get("kind") == "room" else _personal_card(item)
+                target_conv = conv_id
+                thread_ref = str(to.get("thread_ref") or "")
+                if thread_ref and to.get("scope") == "channel":
+                    target_conv = thread_ref if ";messageid=" in thread_ref else f"{conv_id};messageid={thread_ref}"
+                update_ref = str(to.get("update_ref") or "")
+                payload: dict[str, Any] = {
+                    "type": "message",
+                    "attachments": [_adaptive_card_attachment(card)],
+                }
+                if update_ref:
+                    payload["id"] = update_ref
+                    ok, ref, retry, gone, err = await self._connector_send(
+                        "PUT", service_url, target_conv, payload, activity_id=update_ref
+                    )
+                else:
+                    ok, ref, retry, gone, err = await self._connector_send(
+                        "POST", service_url, target_conv, payload
+                    )
+                await self.core.report_sent(
+                    "teams", did, attempt=attempt, ok=ok, ref=ref, retry_after=retry, gone=gone, error=err
+                )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("teams delivery %s failed: %s", did, type(exc).__name__)
+                try:
+                    await self.core.report_sent("teams", did, attempt=attempt, ok=False, error=type(exc).__name__)
+                except (httpx.HTTPError, CoreError):
+                    pass
