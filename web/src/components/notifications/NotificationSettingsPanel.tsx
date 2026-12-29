@@ -140,7 +140,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
   const availableChannels = settings?.channels ?? [];
   const pushOffer = availableChannels.find((c) => c.id === "push");
   const chatOffers = availableChannels.filter(
-    (c): c is typeof c & { id: "slack" | "teams" } => c.id === "slack" || c.id === "teams",
+    (c): c is typeof c & { id: "teams" } => c.id === "teams",
   );
 
   const toggleMatrix = (catId: string, ch: OutsideChannel) =>
@@ -151,7 +151,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             channels: {
               ...prev.channels,
               [catId]: {
-                ...(prev.channels[catId] ?? { push: false, email: false, slack: false, teams: false }),
+                ...(prev.channels[catId] ?? { push: false, email: false, teams: false }),
                 [ch]: !prev.channels[catId]?.[ch],
               },
             },
@@ -203,7 +203,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
     }
   };
 
-  const handleUnlinkChat = async (provider: "slack" | "teams") => {
+  const handleUnlinkChat = async (provider: "teams") => {
     const label = CHANNEL_LABELS[provider];
     if (
       !(await confirmDialog({
@@ -358,7 +358,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             <div>
               <h2>Connected chat accounts</h2>
               <p className="lbl mt-[3px] mb-0">
-                Direct messages, questions, and approvals in Slack or Microsoft Teams use your linked account.
+                Direct messages, questions, and approvals in Microsoft Teams use your linked account.
               </p>
             </div>
           </div>

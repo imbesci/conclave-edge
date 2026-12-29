@@ -1,10 +1,10 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type { ModelPoolProvider, PooledModel } from "@/lib/api";
 import { baseModelProblem, bedrockIdProblem, hidesItsModel, isBedrockArn } from "@/lib/bedrock";
 import { Badge, Button } from "../ui/primitives";
-import { AdminFieldset, AdminToggleChip } from "./AdminPrimitives";
+import { AdminToggleChip } from "./AdminPrimitives";
 
 export const MAX_POOL_MODELS = 10;
 export const POOL_PROVIDERS: { id: ModelPoolProvider; label: string; example: string }[] = [
@@ -44,7 +44,8 @@ const EMPTY_DRAFT = { id: "", name: "", note: "", base_model: "" };
 
 type ModelPoolEditorProps = {
   provider: ModelPoolProvider;
-  onProvider: (provider: ModelPoolProvider) => void;
+  /** Left out when one provider is in use: only its models matter then. */
+  onProvider?: (provider: ModelPoolProvider) => void;
   pool: PooledModel[];
   onChange: (pool: PooledModel[]) => void;
   lead: string;
@@ -59,6 +60,8 @@ type ModelPoolEditorProps = {
 /** The models people and agents may use on one provider, in the order the pickers show them. */
 export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, specialist, unavailable, unpriced, disabled }: ModelPoolEditorProps) {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const { example } = POOL_PROVIDERS.find((p) => p.id === provider)!;
   const full = pool.length >= MAX_POOL_MODELS;
@@ -82,60 +85,67 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
     const model = { id, name: name || id.split("/").pop()!.slice(0, 80), note: draft.note.trim() };
     onChange([...pool, base ? { ...model, base_model: base } : model]);
     setDraft(EMPTY_DRAFT);
+    setAdding(false);
   };
   const addOnEnter = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") { e.preventDefault(); add(); }
   };
 
   return (
-    <AdminFieldset title="Enabled models" action={<span className="lbl">{pool.length} of {MAX_POOL_MODELS}</span>}>
-      <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Enabled models by provider">
-        {POOL_PROVIDERS.map((p) => (
-          <AdminToggleChip key={p.id} role="tab" ariaSelected={p.id === provider} selected={p.id === provider} onClick={() => { setProblem(null); onProvider(p.id); }}>
-            {p.label}
-          </AdminToggleChip>
-        ))}
-      </div>
+    <div className="flex flex-col gap-2.5">
       <span className="lbl">
-        People can pick only these models, and only those of the provider in use. They see the friendly name and the description.
-        Say in the description what the model is good for and how fast and expensive it is: the agent reads it too when it chooses a
-        model. A default model can't be removed until you choose another default.
-        {provider === "bedrock" && " On AWS, Conclave's role must also be allowed to call the model."}
+        People see the name and the description. Agents read the description too when they choose a model, so say what it is good for.
+        {provider === "bedrock" && " On AWS, Conclave’s role must also be allowed to call the model."}
       </span>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        {onProvider ? (
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Models by provider">
+            {POOL_PROVIDERS.map((p) => (
+              <AdminToggleChip key={p.id} role="tab" ariaSelected={p.id === provider} selected={p.id === provider} onClick={() => { setProblem(null); onProvider(p.id); }}>
+                {p.label}
+              </AdminToggleChip>
+            ))}
+          </div>
+        ) : <strong className="text-[13px] font-semibold">{POOL_PROVIDERS.find((p) => p.id === provider)!.label}</strong>}
+        <span className="lbl">{pool.length} of {MAX_POOL_MODELS}</span>
+      </div>
 
-      {pool.length === 0 && <span className="lbl">No models enabled for this provider.</span>}
-      <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Enabled models">
+      {pool.length === 0 && <span className="lbl">No models yet for this provider.</span>}
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Models">
         {pool.map((m, i) => {
           const inUse = m.id === lead || m.id === specialist;
           return (
             <li key={m.id} className="flex flex-col gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--card)] px-2.5 py-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <code className="min-w-0 break-all text-[11.5px] text-[var(--soft)]">{m.id}</code>
-                {m.id === lead && <Badge variant="accent">Lead default</Badge>}
-                {m.id === specialist && <Badge variant="secondary">Specialist default</Badge>}
+                <strong className="text-[13px] font-semibold">{m.name || m.id}</strong>
+                {m.id === lead && <Badge variant="accent">Main model</Badge>}
+                {m.id === specialist && <Badge variant="secondary">Helper model</Badge>}
                 {unavailable.includes(m.id) && <Badge variant="destructive">Can't run here</Badge>}
                 {unpriced.includes(m.id) && <Badge variant="warning">Price unknown</Badge>}
                 {!disabled && (
                   <span className="ml-auto flex shrink-0 gap-0.5">
+                    <Button size="sm" variant="ghost" aria-label={`Edit ${m.name}`} aria-expanded={editing === m.id} onClick={() => setEditing(editing === m.id ? null : m.id)}><Pencil size={13} /></Button>
                     <Button size="sm" variant="ghost" aria-label={`Move ${m.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></Button>
                     <Button size="sm" variant="ghost" aria-label={`Move ${m.name} down`} disabled={i === pool.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></Button>
-                    <Button size="sm" variant="ghost" aria-label={`Remove ${m.name}`} disabled={inUse} onClick={() => onChange(pool.filter((x) => x.id !== m.id))}><Trash2 size={13} /></Button>
+                    <Button size="sm" variant="ghost" aria-label={`Remove ${m.name}`} disabled={inUse} title={inUse ? "In use as the main or helper model. Choose another there first." : undefined} onClick={() => onChange(pool.filter((x) => x.id !== m.id))}><Trash2 size={13} /></Button>
                   </span>
                 )}
               </div>
+              {editing !== m.id && m.note && <span className="text-[12.5px] text-[var(--soft)]">{m.note}</span>}
+              <code className="min-w-0 break-all text-[11.5px] text-[var(--muted-text)]">{m.id}</code>
               {unpriced.includes(m.id) && (
                 <span className="lbl">
                   Conclave has no price for this model, so its spend is counted at a high rate and reaches a cap sooner.
                   {hidesItsModel(m.id) && " Check that the base model ID is right."}
                 </span>
               )}
-              <div className="flex flex-wrap gap-1.5">
+              {editing === m.id && <div className="flex flex-wrap gap-1.5">
                 <PoolField label="Friendly name" of={m.id} className="flex-[1_1_150px]" maxLength={80} disabled={disabled} value={m.name} onChange={(e) => edit(i, { name: e.target.value })} />
                 <PoolField label="Description" of={m.id} className="flex-[3_1_260px]" maxLength={200} disabled={disabled} value={m.note} onChange={(e) => edit(i, { note: e.target.value })} placeholder="Good for quick lookups. Fast and cheap." />
                 {hidesItsModel(m.id) && (
                   <PoolField label={BASE_LABEL} of={m.id} className="flex-[2_1_220px]" maxLength={200} disabled={disabled} value={m.base_model ?? ""} onChange={(e) => edit(i, { base_model: e.target.value })} placeholder={BASE_EXAMPLE} />
                 )}
-              </div>
+              </div>}
             </li>
           );
         })}
@@ -143,6 +153,8 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
 
       {!disabled && (full ? (
         <span className="lbl">This provider has the most models it can have. Remove one to add another.</span>
+      ) : !adding ? (
+        <div><Button size="sm" variant="outline" onClick={() => { setProblem(null); setAdding(true); }}><Plus size={13} />Add a model</Button></div>
       ) : (
         <div className="flex flex-wrap items-end gap-1.5" role="group" aria-label="Add a model">
           <PoolField label={provider === "bedrock" ? "Model ID or ARN" : "Model ID"} className="flex-[2_1_220px]" maxLength={200} value={draft.id} onChange={(e) => { setProblem(null); setDraft({ ...draft, id: e.target.value }); }} onKeyDown={addOnEnter} placeholder={example} />
@@ -151,7 +163,8 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
           {provider === "bedrock" && hidesItsModel(draft.id.trim()) && (
             <PoolField label={BASE_LABEL} className="flex-[2_1_220px]" maxLength={200} value={draft.base_model} onChange={(e) => setDraft({ ...draft, base_model: e.target.value })} onKeyDown={addOnEnter} placeholder={BASE_EXAMPLE} />
           )}
-          <Button size="sm" variant="outline" onClick={add}><Plus size={13} />Add model</Button>
+          <Button size="sm" variant="accent" onClick={add}>Add model</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setProblem(null); setDraft(EMPTY_DRAFT); setAdding(false); }}>Cancel</Button>
           {provider === "bedrock" && hidesItsModel(draft.id.trim()) && (
             <span className="lbl basis-full">
               This ARN doesn't say which model it runs. Enter the base model, so Conclave knows its limits and its cost.
@@ -160,6 +173,6 @@ export function ModelPoolEditor({ provider, onProvider, pool, onChange, lead, sp
         </div>
       ))}
       {problem && <span role="alert" className="lbl text-[var(--alert-ink)]">{problem}</span>}
-    </AdminFieldset>
+    </div>
   );
 }

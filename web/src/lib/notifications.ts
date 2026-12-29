@@ -4,7 +4,7 @@ import { enc, openWsStream, qs, req } from "./api";
 import { parseRoute, type AppRoute } from "./router";
 
 export type NotificationSeverity = "info" | "action" | "alert";
-export type OutsideChannel = "push" | "email" | "slack" | "teams";
+export type OutsideChannel = "push" | "email" | "teams";
 export type NotificationItem = {
   notification_id: string; kind: string; category: string; severity: NotificationSeverity;
   title: string; body: string; link: string; count: number; settled: string;
@@ -32,8 +32,8 @@ export type NotificationSettingsPatch = {
 export type BriefLine = { text: string; safe: string; link: string; at: string | null };
 export type BriefSection = { id: string; title: string; total: number; lines: BriefLine[] };
 export type MorningBrief = { date: string; since: string; headline: string; sections: BriefSection[] };
-export type ChatLinkPreview = { provider: "slack" | "teams"; external_name: string; workspace_name: string };
-export type ChatLinkConfirm = { provider: "slack" | "teams"; code: string; expires_at: string };
+export type ChatLinkPreview = { provider: "teams"; external_name: string; workspace_name: string };
+export type ChatLinkConfirm = { provider: "teams"; code: string; expires_at: string };
 export type AdminChannelStatus = {
   channel: OutsideChannel; state: "ready" | "off" | "problem"; detail: string; enabled: boolean;
   allow_body: boolean; allow_decisions: boolean; workspace_name: string; bot_name: string;
@@ -48,7 +48,7 @@ export type AdminNotificationChannels = {
 };
 
 export const CHANNEL_LABELS: Record<OutsideChannel, string> = {
-  push: "Browser push", email: "Email", slack: "Slack", teams: "Microsoft Teams",
+  push: "Browser push", email: "Email", teams: "Microsoft Teams",
 };
 
 export const formatBadgeCount = (n: number, cap = 100): string => (n >= cap ? `${cap - 1}+` : String(n));
@@ -81,7 +81,7 @@ export const notificationsApi = {
   brief: () => req<MorningBrief>("GET", "/api/morning-brief"),
   previewChatLink: (token: string) => req<ChatLinkPreview>("POST", "/api/chat-accounts/link", { token }),
   confirmChatLink: (token: string) => req<ChatLinkConfirm>("POST", "/api/chat-accounts/confirm", { token }),
-  unlinkChat: (provider: "slack" | "teams") => req<{ unlinked: boolean }>("POST", `/api/chat-accounts/${provider}/unlink`, {}),
+  unlinkChat: (provider: "teams") => req<{ unlinked: boolean }>("POST", `/api/chat-accounts/${provider}/unlink`, {}),
   adminChannels: () => req<AdminNotificationChannels>("GET", "/api/notification-channels"),
   patchAdminChannel: (channel: OutsideChannel, patch: { enabled?: boolean; allow_body?: boolean; allow_decisions?: boolean }) =>
     req<{ channels: AdminChannelStatus[] }>("PATCH", `/api/notification-channels/${channel}`, patch),

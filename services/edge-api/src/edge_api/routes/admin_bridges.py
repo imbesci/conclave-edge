@@ -1,4 +1,4 @@
-"""Admin configuration (platform, secrets, connectors, divisions, policies, playbooks) & Teams/Slack bridges."""
+"""Admin configuration (platform, secrets, connectors, divisions, policies, playbooks) & Teams bridges."""
 
 from __future__ import annotations
 
@@ -92,6 +92,15 @@ register_proxy_routes(
         ProxySpec("POST", "/api/connectors/{server_id}/refresh", user_key="actor"),
         ProxySpec("GET", "/api/divisions", guard="any_admin", user_key="viewer", response_model=list[dict]),
         ProxySpec("PATCH", "/api/divisions/{division_id}", body=dict, user_key="actor"),
+        ProxySpec("GET", "/api/divisions/{division_id}/choices", guard="any_admin", user_key="viewer"),
+        ProxySpec(
+            "GET",
+            "/api/tool-catalog",
+            guard="any_admin",
+            user_key="viewer",
+            response_model=list[dict],
+        ),
+        ProxySpec("GET", "/api/group-names", guard="any_admin", user_key="viewer", response_model=list[dict]),
         ProxySpec("POST", "/api/divisions/{division_id}/spaces", status_code=201, body=dict, user_key="actor"),
         ProxySpec("POST", "/api/spaces/{space_id}/admission/preview", body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/spaces/{space_id}/admission", body=dict, user_key="actor"),
@@ -268,8 +277,8 @@ async def bridge_webhook(
     x_conclave_bridge_signature: str | None = Header(default=None),
     x_conclave_bridge_timestamp: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    """Inbound HMAC-verified Teams / Slack interactive Adaptive Card & channel webhook."""
-    if provider not in ("teams", "slack"):
+    """Inbound HMAC-verified Teams interactive Adaptive Card & channel webhook."""
+    if provider != "teams":
         raise HTTPException(404, "unknown bridge provider")
     if not x_conclave_bridge_signature or not x_conclave_bridge_timestamp:
         raise HTTPException(401, "missing bridge webhook signature or timestamp")

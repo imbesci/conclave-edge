@@ -1598,8 +1598,8 @@ def test_redesigned_admin_config_filter_edit_simulate_and_guardrails(client, sta
     2. Approval Policies tab supports search, Active/Paused status filters, Edit (version bump), Test in Simulator,
        and 2-step Delete.
     3. Divisions & Spaces tab displays actual space admission rules (credit) and pre-populates the admission editor.
-    4. Platform & Kill-Switches tab exposes blocked tools, DLP regex, and config version history, and triggers
-       the cross-tab Active Safeguards Alert Banner when a guardrail is activated."""
+    4. Platform settings: one tool is ticked off in the list of tools, saved from the bar, and shown as in force
+       above every Admin tab and in the earlier changes."""
     from edge_api.app import app as edge_app
 
     require_chrome()
@@ -1690,27 +1690,26 @@ def test_redesigned_admin_config_filter_edit_simulate_and_guardrails(client, sta
             chrome.wait_for(
                 """(() => {
                   const t = document.querySelector('[data-testid="conclave-admin-divisions-tab"]')?.innerText || '';
-                  return t.includes('Admission rule:') && t.includes('credit');
+                  return t.includes('For credit');
                 })()"""
             )
 
-            # 4. Platform tab allows blocking a tool pattern, shows Active Safeguards alert bar, and renders config history!
+            # 4. Turn one tool off for the firm: pick it from the list, then save.
+            platform = '[data-testid="conclave-admin-platform-tab"]'
             chrome.click_text('[data-testid="conclave-admin"] [role="tab"].page-tab', "Platform")
-            chrome.wait_for(
-                'Boolean(document.querySelector(\'[data-testid="conclave-admin-platform-tab"] input[aria-label="Add blocked tool pattern"]\'))'
-            )
-            chrome.set_value(
-                '[data-testid="conclave-admin-platform-tab"] input[aria-label="Add blocked tool pattern"]',
-                "sandbox.exec",
-            )
-            chrome.click_text('[data-testid="conclave-admin-platform-tab"] button', "Block pattern", exact=True)
-            time.sleep(0.1)
-            chrome.click_text('[data-testid="conclave-admin-platform-tab"] button', "Apply guardrails")
-            chrome.wait_for("(document.querySelector('.admin-alert-bar')?.innerText || '').includes('1 blocked tool pattern')")
-            plat_txt = (
-                chrome.eval('document.querySelector(\'[data-testid="conclave-admin-platform-tab"]\')?.innerText || ""') or ""
-            )
-            assert "Platform configuration version history" in plat_txt
+            chrome.wait_for(f"Boolean(document.querySelector('{platform} [aria-label=\"Change tools agents can use\"]'))")
+            chrome.click(f'{platform} [aria-label="Change tools agents can use"]')
+            chrome.wait_for("document.querySelectorAll('[data-testid=\"tool-picker\"] .pick-open').length > 5")
+            chrome.click_text('[data-testid="tool-picker"] .pick-open', "Python and Office")
+            chrome.click('[data-testid="tool-picker"] label[title="sandbox.exec"] input')
+            chrome.click_text('[role="dialog"] button', "Done", exact=True)
+            chrome.wait_for(f"document.querySelector('{platform}').innerText.includes('Everything except Python and Office (1 of')")
+            chrome.click_text(f"{platform} .save-bar button", "Save changes", exact=True)
+            chrome.wait_for("(document.querySelector('.admin-alert-bar')?.innerText || '').includes('1 blocked tool')")
+            chrome.wait_for(f"!document.querySelector('{platform} .save-bar')")
+            chrome.wait_for(f"document.querySelector('{platform}').textContent.includes('Changed tools')")
+            saved = core.get(f"{sess}/v1/config/platform", params={"viewer": "frank"}).json()
+            assert saved["disabled_tools"] == ["sandbox.exec"]
     finally:
         # Clean up guardrail & seeded policy
         core.post(

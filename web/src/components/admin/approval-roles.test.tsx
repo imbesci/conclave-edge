@@ -19,7 +19,7 @@ it("lets an admin send an approval on to a role, and says when nobody holds it",
     />,
   );
   fireEvent.click(screen.getAllByRole("button", { name: /New|Add|Create/ })[0]!);
-  fireEvent.change(await screen.findByDisplayValue("Division Admin"), { target: { value: "access_role" } });
+  fireEvent.change(await screen.findByDisplayValue("A division admin"), { target: { value: "access_role" } });
   fireEvent.change(screen.getByLabelText("Role that approves"), { target: { value: "r2" } });
   expect(screen.getByText(/Nobody holds this role there yet/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Role that approves"), { target: { value: "r1" } });
