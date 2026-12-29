@@ -38,6 +38,7 @@ type WorkflowsViewProps = {
   me: Person;
   spaces: Space[];
   focusWorkflowId?: string;
+  onOpenSpace: (spaceId: string) => void;
 };
 
 const EMPTY_WORKFLOW = {
@@ -128,7 +129,7 @@ const WRITE_POLICY_LABELS: Record<WorkflowAgent["write_policy"], string> = {
   auto_internal: "Auto internal writes (Clean only)",
 };
 
-export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProps) {
+export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: WorkflowsViewProps) {
   const isPlatformAdmin = can(me, "automations.manage");
   const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
   const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
@@ -293,8 +294,9 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
   const handleRunNow = async (wf: WorkflowAgent) => {
     setBusyId(wf.workflow_id);
     try {
-      await api.runWorkflow(wf.workflow_id);
-      toast.success(`Started run for ${wf.name}`);
+      const run = await api.runWorkflow(wf.workflow_id);
+      toast.success(`Started ${wf.name}`);
+      if (run.space_id !== wf.space_id) return onOpenSpace(run.space_id); // it got a session of its own
       await loadAll();
     } catch (err) {
       toast.error((err as Error).message || "Could not start workflow run");
@@ -523,7 +525,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                           </div>
                         )}
                         <div className="lbl" style={{ marginTop: 4, fontSize: 12 }}>
-                          Target: <strong>{sp?.name || (wf.scope === "user" ? "My workspace" : wf.space_id)}</strong> · Runs as{" "}
+                          Target: <strong>{wf.scope === "user" && wf.output_mode === "room" ? "A new session each time" : sp?.name || (wf.scope === "user" ? "My workspace" : wf.space_id)}</strong> · Runs as{" "}
                           <code>{wf.run_as === "space_service" ? "division service (human-approved writes)" : wf.owner_principal_id}</code>
                         </div>
                       </div>
@@ -856,6 +858,11 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                           <span className="lbl">{dateTime(r.started_at)}</span>
                         </div>
                         {r.summary && <div style={{ marginTop: 4 }}>{r.summary}</div>}
+                        {r.space_id !== inspectWf?.space_id && spaces.some((s) => s.space_id === r.space_id) && (
+                          <button type="button" className="link-btn" onClick={() => onOpenSpace(r.space_id)}>
+                            Open the session
+                          </button>
+                        )}
                         {r.error && <div className="lbl" style={{ marginTop: 4, color: "var(--danger)" }}>{r.error}</div>}
                       </div>
                     ))}
@@ -908,7 +915,7 @@ export function WorkflowsView({ me, spaces, focusWorkflowId }: WorkflowsViewProp
                       }));
                     }}
                   >
-                    <option value="user">My private space</option>
+                    <option value="user">A private session of mine</option>
                     <option value="space">{editing?.scope === "space" ? spaceName(editing.space_id) : "A space I belong to"}</option>
                     {canManageAdmin && (
                       <option value="division">A division, for everyone in it</option>
