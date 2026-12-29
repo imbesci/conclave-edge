@@ -349,30 +349,25 @@ def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes | None:
     elif raw_xmp.startswith(b"\xfe\xff"):
         out = raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
     elif b"\x00" in raw_xmp:
-        # BOM-less UTF-32/UTF-16: pick whichever `<` byte pattern occurs earliest in the stream!
-        cands: list[tuple[int, str]] = []
-        for pat, enc in (
-            (b"<\x00\x00\x00", "utf-32-le"),
-            (b"\x00\x00\x00<", "utf-32-be"),
-            (b"<\x00", "utf-16-le"),
-            (b"\x00<", "utf-16-be"),
-        ):
-            idx = raw_xmp.find(pat)
-            if idx != -1:
-                # Prefer UTF-32 over UTF-16 when both start at the exact same `<` offset (UTF-32 matches 3 NULs).
-                cands.append((idx, enc))
-        if not cands:
-            return None
-        # Check UTF-32 patterns first if present at minimal offset (e.g. `<\x00\x00\x00` vs `<\x00`, or `\x00\x00\x00<` vs `\x00<`).
+        # BOM-less UTF-32/UTF-16: require exact code-unit alignment (4-byte for UTF-32, 2-byte for UTF-16)
+        # so leading whitespace in UTF-16LE never loses a tie to an odd-offset UTF-16BE pattern (R3-7, R4-N6).
+        def _find_aligned(pat: bytes, width: int) -> int:
+            pos = raw_xmp.find(pat)
+            while pos != -1:
+                if pos % width == 0:
+                    return pos
+                pos = raw_xmp.find(pat, pos + 1)
+            return -1
+
         best_enc: str | None = None
         min_lt_pos = len(raw_xmp)
-        for pat, enc in (
-            (b"\x00\x00\x00<", "utf-32-be"),
-            (b"<\x00\x00\x00", "utf-32-le"),
-            (b"\x00<", "utf-16-be"),
-            (b"<\x00", "utf-16-le"),
+        for pat, width, enc in (
+            (b"<\x00\x00\x00", 4, "utf-32-le"),
+            (b"\x00\x00\x00<", 4, "utf-32-be"),
+            (b"<\x00", 2, "utf-16-le"),
+            (b"\x00<", 2, "utf-16-be"),
         ):
-            idx = raw_xmp.find(pat)
+            idx = _find_aligned(pat, width)
             if idx == -1:
                 continue
             lt_pos = idx + pat.index(b"<")
@@ -392,7 +387,7 @@ def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes | None:
 def _parse_xmp_msip_linear(
     raw_xmp: bytes, enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
 ) -> bool:
-    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9/P2-N14/R3-7).
+    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9/P2-N14/R3-7/R4-N6).
 
     Returns False if the XMP stream exceeds MAX_PDF_XMP_BYTES or is malformed so callers fail closed.
     """
@@ -404,13 +399,15 @@ def _parse_xmp_msip_linear(
         return False
     if norm_xmp is None:
         return False
+    if not norm_xmp.strip():
+        return True
     # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
     start_idx = norm_xmp.find(b"<x:xmpmeta")
     if start_idx == -1:
         start_idx = norm_xmp.find(b"<rdf:RDF")
     if start_idx == -1:
-        # Check if an MSIP marker appears inside non-standard XMP; if so, fail closed rather than ignoring.
-        return b"msip_label_" not in norm_xmp.lower()
+        # R4-N6: Fail closed when non-empty decoded XMP has no recognizable XML root element!
+        return False
     end_tag = b"</x:xmpmeta>" if norm_xmp[start_idx : start_idx + 10] == b"<x:xmpmeta" else b"</rdf:RDF>"
     end_idx = norm_xmp.find(end_tag, start_idx)
     xml_bytes = norm_xmp[start_idx : end_idx + len(end_tag)] if end_idx != -1 else norm_xmp[start_idx:]
@@ -2064,8 +2061,9 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
             for c in row[:MAX_CSV_COLS]:
                 cleaned = c.replace("\r", " ").replace("\n", " ").strip()
                 if len(cleaned) > MAX_CELL_CHARS:
-                    # R3-2: Never silently drop cell text past MAX_CELL_CHARS without marking truncated!
+                    # R3-2 / R4-N9: Never silently drop cell text past MAX_CELL_CHARS without marking truncated & noting it!
                     truncated = True
+                    notices.append(f"Cells longer than {MAX_CELL_CHARS:,} characters were shortened.")
                     cleaned = cleaned[:MAX_CELL_CHARS]
                 trimmed.append(cleaned)
             if any(trimmed):

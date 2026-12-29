@@ -456,10 +456,11 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
         parse_upload,
     )
 
-    # 1. R3-2: CSV cell > 4,000 chars sets meta['truncated'] = True!
+    # 1. R3-2 / R4-N9: CSV cell > 4,000 chars sets meta['truncated'] = True AND includes a notice!
     csv_bytes = ("col1,col2\nshort," + ("A" * 4200) + "Project TITAN\n").encode("utf-8")
     parsed_csv = parse_upload("wide_cell.csv", csv_bytes)
     assert parsed_csv.meta.get("truncated") is True
+    assert "shortened" in (parsed_csv.notice or "")
 
     # 2. R3-2: 3-page PDF with scanned page 2 under extract_file_streaming(leave_scans=True) AND when OCR unavailable!
     def _make_pdf_with_scan(dest):
@@ -548,16 +549,32 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
         f'pdfx:MSIP_Label_{guid_be}_Enabled="true" pdfx:MSIP_Label_{guid_be}_Name="Confidential - BE"/>'
         "</rdf:RDF></x:xmpmeta>"
     )
-    for enc, fname in (("utf-16-be", "u16be.pdf"), ("utf-32-be", "u32be.pdf"), ("utf-32-le", "u32le.pdf")):
+    for enc, fname, prefix in (
+        ("utf-16-le", "u16le_ws.pdf", "   "),  # R4-N6: UTF-16LE with leading whitespace!
+        ("utf-16-be", "u16be_ws.pdf", "   "),
+        ("utf-32-be", "u32be_ws.pdf", " "),
+        ("utf-32-le", "u32le_ws.pdf", " "),
+    ):
         w = PdfWriter()
         w.add_blank_page(width=200, height=200)
         st = DecodedStreamObject()
-        st.set_data(xmp_str.encode(enc))
+        st.set_data((prefix + xmp_str).encode(enc))
         w._root_object[NameObject("/Metadata")] = w._add_object(st)
         p = tmp_path / fname
         with p.open("wb") as fh:
             w.write(fh)
         assert extract_sensitivity_labels(p, "pdf") == [f"{guid_be}|Confidential - BE"], f"failed for {enc}"
+
+    # R4-N6: Non-empty XMP without a recognizable XML root fails closed!
+    w_noroot = PdfWriter()
+    w_noroot.add_blank_page(width=200, height=200)
+    st_nr = DecodedStreamObject()
+    st_nr.set_data(b"not valid xmp root content at all")
+    w_noroot._root_object[NameObject("/Metadata")] = w_noroot._add_object(st_nr)
+    p_nr = tmp_path / "noroot_xmp.pdf"
+    with p_nr.open("wb") as fh:
+        w_noroot.write(fh)
+    assert extract_sensitivity_labels(p_nr, "pdf") == [UNREADABLE_MIP_SENTINEL]
 
     w_bad = PdfWriter()
     w_bad.add_blank_page(width=200, height=200)
