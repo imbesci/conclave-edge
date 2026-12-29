@@ -274,16 +274,20 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
           </AdminField>
         </div>
         {connForm.auth_type === "user_oauth" && (
-          <>
-            <AdminToggle boxed checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => setConnForm((f) => ({ ...f, allow_shared_room_reads }))} label="Allow reads inside shared rooms" description="Keep unchecked (recommended) so users' personal OAuth accounts (e.g. Outlook Calendar/Mail) are only readable inside their Personal space and never spill into shared rooms. Shared-room OAuth requires Read-only mode and an explicit read-only tool allowlist." />
-            {connForm.allow_shared_room_reads && (
-              <AdminField label="Read-only tool allowlist * (comma-separated, required for shared rooms)">
-                <input value={connForm.read_only_tools} onChange={(e) => setConnForm((f) => ({ ...f, read_only_tools: e.target.value }))} placeholder="search, get, list_items" />
-              </AdminField>
-            )}
-          </>
+          <AdminToggle boxed checked={connForm.allow_shared_room_reads} onChange={(allow_shared_room_reads) => setConnForm((f) => ({ ...f, allow_shared_room_reads }))} label="Allow reads inside shared rooms" description="Keep unchecked (recommended) so users' personal OAuth accounts (e.g. Outlook Calendar/Mail) are only readable inside their Personal space and never spill into shared rooms. Shared-room OAuth requires Read-only mode and an explicit read-only tool allowlist." />
         )}
-        {(connForm.auth_type === "bearer_secret" || connForm.auth_type === "none") && !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
+        {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (connForm.access_mode === "read_only" || (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
+          <AdminField
+            label={
+              connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads
+                ? "Read-only tool allowlist * (comma-separated, required for shared rooms)"
+                : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
+            }
+          >
+            <input value={connForm.read_only_tools} onChange={(e) => setConnForm((f) => ({ ...f, read_only_tools: e.target.value }))} placeholder="search, get, list_items" />
+          </AdminField>
+        )}
+        {connForm.auth_type !== "user_oauth" && !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
           <div className="flex flex-col gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2">
             <div className="lbl font-semibold">Data classification (required — choose either restricted groups OR public data)</div>
             <AdminToggle checked={connForm.is_public_data} onChange={(is_public_data) => setConnForm((f) => ({ ...f, is_public_data, ...(is_public_data ? { label_groups: "" } : {}) }))} label="Firmwide / public data (no restricted access groups)" />

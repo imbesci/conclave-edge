@@ -98,7 +98,7 @@ ALLOWED_EXTENSIONS: dict[str, str] = {
 MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200  # a file system allows 255 bytes, and an id goes in front
 _CELL_COL_RE = re.compile(r"^([A-Za-z]+)")
 _MSIP_PROP_RE = re.compile(r"^MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)$", re.IGNORECASE)
-MAX_PDF_XMP_BYTES = 262_144
+MAX_PDF_XMP_BYTES = 1_048_576
 UNREADABLE_MIP_SENTINEL = "__conclave_unreadable_sensitivity_label__"
 _EMPTY_ATTRS: dict[str, str] = {}
 _ASCII = bytes(range(128))
@@ -326,29 +326,56 @@ def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], la
             nm = li_names.get(guid) or custom_names.get(guid) or ""
             if nm:
                 merged_names[guid] = nm
-        return _combine_msip_pairs(merged_enabled, merged_names, [])
+        # P2-N14: Also keep any active custom.xml label not explicitly removed/disabled in LabelInfo.xml.
+        for guid, is_en in custom_enabled.items():
+            if not is_en or guid in li_removed or li_enabled.get(guid) is False:
+                continue
+            merged_enabled[guid] = True
+            nm = merged_names.get(guid) or custom_names.get(guid) or ""
+            if nm:
+                merged_names[guid] = nm
+        return _combine_msip_pairs(merged_enabled, merged_names, custom_extras)
     return _combine_msip_pairs(custom_enabled, custom_names, custom_extras)
+
+
+def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes:
+    """Decode UTF-16 XMP streams (BOM or null-interleaved) to UTF-8 bytes before linear XML parsing (P2-N14)."""
+    if raw_xmp.startswith(b"\xff\xfe"):
+        return raw_xmp.decode("utf-16-le", errors="strict").lstrip("\ufeff").encode("utf-8")
+    if raw_xmp.startswith(b"\xfe\xff"):
+        return raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
+    if b"\x00" in raw_xmp[:64]:
+        # Detect BOM-less UTF-16LE/BE XMP streams (e.g., <?xpacket ...?> encoded in UTF-16).
+        if b"<\x00" in raw_xmp[:128]:
+            return raw_xmp.decode("utf-16-le", errors="strict").lstrip("\ufeff").encode("utf-8")
+        if b"\x00<" in raw_xmp[:128]:
+            return raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
+    return raw_xmp
 
 
 def _parse_xmp_msip_linear(
     raw_xmp: bytes, enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
 ) -> bool:
-    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9).
+    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9/P2-N14).
 
     Returns False if the XMP stream exceeds MAX_PDF_XMP_BYTES or is malformed so callers fail closed.
     """
     if len(raw_xmp) > MAX_PDF_XMP_BYTES:
         return False
+    try:
+        norm_xmp = _decode_xmp_to_utf8(raw_xmp)
+    except UnicodeDecodeError:
+        return False
     # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
-    start_idx = raw_xmp.find(b"<x:xmpmeta")
+    start_idx = norm_xmp.find(b"<x:xmpmeta")
     if start_idx == -1:
-        start_idx = raw_xmp.find(b"<rdf:RDF")
+        start_idx = norm_xmp.find(b"<rdf:RDF")
     if start_idx == -1:
         # Check if an MSIP marker appears inside non-standard XMP; if so, fail closed rather than ignoring.
-        return b"msip_label_" not in raw_xmp.lower()
-    end_tag = b"</x:xmpmeta>" if raw_xmp[start_idx : start_idx + 10] == b"<x:xmpmeta" else b"</rdf:RDF>"
-    end_idx = raw_xmp.find(end_tag, start_idx)
-    xml_bytes = raw_xmp[start_idx : end_idx + len(end_tag)] if end_idx != -1 else raw_xmp[start_idx:]
+        return b"msip_label_" not in norm_xmp.lower()
+    end_tag = b"</x:xmpmeta>" if norm_xmp[start_idx : start_idx + 10] == b"<x:xmpmeta" else b"</rdf:RDF>"
+    end_idx = norm_xmp.find(end_tag, start_idx)
+    xml_bytes = norm_xmp[start_idx : end_idx + len(end_tag)] if end_idx != -1 else norm_xmp[start_idx:]
 
     parser = expat.ParserCreate(namespace_separator=None)
     parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
@@ -1163,6 +1190,8 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 notices.append(f"Only the first {sink.max_sections:,} sections were read.")
             notice = " ".join(dict.fromkeys(notices))[:600]
             meta: dict[str, Any] = {"paragraphs": paragraphs, "tables": tables, "truncated": truncated}
+            if sink.total == 0:
+                meta["no_text"] = True
             if notice:
                 meta["notice"] = notice
             mips = _extract_ooxml_sensitivity_labels(zf, budget, "DOCX")
@@ -1326,6 +1355,9 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 }
                 if theme_name:
                     meta["theme"] = theme_name
+                mips = _extract_ooxml_sensitivity_labels(zf, budget, "PPTX")
+                if mips:
+                    meta["sensitivity_labels"] = mips
                 return 0, meta, ""
             notices: list[str] = []
             truncated = len(slide_files) > MAX_PPTX_SLIDES
@@ -1358,6 +1390,8 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     meta["layouts"] = layout_names[:30]
                 if theme_name:
                     meta["theme"] = theme_name
+            if sink.total == 0:
+                meta["no_text"] = True
             if notice:
                 meta["notice"] = notice
             mips = _extract_ooxml_sensitivity_labels(zf, budget, "PPTX")
@@ -1805,6 +1839,8 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
 
             notice = " ".join(dict.fromkeys(notices))[:600]
             meta: dict[str, Any] = {"sheets": sheet_names, "rows": total_rows, "truncated": truncated}
+            if sink.total == 0:
+                meta["no_text"] = True
             if notice:
                 meta["notice"] = notice
             mips = _extract_ooxml_sensitivity_labels(zf, budget, "XLSX")
