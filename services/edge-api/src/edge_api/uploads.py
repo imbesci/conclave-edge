@@ -97,6 +97,11 @@ ALLOWED_EXTENSIONS: dict[str, str] = {
 
 MAX_NAME_CHARS, MAX_NAME_BYTES = 160, 200  # a file system allows 255 bytes, and an id goes in front
 _CELL_COL_RE = re.compile(r"^([A-Za-z]+)")
+_MSIP_PROP_RE = re.compile(r"^MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)$", re.IGNORECASE)
+_MSIP_XMP_PAIR_RE = re.compile(
+    r"MSIP_Label_([0-9a-fA-F-]+)_(Enabled|Name)[^>]*?(?:=[\"']([^\"']{1,200})[\"']|>([^<]{1,200})<)",
+    re.IGNORECASE,
+)
 _EMPTY_ATTRS: dict[str, str] = {}
 _ASCII = bytes(range(128))
 _UTF16_MARKS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
@@ -184,6 +189,138 @@ def check_upload_head(filename: str, head: bytes, size_bytes: int) -> tuple[str,
     if kind in ("csv", "markdown", "text", "json") and b"\x00" in head and not head.startswith(_UTF16_MARKS):
         raise ValueError(f"{kind.upper()} file contains binary null bytes")
     return clean, kind
+
+
+def _combine_msip_pairs(
+    enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
+) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for guid in sorted(set(enabled_map) | set(name_map)):
+        if enabled_map.get(guid) is False:
+            continue
+        nm = (name_map.get(guid) or "").strip()
+        entry = f"{guid}|{nm}" if nm else guid
+        key = entry.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(entry)
+    for raw in extras:
+        cleaned = raw.strip()
+        if cleaned and cleaned.casefold() not in seen:
+            seen.add(cleaned.casefold())
+            out.append(cleaned)
+    return out[:50]
+
+
+def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], label: str) -> list[str]:
+    """Extract Microsoft Purview / MIP sensitivity labels from ``docProps/custom.xml`` safely via streaming expat."""
+    names = set(zf.namelist())
+    if "docProps/custom.xml" not in names:
+        return []
+    enabled_map: dict[str, bool] = {}
+    name_map: dict[str, str] = {}
+    extras: list[str] = []
+    cur_prop: str | None = None
+    cur_val_parts: list[str] = []
+    for event, tag, attrs, text in _iter_zip_xml(
+        zf,
+        "docProps/custom.xml",
+        budget,
+        label,
+        max_elements=100_000,
+        text_tags=frozenset({"lpwstr", "bstr", "bool"}),
+    ):
+        if event == "start" and tag == "property":
+            cur_prop = (attrs.get("name") or "").strip()
+            cur_val_parts.clear()
+        elif event == "end":
+            if cur_prop is not None and tag in ("lpwstr", "bstr", "bool") and text:
+                cur_val_parts.append(text)
+            elif tag == "property" and cur_prop is not None:
+                val = "".join(cur_val_parts).strip()
+                m = _MSIP_PROP_RE.match(cur_prop)
+                if m:
+                    guid = m.group(1).lower()
+                    field = m.group(2).lower()
+                    if field == "enabled":
+                        enabled_map[guid] = val.lower() in ("true", "1", "yes")
+                    elif field == "name" and val:
+                        name_map[guid] = val
+                elif cur_prop.casefold() == "sensitivity" and val:
+                    extras.append(val)
+                cur_prop = None
+                cur_val_parts.clear()
+    return _combine_msip_pairs(enabled_map, name_map, extras)
+
+
+def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
+    """Extract Microsoft Purview / MIP sensitivity labels from PDF /Info metadata and XMP metadata stream."""
+    enabled_map: dict[str, bool] = {}
+    name_map: dict[str, str] = {}
+    extras: list[str] = []
+    try:
+        meta = reader.metadata or {}
+        for raw_k, raw_v in meta.items():
+            k = str(raw_k or "").lstrip("/").strip()
+            v = str(raw_v or "").strip()
+            m = _MSIP_PROP_RE.match(k)
+            if m:
+                guid = m.group(1).lower()
+                field = m.group(2).lower()
+                if field == "enabled":
+                    enabled_map[guid] = v.lower() in ("true", "1", "yes")
+                elif field == "name" and v:
+                    name_map[guid] = v
+            elif k.casefold() == "sensitivity" and v:
+                extras.append(v)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        root = reader.trailer.get("/Root")
+        if root is not None:
+            root_obj = root.get_object() if hasattr(root, "get_object") else root
+            xmp_ref = root_obj.get("/Metadata") if hasattr(root_obj, "get") else None
+            if xmp_ref is not None:
+                xmp_obj = xmp_ref.get_object() if hasattr(xmp_ref, "get_object") else xmp_ref
+                raw_xmp = xmp_obj.get_data() if hasattr(xmp_obj, "get_data") else b""
+                if isinstance(raw_xmp, (bytes, bytearray)) and raw_xmp:
+                    snippet = raw_xmp[:262_144].decode("utf-8", errors="ignore")
+                    for m in _MSIP_XMP_PAIR_RE.finditer(snippet):
+                        guid = m.group(1).lower()
+                        field = m.group(2).lower()
+                        val = (m.group(3) or m.group(4) or "").strip()
+                        if field == "enabled":
+                            enabled_map[guid] = val.lower() in ("true", "1", "yes")
+                        elif field == "name" and val:
+                            name_map[guid] = val
+    except Exception:  # noqa: BLE001
+        pass
+    return _combine_msip_pairs(enabled_map, name_map, extras)
+
+
+def extract_sensitivity_labels(path: Path, kind: str) -> list[str]:
+    """Fast metadata-only extraction of MIP/Purview sensitivity labels for deferred/large uploads."""
+    if kind in ("docx", "xlsx", "pptx"):
+        zf = _open_ooxml_zip(path, kind.upper())
+        budget = [min(MAX_OOXML_UNCOMPRESSED, 8 * 1024 * 1024)]
+        with zf:
+            return _extract_ooxml_sensitivity_labels(zf, budget, kind.upper())
+    if kind == "pdf":
+        from pypdf import PdfReader
+
+        try:
+            reader = PdfReader(str(path))
+            if reader.is_encrypted:
+                try:
+                    if not bool(reader.decrypt("")):
+                        return []
+                except Exception:  # noqa: BLE001
+                    return []
+            return _extract_pdf_sensitivity_labels(reader)
+        except Exception:  # noqa: BLE001
+            return []
+    return []
 
 
 def validate_ooxml_header(path: Path, kind: str) -> None:
@@ -662,6 +799,9 @@ def _read_pdf_pages(
         meta["no_text"] = True
     if notice:
         meta["notice"] = notice
+    mips = _extract_pdf_sensitivity_labels(reader)
+    if mips:
+        meta["sensitivity_labels"] = mips
     return total_pages, meta, notice
 
 
@@ -858,6 +998,9 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
             meta: dict[str, Any] = {"paragraphs": paragraphs, "tables": tables, "truncated": truncated}
             if notice:
                 meta["notice"] = notice
+            mips = _extract_ooxml_sensitivity_labels(zf, budget, "DOCX")
+            if mips:
+                meta["sensitivity_labels"] = mips
             return max(1, page), meta, notice
     except ValueError:
         raise
@@ -1050,6 +1193,9 @@ def _stream_pptx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     meta["theme"] = theme_name
             if notice:
                 meta["notice"] = notice
+            mips = _extract_ooxml_sensitivity_labels(zf, budget, "PPTX")
+            if mips:
+                meta["sensitivity_labels"] = mips
             return len(slide_files), meta, notice
     except ValueError:
         raise
@@ -1494,6 +1640,9 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
             meta: dict[str, Any] = {"sheets": sheet_names, "rows": total_rows, "truncated": truncated}
             if notice:
                 meta["notice"] = notice
+            mips = _extract_ooxml_sensitivity_labels(zf, budget, "XLSX")
+            if mips:
+                meta["sensitivity_labels"] = mips
             return len(sheet_names), meta, notice
     except ValueError:
         raise

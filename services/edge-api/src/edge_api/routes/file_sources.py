@@ -88,7 +88,7 @@ async def bring_in(space_id: str, body: BringIn, user: str = Depends(current_use
     """Copy one file into the room, like an upload of it. Later changes at the source don't reach the copy."""
     await _space_for(space_id, user)
     with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024) as held:
-        name = await file_sources.fetch(body.source_id, user, body.at, held)
+        name, source_meta = await file_sources.fetch_with_meta(body.source_id, user, body.at, held)
         held.seek(0)
         return await store_room_file(
             space_id,
@@ -97,6 +97,8 @@ async def bring_in(space_id: str, body: BringIn, user: str = Depends(current_use
             post_message=body.post_message,
             skip_known=body.skip_known,
             background=body.background,
+            source_any_of_groups=source_meta.get("source_any_of_groups"),
+            sensitivity_labels=source_meta.get("sensitivity_labels"),
         )
 
 

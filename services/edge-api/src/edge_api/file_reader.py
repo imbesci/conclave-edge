@@ -104,7 +104,7 @@ async def process_one_file() -> bool:
                 max_sections=MAX_SECTIONS,
                 leave_scans=not ocr_enabled,
             )
-        await svc.core(
+        fin = await svc.core(
             "POST",
             f"/v1/file-text/{artifact_id}/finish",
             json={
@@ -114,6 +114,8 @@ async def process_one_file() -> bool:
                 "notice": summary.notice,
             },
         )
+        if isinstance(fin, dict) and fin.get("delete_bytes"):
+            await delete_artifact(uri)
     except _ClaimLostError:
         log.debug("lost claim on %s while reading; stopping", artifact_id)
     except ValueError as exc:

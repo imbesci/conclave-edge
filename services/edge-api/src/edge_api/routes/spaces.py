@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -48,6 +48,7 @@ class CheckInvite(BaseModel):
 class NewRoom(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     members: list[str] = Field(default_factory=list)
+    admission: list[list[str]] = Field(default_factory=list)
 
 
 class Invite(BaseModel):
@@ -56,6 +57,11 @@ class Invite(BaseModel):
 
 class ResetPythonIn(BaseModel):
     thread_root_id: str | None = Field(default=None, max_length=200)
+
+
+class PromoteItemIn(BaseModel):
+    kind: Literal["artifact", "message", "thread", "grid", "memory"]
+    item_id: str = Field(min_length=1, max_length=120)
 
 
 register_proxy_routes(
@@ -156,16 +162,15 @@ async def check_invite(body: CheckInvite, user: str = Depends(current_user)) -> 
 
 @router.post("/api/spaces", status_code=201)
 async def new_room(body: NewRoom, user: str = Depends(current_user)) -> dict:
-    return await svc.core(
-        "POST",
-        "/v1/spaces",
-        json={
-            "kind": "private",
-            "name": body.name,
-            "created_by": user,
-            "members": [m for m in body.members if m != user],
-        },
-    )
+    payload: dict[str, Any] = {
+        "kind": "private",
+        "name": body.name,
+        "created_by": user,
+        "members": [m for m in body.members if m != user],
+    }
+    if body.admission:
+        payload["admission"] = body.admission
+    return await svc.core("POST", "/v1/spaces", json=payload)
 
 
 @router.get("/api/spaces/{space_id}")
@@ -209,4 +214,15 @@ async def reset_python_session(
         raise HTTPException(422, "invalid thread id")
     return await svc.core(
         "POST", f"/v1/spaces/{space_id}/python-session/reset", json={"actor": user, "thread_root_id": thread}
+    )
+
+
+@router.post("/api/spaces/{space_id}/promote")
+async def promote_item(space_id: str, body: PromoteItemIn, user: str = Depends(current_user)) -> dict:
+    """Promote a pre-join item in a private room into the current epoch after flow-checking."""
+    await _space_for(space_id, user)
+    return await svc.core(
+        "POST",
+        f"/v1/spaces/{space_id}/promote",
+        json={"actor": user, "kind": body.kind, "item_id": body.item_id},
     )

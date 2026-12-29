@@ -24,7 +24,12 @@ from ..clients import (
     stream_upload_to_storage,
 )
 from ..deps import _ART_ID_RE, _SAFE_ID_RE, ThinkingLevel, _launch_room_run, _space_for, svc
-from ..doc_worker import DocWorkerError, parse_upload_path_isolated, validate_ooxml_header_isolated
+from ..doc_worker import (
+    DocWorkerError,
+    extract_sensitivity_labels_isolated,
+    parse_upload_path_isolated,
+    validate_ooxml_header_isolated,
+)
 from ..file_reader import wake_reader
 from ..proxy import ProxySpec, register_proxy_routes
 from ..uploads import (
@@ -64,10 +69,14 @@ async def _parse_or_defer_stored(
     """Validate/parse a stored file inline or mark pending for the background reader; deletes `uri` on error."""
     meta: dict = {"raw_sha256": raw_sha256}
     if defer:
-        if kind in ("docx", "xlsx", "pptx"):
+        if kind in ("docx", "xlsx", "pptx", "pdf"):
             try:
                 async with artifact_file_path(uri) as path:
-                    await validate_ooxml_header_isolated(path, kind)
+                    if kind in ("docx", "xlsx", "pptx"):
+                        await validate_ooxml_header_isolated(path, kind)
+                    mips = await extract_sensitivity_labels_isolated(path, kind)
+                    if mips:
+                        meta["sensitivity_labels"] = mips
             except ValueError as exc:
                 await delete_artifact(uri)
                 raise HTTPException(400, str(exc)) from exc
@@ -87,6 +96,8 @@ async def _parse_or_defer_stored(
         await delete_artifact(uri)
         raise HTTPException(503, "This file couldn't be processed right now. Please try again.") from exc
     if overflowed:
+        if parsed.meta.get("sensitivity_labels"):
+            meta["sensitivity_labels"] = parsed.meta["sensitivity_labels"]
         return None, meta, [], "", True
     return parsed.page_count, parsed.meta, parsed.chunks, parsed.notice, False
 
@@ -99,10 +110,24 @@ async def upload_file(
     caption: Annotated[str | None, Form()] = None,
     skip_known: Annotated[bool, Form()] = False,
     background: Annotated[bool, Form()] = False,
+    label_groups: Annotated[list[str] | None, Form()] = None,
     user: str = Depends(current_user),
 ) -> dict:
+    parsed_groups = [
+        part.strip()
+        for raw in (label_groups or [])
+        for part in raw.split(",")
+        if part.strip()
+    ]
     return await store_room_file(
-        space_id, user, file, post_message=post_message, caption=caption, skip_known=skip_known, background=background
+        space_id,
+        user,
+        file,
+        post_message=post_message,
+        caption=caption,
+        skip_known=skip_known,
+        background=background,
+        label_groups=parsed_groups or None,
     )
 
 
@@ -115,6 +140,9 @@ async def store_room_file(
     caption: str | None = None,
     skip_known: bool = False,
     background: bool = False,
+    label_groups: list[str] | None = None,
+    source_any_of_groups: list[str] | None = None,
+    sensitivity_labels: list[str] | None = None,
 ) -> dict:
     """Stream a file to storage, then parse inline (small files) or in the background (large, bulk or scanned)."""
     sp = await _space_for(space_id, user)
@@ -131,7 +159,7 @@ async def store_room_file(
         await delete_artifact(uri)
         raise HTTPException(400, str(exc)) from exc
 
-    if skip_known:
+    if skip_known and not label_groups and not source_any_of_groups and not sensitivity_labels:
         known_res = await svc.core(
             "POST", f"/v1/spaces/{space_id}/files/known", json={"viewer": user, "sha256s": [raw_sha256]}
         )
@@ -148,26 +176,32 @@ async def store_room_file(
     page_count, meta, chunks, notice, text_pending = await _parse_or_defer_stored(
         uri, clean_name, kind, size_bytes, raw_sha256, defer=background or size_bytes > INLINE_PARSE_BYTES
     )
+    payload: dict = {
+        "uploaded_by": user,
+        "uri": uri,
+        "name": clean_name,
+        "kind": kind,
+        "size_bytes": size_bytes,
+        "page_count": page_count,
+        "meta": meta,
+        "chunks": chunks,
+        "text_pending": text_pending,
+        "notice": notice,
+        "skip_known": skip_known,
+        "post_message": post_message,
+        "caption": caption,
+    }
+    if label_groups:
+        payload["label_groups"] = label_groups
+    if source_any_of_groups:
+        payload["source_any_of_groups"] = source_any_of_groups
+    merged_mips = list(
+        dict.fromkeys([*(sensitivity_labels or []), *(meta.get("sensitivity_labels") or [])])
+    )
+    if merged_mips:
+        payload["sensitivity_labels"] = merged_mips
     try:
-        res = await svc.core(
-            "POST",
-            f"/v1/spaces/{space_id}/uploads",
-            json={
-                "uploaded_by": user,
-                "uri": uri,
-                "name": clean_name,
-                "kind": kind,
-                "size_bytes": size_bytes,
-                "page_count": page_count,
-                "meta": meta,
-                "chunks": chunks,
-                "text_pending": text_pending,
-                "notice": notice,
-                "skip_known": skip_known,
-                "post_message": post_message,
-                "caption": caption,
-            },
-        )
+        res = await svc.core("POST", f"/v1/spaces/{space_id}/uploads", json=payload)
     except BaseException:
         await delete_artifact(uri)
         raise

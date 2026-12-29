@@ -307,6 +307,11 @@ async def validate_ooxml_header_isolated(path: Path, kind: str) -> None:
     await _run_worker("validate_ooxml_header", {"path": str(path), "kind": kind})
 
 
+async def extract_sensitivity_labels_isolated(path: Path, kind: str) -> list[str]:
+    res, _ = await _run_worker("extract_sensitivity_labels", {"path": str(path), "kind": kind})
+    return [str(x) for x in (res.get("labels") or []) if isinstance(x, str) and x.strip()]
+
+
 async def validate_ooxml_headers_batch_isolated(items: list[tuple[Path, str]]) -> dict[int, str]:
     """Validate many OOXML files in a single worker process; returns ``{index: error_msg}`` for invalid entries (M4)."""
     if not items:
@@ -553,6 +558,11 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
 
         validate_ooxml_header(Path(args["path"]), str(args["kind"]))
         return {"ok": True}
+
+    if op == "extract_sensitivity_labels":
+        from .uploads import extract_sensitivity_labels
+
+        return {"labels": extract_sensitivity_labels(Path(args["path"]), str(args["kind"]))}
 
     if op == "validate_ooxml_headers_batch":
         from .uploads import validate_ooxml_header

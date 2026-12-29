@@ -72,17 +72,28 @@ async def browse(source_id: str, user: str, at: str, q: str, more: str) -> dict:
 
 async def fetch(source_id: str, user: str, at: str, into: IO[bytes]) -> str:
     """Write the file at ``at`` into ``into`` and give its name."""
+    name, _meta = await fetch_with_meta(source_id, user, at, into)
+    return name
+
+
+async def fetch_with_meta(source_id: str, user: str, at: str, into: IO[bytes]) -> tuple[str, dict[str, Any]]:
+    """Write the file at ``at`` into ``into`` and return ``(name, source_meta)`` including ACL/MIP labels."""
     source = await access(source_id, user)
+    allowed_groups = [str(g).strip() for g in (source.get("allowed_groups") or []) if str(g).strip()]
     if source["kind"] == "folder":
-        return await asyncio.to_thread(_copy_from_folder, source["settings"]["path"], at, into)
-    name, blocks = await Microsoft(source, user).download(at)
+        name = await asyncio.to_thread(_copy_from_folder, source["settings"]["path"], at, into)
+        return name, {"source_any_of_groups": allowed_groups, "sensitivity_labels": []}
+    name, blocks, ms_meta = await Microsoft(source, user).download_with_meta(at)
     size = 0
     async for block in blocks:
         size += len(block)
         if size > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
         await asyncio.to_thread(into.write, block)
-    return name
+    return name, {
+        "source_any_of_groups": allowed_groups,
+        "sensitivity_labels": list(ms_meta.get("sensitivity_labels") or []),
+    }
 
 
 # ---------------------------------------------------------------- Microsoft 365
@@ -290,25 +301,46 @@ class Microsoft:
         return {"items": items, "more": str(start + 50) if any(c.get("moreResultsAvailable") for c in boxes) else None}
 
     async def download(self, at: str) -> tuple[str, AsyncIterator[bytes]]:
+        name, blocks, _meta = await self.download_with_meta(at)
+        return name, blocks
+
+    async def download_with_meta(self, at: str) -> tuple[str, AsyncIterator[bytes], dict[str, Any]]:
         found = _DRIVE_RE.match(at)
         if not found or found[2] == "root":
             raise HTTPException(404, "no such file")
         path = f"/drives/{quote(found[1], safe='!')}/items/{quote(found[2], safe='!')}"
-        item = await self.get(f"{path}?$select=id,name,size,file")
+        try:
+            item = await self.get(f"{path}?$select=id,name,size,file,sensitivityLabel")
+        except HTTPException as exc:
+            if exc.status_code in (404, 409, 429):
+                raise
+            item = await self.get(f"{path}?$select=id,name,size,file")
         if "file" not in item:
             raise HTTPException(400, "Choose a file, not a folder.")
         if int(item.get("size") or 0) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"This file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+        sensitivity_labels: list[str] = []
+        raw_sl = item.get("sensitivityLabel")
+        if isinstance(raw_sl, dict):
+            sl_id = str(raw_sl.get("labelId") or raw_sl.get("id") or "").strip()
+            sl_name = str(raw_sl.get("displayName") or raw_sl.get("name") or "").strip()
+            if sl_id and sl_name:
+                sensitivity_labels.append(f"{sl_id}|{sl_name}")
+            elif sl_name or sl_id:
+                sensitivity_labels.append(sl_name or sl_id)
+        elif isinstance(raw_sl, str) and raw_sl.strip():
+            sensitivity_labels.append(raw_sl.strip())
+        meta = {"sensitivity_labels": sensitivity_labels}
         # Microsoft answers with a short-lived address that needs no sign-in, so ours isn't sent there.
         r = await self._send("GET", f"{path}/content")
         where = r.headers.get("location", "")
         if r.status_code in (302, 307) and where.startswith(("https://", GRAPH)):
-            return str(item["name"]), self._blocks(where)
+            return str(item["name"]), self._blocks(where), meta
         if r.status_code == 200:
             async def whole() -> AsyncIterator[bytes]:
                 yield r.content
 
-            return str(item["name"]), whole()
+            return str(item["name"]), whole(), meta
         raise HTTPException(502, "Microsoft didn't send this file. Try again in a moment.")
 
     @staticmethod
