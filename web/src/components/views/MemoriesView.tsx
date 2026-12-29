@@ -15,7 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Person, type Space } from "@/lib/api";
@@ -68,12 +68,15 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     initialTab && VALID_TABS.has(initialTab as MemoriesTab) ? (initialTab as MemoriesTab) : "personal";
   const [tab, setTab] = useState<MemoriesTab>(startTab);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [memories, setMemories] = useState<GovernedMemory[]>([]);
   const [shares, setShares] = useState<{ incoming: MemoryShare[]; outgoing: MemoryShare[] }>({
     incoming: [],
     outgoing: [],
   });
   const [requests, setRequests] = useState<MemoryChangeRequest[]>([]);
+  const [attestedReqs, setAttestedReqs] = useState<Record<string, boolean>>({});
+  const loadSeqRef = useRef(0);
   const [autoEnabled, setAutoEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(focusMemoryId ?? null);
@@ -118,15 +121,29 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [divisions, setDivisions] = useState<Array<{ division_id: string; display_name: string }>>([]);
   const [people, setPeople] = useState<Person[]>([]);
 
+  // L11: Debounce search input (250ms) so typing does not fire 4 requests per keystroke.
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setDebouncedQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [memRes, candRes, shRes, reqRes] = await Promise.all([
-        memoriesApi.list({ status: "active", q: query.trim() || undefined, limit: 200 }),
-        memoriesApi.list({ status: "candidate", q: query.trim() || undefined, limit: 100 }),
+        memoriesApi.list({ status: "active", q: debouncedQuery || undefined, limit: 200 }),
+        memoriesApi.list({ status: "candidate", q: debouncedQuery || undefined, limit: 100 }),
         memoriesApi.listShares(),
         memoriesApi.listChangeRequests(),
       ]);
+      // L11: Sequence guard — drop stale responses if a newer search/reload finished first.
+      if (loadSeqRef.current !== seq) return;
       const combined = new Map<string, GovernedMemory>();
       for (const m of memRes.memories) combined.set(m.memory_id, m);
       for (const m of candRes.memories) combined.set(m.memory_id, m);
@@ -135,11 +152,12 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
       setShares(shRes);
       setRequests(reqRes);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       toast.error((err as Error).message || "Could not load memories");
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) setLoading(false);
     }
-  }, [query]);
+  }, [debouncedQuery]);
 
   useEffect(() => {
     void loadAll();
@@ -278,8 +296,19 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   };
 
   const handleConfirmCandidate = async (m: GovernedMemory) => {
+    let confirmUntrusted = false;
+    if (m.untrusted) {
+      const ok = await confirmDialog({
+        title: `Confirm untrusted candidate “${m.title}”?`,
+        body: "This candidate originated during a run that read untrusted external data. Only activate it if you have verified its exact text.",
+        confirm: "Verify & activate",
+        danger: true,
+      });
+      if (!ok) return;
+      confirmUntrusted = true;
+    }
     try {
-      await memoriesApi.confirm(m.memory_id);
+      await memoriesApi.confirm(m.memory_id, confirmUntrusted ? { confirm_untrusted: true } : undefined);
       toast.success(`"${m.title}" is now active across sessions`);
       await loadAll();
       if (selectedId === m.memory_id) await loadDetail(m.memory_id);
@@ -391,6 +420,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   };
 
   const handleDecideRequest = async (req: MemoryChangeRequest, allow: boolean) => {
+    const needsAttest = req.request_kind !== "remove_active";
+    if (allow && needsAttest && !attestedReqs[req.request_id]) {
+      toast.error("Confirm that you reviewed the frozen memory snapshot first.");
+      return;
+    }
     try {
       await memoriesApi.decideChangeRequest(req.request_id, {
         allow,
@@ -662,6 +696,9 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <strong>{req.snapshot_title || req.request_kind}</strong>
                       <Badge>{req.request_kind.replace(/_/g, " ")}</Badge>
+                      <Badge variant={req.target_authority === "directive" ? "success" : "secondary"}>
+                        {req.target_authority}
+                      </Badge>
                       <Badge variant={req.status === "pending" ? "warning" : req.status === "applied" ? "success" : "secondary"}>
                         {req.status}
                       </Badge>
@@ -684,11 +721,28 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                   <div className="lbl" style={{ fontFamily: "monospace", fontSize: 11 }}>
                     SHA-256: {req.snapshot_sha256.slice(0, 16)}…
                   </div>
+                  {req.status === "pending" && req.can_decide && req.request_kind !== "remove_active" && (
+                    <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(attestedReqs[req.request_id])}
+                        onChange={(e) =>
+                          setAttestedReqs((prev) => ({ ...prev, [req.request_id]: e.target.checked }))
+                        }
+                      />
+                      I reviewed this frozen memory snapshot (<code>{req.snapshot_sha256.slice(0, 12)}…</code>)
+                    </label>
+                  )}
                   {req.status === "pending" && (
                     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                       {req.can_decide && (
                         <>
-                          <Button size="sm" variant="accent" onClick={() => void handleDecideRequest(req, true)}>
+                          <Button
+                            size="sm"
+                            variant="accent"
+                            disabled={req.request_kind !== "remove_active" && !attestedReqs[req.request_id]}
+                            onClick={() => void handleDecideRequest(req, true)}
+                          >
                             <Check size={13} /> Approve
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => void handleDecideRequest(req, false)}>
@@ -701,9 +755,13 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                           size="sm"
                           variant="ghost"
                           onClick={async () => {
-                            await memoriesApi.cancelChangeRequest(req.request_id);
-                            toast.success("Request cancelled");
-                            await loadAll();
+                            try {
+                              await memoriesApi.cancelChangeRequest(req.request_id);
+                              toast.success("Request cancelled");
+                              await loadAll();
+                            } catch (err) {
+                              toast.error((err as Error).message || "Could not cancel request");
+                            }
                           }}
                         >
                           Cancel
@@ -928,10 +986,36 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
                         style={{ padding: 12, borderRadius: 8, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}
                       >
                         <strong style={{ fontSize: 13 }}>Share with colleagues (live link with re-acceptance)</strong>
+                        {people.filter((p) => p.principal_id !== me.principal_id).length > 0 && (
+                          <select
+                            className="version-select"
+                            value=""
+                            onChange={(e) => {
+                              const picked = e.target.value;
+                              if (!picked) return;
+                              const cur = shareRecipients
+                                .split(/[,\s]+/)
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              if (!cur.includes(picked)) {
+                                setShareRecipients([...cur, picked].join(", "));
+                              }
+                            }}
+                          >
+                            <option value="">Add a colleague…</option>
+                            {people
+                              .filter((p) => p.principal_id !== me.principal_id)
+                              .map((p) => (
+                                <option key={p.principal_id} value={p.principal_id}>
+                                  {p.display_name} ({p.principal_id})
+                                </option>
+                              ))}
+                          </select>
+                        )}
                         <Input
                           value={shareRecipients}
                           onChange={(e) => setShareRecipients(e.target.value)}
-                          placeholder="Colleague IDs (comma-separated)"
+                          placeholder="Selected colleagues (comma-separated IDs)"
                           list="conclave-people-datalist"
                         />
                         <datalist id="conclave-people-datalist">

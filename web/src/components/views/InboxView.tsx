@@ -786,6 +786,9 @@ function MemoryChangeInboxCard({
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <Badge variant="outline">Memory</Badge>
           <strong style={{ fontSize: 13.5 }}>{request.snapshot_title || kindTitle[request.request_kind]}</strong>
+          <Badge variant={request.target_authority === "directive" ? "success" : "secondary"}>
+            {request.target_authority}
+          </Badge>
           <span className="lbl">
             {kindTitle[request.request_kind]}
             {request.target_division_name ? ` → ${request.target_division_name}` : ""}
@@ -895,6 +898,7 @@ function MemoryGraduationInboxCard({
   onDecided: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [verifiedUntrusted, setVerifiedUntrusted] = useState(false);
   return (
     <div className="policy-card grid gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
@@ -902,18 +906,32 @@ function MemoryGraduationInboxCard({
           <Badge variant="outline">Recurring preference</Badge>
           <strong style={{ fontSize: 13.5 }}>{candidate.title}</strong>
           <Badge>Seen in {candidate.distinct_sessions} sessions</Badge>
+          {candidate.untrusted && <Badge variant="warning">Untrusted external data</Badge>}
         </div>
       </div>
       <p style={{ margin: 0, fontSize: 13 }}>{candidate.body}</p>
+      {candidate.untrusted && (
+        <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={verifiedUntrusted}
+            onChange={(e) => setVerifiedUntrusted(e.target.checked)}
+          />
+          I verified this untrusted text is safe to activate as a standing preference
+        </label>
+      )}
       <div style={{ display: "flex", gap: 8 }}>
         <Button
           size="sm"
           variant="accent"
-          disabled={busy || paused}
+          disabled={busy || paused || (Boolean(candidate.untrusted) && !verifiedUntrusted)}
           onClick={async () => {
             setBusy(true);
             try {
-              await memoriesApi.confirm(candidate.memory_id);
+              await memoriesApi.confirm(
+                candidate.memory_id,
+                candidate.untrusted ? { confirm_untrusted: true } : undefined,
+              );
               toast.success("Saved across sessions");
               onDecided();
             } catch (err) {

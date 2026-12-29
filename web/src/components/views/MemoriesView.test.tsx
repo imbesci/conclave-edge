@@ -122,7 +122,66 @@ describe("Memories Governance UI & Pre-Flight Inspector", () => {
     expect(screen.getByText("Lead with EBITDA margin")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save across sessions" }));
     await settle();
-    expect(confirmSpy).toHaveBeenCalledWith("mem_c1");
+    expect(confirmSpy).toHaveBeenCalledWith("mem_c1", undefined);
+  });
+
+  it("requires SHA-256 attestation checkbox in the Requests tab before enabling Approve (M14)", async () => {
+    vi.spyOn(memoriesApi, "list").mockResolvedValue({ memories: [], autonomous_memory_enabled: true });
+    vi.spyOn(memoriesApi, "listShares").mockResolvedValue({ incoming: [], outgoing: [] });
+    vi.spyOn(memoriesApi, "listChangeRequests").mockResolvedValue([
+      {
+        request_id: "mcr_att_1",
+        request_kind: "publish_division",
+        source_memory_id: "mem_p1",
+        source_scope: "personal",
+        target_scope: "division",
+        target_division_id: "div_1",
+        target_division_name: "Credit",
+        target_authority: "directive",
+        target_kind: "procedure",
+        snapshot_title: "Credit Margin Standard",
+        snapshot_body: "Always show adjusted EBITDA margin.",
+        snapshot_sha256: "deadbeef1234567890abcdef",
+        snapshot_version: 1,
+        rationale: "Desk standard",
+        requested_by: "ben",
+        requested_by_name: "Ben",
+        untrusted_source: false,
+        stages: [{ stage: 0, kind: "permission", id: "memory.manage", status: "pending" }],
+        current_stage: 0,
+        status: "pending",
+        can_decide: true,
+        created_at: "2026-12-29T12:00:00Z",
+        updated_at: "2026-12-29T12:00:00Z",
+      },
+    ]);
+    const decideSpy = vi.spyOn(memoriesApi, "decideChangeRequest").mockResolvedValue({} as never);
+    vi.spyOn(api, "divisions").mockResolvedValue([]);
+    vi.spyOn(api, "people").mockResolvedValue([]);
+
+    render(
+      <MemoriesView
+        me={{ principal_id: "ana", display_name: "Ana" }}
+        spaces={[]}
+        initialTab="requests"
+        navigate={() => {}}
+      />,
+    );
+    await settle();
+
+    const approveBtn = screen.getByRole("button", { name: /Approve/i }) as HTMLButtonElement;
+    expect(approveBtn.disabled).toBe(true);
+    expect(screen.getByText("directive")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(approveBtn.disabled).toBe(false);
+
+    fireEvent.click(approveBtn);
+    await settle();
+    expect(decideSpy).toHaveBeenCalledWith("mcr_att_1", {
+      allow: true,
+      reviewed_sha256: "deadbeef1234567890abcdef",
+    });
   });
 
   it("renders MemoryPreflightDrawer with always-active, searchable, and owner-only exclusions", async () => {

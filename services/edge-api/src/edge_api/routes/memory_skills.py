@@ -73,6 +73,12 @@ class GovernedMemoryPatchIn(BaseModel):
 
 class MemoryConfirmIn(BaseModel):
     authority: Literal["directive", "data"] | None = None
+    confirm_untrusted: bool = False
+
+
+class MemoryEligibleIn(BaseModel):
+    thread_root_id: str | None = Field(default=None, max_length=120)
+    prompt: str = Field(default="", max_length=20_000)
 
 
 class MemoryShareCreateIn(BaseModel):
@@ -167,12 +173,11 @@ register_proxy_routes(
         ),
         ProxySpec("DELETE", "/api/spaces/{space_id}/memories/{memory_id}", guard="space", id_checks=_MEM_CHK, user_key="actor"),
         ProxySpec(
-            "GET",
+            "POST",
             "/api/spaces/{space_id}/memories/eligible",
             guard="space",
+            body=MemoryEligibleIn,
             user_key="viewer",
-            query={"thread_root_id": (str | None, None), "prompt": (str, "")},
-            omit_falsy=("thread_root_id", "prompt"),
         ),
         ProxySpec(
             "GET",

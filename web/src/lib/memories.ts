@@ -196,6 +196,7 @@ export type EligibleMemoriesResponse = {
   space_id: string;
   space_kind: "personal" | "private" | "division";
   teams_bridged: boolean;
+  bridged?: boolean;
   autonomous_memory_enabled: boolean;
   always_active: EligibleMemoryItem[];
   available_to_recall: EligibleMemoryItem[];
@@ -234,6 +235,7 @@ export type MemoryGraduationReady = {
   body: string;
   kind: MemoryKind;
   subject_key: string;
+  untrusted?: boolean;
   distinct_sessions: number;
   updated_at: string;
 };
@@ -289,8 +291,20 @@ export const memoriesApi = {
     return req("PATCH", `/api/memories/${encodeURIComponent(memoryId)}`, body);
   },
 
-  confirm(memoryId: string, authority?: MemoryAuthority): Promise<GovernedMemory> {
-    return req("POST", `/api/memories/${encodeURIComponent(memoryId)}/confirm`, authority ? { authority } : {});
+  confirm(
+    memoryId: string,
+    opts?: MemoryAuthority | { authority?: MemoryAuthority; confirm_untrusted?: boolean },
+  ): Promise<GovernedMemory> {
+    const body =
+      typeof opts === "string"
+        ? { authority: opts }
+        : opts
+          ? {
+              ...(opts.authority ? { authority: opts.authority } : {}),
+              ...(opts.confirm_untrusted ? { confirm_untrusted: true } : {}),
+            }
+          : {};
+    return req("POST", `/api/memories/${encodeURIComponent(memoryId)}/confirm`, body);
   },
 
   undo(memoryId: string): Promise<{ undone: boolean; memory_id: string; restored_memory_id?: string | null }> {
@@ -302,11 +316,10 @@ export const memoriesApi = {
   },
 
   eligible(spaceId: string, opts?: { threadRootId?: string; prompt?: string }): Promise<EligibleMemoriesResponse> {
-    const sp = new URLSearchParams();
-    if (opts?.threadRootId) sp.set("thread_root_id", opts.threadRootId);
-    if (opts?.prompt) sp.set("prompt", opts.prompt);
-    const qs = sp.toString();
-    return req("GET", `/api/spaces/${encodeURIComponent(spaceId)}/memories/eligible${qs ? `?${qs}` : ""}`);
+    return req("POST", `/api/spaces/${encodeURIComponent(spaceId)}/memories/eligible`, {
+      ...(opts?.threadRootId ? { thread_root_id: opts.threadRootId } : {}),
+      ...(opts?.prompt ? { prompt: opts.prompt } : {}),
+    });
   },
 
   taskSourced(taskId: string): Promise<{ task_id: string; sourced: TaskSourcedMemory[] }> {

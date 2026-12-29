@@ -469,6 +469,12 @@ export function TaskDetailView({ taskId, onBack }: TaskDetailViewProps) {
                             href={`/memories/${encodeURIComponent(m.memory_id)}`}
                             className="link-btn"
                             style={{ fontSize: 12 }}
+                            onClick={(e) => {
+                              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                              e.preventDefault();
+                              window.history.pushState(null, "", `/memories/${encodeURIComponent(m.memory_id)}`);
+                              window.dispatchEvent(new PopStateEvent("popstate"));
+                            }}
                           >
                             Edit in Memories →
                           </a>

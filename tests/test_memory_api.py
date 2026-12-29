@@ -48,12 +48,14 @@ def test_edge_memory_governance_preflight_sharing_and_division_publish(client, s
         assert detail.json()["version"] == 1
         assert detail.json()["evidence"]
 
-        # 2. Pre-flight inspector in Ana's personal space vs a shared private room
+        # 2. Pre-flight inspector via POST JSON body (M8: never sends draft prompt in URL query string!)
         rooms = client.get("/api/spaces", headers=as_("ana")).json()
         personal = next(s for s in rooms if s["kind"] == "personal")
-        pf_pers = client.get(
+        # GET /eligible must be rejected so prompts never travel in URLs/logs
+        assert client.get(f"/api/spaces/{personal['space_id']}/memories/eligible", headers=as_("ana")).status_code in (404, 405)
+        pf_pers = client.post(
             f"/api/spaces/{personal['space_id']}/memories/eligible",
-            params={"prompt": "USD revenue"},
+            json={"prompt": "USD revenue"},
             headers=as_("ana"),
         )
         assert pf_pers.status_code == 200, pf_pers.text
@@ -65,15 +67,17 @@ def test_edge_memory_governance_preflight_sharing_and_division_publish(client, s
             json={"kind": "private", "name": "Edge Memory Room", "members": ["ben"]},
             headers=as_("ana"),
         ).json()["space_id"]
-        pf_ana_shared = client.get(
+        pf_ana_shared = client.post(
             f"/api/spaces/{shared_room}/memories/eligible",
+            json={},
             headers=as_("ana"),
         ).json()
         assert not any(m["memory_id"] == mid for m in pf_ana_shared["always_active"])
         assert any(ex["memory_id"] == mid for ex in pf_ana_shared["exclusions"])
 
-        pf_ben_shared = client.get(
+        pf_ben_shared = client.post(
             f"/api/spaces/{shared_room}/memories/eligible",
+            json={},
             headers=as_("ben"),
         ).json()
         assert not any(ex["memory_id"] == mid for ex in pf_ben_shared["exclusions"])

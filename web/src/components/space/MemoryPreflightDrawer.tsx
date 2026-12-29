@@ -101,7 +101,9 @@ export function MemoryPreflightDrawer({
               <Badge>{data.total_eligible} eligible</Badge>
               <Badge>{data.always_active.length} always active</Badge>
               <Badge>{data.available_to_recall.length} searchable</Badge>
-              {data.teams_bridged && <Badge variant="warning">Teams-bridged · personal memories suppressed</Badge>}
+              {(data.bridged || data.teams_bridged) && (
+                <Badge variant="warning">Bridged room · personal memories suppressed</Badge>
+              )}
               {!data.autonomous_memory_enabled && <Badge variant="warning">Autonomous memory off</Badge>}
             </div>
 

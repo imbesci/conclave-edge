@@ -987,6 +987,14 @@ export function CitationDrawer({
                       href={`/memories/${encodeURIComponent(String(citation.evidence["memory_id"]))}`}
                       className="link-btn"
                       style={{ fontSize: 12 }}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                        e.preventDefault();
+                        const href = `/memories/${encodeURIComponent(String(citation.evidence["memory_id"]))}`;
+                        window.history.pushState(null, "", href);
+                        window.dispatchEvent(new PopStateEvent("popstate"));
+                        onClose();
+                      }}
                     >
                       Manage in Memories →
                     </a>
