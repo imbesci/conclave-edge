@@ -186,6 +186,7 @@ function titleOf(kind: Kind, steps: RunStep[], running: boolean): string {
         : say("Running Python", "Ran Python");
     }
     if (steps.every((s) => s.tool === "sandbox.office_inspect")) return say("Checking the file", "Checked the file");
+    if (steps.every((s) => s.tool === "sandbox.office_preview_slides")) return say("Previewing the slides", "Previewed the slides");
     if (steps.every((s) => s.tool === "sandbox.acquire")) return say("Starting a sandbox", "Started a sandbox");
     if (steps.every((s) => s.tool === "sandbox.load_data")) return say("Loading data", "Loaded data");
     if (steps.length === 1) return humanToolName(first.tool);

@@ -344,26 +344,50 @@ def _el_text(el: LET._Element) -> str:
     return _clean(" ".join((t.text or "") for t in el.findall(f".//{{{_NS_A}}}t") if t.text), 120)
 
 
-def _infer_layout_role(ltype: str, lname: str, ph_types: list[str]) -> str:
-    lt = ltype.lower()
-    ln = lname.lower()
-    if lt in ("title", "ctrtitle") or any(k in ln for k in ("title slide", "cover", "front")):
+def _infer_layout_role(
+    ltype: str,
+    lname: str,
+    ph_specs: list[tuple[str, int, int]],
+    *,
+    slide_w: int = 12_192_000,
+    slide_h: int = 6_858_000,
+) -> str:
+    lt = (ltype or "").strip().lower()
+    ln = (lname or "").strip().lower()
+    ph_types = {t for t, _, _ in ph_specs}
+    text_phs = [(t, cx, cy) for t, cx, cy in ph_specs if t in ("body", "obj", "tbl", "chart")]
+    pic_phs = [(t, cx, cy) for t, cx, cy in ph_specs if t == "pic"]
+    content_phs = text_phs + pic_phs
+
+    # Match sandbox pptx_templates._infer_layout_role: reject tiny header/caption strips as body placeholders
+    real_body_phs = [
+        (t, cx, cy)
+        for t, cx, cy in text_phs
+        if (cx <= 0 or cy <= 0) or (cx >= int(slide_w * 0.25) and cy >= int(slide_h * 0.28))
+    ]
+
+    if lt in ("title", "ctrtitle") or "ctrTitle" in ph_types or any(k in ln for k in ("title slide", "cover", "front page")):
         return "cover"
-    if lt == "sechdr" or any(k in ln for k in ("section", "divider", "chapter", "break")):
+    if lt in ("sechead", "sechdr") or any(k in ln for k in ("section", "divider", "chapter")):
         return "section"
-    if lt == "twoobj" or "two" in ln or "comparison" in ln:
-        return "two_column"
-    if lt == "titleonly" or "title only" in ln:
-        return "title_only"
-    if lt == "blank" or "blank" in ln:
+    if lt == "blank" or ln == "blank" or (not content_phs and "title" not in ph_types and "ctrTitle" not in ph_types):
         return "blank"
-    if "pic" in ph_types or "picture" in ln:
+    if lt in ("pictx", "txandmedia") or (pic_phs and len(text_phs) <= 1):
         return "picture"
-    if any(t in ("body", "obj", "tbl", "chart") for t in ph_types):
-        return "content"
-    if any(t in ("title", "ctrTitle") for t in ph_types):
+    if (
+        lt in ("twoobj", "twotxtwoobj", "objtx", "txandobj", "objandtwoobj", "twoobjandobj")
+        or len(real_body_phs) >= 2
+    ) and (len(real_body_phs) >= 2 or any(k in ln for k in ("two", "2 col", "comparison", "split"))):
+        return "two_column"
+    if lt == "titleonly" or ("title" in ph_types and not content_phs) or "title only" in ln:
         return "title_only"
-    return "blank"
+    if lt in ("obj", "tx", "chart", "tbl", "dgm", "chartandtx"):
+        return "content"
+    if "title" in ph_types and real_body_phs:
+        title_cx = next((cx for t, cx, _ in ph_specs if t == "title"), 0)
+        if title_cx <= 0 or title_cx >= int(slide_w * 0.45):
+            return "content"
+    return "custom"
 
 
 def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, Any]:
@@ -457,11 +481,16 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
             csld = lroot.find(f"{{{_NS_P}}}cSld")
             lname = _clean(csld.get("name") if csld is not None else "", 80) or f"Layout {idx + 1}"
             ltype = _clean(lroot.get("type"), 32)
-            ph_types = [
-                (ph.get("type") or "body")
-                for ph in lroot.findall(f".//{{{_NS_P}}}ph")
-            ]
-            role = _infer_layout_role(ltype, lname, ph_types)
+            ph_specs: list[tuple[str, int, int]] = []
+            for sp in lroot.findall(f".//{{{_NS_P}}}sp"):
+                ph = sp.find(f".//{{{_NS_P}}}ph")
+                if ph is None:
+                    continue
+                pt = (ph.get("type") or "obj").strip()
+                box = _el_box(sp)
+                ph_specs.append((pt, box[2] if box else 0, box[3] if box else 0))
+            ph_types = [pt for pt, _, _ in ph_specs]
+            role = _infer_layout_role(ltype, lname, ph_specs, slide_w=slide_w, slide_h=slide_h)
             ld = {"index": idx, "name": lname, "role": role, "type": ltype, "placeholders": ph_types[:12]}
             layouts.append(ld)
             layout_by_part[lpart] = ld
