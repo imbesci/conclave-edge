@@ -307,7 +307,7 @@ export function PersonPick({ value, onChange, label }: { value: string; onChange
       <input
         className="field-input" role="combobox" aria-label={label} aria-expanded={Boolean(found)} aria-controls={listId} aria-autocomplete="list" autoComplete="off"
         aria-activedescendant={found?.[at] ? `${listId}-${at}` : undefined}
-        value={find} placeholder="Type a name" onChange={(e) => setFind(e.target.value)}
+        value={find} placeholder="Type a name" onChange={(e) => { setFind(e.target.value); setFound(null); }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();

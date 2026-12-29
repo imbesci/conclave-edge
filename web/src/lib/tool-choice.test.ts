@@ -73,10 +73,10 @@ describe("the export check", () => {
     expect(find("strict", "STRICTLY  Confidential")).toEqual({ stops: true });
     expect(find("mnpi", "this is material nonpublic")).toEqual({ stops: true });
     expect(find("strict", "confidential")).toEqual({ stops: false });
-    for (const iban of ["DE89 3704 0044 0532 0130 00", "DE89370400440532013000", "FR14 2004 1010 0505 0001 3M02 606", "NL91 ABNA 0417 1643 00", "MT84 MALT 0110 0001 2345 MTLC AST0 01S"])
+    for (const iban of ["DE89 3704 0044 0532 0130 00", "DE89370400440532013000", "FR14 2004 1010 0505 0001 3M02 606", "NL91 ABNA 0417 1643 00", "NO93 8601 1117 947", "RO49 AAAA 1B31 0075 9384 0000", "MT84 MALT 0110 0001 2345 MTLC AST0 01S"])
       expect(find("iban", iban)).toEqual({ stops: true });
     expect(find("card", "5555-5555-5555-4444 and 378282246310005")).toEqual({ stops: true });
-    for (const plain of ["Revenue 2021 2022 2023 2024", "FY25 cash flow from operations", "FY24 FULL YEAR 2024 results", "IT24 PLAN with 2024 costs"])
+    for (const plain of ["0.3333333333333333", "ABC,0.4567891234567891,2", "4567891234567891.25", "Revenue 2021 2022 2023 2024", "FY25 cash flow from operations", "FY24 FULL YEAR 2024 results", "IT24 PLAN with 2024 costs"])
       for (const c of EXPORT_CHECKS) expect([c.id, find(c.id, plain)]).toEqual([c.id, { stops: false }]);
     expect(tryExportPattern("(?i)project falcon", "PROJECT FALCON")).toEqual({ stops: true });
     expect(tryExportPattern("falcon|", "x")).toHaveProperty("problem");
