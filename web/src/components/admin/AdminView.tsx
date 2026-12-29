@@ -22,6 +22,7 @@ import { AdminPlaybooksTab } from "./AdminPlaybooksTab";
 import { AdminAlertBanner } from "./AdminPrimitives";
 import { AdminRolesTab } from "./AdminRolesTab";
 import { AdminRunsTab } from "./AdminRunsTab";
+import { AdminSlidePacksTab } from "./AdminSlidePacksTab";
 import { AdminSpendTab } from "./AdminSpendTab";
 
 type AdminData = Parameters<typeof setCachedAdmin>[0];
@@ -32,6 +33,7 @@ const GROUPS: { id: string; label: string; tabs: { id: AdminTab; label: string }
   { id: "rules", label: "Rules", tabs: [{ id: "approvals", label: "Approval rules" }, { id: "playbooks", label: "Playbooks" }] },
   { id: "connections", label: "Connections", tabs: [{ id: "connectors", label: "Connectors" }, { id: "bridges", label: "Slack and Teams" }] },
   { id: "platform", label: "Platform", tabs: [{ id: "platform", label: "Settings" }, { id: "runs", label: "Running agents" }, { id: "features", label: "Features" }, { id: "quality", label: "Model quality" }] },
+  { id: "slide-packs", label: "Slide packs", tabs: [{ id: "slide-packs", label: "Slide packs" }] },
   { id: "spend", label: "Spend", tabs: [{ id: "spend", label: "Spend" }] },
 ];
 
@@ -256,6 +258,7 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
         </div>
       )}
       {tab === "features" && <AdminFeaturesTab divisions={data.divisions} spaces={allSpacesForSelectors} onChanged={() => void loadAll()} />}
+      {tab === "slide-packs" && <AdminSlidePacksTab spaces={allSpacesForSelectors} />}
       {tab === "quality" && <ModelQualityTab />}
       {tab === "runs" && <AdminRunsTab onOpenTask={onOpenTask} />}
 

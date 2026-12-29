@@ -55,6 +55,7 @@ from .routes import (
     runs_approvals,
     scenarios,
     search,
+    slide_packs,
     spaces,
     verification,
     workflows_events,
@@ -178,6 +179,7 @@ app.include_router(admin_runs.router)
 app.include_router(features.router)
 app.include_router(compliance.router)
 app.include_router(memory_skills.router)
+app.include_router(slide_packs.router)
 app.include_router(admin_bridges.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(grids.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(verification.router, dependencies=[Depends(features.require_feature_by_path)])

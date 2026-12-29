@@ -358,6 +358,16 @@ async def analyze_workbook_isolated(data: bytes) -> WorkbookReport:
     )
 
 
+async def index_slide_pack_isolated(path: Path, filename: str) -> dict[str, Any]:
+    """Validate and index a corporate `.pptx`/`.potx` slide pack inside the isolated worker subprocess."""
+    res, _ = await _run_worker(
+        "index_slide_pack",
+        {"path": str(path), "filename": filename},
+        timeout=30.0,
+    )
+    return dict(res["catalog"])
+
+
 async def review_list_blocks_isolated(
     mode: str, data: bytes, near: list[tuple[str, str]] | None = None
 ) -> tuple[list[dict[str, Any]], bool]:
@@ -648,6 +658,12 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         )
         Path(args["out_path"]).write_bytes(new_bytes)
         return {"counts": counts}
+
+    if op == "index_slide_pack":
+        from . import pptx_catalog
+
+        cat = pptx_catalog.index_slide_pack_path(Path(args["path"]), str(args.get("filename") or "pack.potx"))
+        return {"catalog": cat}
 
     if op == "review_apply_edits":
         data = Path(args["in_path"]).read_bytes()

@@ -14,7 +14,9 @@ from fastapi.responses import JSONResponse
 
 from .uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
 
-_UPLOAD_PATH_RE = re.compile(r"^/api/spaces/[^/]+/(?:files(?:/zip)?|artifacts/[^/]+/versions)$")
+_UPLOAD_PATH_RE = re.compile(
+    r"^(?:/api/spaces/[^/]+/(?:files(?:/zip)?|artifacts/[^/]+/versions)|/api/slide-packs(?:/[^/]+)?)$"
+)
 _MAX_UPLOAD_HTTP_BYTES = MAX_UPLOAD_BYTES + 262_144
 _MAX_ZIP_HTTP_BYTES = MAX_ZIP_UPLOAD_BYTES + 262_144
 
@@ -171,7 +173,7 @@ class _UploadSizeLimitMiddleware:
 
     async def __call__(self, scope, receive, send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or scope.get("method") != "POST" or not _UPLOAD_PATH_RE.match(path):
+        if scope["type"] != "http" or scope.get("method") not in ("POST", "PATCH") or not _UPLOAD_PATH_RE.match(path):
             await self.app(scope, receive, send)
             return
         is_zip = path.endswith("/files/zip")

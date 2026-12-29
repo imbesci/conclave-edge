@@ -5,6 +5,7 @@ export type Permission =
   | "roles.manage" | "divisions.manage" | "divisions.settings" | "spaces.manage" | "content.moderate"
   | "channels.manage" | "policies.division" | "policies.platform" | "policies.compliance"
   | "approvals.division" | "approvals.compliance" | "automations.manage" | "skills.manage"
+  | "slide_packs.manage"
   | "models.manage" | "keys.manage" | "connectors.manage" | "notifications.manage" | "features.govern"
   | "safety.pause" | "runs.manage" | "spend.view" | "spend.manage" | "audit.view" | "oversight.read"
   | "barriers.manage" | "sharing.relax" | "rooms.hold";
@@ -52,6 +53,7 @@ export function adminParts(me: Person | null | undefined) {
     quality: can(me, "models.manage"),
     runs: can(me, "runs.manage"),
     spend: canSomewhere(me, "spend.view", "spend.manage"),
+    "slide-packs": canSomewhere(me, "slide_packs.manage"),
   };
 }
 export const seesAdmin = (me: Person | null | undefined) => Object.values(adminParts(me)).some(Boolean);

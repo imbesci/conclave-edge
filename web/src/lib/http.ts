@@ -147,8 +147,13 @@ export async function req<T>(method: string, path: string, body?: unknown, signa
 }
 
 /** Multipart POST upload to the edge API with sign-in and ApiError parsing. */
-export async function reqForm<T>(path: string, formData: FormData, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(path, { method: "POST", headers: authHeaders(), body: formData, signal });
+export async function reqForm<T>(
+  path: string,
+  formData: FormData,
+  signal?: AbortSignal,
+  method: "POST" | "PATCH" = "POST",
+): Promise<T> {
+  const r = await fetch(path, { method, headers: authHeaders(), body: formData, signal });
   if (!r.ok) throw await parseApiError(r);
   return (await r.json()) as T;
 }
