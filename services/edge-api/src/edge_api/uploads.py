@@ -401,6 +401,9 @@ def _parse_xmp_msip_linear(
         return False
     if not norm_xmp.strip():
         return True
+    # Allow an empty XMP <?xpacket ...?> wrapper with zero payload without false-failing closed.
+    if not re.sub(rb"<\?xpacket\b[^?]*\?>", b"", norm_xmp).strip():
+        return True
     # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
     start_idx = norm_xmp.find(b"<x:xmpmeta")
     if start_idx == -1:
@@ -2071,6 +2074,7 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
                 if len(line) > MAX_SECTION_CHARS:
                     line = line[:MAX_SECTION_CHARS]
                     truncated = True
+                    notices.append(f"Rows longer than {MAX_SECTION_CHARS:,} characters were shortened.")
                 if (
                     chunk_lines
                     and (

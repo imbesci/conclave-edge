@@ -456,11 +456,15 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
         parse_upload,
     )
 
-    # 1. R3-2 / R4-N9: CSV cell > 4,000 chars sets meta['truncated'] = True AND includes a notice!
+    # 1. R3-2 / R4-N9 / R5 CSV row-limit notice: cell > 4,000 chars AND row > 8,000 chars set truncated + notice!
     csv_bytes = ("col1,col2\nshort," + ("A" * 4200) + "Project TITAN\n").encode("utf-8")
     parsed_csv = parse_upload("wide_cell.csv", csv_bytes)
     assert parsed_csv.meta.get("truncated") is True
     assert "shortened" in (parsed_csv.notice or "")
+    csv_wide_row = ("c1,c2,c3\n" + ",".join(["B" * 3500] * 3) + "\n").encode("utf-8")
+    parsed_wide = parse_upload("wide_row.csv", csv_wide_row)
+    assert parsed_wide.meta.get("truncated") is True
+    assert "shortened" in (parsed_wide.notice or "")
 
     # 2. R3-2: 3-page PDF with scanned page 2 under extract_file_streaming(leave_scans=True) AND when OCR unavailable!
     def _make_pdf_with_scan(dest):
@@ -565,7 +569,7 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
             w.write(fh)
         assert extract_sensitivity_labels(p, "pdf") == [f"{guid_be}|Confidential - BE"], f"failed for {enc}"
 
-    # R4-N6: Non-empty XMP without a recognizable XML root fails closed!
+    # R4-N6 / R5 nit: Non-empty XMP without XML root fails closed, while empty xpacket wrapper succeeds with []!
     w_noroot = PdfWriter()
     w_noroot.add_blank_page(width=200, height=200)
     st_nr = DecodedStreamObject()
@@ -575,6 +579,16 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
     with p_nr.open("wb") as fh:
         w_noroot.write(fh)
     assert extract_sensitivity_labels(p_nr, "pdf") == [UNREADABLE_MIP_SENTINEL]
+
+    w_xp = PdfWriter()
+    w_xp.add_blank_page(width=200, height=200)
+    st_xp = DecodedStreamObject()
+    st_xp.set_data(b'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>   <?xpacket end="w"?>')
+    w_xp._root_object[NameObject("/Metadata")] = w_xp._add_object(st_xp)
+    p_xp = tmp_path / "empty_xpacket.pdf"
+    with p_xp.open("wb") as fh:
+        w_xp.write(fh)
+    assert extract_sensitivity_labels(p_xp, "pdf") == []
 
     w_bad = PdfWriter()
     w_bad.add_blank_page(width=200, height=200)
