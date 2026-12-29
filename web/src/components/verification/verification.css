@@ -46,4 +46,12 @@
   @media (max-width: 960px) {
     .aside.is-sidecard.proof-drawer.mobile-open { width: min(440px, 96vw) !important; max-width: 96vw; }
   }
+  @media (max-width: 640px) {
+    .aside.is-sidecard.proof-drawer.mobile-open { width: 100vw !important; max-width: 100vw; border-left: 0; }
+  }
+  @media (max-width: 640px), (pointer: coarse) {
+    .cite-src.is-minimal { min-height: 29px; height: auto; padding: 3px 9px 3px 5px; font-size: 12px; }
+    .cite-more-pill { min-height: 29px; height: auto; padding: 3px 9px; font-size: 12px; }
+    .verif-quiet-btn { min-height: 30px; padding: 4px 8px; }
+  }
 }

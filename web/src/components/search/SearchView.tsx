@@ -434,7 +434,7 @@ export function SearchView({
           {query && (
             <button
               type="button"
-              className="cmdk-clear-btn"
+              className="cmdk-clear-btn max-sm:h-7 max-sm:w-7"
               aria-label="Clear search query"
               onClick={() => {
                 setFilter("query", "");
@@ -482,7 +482,11 @@ export function SearchView({
 
       {/* Filters */}
       <div className="flex flex-col gap-2.5">
-        <div className="-ml-0.5 flex flex-wrap items-center gap-0.5" role="tablist" aria-label="Filter by content type">
+        <div
+          className="-ml-0.5 flex flex-wrap items-center gap-0.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[-webkit-overflow-scrolling:touch] max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden max-sm:pb-0.5"
+          role="tablist"
+          aria-label="Filter by content type"
+        >
           {[{ kind: "", label: "All" }, ...SEARCH_KIND_OPTIONS].map((opt) => {
             const on = selectedKind === opt.kind;
             return (
@@ -492,7 +496,7 @@ export function SearchView({
                 role="tab"
                 aria-selected={on}
                 className={cn(
-                  "h-7 cursor-pointer rounded-[7px] border-0 px-2.5 text-[13px] font-medium transition-colors duration-150",
+                  "h-7 max-sm:h-8 shrink-0 whitespace-nowrap cursor-pointer rounded-[7px] border-0 px-2.5 text-[13px] font-medium transition-colors duration-150",
                   on
                     ? "bg-[var(--seg)] text-[var(--text)]"
                     : "bg-transparent text-[var(--muted-text)] hover:text-[var(--text)]",

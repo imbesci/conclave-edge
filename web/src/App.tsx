@@ -434,8 +434,7 @@ export function App() {
   useEffect(() => {
     if (mobileNavOpen) {
       window.setTimeout(() => {
-        const firstBtn = navRef.current?.querySelector<HTMLElement>("button, input");
-        firstBtn?.focus();
+        navRef.current?.focus({ preventScroll: true });
       }, 0);
     }
   }, [mobileNavOpen]);

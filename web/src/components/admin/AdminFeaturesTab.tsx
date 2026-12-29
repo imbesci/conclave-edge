@@ -159,7 +159,13 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
           <div className="seg max-w-full" role="group" aria-label="Private room mixed-entitlement policy">
             {(["acting_user", "intersection"] as const).map((mode) => (
               <button key={mode} type="button" className={cn(catalog.settings.private_room_policy === mode && "on")} disabled={!catalog.can_govern || busyKey === "__settings__"} onClick={() => setFirmPrivateRoomPolicy(mode)}>
-                {mode === "acting_user" ? "Acting user's flags" : "Room intersection (all members)"}
+                {mode === "acting_user" ? (
+                  "Acting user's flags"
+                ) : (
+                  <span>
+                    Room intersection<span className="max-sm:hidden"> (all members)</span>
+                  </span>
+                )}
               </button>
             ))}
           </div>

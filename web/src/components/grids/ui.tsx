@@ -140,7 +140,7 @@ export function GridDialog({
   return (
     <Dialog.Root open={open} modal={modal} onOpenChange={(next) => { if (!next) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="overlay z-[80] max-[680px]:p-2.5">
+        <Dialog.Overlay className="overlay z-[80] max-[680px]:px-2.5">
           <Dialog.Content
             aria-describedby={undefined}
             aria-label={ariaLabel}

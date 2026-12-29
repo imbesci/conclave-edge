@@ -770,29 +770,47 @@ export function CitationDrawer({
                     Search query: <span className="mono">{citation.evidence["query"]}</span>
                   </div>
                 )}
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                  <tbody>
-                    {sqlFields.map((entry) => (
-                      <tr key={entry.key} style={{ borderBottom: "1px solid var(--line)" }}>
-                        <td
+                <dl
+                  style={{
+                    margin: 0,
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, fit-content(42%)) minmax(0, 1fr)",
+                    columnGap: 12,
+                    fontSize: 13,
+                  }}
+                >
+                  {sqlFields.map((entry, idx) => {
+                    const borderBottom = idx < sqlFields.length - 1 ? "1px solid var(--line)" : undefined;
+                    return (
+                      <div key={entry.key} style={{ display: "contents" }}>
+                        <dt
                           className="mono"
                           style={{
-                            padding: "6px 8px 6px 0",
+                            padding: "6px 0",
                             color: "var(--muted-text)",
-                            verticalAlign: "top",
-                            maxWidth: "42vw",
+                            borderBottom,
                             overflowWrap: "anywhere",
+                            wordBreak: "normal",
                           }}
                         >
                           {entry.key}
-                        </td>
-                        <td style={{ padding: "6px 0", fontWeight: 500, overflowWrap: "anywhere" }}>
+                        </dt>
+                        <dd
+                          style={{
+                            margin: 0,
+                            padding: "6px 0",
+                            fontWeight: 500,
+                            borderBottom,
+                            minWidth: 0,
+                            overflowWrap: "anywhere",
+                          }}
+                        >
                           {entry.value}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
               </>
             ) : citation.kind === "sql_aggregate" ? (
               <>

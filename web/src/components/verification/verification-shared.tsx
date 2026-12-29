@@ -23,7 +23,7 @@ export const VERIF_INLINE_ACTIONS_CLS = "flex flex-wrap items-center justify-end
 export const VERIF_CALC_BOX_CLS =
   "flex flex-col gap-1 rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-1.5 text-[12px]";
 export const VERIF_TRIGGER_BASE =
-  "inline-flex h-6 max-w-full cursor-pointer items-center gap-[5px] rounded-full border border-[var(--line)] bg-transparent pr-2 pl-[7px] text-[11.5px] font-[540] leading-none text-[var(--soft)] transition-[border-color,background-color,color] duration-150 hover:border-[var(--brand-accent)] hover:brightness-[0.97] focus-visible:border-[var(--brand-accent)]";
+  "inline-flex h-6 max-sm:h-[29px] [@media(pointer:coarse)]:h-[29px] max-w-full cursor-pointer items-center gap-[5px] rounded-full border border-[var(--line)] bg-transparent pr-2 pl-[7px] max-sm:px-2.5 text-[11.5px] font-[540] leading-none text-[var(--soft)] transition-[border-color,background-color,color] duration-150 hover:border-[var(--brand-accent)] hover:brightness-[0.97] focus-visible:border-[var(--brand-accent)]";
 export const VERIF_SIGNOFF_PILL_CLS =
   "inline-flex max-w-full cursor-pointer items-center gap-[5px] rounded-full border border-[var(--ok-line)] bg-[var(--ok-bg)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--ok-ink)]";
 

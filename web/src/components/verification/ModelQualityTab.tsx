@@ -116,10 +116,14 @@ export function ModelQualityTab() {
                 type="button"
                 role="tab"
                 aria-selected={days === opt.days}
+                aria-label={opt.label}
                 className={cn(days === opt.days && "on")}
                 onClick={() => setDays(opt.days)}
               >
-                {opt.label}
+                <span>
+                  <span className="max-sm:hidden">Last </span>
+                  {opt.days} days
+                </span>
               </button>
             ))}
           </div>

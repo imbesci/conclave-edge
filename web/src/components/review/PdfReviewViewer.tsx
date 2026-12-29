@@ -148,17 +148,27 @@ export function PdfReviewViewer({
               <Button
                 size="sm"
                 variant={regionMode ? "accent" : "outline"}
+                className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
+                aria-label={regionMode ? "Drag on a page to mark region" : "Mark region"}
+                title={regionMode ? "Drag on a page…" : "Mark region"}
                 onClick={() => {
                   setRegionMode((r) => !r);
                   setDrag(null);
                 }}
               >
-                <Crop size={12} />
-                {regionMode ? "Drag on a page…" : "Mark region"}
+                <Crop size={13} />
+                <span className="max-sm:hidden">{regionMode ? "Drag on a page…" : "Mark region"}</span>
               </Button>
-              <Button size="sm" variant="outline" onClick={() => onRequestComment({ kind: "page", page })}>
-                <MessageSquarePlus size={12} />
-                Comment on page {page}
+              <Button
+                size="sm"
+                variant="outline"
+                className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
+                aria-label={`Comment on page ${page}`}
+                title={`Comment on page ${page}`}
+                onClick={() => onRequestComment({ kind: "page", page })}
+              >
+                <MessageSquarePlus size={13} />
+                <span className="max-sm:hidden">Comment on page {page}</span>
               </Button>
             </>
           )

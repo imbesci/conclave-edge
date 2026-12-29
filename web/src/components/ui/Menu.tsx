@@ -27,12 +27,16 @@ export function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
+  const [shiftX, setShiftX] = useState(0);
   const wrap = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    if (!open || !button.current || !list.current) return;
+    if (!open || !button.current || !list.current) {
+      setShiftX(0);
+      return;
+    }
     const r = button.current.getBoundingClientRect();
     const h = list.current.offsetHeight + 12;
     // Room is measured inside the scrolling area, so the menu is not cut off by the composer.
@@ -40,7 +44,18 @@ export function Menu({
     while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
     const edge = box?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
     setUp(r.bottom + h > Math.min(edge.bottom, window.innerHeight) && r.top - h > Math.max(edge.top, 0));
-  }, [open]);
+
+    // Clamp horizontally inside the viewport (pad 8px) so end/start menus never clip off mobile screens.
+    const w = list.current.offsetWidth;
+    const naturalLeft = align === "end" ? r.right - w : r.left;
+    const naturalRight = naturalLeft + w;
+    const minLeft = 8;
+    const maxRight = window.innerWidth - 8;
+    let dx = 0;
+    if (naturalLeft < minLeft) dx = minLeft - naturalLeft;
+    else if (naturalRight > maxRight) dx = maxRight - naturalRight;
+    setShiftX(Math.round(dx));
+  }, [open, align]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +70,9 @@ export function Menu({
         return;
       }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const items = [...(list.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") ?? [])];
+      const items = [
+        ...(list.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") ?? []),
+      ].filter((el) => el.getClientRects().length > 0);
       if (!items.length) return;
       e.preventDefault();
       const at = items.indexOf(document.activeElement as HTMLElement);
@@ -90,6 +107,7 @@ export function Menu({
           slotRef?.(el);
         }}
         className={cn("menu-list", up && "is-up", align === "end" && "is-end")}
+        style={shiftX ? { transform: `translateX(${shiftX}px)` } : undefined}
         hidden={!open}
         onClick={() => setOpen(false)}
       >

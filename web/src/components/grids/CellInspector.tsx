@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { describeCellProof } from "@/lib/grid-review";
 import { ANSWER_TYPE_LABELS, type GridRow } from "@/lib/grids";
-import { cn } from "@/lib/utils";
+import { cn, typingInField } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { EvidenceLink, useOpenEvidence } from "../viewers/EvidenceViewer";
 import { CorrectionForm } from "./CorrectionForm";
@@ -60,9 +60,26 @@ export function CellInspector({
   const { editing, setEditing } = cell.form;
   const [showNotes, setShowNotes] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
   const formWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setShowNotes(false); setShowHistory(false); }, [rowId, columnId]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 899px)").matches) {
+      asideRef.current?.focus({ preventScroll: true });
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('.evidence-panel, .overlay, [role="dialog"], [role="alertdialog"], [data-testid="conclave-confirm"]')) return;
+      if (typingInField(e.target)) return;
+      e.preventDefault();
+      if (editing) setEditing(false);
+      else onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editing, setEditing, onClose]);
 
   useEffect(() => {
     if (!editing) return;
@@ -103,11 +120,13 @@ export function CellInspector({
 
   return (
     <aside
+      ref={asideRef}
+      tabIndex={-1}
       aria-label="Answer details"
       data-testid="grid-cell-inspector"
-      className="w-[372px] max-w-full shrink-0 bg-[var(--card)] flex flex-col min-h-0 overflow-hidden m-[8px_10px_10px_6px] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] max-[900px]:absolute max-[900px]:inset-0 max-[900px]:w-full max-[900px]:m-0 max-[900px]:border-0 max-[900px]:rounded-none max-[900px]:shadow-none max-[900px]:z-40"
+      className="w-[372px] max-w-full shrink-0 bg-[var(--card)] flex flex-col min-h-0 overflow-hidden m-[8px_10px_10px_6px] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] outline-none max-[900px]:fixed max-[900px]:inset-0 max-[900px]:w-full max-[900px]:m-0 max-[900px]:border-0 max-[900px]:rounded-none max-[900px]:shadow-none max-[900px]:z-[75]"
     >
-      <div className="flex items-start justify-between gap-2 px-3.5 pt-[13px] pb-2.5 border-b border-[var(--line)]">
+      <div className="flex items-start justify-between gap-2 px-3.5 pt-[13px] max-[900px]:pt-[max(13px,env(safe-area-inset-top))] pb-2.5 border-b border-[var(--line)]">
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-sm font-[620] tracking-[-0.01em] text-[var(--text)] [overflow-wrap:anywhere]">
             {d?.column.title || "Answer details"}
@@ -115,7 +134,7 @@ export function CellInspector({
           {d && (
             <button
               type="button"
-              className="inline-flex items-center gap-[5px] mt-[3px] p-0 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-xs cursor-pointer max-w-full hover:text-[var(--text)] hover:underline"
+              className="inline-flex items-center gap-[5px] mt-[3px] max-[900px]:min-h-[28px] p-0 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-xs cursor-pointer max-w-full hover:text-[var(--text)] hover:underline"
               title={d.row.name}
               onClick={() => openEvidence({ server: "room_files", object_ref: d.row.artifact_id, artifact_id: d.row.artifact_id }, { spaceId })}
             >
@@ -305,7 +324,7 @@ export function CellInspector({
               <div className="flex flex-col gap-1.5">
                 <button
                   type="button"
-                  className="inline-flex items-center gap-[5px] py-0.5 border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
+                  className="inline-flex items-center gap-[5px] py-0.5 max-[900px]:min-h-[28px] border-0 bg-transparent text-[var(--muted-text)] font-[inherit] text-[11.5px] font-semibold cursor-pointer hover:text-[var(--text)]"
                   aria-expanded={showHistory}
                   onClick={() => setShowHistory((v) => !v)}
                 >
@@ -320,7 +339,7 @@ export function CellInspector({
       </div>
 
       {!loading && !error && d && !editing && (canEdit || onReview || canAsk) && (
-        <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
+        <footer className="flex-none flex items-center justify-between gap-2 px-3.5 py-2.5 max-[900px]:pb-[max(10px,env(safe-area-inset-bottom))] border-t border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_45%,var(--card))]">
           <div className="flex items-center gap-1.5 flex-wrap">
             {canEdit && d.agent_answer && !checked && (
               <Button size="sm" variant="accent" disabled={saving || justChanged} onClick={() => void submitChange("confirm")}>

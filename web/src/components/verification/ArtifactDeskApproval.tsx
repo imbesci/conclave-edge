@@ -97,7 +97,9 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
       <Button
         size="sm"
         variant={approvals.length > 0 ? "secondary" : "ghost"}
+        className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
         aria-expanded={open}
+        aria-label={approvals.length > 0 ? "Desk-approved" : "Desk-approve"}
         title={
           approvals.length > 0
             ? `Desk-approved by ${approvals.map((a) => a.approved_by_name).join(", ")}`
@@ -108,16 +110,21 @@ function VersionDeskApproval({ artifact }: { artifact: Artifact }) {
         {approvals.length > 0 ? (
           <>
             <CheckCircle2 size={13} className="text-[var(--ok)]" />
-            Desk-approved{approvals.length > 1 ? ` (${approvals.length})` : ""}
+            <span className="max-sm:hidden">
+              Desk-approved{approvals.length > 1 ? ` (${approvals.length})` : ""}
+            </span>
           </>
         ) : (
-          <>Desk-approve</>
+          <>
+            <Stamp size={13} className="hidden max-sm:inline" />
+            <span className="max-sm:hidden">Desk-approve</span>
+          </>
         )}
       </Button>
 
       {open && (
         <div
-          className="absolute top-[calc(100%+6px)] right-0 z-[60] flex w-[min(320px,90vw)] flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 shadow-[var(--shadow-float)] max-[720px]:right-auto max-[720px]:left-0"
+          className="absolute top-[calc(100%+6px)] right-0 z-[60] flex w-[min(320px,90vw)] flex-col gap-2 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 shadow-[var(--shadow-float)] max-sm:fixed max-sm:inset-x-3 max-sm:top-[calc(94px+env(safe-area-inset-top))] max-sm:right-auto max-sm:w-auto"
           role="dialog"
           aria-label="File desk approval"
         >

@@ -32,6 +32,7 @@ export function ModelPickerPopover({
   const [modelOpen, setModelOpen] = useState(false);
   const [thinkOpen, setThinkOpen] = useState(false);
   const hadTextareaFocusRef = useRef(false);
+  const openedByTouchRef = useRef(false);
 
   const effectiveModelId = pref.modelId || catalog?.default_model || "";
   const effectiveLabel = catalog
@@ -106,6 +107,8 @@ export function ModelPickerPopover({
             hadTextareaFocusRef.current = Boolean(
               compact && returnFocusTo?.current && document.activeElement === returnFocusTo.current,
             );
+          } else {
+            openedByTouchRef.current = false;
           }
           setModelOpen(next);
         }}
@@ -116,6 +119,12 @@ export function ModelPickerPopover({
             className={cn("model-trigger", compact && "is-compact")}
             title={`${effectiveLabel} — choose model for this thread`}
             aria-label="Choose model for this thread"
+            onPointerDown={(e) => {
+              openedByTouchRef.current = e.pointerType === "touch";
+            }}
+            onKeyDown={() => {
+              openedByTouchRef.current = false;
+            }}
           >
             <span className="truncate model-trigger-lbl">
               {effectiveLabel.replace(/^Default · /, "")}
@@ -138,7 +147,10 @@ export function ModelPickerPopover({
             className="model-popover"
             data-testid="conclave-model-popover"
             onOpenAutoFocus={(e) => {
-              if (hadTextareaFocusRef.current) e.preventDefault();
+              if (hadTextareaFocusRef.current || openedByTouchRef.current) {
+                e.preventDefault();
+              }
+              openedByTouchRef.current = false;
             }}
             onCloseAutoFocus={(e) => {
               if (hadTextareaFocusRef.current) {

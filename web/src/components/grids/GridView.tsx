@@ -9,6 +9,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   FilePlus,
   FileText,
@@ -271,7 +272,7 @@ function GridPhoneView({
                     <div className="flex items-center justify-between gap-2 w-full">
                       <button
                         type="button"
-                        className="inline-flex items-center gap-2 min-w-0 flex-1 p-0 border-0 bg-transparent text-left cursor-pointer font-[inherit]"
+                        className="inline-flex items-center gap-2 min-w-0 min-h-[28px] flex-1 p-0 border-0 bg-transparent text-left cursor-pointer font-[inherit]"
                         onClick={() => onSelect({ rowId: phoneRow.row_id, columnId: col.column_id })}
                       >
                         <span className="lbl font-semibold">{col.title}</span>
@@ -289,14 +290,22 @@ function GridPhoneView({
                         )}
                       </button>
                       {cell?.where && (
-                        <button type="button" className={SOURCE_CHIP} title={`Check it in the document, ${cell.where}`} onClick={() => onReview({ rowId: phoneRow.row_id, columnId: col.column_id })}>
+                        <button
+                          type="button"
+                          className={cn(
+                            SOURCE_CHIP,
+                            "min-h-[28px] min-w-[32px] px-2 rounded-md bg-[var(--surface-subtle)] border border-[var(--line)] inline-flex items-center justify-center",
+                          )}
+                          title={`Check it in the document, ${cell.where}`}
+                          onClick={() => onReview({ rowId: phoneRow.row_id, columnId: col.column_id })}
+                        >
                           {cell.where}
                         </button>
                       )}
                     </div>
                     <button
                       type="button"
-                      className="flex flex-col gap-1 w-full p-0 border-0 bg-transparent text-left cursor-pointer font-[inherit]"
+                      className="flex flex-col justify-center gap-1 w-full min-h-[28px] py-0.5 border-0 bg-transparent text-left cursor-pointer font-[inherit]"
                       onClick={() => onSelect({ rowId: phoneRow.row_id, columnId: col.column_id })}
                     >
                       <div className={cn("text-sm font-medium [overflow-wrap:anywhere]", cell?.stated === false ? "text-[var(--muted-text)] italic" : "text-[var(--text)]")}>
@@ -844,13 +853,13 @@ export function GridView({
 
   return (
     <div className="grid-workspace h-full flex flex-col min-h-0 overflow-hidden bg-[var(--bg)]">
-      <header className="flex items-center justify-between gap-3 px-4 py-2.5 max-[680px]:px-3 border-b border-[var(--line)] bg-[var(--card)] flex-wrap">
-        <div className="flex items-center gap-2.5 min-w-0 max-w-full flex-[1_1_320px] max-[680px]:basis-full">
-          <Button size="icon" variant="ghost" title="Back to Data rooms" aria-label="Back to Data rooms" onClick={() => navigate({ view: "grids" })}>
+      <header className="flex items-center justify-between gap-3 max-[680px]:gap-2 px-4 py-2.5 max-[680px]:px-3 max-[680px]:py-2 border-b border-[var(--line)] bg-[var(--card)] flex-wrap max-[680px]:flex-nowrap">
+        <div className="flex items-center gap-2.5 max-[680px]:gap-1.5 min-w-0 max-w-full flex-[1_1_320px] max-[680px]:flex-[1_1_0%]">
+          <Button size="icon" variant="ghost" className="shrink-0" title="Back to Data rooms" aria-label="Back to Data rooms" onClick={() => navigate({ view: "grids" })}>
             <ArrowLeft size={16} />
           </Button>
           {renaming ? (
-            <form onSubmit={(e) => void handleRename(e)} className="flex-[0_1_320px]">
+            <form onSubmit={(e) => void handleRename(e)} className="flex-[0_1_320px] min-w-0">
               <input
                 autoFocus
                 className={GRID_INPUT}
@@ -865,7 +874,7 @@ export function GridView({
           ) : (
             <button
               type="button"
-              className="text-base font-semibold text-[var(--text)] bg-transparent border-0 px-1.5 py-0.5 rounded-md cursor-pointer truncate min-w-0 max-w-[min(360px,100%)] max-[680px]:flex-[0_1_auto] max-[680px]:max-w-none text-left hover:bg-[var(--hover)]"
+              className="text-base max-[680px]:text-[15px] font-semibold text-[var(--text)] bg-transparent border-0 px-1.5 py-0.5 rounded-md cursor-pointer truncate min-w-0 max-w-[min(360px,100%)] max-[680px]:flex-1 max-[680px]:max-w-none text-left hover:bg-[var(--hover)]"
               title={`${grid.title} — click to rename`}
               onClick={() => { if (grid.can_edit) { setRenameVal(grid.title); renameDoneRef.current = false; setRenaming(true); } }}
             >
@@ -882,20 +891,21 @@ export function GridView({
             <span className="truncate max-w-[min(140px,45vw)]">{grid.space_name}</span>
             <ExternalLink size={11} className="shrink-0" />
           </Button>
-          {grid.agent_made_for && <span className="lbl truncate">Set up by an agent for {grid.agent_made_for}</span>}
+          {grid.agent_made_for && <span className="lbl truncate max-[680px]:hidden">Set up by an agent for {grid.agent_made_for}</span>}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
           {progress.open > 0 && <Button size="sm" variant="outline" onClick={() => void handleStop()}><Square size={11} /> Stop</Button>}
-          {grid.can_ask && <Button size="sm" variant="outline" onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}>Add files</Button>}
+          {grid.can_ask && <Button size="sm" variant="outline" className="max-[680px]:hidden" onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}>Add files</Button>}
           {grid.can_ask && (
-            <Button size="sm" variant="outline" onClick={() => { setNewColDraft(emptyQuestion()); setAddColOpen(true); void gridsApi.listQuestionSets().then(setQuestionSets).catch(() => undefined); }}>
+            <Button size="sm" variant="outline" className="max-[680px]:hidden" onClick={() => { setNewColDraft(emptyQuestion()); setAddColOpen(true); void gridsApi.listQuestionSets().then(setQuestionSets).catch(() => undefined); }}>
               Add question
             </Button>
           )}
           <Button
             size="sm"
             variant="outline"
+            className="max-[680px]:hidden"
             disabled={exporting}
             title={exportSaveReason || (canSaveExport ? "Export to Excel and keep a copy in the space" : "Download as Excel")}
             data-testid="grid-export-excel"
@@ -903,7 +913,33 @@ export function GridView({
           >
             {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
           </Button>
-          <Menu label="More for this data room" align="end" triggerClassName="head-icon-btn">
+          <Menu label="More for this data room" align="end" className="max-[680px]:order-last" triggerClassName="head-icon-btn">
+            {grid.can_ask && (
+              <MenuItem
+                className="hidden max-[680px]:flex"
+                icon={<FilePlus size={14} />}
+                onClick={() => { setPickedArtifacts([]); setAddFilesOpen(true); }}
+              >
+                Add files
+              </MenuItem>
+            )}
+            {grid.can_ask && (
+              <MenuItem
+                className="hidden max-[680px]:flex"
+                icon={<Plus size={14} />}
+                onClick={() => { setNewColDraft(emptyQuestion()); setAddColOpen(true); void gridsApi.listQuestionSets().then(setQuestionSets).catch(() => undefined); }}
+              >
+                Add question
+              </MenuItem>
+            )}
+            <MenuItem
+              className="hidden max-[680px]:flex"
+              icon={<Download size={14} />}
+              disabled={exporting}
+              onClick={() => void handleExport()}
+            >
+              {exporting ? "Exporting…" : canSaveExport ? "Export Excel" : "Download Excel"}
+            </MenuItem>
             {grid.can_ask && (
               <>
                 <MenuItem icon={<RefreshCw size={14} />} onClick={() => void handleAskAgain({ only: "failed" })}>Ask failed cells again</MenuItem>
@@ -948,13 +984,13 @@ export function GridView({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2.5 px-4 py-2 max-[680px]:px-3 border-b border-[var(--line)] bg-[var(--panel)] flex-wrap">
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <div className="relative flex-[0_1_170px] max-w-[170px] max-[680px]:flex-[1_1_100%] max-[680px]:max-w-none min-w-0">
+      <div className="flex items-center justify-between gap-2.5 px-4 py-2 max-[680px]:px-3 max-[680px]:py-1.5 max-[680px]:gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0 max-[680px]:w-full">
+          <div className="relative flex-[0_1_170px] max-w-[170px] max-[680px]:order-1 max-[680px]:flex-1 max-[680px]:min-w-[120px] max-[680px]:max-w-none min-w-0">
             <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-text)] pointer-events-none" />
             <input className={cn(GRID_INPUT, "pl-[30px]")} value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder="Filter files…" aria-label="Filter files" />
           </div>
-          <div className="seg" role="group" aria-label="Which files to show">
+          <div className="seg max-[680px]:order-4 max-[680px]:w-full" role="group" aria-label="Which files to show">
             {([
               { id: "all", label: "All", n: rows.length },
               { id: "unchecked", label: "To check", n: toCheck },
@@ -970,24 +1006,31 @@ export function GridView({
           </div>
 
           {columns.length > 0 && (
-            <div className="inline-flex items-center gap-1">
-              <select className="grids-select !max-w-[155px]" aria-label="Filter by question column" value={filterColId} onChange={(e) => setFilterColId(e.target.value)}>
+            <>
+              <select
+                className="grids-select !max-w-[155px] max-[680px]:order-2 max-[680px]:!max-w-[132px] max-[680px]:shrink-0"
+                aria-label="Filter by question column"
+                value={filterColId}
+                onChange={(e) => setFilterColId(e.target.value)}
+              >
                 <option value="">By column…</option>
                 {columns.map((c) => <option key={c.column_id} value={c.column_id}>{c.title}</option>)}
               </select>
               {filterColId && (
-                <input
-                  className={cn(GRID_INPUT, "w-[120px]")}
-                  value={filterVal}
-                  onChange={(e) => setFilterVal(e.target.value)}
-                  placeholder={filterCol?.answer_type === "date" ? "e.g. > 1 Jun 2028" : filterCol?.answer_type === "number" ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}` : "e.g. Yes"}
-                  aria-label="Filter value"
-                  aria-invalid={Boolean(valueTest?.problem)}
-                  aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
-                />
+                <div className="inline-flex items-center gap-1.5 max-[680px]:order-3 max-[680px]:basis-full">
+                  <input
+                    className={cn(GRID_INPUT, "w-[120px] max-[680px]:flex-1 max-[680px]:w-auto")}
+                    value={filterVal}
+                    onChange={(e) => setFilterVal(e.target.value)}
+                    placeholder={filterCol?.answer_type === "date" ? "e.g. > 1 Jun 2028" : filterCol?.answer_type === "number" ? `e.g. > 5${filterCol.unit === "%" ? "%" : ""}` : "e.g. Yes"}
+                    aria-label="Filter value"
+                    aria-invalid={Boolean(valueTest?.problem)}
+                    aria-describedby={valueTest?.problem ? "grid-filter-problem" : undefined}
+                  />
+                  {valueTest?.problem && <span id="grid-filter-problem" className="lbl !text-[var(--warn-ink)] shrink-0" role="status">{valueTest.problem}</span>}
+                </div>
               )}
-              {valueTest?.problem && <span id="grid-filter-problem" className="lbl !text-[var(--warn-ink)]" role="status">{valueTest.problem}</span>}
-            </div>
+            </>
           )}
 
           {sort && (

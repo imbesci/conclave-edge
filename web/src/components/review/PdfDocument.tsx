@@ -431,12 +431,12 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
 
   return (
     <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col" data-testid="pdf-document">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="lbl pdf-doc-page inline-flex items-center gap-1.5 whitespace-nowrap">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5 max-sm:gap-x-1.5 max-sm:px-2.5 max-sm:py-1">
+        <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1.5">
+          <label className="lbl pdf-doc-page inline-flex items-center gap-1.5 whitespace-nowrap max-sm:gap-1">
             <span className="hide-sm">Page</span>
             <input
-              className="h-7 w-[46px] rounded-md border border-[var(--input)] bg-[var(--card)] px-1.5 text-center font-[inherit] text-[12.5px] text-[var(--text)] box-border"
+              className="h-7 w-[46px] max-sm:w-[38px] rounded-md border border-[var(--input)] bg-[var(--card)] px-1.5 text-center font-[inherit] text-[12.5px] text-[var(--text)] box-border"
               inputMode="numeric"
               aria-label="Page"
               value={pageInput ?? String(current)}
@@ -450,21 +450,22 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               onBlur={() => setPageInput(null)}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            {count > 0 && <span>of {count}</span>}
+            {count > 0 && <span><span className="max-sm:hidden">of </span><span className="hidden max-sm:inline">/</span>{count}</span>}
           </label>
           <span className="inline-flex items-center gap-0.5">
-            <Button size="icon" variant="ghost" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(-1)}>
+            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(-1)}>
               <Minus size={14} />
             </Button>
-            <span className="lbl min-w-[40px] text-center tabular-nums" aria-label="Zoom">
+            <span className="lbl min-w-[40px] max-sm:min-w-[34px] text-center tabular-nums" aria-label="Zoom">
               {scale ? `${Math.round(scale * 100)}%` : ""}
             </span>
-            <Button size="icon" variant="ghost" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1)}>
+            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1)}>
               <Plus size={14} />
             </Button>
             <Button
               size="icon"
               variant="ghost"
+              className="max-sm:hidden"
               aria-label="Fit width"
               title="Fit width"
               aria-pressed={zoom === null}
@@ -474,16 +475,16 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
             </Button>
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 max-sm:gap-1">
           {finding ? (
             <span
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] pr-1.5 pl-2.5 text-[var(--muted-text)] focus-within:border-[var(--ring)] [&_button]:grid [&_button]:size-[22px] [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-inherit [&_button:hover:not(:disabled)]:bg-[var(--hover)] [&_button:hover:not(:disabled)]:text-[var(--text)] [&_button:disabled]:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] pr-1.5 pl-2.5 text-[var(--muted-text)] focus-within:border-[var(--ring)] [&_button]:grid [&_button]:size-[22px] max-sm:[&_button]:size-7 [&_button]:cursor-pointer [&_button]:place-items-center [&_button]:rounded-[5px] [&_button]:border-0 [&_button]:bg-transparent [&_button]:text-inherit [&_button:hover:not(:disabled)]:bg-[var(--hover)] [&_button:hover:not(:disabled)]:text-[var(--text)] [&_button:disabled]:opacity-40"
               role="search"
             >
               <Search size={13} aria-hidden />
               <input
                 ref={findRef}
-                className="w-[150px] border-0 bg-transparent font-[inherit] text-[12.5px] text-[var(--text)] outline-none"
+                className="w-[150px] max-sm:w-[110px] border-0 bg-transparent font-[inherit] text-[12.5px] text-[var(--text)] outline-none"
                 value={query}
                 placeholder="Find in this file…"
                 aria-label="Find in this file"
@@ -513,7 +514,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
               </button>
             </span>
           ) : (
-            <Button size="icon" variant="ghost" aria-label="Find in this file" title="Find in this file" onClick={() => openFind()}>
+            <Button size="icon" variant="ghost" className="max-sm:h-7 max-sm:w-7" aria-label="Find in this file" title="Find in this file" onClick={() => openFind()}>
               <Search size={14} />
             </Button>
           )}

@@ -760,8 +760,8 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap max-sm:w-full">
-            <Button size="sm" variant="outline" disabled={!hasChanges} onClick={resetToBase} title="Restore all inputs to starting values">
+          <div className="flex items-center gap-2 flex-wrap max-sm:w-full max-sm:flex-nowrap">
+            <Button size="sm" variant="outline" className="max-sm:hidden" disabled={!hasChanges} onClick={resetToBase} title="Restore all inputs to starting values">
               <RotateCcw size={13} /> Reset
             </Button>
             {canEdit && (
@@ -769,7 +769,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
                 <BookmarkPlus size={13} /> Save case
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => void handleCopyLink()} title="Copy link to share within this room">
+            <Button size="sm" variant="outline" className="max-sm:hidden" onClick={() => void handleCopyLink()} title="Copy link to share within this room">
               {copiedLink ? <Check size={13} /> : <Copy size={13} />} {copiedLink ? "Copied" : "Share link"}
             </Button>
             <Button
@@ -783,7 +783,13 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
               {exporting ? <Loader2 size={13} className="animate-spin" /> : canSaveExport ? <FileSpreadsheet size={13} /> : <Download size={13} />}
               {exporting ? "Building Excel…" : canSaveExport ? "Save to Excel" : "Download Excel"}
             </Button>
-            <Menu label="More for this calculator" align="end" triggerClassName="head-icon-btn">
+            <Menu label="More for this calculator" align="end" className="max-sm:ml-auto" triggerClassName="head-icon-btn">
+              <MenuItem className="hidden max-sm:flex" icon={<RotateCcw size={14} />} disabled={!hasChanges} onClick={resetToBase}>
+                Reset inputs
+              </MenuItem>
+              <MenuItem className="hidden max-sm:flex" icon={copiedLink ? <Check size={14} /> : <Copy size={14} />} onClick={() => void handleCopyLink()}>
+                {copiedLink ? "Copied link" : "Share link"}
+              </MenuItem>
               {canEdit && canUserAuthor && (
                 <MenuItem icon={<Edit3 size={14} />} onClick={() => navigate({ view: "calculator-builder", scenarioId: detail.scenario_id })}>
                   Edit model &amp; formulas

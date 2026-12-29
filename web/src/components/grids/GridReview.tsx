@@ -138,7 +138,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
     if (next) goTo(row.row_id, next.column_id);
   };
 
-  const actionsRef = useRef<{ confirm: () => void; correct: () => void } | null>(null);
+  const actionsRef = useRef<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>(null);
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keysRef.current = (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -147,7 +147,11 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
     if (el?.closest('input, textarea, select, [contenteditable="true"], .office-canvas')) return;
     const act = (run: () => void) => { e.preventDefault(); run(); };
     switch (e.key) {
-      case "Escape": return act(() => (filesOpen ? setFilesOpen(false) : close()));
+      case "Escape":
+        return act(() => {
+          if (filesOpen) setFilesOpen(false);
+          else if (!actionsRef.current?.cancelEdit()) close();
+        });
       case "ArrowDown":
       case "j": return act(() => step(1));
       case "ArrowUp":
@@ -217,18 +221,18 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
       aria-label="Check answers"
       data-testid="grid-review"
     >
-      <header className="flex items-center gap-3 max-[820px]:gap-1.5 min-h-[52px] px-3.5 py-2 max-[820px]:px-2 max-[820px]:py-1.5 border-b border-[var(--line)] bg-[var(--card)]">
+      <header className="flex items-center gap-3 max-[820px]:gap-1.5 min-h-[52px] px-3.5 py-2 max-[820px]:px-2 max-[820px]:py-1.5 max-[820px]:pt-[max(6px,env(safe-area-inset-top))] border-b border-[var(--line)] bg-[var(--card)]">
         <Button size="sm" variant="ghost" onClick={close} title="Back to the table (Esc)">
           <ArrowLeft size={15} /> <span className="hide-sm">Table</span>
         </Button>
         <div className="relative flex items-center gap-0.5 flex-1 min-w-0">
-          <Button size="icon" variant="ghost" aria-label="Previous file" title="Previous file ( [ )" disabled={rowIdx <= 0} onClick={() => openFile(rows[rowIdx - 1])}>
+          <Button size="icon" variant="ghost" className="shrink-0" aria-label="Previous file" title="Previous file ( [ )" disabled={rowIdx <= 0} onClick={() => openFile(rows[rowIdx - 1])}>
             <ChevronLeft size={16} />
           </Button>
           <button
             type="button"
             className={cn(
-              "inline-flex items-center gap-2 min-w-0 h-[34px] px-2.5 border-0 rounded-lg bg-transparent text-[var(--text)] text-sm cursor-pointer hover:bg-[var(--hover)]",
+              "inline-flex items-center gap-2 min-w-0 h-[34px] px-2.5 max-[820px]:px-1.5 border-0 rounded-lg bg-transparent text-[var(--text)] text-sm cursor-pointer hover:bg-[var(--hover)]",
               filesOpen && "bg-[var(--hover)]",
             )}
             aria-expanded={filesOpen}
@@ -239,7 +243,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
             <span className="lbl flex-none">{rowIdx + 1} of {rows.length}</span>
             <ChevronDown size={14} className="flex-none" />
           </button>
-          <Button size="icon" variant="ghost" aria-label="Next file" title="Next file ( ] )" disabled={rowIdx >= rows.length - 1} onClick={() => openFile(rows[rowIdx + 1])}>
+          <Button size="icon" variant="ghost" className="shrink-0" aria-label="Next file" title="Next file ( ] )" disabled={rowIdx >= rows.length - 1} onClick={() => openFile(rows[rowIdx + 1])}>
             <ChevronRight size={16} />
           </Button>
           {filesOpen && (
@@ -247,7 +251,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
               <div className="fixed inset-0 z-[1]" onClick={() => setFilesOpen(false)} />
               <ul
                 aria-label="Files"
-                className="absolute top-[calc(100%+6px)] left-[34px] z-[2] w-[min(440px,calc(100vw-48px))] max-h-[min(60vh,520px)] m-0 p-1.5 overflow-y-auto list-none border border-[var(--line)] rounded-xl bg-[var(--popover)] shadow-[var(--shadow-float)]"
+                className="absolute top-[calc(100%+6px)] left-[34px] z-[2] w-[min(440px,calc(100vw-48px))] max-[820px]:fixed max-[820px]:top-[calc(52px+env(safe-area-inset-top))] max-[820px]:left-2 max-[820px]:right-2 max-[820px]:w-auto max-h-[min(60vh,520px)] m-0 p-1.5 overflow-y-auto list-none border border-[var(--line)] rounded-xl bg-[var(--popover)] shadow-[var(--shadow-float)]"
               >
                 {rows.map((r) => {
                   const n = checkedCount(r, columns);
@@ -289,7 +293,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
             </>
           )}
         </div>
-        <div className="grid-review-progress flex items-center gap-2.5 whitespace-nowrap tabular-nums" title={`${done} of ${total} answers in this data room checked by a person`}>
+        <div className="grid-review-progress flex items-center gap-2.5 whitespace-nowrap tabular-nums max-sm:hidden" title={`${done} of ${total} answers in this data room checked by a person`}>
           <span className="lbl">{done} of {total} checked</span>
           <progress className="max-[820px]:hidden" max={total || 1} value={done} aria-label="Answers checked" />
         </div>
@@ -304,7 +308,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
       </header>
 
       <div className="flex flex-1 min-h-0 px-2.5 pt-2 pb-2.5 max-[820px]:flex-col max-[820px]:p-0">
-        <div className="grid-review-doc flex flex-col flex-1 min-w-0 min-h-0 rounded-[14px] overflow-hidden border border-[var(--line)] bg-[var(--card)] max-[820px]:flex-[1_1_50%] max-[820px]:border-0 max-[820px]:rounded-none">
+        <div className="grid-review-doc flex flex-col flex-1 min-w-0 min-h-0 rounded-[14px] overflow-hidden border border-[var(--line)] bg-[var(--card)] max-[820px]:flex-[0_0_44%] max-[820px]:border-0 max-[820px]:rounded-none">
           {isPdf ? (
             <PdfPane
               key={row.artifact_id}
@@ -344,7 +348,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
           ref={panelRef}
           style={{ width: panelWidth }}
           aria-label="Questions"
-          className="flex flex-col flex-none max-w-[60vw] min-h-0 bg-[var(--card)] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] overflow-hidden max-[820px]:flex-[1_1_50%] max-[820px]:!w-full max-[820px]:max-w-none max-[820px]:border-0 max-[820px]:border-t max-[820px]:border-[var(--line-strong)] max-[820px]:rounded-none max-[820px]:shadow-none"
+          className="flex flex-col flex-none max-w-[60vw] min-h-0 bg-[var(--card)] border border-[var(--line)] rounded-2xl shadow-[var(--shadow-card)] overflow-hidden max-[820px]:flex-[1_1_56%] max-[820px]:!w-full max-[820px]:max-w-none max-[820px]:border-0 max-[820px]:border-t max-[820px]:border-[var(--line-strong)] max-[820px]:rounded-none max-[820px]:shadow-none max-[820px]:pb-[env(safe-area-inset-bottom)]"
         >
           <div className="flex flex-col gap-[9px] px-3.5 pt-3 pb-[11px] max-[820px]:px-2.5 max-[820px]:py-2 max-[820px]:gap-1.5 text-[13px] border-b border-[var(--line)]">
             <div className="flex items-baseline gap-1.5 flex-wrap max-[820px]:hidden">
@@ -436,7 +440,7 @@ export function GridReview({ grid, me, rows, place, onPlace, onClose, onRowsUpda
               <Button size="sm" variant="outline" onClick={() => setFilterMode("all")}>Show all questions</Button>
             </div>
           ) : (
-            <ol className="flex-1 min-h-0 m-0 p-2 overflow-y-auto list-none">
+            <ol className="flex-1 min-h-0 m-0 p-2 max-[820px]:pb-0 overflow-y-auto list-none">
               {listed.map((c) => (
                 <li
                   key={c.column_id}
@@ -578,7 +582,7 @@ function ActiveAnswer({
   passage: Passage | null;
   passageFound: boolean;
   following: GridRow | null;
-  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void } | null>;
+  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
   useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
   onPassage: (p: Passage) => void;
   onFind: (words: string) => void;
@@ -642,6 +646,11 @@ function ActiveAnswer({
       else if (checked || !grid.can_edit) goOn();
     },
     correct: () => { if (grid.can_edit && detail && !editing) state.startCorrect(); },
+    cancelEdit: () => {
+      if (!editing) return false;
+      setEditing(false);
+      return true;
+    },
   };
   useSelectionRef.current = (s) => {
     const value = valueFromSelection(column, s.text);
@@ -812,7 +821,7 @@ function ActiveAnswer({
       {editing ? (
         <CorrectionForm column={column} form={state.form} saving={saving} onSave={() => void save("correct")} onCancel={() => setEditing(false)} />
       ) : (
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap max-[820px]:sticky max-[820px]:bottom-0 max-[820px]:z-10 max-[820px]:-mx-3 max-[820px]:-mb-[13px] max-[820px]:rounded-b-xl max-[820px]:px-3 max-[820px]:py-2 max-[820px]:bg-[var(--card)] max-[820px]:border-t max-[820px]:border-[var(--line)]">
           {canConfirm && (
             <Button variant="accent" disabled={saving || justChanged} onClick={() => void save("confirm")}>
               <Check size={15} /> Confirm

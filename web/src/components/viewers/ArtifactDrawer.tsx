@@ -892,7 +892,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 {mode.toUpperCase()}
                 {(artifact.version ?? 1) > 1 ? ` · v${artifact.version}` : ""}
                 {artifact.size_bytes ? ` · ${formatBytes(artifact.size_bytes)}` : ""}
-                {artifact.created_at ? ` · ${dateTime(artifact.created_at)}` : ""}
+                {artifact.created_at ? (
+                  <span className="max-sm:hidden"> · {dateTime(artifact.created_at)}</span>
+                ) : null}
               </div>
             )}
           </div>
@@ -922,9 +924,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
 
         {/* Action toolbar */}
         {artifact && (
-          <div className="artifact-toolbar">
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <div className="tab-strip compact">
+          <div className="artifact-toolbar max-sm:!flex-nowrap max-sm:!gap-1.5 max-sm:!px-2.5 max-sm:!py-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial sm:flex-wrap">
+              <div className="tab-strip compact max-sm:flex-initial max-sm:shrink max-sm:min-w-0">
                 <button
                   type="button"
                   className={cn(tab === "preview" && "on")}
@@ -958,9 +960,12 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   <button
                     type="button"
                     className={cn(tab === "extracted" && "on")}
+                    aria-label="Extracted text"
                     onClick={() => handleSwitchTab("extracted")}
                   >
-                    Extracted text
+                    <span>
+                      Extracted<span className="max-sm:hidden"> text</span>
+                    </span>
                   </button>
                 )}
                 {mode === "xlsx" && (
@@ -986,7 +991,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               {versions.length > 1 && (
                 <select
                   aria-label="Select document version"
-                  className="version-select"
+                  className="version-select shrink-0 max-sm:w-[68px]"
                   value={artifact.artifact_id}
                   onChange={(e) => handleSwitchVersion(e.target.value)}
                 >
@@ -1001,17 +1006,27 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               )}
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div className="flex flex-none items-center gap-1 sm:flex-wrap sm:gap-1.5">
               {!closed && (
                 <>
                   <Button
                     size="sm"
                     variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
+                    className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
+                    aria-label={
+                      mode === "diagram" && selectedDiagramElements.length > 0
+                        ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                        : "Revise with agent"
+                    }
+                    title="Revise with agent"
                     onClick={() => setReviseOpen((o) => !o)}
                   >
-                    {mode === "diagram" && selectedDiagramElements.length > 0
-                      ? `Revise with agent (${selectedDiagramElements.length} selected)`
-                      : "Revise with agent"}
+                    <Sparkles size={13} className="hidden max-sm:inline" />
+                    <span className="max-sm:hidden">
+                      {mode === "diagram" && selectedDiagramElements.length > 0
+                        ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                        : "Revise with agent"}
+                    </span>
                   </Button>
                   <ArtifactActionSlots artifact={artifact} />
                 </>

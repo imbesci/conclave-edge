@@ -150,10 +150,12 @@ export function Section({
 }: { title: string; hint?: string; action?: ReactNode; children: ReactNode; testId?: string }) {
   return (
     <section className="flex min-w-0 flex-col gap-2" data-testid={testId}>
-      <div className="flex min-h-7 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h2 className="m-0 text-[14.5px] font-semibold tracking-[-0.01em]">{title}</h2>
-        {hint && <span className="text-[12.5px] text-[var(--muted-text)]">{hint}</span>}
-        {action && <span className="ml-auto self-center">{action}</span>}
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:min-h-7 sm:flex-wrap sm:items-baseline sm:gap-x-2.5 sm:gap-y-1">
+        <div className="flex items-center justify-between gap-2 sm:contents">
+          <h2 className="m-0 text-[14.5px] font-semibold tracking-[-0.01em]">{title}</h2>
+          {action && <span className="shrink-0 sm:order-3 sm:ml-auto sm:self-center">{action}</span>}
+        </div>
+        {hint && <span className="text-[12.5px] text-[var(--muted-text)] sm:order-2">{hint}</span>}
       </div>
       {children}
     </section>

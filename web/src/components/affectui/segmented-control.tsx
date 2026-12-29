@@ -79,7 +79,12 @@ export function SegmentedControl<T extends string = string>({
     }
   };
 
-  const pad = size === "sm" ? "px-2 py-1 text-xs" : size === "lg" ? "px-3.5 py-2 text-sm" : "px-2.5 py-1.5 text-[12.5px]";
+  const pad =
+    size === "sm"
+      ? "px-2 py-1 text-xs max-sm:min-h-[29px] [@media(pointer:coarse)]:min-h-[29px]"
+      : size === "lg"
+        ? "px-3.5 py-2 text-sm"
+        : "px-2.5 py-1.5 text-[12.5px]";
 
   return (
     <div

@@ -374,14 +374,14 @@ export function CommandPalette(props: CommandPaletteProps) {
     <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay
-          className="overlay cmdk-overlay !items-start !pt-[min(10vh,72px)] max-[640px]:!p-2"
+          className="overlay cmdk-overlay !items-start !pt-[min(10vh,72px)] max-[640px]:!px-2.5 max-[640px]:!pt-[max(12px,env(safe-area-inset-top))] max-[640px]:!pb-[max(12px,env(safe-area-inset-bottom))]"
           data-testid="conclave-command-palette"
         >
           <Dialog.Content
             aria-label="Search everything and commands"
             aria-describedby={undefined}
             {...contentProps}
-            className="dialog cmdk-shell !flex !max-h-[min(76vh,620px)] !max-w-[680px] flex-col !gap-0 !overflow-hidden !p-0 max-[640px]:!max-h-[calc(100dvh-16px)] max-[640px]:!max-w-[calc(100vw-16px)] max-[640px]:!rounded-xl"
+            className="dialog cmdk-shell !flex !max-h-[min(76vh,620px)] !max-w-[680px] flex-col !gap-0 !overflow-hidden !p-0 max-[640px]:!max-h-[calc(100dvh-max(24px,env(safe-area-inset-top)+env(safe-area-inset-bottom)))] max-[640px]:!max-w-[calc(100vw-20px)] max-[640px]:!rounded-[14px]"
           >
             <Dialog.Title className="sr-only">Search everything and commands</Dialog.Title>
             <Command shouldFilter={false} vimBindings={false} loop value={activeKey} onValueChange={setSelectedKey} label="Search everything and commands" className="flex min-h-0 flex-1 flex-col">
@@ -408,7 +408,7 @@ export function CommandPalette(props: CommandPaletteProps) {
                   />
                   {searching && <Loader2 size={14} className="shrink-0 animate-spin text-muted-foreground" />}
                   {query && (
-                    <button type="button" aria-label="Clear search" className="inline-flex h-[22px] w-[22px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--muted-text)] hover:bg-[var(--hover)] hover:text-[var(--text)]" onClick={() => { setQuery(""); inputRef.current?.focus(); }}>
+                    <button type="button" aria-label="Clear search" className="inline-flex h-[22px] w-[22px] max-[640px]:h-7 max-[640px]:w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--muted-text)] hover:bg-[var(--hover)] hover:text-[var(--text)]" onClick={() => { setQuery(""); inputRef.current?.focus(); }}>
                       <X size={13} />
                     </button>
                   )}
@@ -425,10 +425,10 @@ export function CommandPalette(props: CommandPaletteProps) {
                 </button>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-1.5 max-[640px]:gap-[5px] max-[640px]:px-2.5" aria-label="Search filters">
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] px-3.5 py-1.5 max-[640px]:flex-nowrap max-[640px]:overflow-x-auto max-[640px]:[-webkit-overflow-scrolling:touch] max-[640px]:[scrollbar-width:none] max-[640px]:[&::-webkit-scrollbar]:hidden max-[640px]:gap-[5px] max-[640px]:px-2.5" aria-label="Search filters">
                 <span className="lbl whitespace-nowrap text-[11px]">Filters:</span>
                 {FILTER_STARTERS.map((f) => (
-                  <button key={f.token} type="button" className="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]" onClick={() => { setQuery((prev) => (!prev || prev.endsWith(" ") ? `${prev}${f.token}` : `${prev} ${f.token}`)); inputRef.current?.focus(); }}>
+                  <button key={f.token} type="button" className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-0.5 max-[640px]:min-h-[28px] text-[11.5px] text-[var(--muted-text)] hover:border-[var(--brand-accent)] hover:text-[var(--text)]" onClick={() => { setQuery((prev) => (!prev || prev.endsWith(" ") ? `${prev}${f.token}` : `${prev} ${f.token}`)); inputRef.current?.focus(); }}>
                     <code className="font-mono text-[11px] text-[var(--brand-accent)]">{f.token}</code>
                     <span>{f.label}</span>
                   </button>
@@ -485,14 +485,14 @@ export function CommandPalette(props: CommandPaletteProps) {
                             if (newTab && item.href) openHrefInNewTab(item.href);
                             else item.run();
                           }}
-                          className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--text)] hover:bg-[var(--hover)] data-[selected=true]:bg-[var(--accent-bg)] data-[selected=true]:[&_.cmdk-ico]:text-[var(--brand-accent)] data-[selected=true]:[&_.cmdk-title]:text-[var(--accent-ink)]"
+                          className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 max-[640px]:min-h-[40px] max-[640px]:items-center text-left text-[13px] text-[var(--text)] hover:bg-[var(--hover)] data-[selected=true]:bg-[var(--accent-bg)] data-[selected=true]:[&_.cmdk-ico]:text-[var(--brand-accent)] data-[selected=true]:[&_.cmdk-title]:text-[var(--accent-ink)]"
                         >
                           {item.href ? (
                             <a
                               href={item.href}
                               tabIndex={-1}
                               onClick={(e) => e.preventDefault()}
-                              className="cmdk-row flex w-full items-start gap-2.5 !p-0 text-inherit no-underline"
+                              className="cmdk-row flex w-full items-start max-[640px]:items-center max-[640px]:min-h-[28px] gap-2.5 !p-0 text-inherit no-underline"
                             >
                               {content}
                             </a>

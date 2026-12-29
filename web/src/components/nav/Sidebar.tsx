@@ -287,6 +287,7 @@ export function Sidebar(p: SidebarProps) {
     return (
       <nav
         ref={p.navRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal={true}
         className={cn("nav mobile-open", p.resizing && "sidebar-resizing")}

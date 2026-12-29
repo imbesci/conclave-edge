@@ -220,6 +220,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const [toolsOpen, setToolsOpen] = useState(false);
     const [modeOpen, setModeOpen] = useState(false);
     const hadTextareaFocusRef = useRef(false);
+    const openedByTouchRef = useRef(false);
     const skipFocusRestoreRef = useRef(false);
     const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
     const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
@@ -878,12 +879,17 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       if (next) {
         hadTextareaFocusRef.current = document.activeElement === textareaRef.current;
         skipFocusRestoreRef.current = false;
+      } else {
+        openedByTouchRef.current = false;
       }
       setter(next);
     };
 
     const handlePopoverOpenAutoFocus = (e: Event) => {
-      if (hadTextareaFocusRef.current) e.preventDefault();
+      if (hadTextareaFocusRef.current || openedByTouchRef.current) {
+        e.preventDefault();
+      }
+      openedByTouchRef.current = false;
     };
 
     const handlePopoverCloseAutoFocus = (e: Event) => {
@@ -1201,6 +1207,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       )}
                       aria-label="Attachments and options"
                       title="Attachments and options"
+                      onPointerDown={(e) => {
+                        openedByTouchRef.current = e.pointerType === "touch";
+                      }}
+                      onKeyDown={() => {
+                        openedByTouchRef.current = false;
+                      }}
                     >
                       <Plus size={16} />
                     </button>
@@ -1312,6 +1324,12 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       )}
                       aria-label={`Agent mode: ${activeMode}`}
                       title={`Agent mode: ${activeMode}`}
+                      onPointerDown={(e) => {
+                        openedByTouchRef.current = e.pointerType === "touch";
+                      }}
+                      onKeyDown={() => {
+                        openedByTouchRef.current = false;
+                      }}
                     >
                       <ActiveModeIcon size={13} className="shrink-0" />
                       <span>{activeMode}</span>
