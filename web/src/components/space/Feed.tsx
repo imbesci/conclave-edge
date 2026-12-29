@@ -945,7 +945,7 @@ export function MessageRow({
   message, me, people, files, approvals = [], taskStatuses = {}, draft, modelsCatalog,
   pinnedMemory, focused, threadUnread, inThread = false,
   onInspectCitation, onOpenArtifact, onOpenThread, onOpenTask, onCancelTask,
-  onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onRerun,
+  onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onQuestionAnswered, onRerun,
 }: {
   message: Message; me: string; people: Person[]; files: Artifact[]; approvals?: Approval[];
   taskStatuses?: Record<string, string>; draft?: StreamDraft; modelsCatalog?: ModelsCatalog;
@@ -955,7 +955,7 @@ export function MessageRow({
   onCancelTask?: (taskId: string) => void; onPin?: (message: Message) => void;
   onUnpin?: (memoryId: string) => void; onShare?: (message: Message) => void;
   onDiverge?: (message: Message) => void; onLineage?: (message: Message) => void;
-  onApprovalDecided?: (updated: Approval) => void; onRerun?: (message: Message) => void;
+  onApprovalDecided?: (updated: Approval) => void; onQuestionAnswered?: () => void; onRerun?: (message: Message) => void;
 }) {
   if (message.kind === "event") {
     const artifactId = message.body?.artifact_id as string | undefined;
@@ -985,7 +985,7 @@ export function MessageRow({
   }
 
   if (message.kind === "question") {
-    return <QuestionCard question={message.body as AgentQuestion} compact={inThread} />;
+    return <QuestionCard question={message.body as AgentQuestion} compact={inThread} onAnswered={onQuestionAnswered} />;
   }
 
   if (message.kind === "agent") {
@@ -1141,6 +1141,7 @@ type MessageFeedListProps = {
   onDiverge?: (message: Message) => void;
   onLineage: (message: Message) => void;
   onApprovalDecided: (updated: Approval) => void;
+  onQuestionAnswered?: () => void;
   onRerun?: (message: Message) => void;
 };
 
@@ -1154,7 +1155,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       spaceId, feedRef, messages, highlightedMessageId, firstUnreadMessageId, isThreadUnread,
       me, people, files, approvals, taskStatuses, drafts, modelsCatalog, pinnedByMessageId,
       onNearTop, onNearBottom, onFollowChange, onInspectCitation, onOpenArtifact, onOpenThread,
-      onOpenTask, onCancelTask, onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onRerun,
+      onOpenTask, onCancelTask, onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onQuestionAnswered, onRerun,
     },
     ref,
   ) {
@@ -1573,6 +1574,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
                   onDiverge={onDiverge}
                   onLineage={onLineage}
                   onApprovalDecided={onApprovalDecided}
+                  onQuestionAnswered={onQuestionAnswered}
                   onRerun={onRerun}
                 />
               </div>

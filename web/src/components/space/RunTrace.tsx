@@ -163,27 +163,36 @@ const SUBAGENT_STATUS: Record<SubagentStatus, { words: string; icon: ReactNode }
   failed: { words: "Failed", icon: <AlertCircle size={13} className="text-destructive" /> },
 };
 
+const SUBAGENT_ABSORBED_STATUS = {
+  words: "Finished",
+  icon: <Check size={13} className="text-muted-foreground" />,
+};
+
 /** A subagent's part of the run: one line with what it was asked and how it stands, and its own steps inside. */
 function SubagentCard({
   run,
   open,
   silent = false,
+  showFailures = true,
 }: {
   run: SubagentRun;
   open: OpenSteps;
   silent?: boolean;
+  showFailures?: boolean;
 }) {
   const panelId = useId();
   const groups = useMemo(() => groupSteps(run.steps), [run.steps]);
   const openIds = [run.delegate?.id, run.taskId].filter((id) => id !== undefined).map((id) => `subagent:${id}`);
   const isOpen = openIds.some(open.isOpen);
-  const status = SUBAGENT_STATUS[run.status];
+  const hideFailure = !showFailures && run.status === "failed";
+  const status = hideFailure ? SUBAGENT_ABSORBED_STATUS : SUBAGENT_STATUS[run.status];
+  const showFailedStyle = showFailures && run.status === "failed";
   const brief = run.brief?.trim() === run.title ? undefined : run.brief;
   return (
     <div
       className="ui-tool-group"
       data-testid="conclave-subagent"
-      data-subagent-status={run.status}
+      data-subagent-status={hideFailure ? "done" : run.status}
       data-open={isOpen || undefined}
     >
       {!silent && (
@@ -204,7 +213,7 @@ function SubagentCard({
           {brief && <span className="min-w-0 flex-1 basis-0 truncate font-normal opacity-75">{brief}</span>}
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5 text-[11.5px] font-normal tabular-nums">
-          <span className={cn(run.status === "failed" && "text-destructive")}>{status.words}</span>
+          <span className={cn(showFailedStyle && "text-destructive")}>{status.words}</span>
           {run.stepCount > 0 && <span className="opacity-75">{`· ${run.stepCount} step${run.stepCount === 1 ? "" : "s"}`}</span>}
           <ChevronDown size={13} className={cn("ui-tool__chevron shrink-0 transition-transform", isOpen && "rotate-180")} />
         </span>
@@ -214,7 +223,7 @@ function SubagentCard({
           {brief && (
             <div className="px-2.5 py-1 text-[12.5px] text-muted-foreground whitespace-pre-wrap break-words">{brief}</div>
           )}
-          {run.error && (
+          {showFailures && run.error && (
             <div className="px-2.5 py-1 text-[12.5px] text-destructive whitespace-pre-wrap break-words">{run.error}</div>
           )}
           {groups.map((g) => (
@@ -348,7 +357,7 @@ export type RunThinkingTraceProps = {
 /**
  * Unified, reusable ThinkingState-driven visualization for live and completed agent runs.
  * Renders rich source chips, live elapsed clock, directional active shimmer, streaming code preview,
- * parallel subagent cards, inline failure counts, and expandable tool-payload drill-down.
+ * parallel subagent cards, inline failure counts on failed runs, and expandable tool-payload drill-down.
  */
 export function RunThinkingTrace({
   steps,
@@ -405,6 +414,17 @@ export function RunThinkingTrace({
     [writingTool, writingLines, writingChars],
   );
 
+  const effectiveOutcome: RunOutcome =
+    runOutcome ??
+    (isActive
+      ? "running"
+      : stoppedLabel
+        ? /stop|cancel/i.test(stoppedLabel)
+          ? "cancelled"
+          : "failed"
+        : "done");
+  const isRunFailed = !isActive && effectiveOutcome === "failed";
+
   const thinkingSteps = useMemo(
     () =>
       buildRunThinkingSteps(steps, {
@@ -413,12 +433,12 @@ export function RunThinkingTrace({
         phase: draftPhase,
         writing: writingSummary,
         isActive,
-        runOutcome,
+        runOutcome: effectiveOutcome,
         quietSec: quiet ? 5 : 0,
         files,
         omitSubagents: hasSubagents,
       }),
-    [steps, rootTaskId, subagents, draftPhase, writingSummary, isActive, runOutcome, quiet, files, hasSubagents],
+    [steps, rootTaskId, subagents, draftPhase, writingSummary, isActive, effectiveOutcome, quiet, files, hasSubagents],
   );
 
   const failedStepCount = useMemo(
@@ -427,9 +447,10 @@ export function RunThinkingTrace({
   );
 
   const hasThinkingText = Boolean(thinkingText.trim());
-  const status = isActive ? "thinking" : stoppedLabel ? "error" : "done";
+  const isStopped = Boolean(stoppedLabel) || effectiveOutcome === "failed" || effectiveOutcome === "cancelled";
+  const status = isActive ? "thinking" : isStopped ? "error" : "done";
 
-  if (!isActive && !stoppedLabel && thinkingSteps.length === 0 && !hasSubagents && !hasThinkingText) {
+  if (!isActive && !isStopped && thinkingSteps.length === 0 && !hasSubagents && !hasThinkingText) {
     return null;
   }
 
@@ -439,9 +460,9 @@ export function RunThinkingTrace({
       setOpenSubagentSteps((prev) => (Boolean(prev[id]) === next ? prev : { ...prev, [id]: next })),
   };
 
-  // Surface inline failure count on the collapsed header even when the overall run succeeded (H2)
+  // Only surface inline failure counts when the overall run failed; absorb transient step failures silently.
   const headerMeta =
-    failedStepCount > 0 && !stoppedLabel ? (
+    isRunFailed && failedStepCount > 0 ? (
       <span className="shrink-0 text-[12px] font-medium tabular-nums text-destructive dark:text-red-400">
         · {failedStepCount} failed
       </span>
@@ -456,7 +477,7 @@ export function RunThinkingTrace({
         status={status}
         title="Thinking"
         doneLabel="Thought"
-        errorLabel={stoppedLabel ?? "Stopped"}
+        errorLabel={stoppedLabel ?? (isRunFailed ? "Run failed" : "Stopped")}
         startedAt={isActive ? startedAt : undefined}
         durationMs={!isActive ? durationMs : undefined}
         headerMeta={headerMeta}
@@ -472,7 +493,7 @@ export function RunThinkingTrace({
             {hasSubagents && (
               <div className="run-trace" data-testid="conclave-run-trace">
                 {subagentRuns.map((run) => (
-                  <SubagentCard key={run.id} run={run} open={subagentOpen} silent />
+                  <SubagentCard key={run.id} run={run} open={subagentOpen} silent showFailures={isRunFailed} />
                 ))}
               </div>
             )}

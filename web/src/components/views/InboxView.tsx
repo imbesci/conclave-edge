@@ -427,7 +427,8 @@ export function InboxView({
                     paused={settling}
                     onAnswered={(now) => {
                       setQuestions((list) => list.map((x) => (x.question_id === now.question_id ? { ...x, ...now } : x)));
-                      onNotificationsChanged?.();
+                      if (onApprovalsChanged) onApprovalsChanged();
+                      else onNotificationsChanged?.();
                     }}
                   />
                   {q.space_id && (
@@ -601,6 +602,7 @@ function FeatureApprovalInboxCard({
       onDecided();
     } catch (err) {
       toast.error((err as Error).message || "Could not record decision");
+      if (err instanceof ApiError && (err.status === 403 || err.status === 409)) onDecided();
     } finally {
       setBusy(false);
     }
@@ -677,6 +679,7 @@ function CalculatorPromotionInboxCard({
       onDecided();
     } catch (err) {
       toast.error((err as Error).message || "Could not record decision");
+      if (err instanceof ApiError && (err.status === 403 || err.status === 409)) onDecided();
     } finally {
       setBusy(false);
     }

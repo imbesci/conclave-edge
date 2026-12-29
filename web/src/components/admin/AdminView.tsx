@@ -48,10 +48,11 @@ type AdminViewProps = {
   initialTab?: AdminTab;
   onTabChange?: (tab: AdminTab) => void;
   onSpacesChanged: () => void;
+  onApprovalsChanged?: () => void;
   onOpenTask?: (taskId: string) => void;
 };
 
-export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpacesChanged, onOpenTask }: AdminViewProps) {
+export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpacesChanged, onApprovalsChanged, onOpenTask }: AdminViewProps) {
   const canViewPlatform = seesPlatform(me);
   const mayManageKeys = can(me, "keys.manage");
   const features = useFeatures();
@@ -260,7 +261,14 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
           />
         </div>
       )}
-      {tab === "features" && <AdminFeaturesTab divisions={data.divisions} spaces={allSpacesForSelectors} onChanged={() => void loadAll()} />}
+      {tab === "features" && (
+        <AdminFeaturesTab
+          divisions={data.divisions}
+          spaces={allSpacesForSelectors}
+          onChanged={() => void loadAll()}
+          onApprovalsChanged={onApprovalsChanged}
+        />
+      )}
       {tab === "slide-packs" && <AdminSlidePacksTab spaces={allSpacesForSelectors} />}
       {tab === "quality" && <ModelQualityTab />}
       {tab === "runs" && <AdminRunsTab onOpenTask={onOpenTask} />}

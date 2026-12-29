@@ -162,7 +162,9 @@ it("follows the setting at once in an open chat, and brings back the steps of ol
 it("shows the steps to someone who never chose", async () => {
   await show(page(row(prompt, "running", live), {}));
   const run = document.querySelector(".task-run")!.textContent;
-  for (const words of ["Thinking", "Writing code · 12 lines", "import pandas", "1 failed", "Run details", "Stop"]) expect(run).toContain(words);
+  for (const words of ["Thinking", "Ran Python", "Writing code · 12 lines", "import pandas", "Run details", "Stop"]) expect(run).toContain(words);
+  expect(run).not.toContain("1 failed");
+  expect(run).not.toContain("NameError");
   expect(screen.getByTestId("conclave-subagent")).toBeTruthy();
   expect(screen.queryByTestId("conclave-quiet-run")).toBeNull();
 });

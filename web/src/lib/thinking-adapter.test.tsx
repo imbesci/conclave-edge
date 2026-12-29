@@ -82,17 +82,59 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     );
     expect(interrupted[0]?.status).toBe("error");
     expect(interrupted[0]?.detail).toContain("Stopped");
+
+    const interruptedMergedSearch = buildRunThinkingSteps(
+      [
+        { id: "4", tool: "store1.search", label: "Warehouse", status: "running", args: "query=EBITDA" },
+        { id: "5", tool: "bloomberg_mcp.quote", label: "Bloomberg", status: "running", args: "ticker=IG5Y" },
+      ],
+      { isActive: false, runOutcome: "cancelled" },
+    );
+    expect(interruptedMergedSearch).toHaveLength(1);
+    expect(interruptedMergedSearch[0]?.status).toBe("error");
+    expect(interruptedMergedSearch[0]?.detail).toBe("Stopped before it finished.");
   });
 
-  it("does not turn a merged search row red when only one search group failed, and sums failure counts (M3)", () => {
+  it("absorbs transient search failures on successful runs, and surfaces partial failure detail without turning the row red on failed runs (M3)", () => {
     const steps: RunStep[] = [
       { id: "1", tool: "store1.search", label: "Warehouse", status: "done", args: "query=EBITDA" },
       { id: "2", tool: "bloomberg_mcp.quote", label: "Bloomberg", status: "failed", args: "ticker=IG5Y", error: "503 timeout" },
     ];
-    const timeline = buildRunThinkingSteps(steps, { isActive: false, runOutcome: "done" });
-    expect(timeline).toHaveLength(1);
-    expect(timeline[0]?.status).toBe("done");
-    expect(timeline[0]?.detail).toBe("1 step failed: 503 timeout");
+    const doneTimeline = buildRunThinkingSteps(steps, { isActive: false, runOutcome: "done" });
+    expect(doneTimeline).toHaveLength(1);
+    expect(doneTimeline[0]?.status).toBe("done");
+    expect(doneTimeline[0]?.detail).toBeUndefined();
+
+    const failedTimeline = buildRunThinkingSteps(steps, { isActive: false, runOutcome: "failed" });
+    expect(failedTimeline).toHaveLength(1);
+    expect(failedTimeline[0]?.status).toBe("done");
+    expect(failedTimeline[0]?.detail).toBe("1 step failed: 503 timeout");
+  });
+
+  it("absorbs transient coding failures while running or when successful, and surfaces them when the run fails", () => {
+    const retried: RunStep[] = [
+      { id: "1", tool: "sandbox.python", label: "Run Python", status: "failed", error: "NameError: margin" },
+      { id: "2", tool: "sandbox.python", label: "Run Python", status: "done" },
+    ];
+    const singleFailedBeforeRetry: RunStep[] = [retried[0]!];
+
+    const liveBeforeRetry = buildRunThinkingSteps(singleFailedBeforeRetry, {
+      isActive: true,
+      runOutcome: "running",
+      phase: "writing",
+      writing: { tool: "sandbox.python", lines: 10 },
+    });
+    expect(liveBeforeRetry[0]?.status).toBe("done");
+    expect(liveBeforeRetry[0]?.detail).toBeUndefined();
+
+    const doneAfterRetry = buildRunThinkingSteps(retried, { isActive: false, runOutcome: "done" });
+    expect(doneAfterRetry).toHaveLength(1);
+    expect(doneAfterRetry[0]?.status).toBe("done");
+    expect(doneAfterRetry[0]?.detail).toBeUndefined();
+
+    const failedRun = buildRunThinkingSteps(singleFailedBeforeRetry, { isActive: false, runOutcome: "failed" });
+    expect(failedRun[0]?.status).toBe("error");
+    expect(failedRun[0]?.detail).toBe("NameError: margin");
   });
 
   it("only attaches URLs from explicit url args matching the provider or web tools (M4)", () => {
@@ -134,22 +176,55 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
     expect(livePhase.announcement).toBe("Writing code");
   });
 
-  it("shows failed count in collapsed RunThinkingTrace header and keeps lead tool inspection with subagents (H2, M9)", () => {
+  it("absorbs transient failures in RunThinkingTrace unless the whole run failed, and keeps lead tool inspection with subagents (M9)", () => {
     const steps: RunStep[] = [
       { id: "r1", tool: "sandbox.python", label: "Lead calc", status: "failed", error: "ZeroDivisionError", taskId: "root" },
       { id: "d1", tool: "delegate.researcher", label: "Delegate", status: "done", taskId: "root", childTaskId: "sub1", args: "Find comps" },
       { id: "a1", tool: "docs.read", label: "Read comp", status: "done", taskId: "sub1", parentTaskId: "root", role: "researcher" },
     ];
-    render(<RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />);
+    const { rerender } = render(<RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />);
 
-    // Collapsed header surfaces failure count even though run ended done
-    expect(screen.getByText("· 1 failed")).toBeTruthy();
+    // Collapsed header stays clean when the overall run succeeded
+    expect(screen.queryByText(/failed/i)).toBeNull();
 
-    // Expand trace -> Inspect lead tool call is available even when subagents exist
+    // Expand trace -> step is neutral (no red error/traceback) and Inspect lead tool call is still available
     fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.queryByText(/ZeroDivisionError/)).toBeNull();
     const inspectBtn = screen.getByRole("button", { name: /Inspect 1 lead tool call/i });
     fireEvent.click(inspectBtn);
     expect(screen.getByText("Lead calc")).toBeTruthy();
+
+    // While actively running, transient failures are also absorbed silently in header & timeline
+    rerender(<RunThinkingTrace steps={steps} rootTaskId="root" isActive runOutcome="running" />);
+    expect(screen.queryByText("· 1 failed")).toBeNull();
+    // Collapse Inspect lead tool call first so only timeline text is checked
+    fireEvent.click(screen.getByRole("button", { name: /Hide tool payloads/i }));
+    expect(screen.queryByText(/ZeroDivisionError/)).toBeNull();
+
+    // When the run was cancelled, do not show a step failure count badge
+    rerender(
+      <RunThinkingTrace
+        steps={steps}
+        rootTaskId="root"
+        isActive={false}
+        runOutcome="cancelled"
+        stoppedLabel="Run stopped"
+      />,
+    );
+    expect(screen.queryByText("· 1 failed")).toBeNull();
+
+    // When the overall run failed, surface the failure count and step error detail
+    rerender(
+      <RunThinkingTrace
+        steps={steps}
+        rootTaskId="root"
+        isActive={false}
+        runOutcome="failed"
+        stoppedLabel="Run failed"
+      />,
+    );
+    expect(screen.getByText("· 1 failed")).toBeTruthy();
+    expect(screen.getByText("ZeroDivisionError")).toBeTruthy();
 
     // M9: unknown prefix gets Cpu icon, not SourceBadge web globe
     const unknownIcon = toolIconFor("custom_internal_tool.run");
@@ -167,5 +242,53 @@ describe("thinking-adapter (real harness formats & Fable 5.2 audit regressions)"
       items: [{ server: "room_files", object_ref: "art_1#0", title: "LBO_Model.xlsx" }],
     });
     expect(excelSrc.provider).toBe("excel");
+  });
+
+  it("absorbs failed subagent cards while running or done, and shows failure state when the run fails", () => {
+    const steps: RunStep[] = [
+      {
+        id: "d1",
+        tool: "delegate.researcher",
+        label: "Research comps",
+        title: "Research comps",
+        status: "failed",
+        error: "Subtask hit rate limit",
+        taskId: "root",
+        childTaskId: "sub1",
+        args: "Find comps",
+      },
+      { id: "a1", tool: "docs.read", label: "Read comp", status: "done", taskId: "sub1", parentTaskId: "root", role: "researcher" },
+    ];
+
+    // Active run: open by default, failed subagent renders neutrally without error text
+    const { rerender } = render(<RunThinkingTrace steps={steps} rootTaskId="root" isActive runOutcome="running" />);
+    const card = () => screen.getByTestId("conclave-subagent");
+    expect(card().getAttribute("data-subagent-status")).toBe("done");
+    expect(card().textContent).toContain("Finished");
+    expect(card().textContent).not.toContain("Failed");
+    fireEvent.click(card().querySelector("button")!);
+    expect(screen.queryByText("Subtask hit rate limit")).toBeNull();
+
+    // Successful run: still neutral when expanded, no error text
+    rerender(<RunThinkingTrace steps={steps} rootTaskId="root" isActive={false} runOutcome="done" />);
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(card().getAttribute("data-subagent-status")).toBe("done");
+    expect(card().textContent).toContain("Finished");
+    expect(card().textContent).not.toContain("Failed");
+    expect(screen.queryByText("Subtask hit rate limit")).toBeNull();
+
+    // Failed run: shows red Failed status and subagent error
+    rerender(
+      <RunThinkingTrace
+        steps={steps}
+        rootTaskId="root"
+        isActive={false}
+        runOutcome="failed"
+        stoppedLabel="Run failed"
+      />,
+    );
+    expect(card().getAttribute("data-subagent-status")).toBe("failed");
+    expect(card().textContent).toContain("Failed");
+    expect(screen.getByText("Subtask hit rate limit")).toBeTruthy();
   });
 });

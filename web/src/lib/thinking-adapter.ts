@@ -275,7 +275,12 @@ function stepGroupToInternalStep(
   files: Artifact[] | undefined,
   runOutcome: RunOutcome,
 ): InternalStep {
-  const allFailed = group.failed > 0 && !group.running && group.steps.every((s) => s.status === "failed" || Boolean(s.error));
+  const showFailures = runOutcome === "failed";
+  const allFailed =
+    showFailures &&
+    group.failed > 0 &&
+    !group.running &&
+    group.steps.every((s) => s.status === "failed" || Boolean(s.error));
   const allQueued = group.running && group.steps.every((s) => s.status === "queued");
   const waitingStep = group.running ? group.steps.find((s) => s.status === "waiting") : undefined;
   const firstErr = group.steps.find((s) => s.error)?.error;
@@ -317,12 +322,15 @@ function stepGroupToInternalStep(
 
   let detail: string | undefined;
   if (interrupted) {
-    detail = firstLine(firstErr) ?? (runOutcome === "cancelled" ? "Stopped before it finished." : "Interrupted.");
+    detail =
+      runOutcome === "cancelled"
+        ? "Stopped before it finished."
+        : (firstLine(firstErr) ?? "Interrupted.");
   } else if (waitingStep) {
     detail = waitingStep.detail || "Waiting for approval";
   } else if (allFailed) {
     detail = firstLine(firstErr) ?? formatFailureDetail(group.failed);
-  } else if (group.failed > 0) {
+  } else if (showFailures && group.failed > 0) {
     detail = formatFailureDetail(group.failed, firstErr);
   }
 
@@ -333,16 +341,17 @@ function stepGroupToInternalStep(
     status,
     sources: sources.length > 0 ? sources : undefined,
     detail,
-    _failedCount: interrupted ? Math.max(1, group.failed) : group.failed,
-    _firstError: firstErr,
+    _failedCount: showFailures ? (interrupted ? Math.max(1, group.failed) : group.failed) : 0,
+    _firstError: showFailures ? firstErr : undefined,
   };
 }
 
-function subagentToInternalStep(run: SubagentRun, files?: Artifact[]): InternalStep {
+function subagentToInternalStep(run: SubagentRun, files?: Artifact[], showFailures = false): InternalStep {
+  const isFailed = showFailures && run.status === "failed";
   const status: ThinkingStep["status"] =
-    run.status === "failed"
+    isFailed
       ? "error"
-      : run.status === "done"
+      : run.status === "done" || run.status === "failed"
         ? "done"
         : run.status === "queued"
           ? "pending"
@@ -361,7 +370,7 @@ function subagentToInternalStep(run: SubagentRun, files?: Artifact[]): InternalS
 
   const label = run.brief ? `${run.title}: ${run.brief}` : run.title;
   const detail =
-    run.status === "failed"
+    isFailed
       ? firstLine(run.error)
       : run.status === "waiting"
         ? "Waiting for approval"
@@ -376,8 +385,8 @@ function subagentToInternalStep(run: SubagentRun, files?: Artifact[]): InternalS
     status,
     sources: sources.length > 0 ? sources : undefined,
     detail,
-    _failedCount: run.status === "failed" ? 1 : 0,
-    _firstError: run.error,
+    _failedCount: isFailed ? 1 : 0,
+    _firstError: isFailed ? run.error : undefined,
   };
 }
 
@@ -444,8 +453,8 @@ export function buildRunThinkingSteps(
           status: running ? "active" : bothErrored ? "error" : "done",
           sources: mergedSources.length > 0 ? mergedSources : undefined,
           detail: bothErrored
-            ? (firstLine(firstErr) ?? formatFailureDetail(totalFailed))
-            : formatFailureDetail(totalFailed, firstErr),
+            ? (firstLine(firstErr) ?? formatFailureDetail(totalFailed) ?? next.detail ?? prev.detail)
+            : (formatFailureDetail(totalFailed, firstErr) ?? next.detail ?? prev.detail),
           _failedCount: totalFailed,
           _firstError: firstErr,
         };
@@ -453,7 +462,7 @@ export function buildRunThinkingSteps(
         out.push(next);
       }
     } else if (!omitSubagents) {
-      out.push(subagentToInternalStep(item.run, files));
+      out.push(subagentToInternalStep(item.run, files, outcome === "failed"));
     }
   }
 

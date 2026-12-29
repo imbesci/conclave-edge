@@ -38,7 +38,12 @@ import { HeadlineMetrics, SC_CARD_GRID, SC_DIR_CARD, SC_SWITCH, ScBanner } from 
 
 type DirTab = "personal" | "shared" | "rooms" | "promotions";
 
-export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
+export function ScenariosView({
+  me,
+  spaces,
+  navigate,
+  onApprovalsChanged,
+}: FeatureViewProps & { onApprovalsChanged?: () => void }) {
   const canAgentUse = useFeature("calculators.agents");
   const canUserAuthor = useFeature("calculators.user_authoring");
 
@@ -217,6 +222,7 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
       await calculatorLibraryApi.cancelPromotion(promo.request_id, "Withdrawn by author");
       toast.success(`Withdrew promotion request for "${promo.title}"`);
       loadAll();
+      onApprovalsChanged?.();
     } catch (err) {
       toast.error((err as Error).message || "Could not cancel promotion request.");
     }
@@ -603,7 +609,14 @@ export function ScenariosView({ me, spaces, navigate }: FeatureViewProps) {
       )}
 
       {reviewPromoId && (
-        <CalculatorPromotionReviewModal requestId={reviewPromoId} onClose={() => setReviewPromoId(null)} onDecided={loadAll} />
+        <CalculatorPromotionReviewModal
+          requestId={reviewPromoId}
+          onClose={() => setReviewPromoId(null)}
+          onDecided={() => {
+            loadAll();
+            onApprovalsChanged?.();
+          }}
+        />
       )}
     </Page>
   );

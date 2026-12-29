@@ -2,7 +2,7 @@ import { Check, Clock, Plus, Power, Settings2, ShieldAlert, Sliders, Trash2, X }
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import type { Division, Space } from "@/lib/api";
+import { ApiError, type Division, type Space } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import {
   featureFlagsApi, type FeatureApprovalPolicy, type FeatureCatalogResponse, type FeatureChangeRequest,
@@ -13,7 +13,12 @@ import { Modal } from "../ui/Modal";
 import { Badge, Button } from "../ui/primitives";
 import { AdminCard, AdminDetailsBox, AdminField, AdminFilterBar, AdminToggle } from "./AdminPrimitives";
 
-type AdminFeaturesTabProps = { divisions: Division[]; spaces: Space[]; onChanged?: () => void };
+type AdminFeaturesTabProps = {
+  divisions: Division[];
+  spaces: Space[];
+  onChanged?: () => void;
+  onApprovalsChanged?: () => void;
+};
 
 const CATEGORY_LABELS: Record<string, string> = {
   all: "All", workspaces: "Workspaces", automations: "Automations",
@@ -32,7 +37,7 @@ function summarizeRequest(req: FeatureChangeRequest): string {
   return req.action;
 }
 
-export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeaturesTabProps) {
+export function AdminFeaturesTab({ divisions, spaces, onChanged, onApprovalsChanged }: AdminFeaturesTabProps) {
   const [catalog, setCatalog] = useState<FeatureCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -51,10 +56,20 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
 
   const reloadAll = useCallback(async () => { await load(); onChanged?.(); }, [load, onChanged]);
 
-  const runBusy = async (key: string, fn: () => Promise<void>, errMsg: string) => {
+  const runBusy = async (
+    key: string,
+    fn: () => Promise<void>,
+    errMsg: string,
+    onStale?: () => Promise<void> | void,
+  ) => {
     setBusyKey(key);
     try { await fn(); }
-    catch (err) { toast.error((err as Error).message || errMsg); }
+    catch (err) {
+      toast.error((err as Error).message || errMsg);
+      if (onStale && err instanceof ApiError && (err.status === 403 || err.status === 409)) {
+        await onStale();
+      }
+    }
     finally { setBusyKey(null); }
   };
 
@@ -136,6 +151,11 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
       await reloadAll();
     }, "Could not remove rule");
 
+  const refreshStaleApproval = async () => {
+    await reloadAll();
+    onApprovalsChanged?.();
+  };
+
   const decideRequest = (req: FeatureChangeRequest, allow: boolean) =>
     runBusy(req.request_id, async () => {
       const res = await featureFlagsApi.decideRequest(req.request_id, allow);
@@ -143,7 +163,8 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
       else if (res.applied) toast.success(`Approved & applied to ${req.feature_name || req.feature_key}`);
       else toast.success("Stage approved — advanced to next approver");
       await reloadAll();
-    }, "Could not record decision");
+      onApprovalsChanged?.();
+    }, "Could not record decision", refreshStaleApproval);
 
   if (loading && !catalog) return <div className="lbl">Loading feature flags…</div>;
   if (!catalog) return <div className="alert-box">Could not load feature flag catalog.</div>;
@@ -198,7 +219,7 @@ export function AdminFeaturesTab({ divisions, spaces, onChanged }: AdminFeatures
                       <Button size="sm" variant="outline" disabled={busyKey === req.request_id} onClick={() => void decideRequest(req, false)}><X size={12} /> Decline</Button>
                     </>
                   )}
-                  <Button size="sm" variant="ghost" disabled={busyKey === req.request_id} onClick={() => void runBusy(req.request_id, async () => { await featureFlagsApi.cancelRequest(req.request_id); toast.success("Request cancelled"); await load(); }, "Could not cancel request")}>
+                  <Button size="sm" variant="ghost" disabled={busyKey === req.request_id} onClick={() => void runBusy(req.request_id, async () => { await featureFlagsApi.cancelRequest(req.request_id); toast.success("Request cancelled"); await reloadAll(); onApprovalsChanged?.(); }, "Could not cancel request", refreshStaleApproval)}>
                     Cancel
                   </Button>
                 </div>
