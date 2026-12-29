@@ -473,22 +473,64 @@ def index_slide_pack_path(path: Path, filename: str = "pack.potx") -> dict[str, 
     if not ordered_layouts:
         raise ValueError("slide pack template contains no slide layouts")
 
+    # Precompute master placeholder boxes so layouts inheriting bounds from their master match sandbox parity (Low #6)
+    master_ph_boxes: dict[str, dict[tuple[str, str | None], tuple[int, int]]] = {}
+    for mp in master_parts:
+        if mp not in parts:
+            continue
+        try:
+            mroot = _parse_xml(parts[mp])
+            mboxes: dict[tuple[str, str | None], tuple[int, int]] = {}
+            for sp in list(mroot.findall(f".//{{{_NS_P}}}sp")) + list(mroot.findall(f".//{{{_NS_P}}}pic")):
+                ph = sp.find(f".//{{{_NS_P}}}ph")
+                if ph is None:
+                    continue
+                pt = (ph.get("type") or "obj").strip()
+                pidx = ph.get("idx")
+                box = _el_box(sp)
+                if box:
+                    mboxes[(pt, pidx)] = (box[2], box[3])
+                    mboxes.setdefault((pt, None), (box[2], box[3]))
+            master_ph_boxes[mp] = mboxes
+        except Exception:  # noqa: BLE001, S112
+            continue
+
     layouts: list[dict[str, Any]] = []
     layout_by_part: dict[str, dict[str, Any]] = {}
+    default_master = master_parts[0] if master_parts else ""
     for idx, lpart in enumerate(ordered_layouts):
         try:
             lroot = _parse_xml(parts[lpart])
             csld = lroot.find(f"{{{_NS_P}}}cSld")
             lname = _clean(csld.get("name") if csld is not None else "", 80) or f"Layout {idx + 1}"
             ltype = _clean(lroot.get("type"), 32)
+            l_master = default_master
+            lr_dir, lr_base = posixpath.split(lpart)
+            lr_path = f"{lr_dir}/_rels/{lr_base}.rels" if lr_dir else f"_rels/{lr_base}.rels"
+            if lr_path in parts:
+                try:
+                    for rel in _parse_xml(parts[lr_path]).findall(f"{{{_NS_REL}}}Relationship"):
+                        if (rel.get("TargetMode") or "").lower() != "external" and rel.get("Type") == _REL_SLIDE_MASTER:
+                            cand_m = _resolve_target(lpart, rel.get("Target", ""))
+                            if cand_m in master_ph_boxes:
+                                l_master = cand_m
+                            break
+                except Exception:  # noqa: BLE001, S110
+                    pass
+            mboxes = master_ph_boxes.get(l_master, {})
             ph_specs: list[tuple[str, int, int]] = []
-            for sp in lroot.findall(f".//{{{_NS_P}}}sp"):
+            for sp in list(lroot.findall(f".//{{{_NS_P}}}sp")) + list(lroot.findall(f".//{{{_NS_P}}}pic")):
                 ph = sp.find(f".//{{{_NS_P}}}ph")
                 if ph is None:
                     continue
                 pt = (ph.get("type") or "obj").strip()
+                pidx = ph.get("idx")
                 box = _el_box(sp)
-                ph_specs.append((pt, box[2] if box else 0, box[3] if box else 0))
+                if box:
+                    ph_specs.append((pt, box[2], box[3]))
+                else:
+                    inh = mboxes.get((pt, pidx)) or mboxes.get((pt, None)) or (mboxes.get(("body", None)) if pt == "obj" else None)
+                    ph_specs.append((pt, inh[0], inh[1]) if inh else (pt, 0, 0))
             ph_types = [pt for pt, _, _ in ph_specs]
             role = _infer_layout_role(ltype, lname, ph_specs, slide_w=slide_w, slide_h=slide_h)
             ld = {"index": idx, "name": lname, "role": role, "type": ltype, "placeholders": ph_types[:12]}
