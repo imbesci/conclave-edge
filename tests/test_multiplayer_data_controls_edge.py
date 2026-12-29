@@ -443,3 +443,179 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
         assert sl_calls["count"] == 1
     finally:
         served.stop()
+
+
+def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, monkeypatch):
+    """Covers R3-2 (CSV cell truncation, PDF leave_scans & OCR-unavailable), R3-7 (UTF-16BE/UTF-32/corrupt XMP), R3-10 (DOCX headers/comments & XLSX comments)."""
+    from pypdf.generic import DecodedStreamObject, NameObject
+    from edge_api import scanned_pages
+    from edge_api.uploads import (
+        UNREADABLE_MIP_SENTINEL,
+        extract_file_streaming,
+        extract_sensitivity_labels,
+        parse_upload,
+    )
+
+    # 1. R3-2: CSV cell > 4,000 chars sets meta['truncated'] = True!
+    csv_bytes = ("col1,col2\nshort," + ("A" * 4200) + "Project TITAN\n").encode("utf-8")
+    parsed_csv = parse_upload("wide_cell.csv", csv_bytes)
+    assert parsed_csv.meta.get("truncated") is True
+
+    # 2. R3-2: 3-page PDF with scanned page 2 under extract_file_streaming(leave_scans=True) AND when OCR unavailable!
+    def _make_pdf_with_scan(dest):
+        from pypdf import PdfWriter
+
+        w = PdfWriter()
+        # Page 1: real text
+        p1 = w.add_blank_page(width=400, height=400)
+        s1 = DecodedStreamObject()
+        s1.set_data(b"BT /F1 12 Tf 50 350 Td (Page one text content for testing) Tj ET")
+        p1[NameObject("/Contents")] = w._add_object(s1)
+        # Page 2: scanned page (>20 bytes drawing stream, zero text)
+        p2 = w.add_blank_page(width=400, height=400)
+        s2 = DecodedStreamObject()
+        s2.set_data(b"q 100 0 0 100 50 50 cm 0 0 1 1 re f Q " * 4)
+        p2[NameObject("/Contents")] = w._add_object(s2)
+        # Page 3: real text with keyword
+        p3 = w.add_blank_page(width=400, height=400)
+        s3 = DecodedStreamObject()
+        s3.set_data(b"BT /F1 12 Tf 50 350 Td (Page three Project TITAN secret) Tj ET")
+        p3[NameObject("/Contents")] = w._add_object(s3)
+        # Attach a minimal Helvetica Type1 font to pages 1 & 3 so pypdf extracts the text reliably.
+        from pypdf.generic import DictionaryObject
+
+        font = w._add_object(
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/Font"),
+                    NameObject("/Subtype"): NameObject("/Type1"),
+                    NameObject("/BaseFont"): NameObject("/Helvetica"),
+                }
+            )
+        )
+        res = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        p1[NameObject("/Resources")] = res
+        p3[NameObject("/Resources")] = res
+        with dest.open("wb") as fh:
+            w.write(fh)
+
+    pdf_path = tmp_path / "three_page_scan.pdf"
+    _make_pdf_with_scan(pdf_path)
+
+    # 2a. Background reader with ocr_scans disabled (leave_scans=True) reads page 3 AND sets truncated=True!
+    class _DummyReader:
+        out_of_time = False
+
+        def __init__(self, _src):
+            pass
+
+        def read(self, _idx, unless_text=False):
+            return None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(scanned_pages, "available", lambda: True)
+    monkeypatch.setattr(scanned_pages, "PageReader", _DummyReader)
+    seen_sections: list[dict] = []
+    summary_bg = extract_file_streaming(
+        pdf_path,
+        "three_page_scan.pdf",
+        on_batch=lambda _start, batch, _pr, _lay: seen_sections.extend(batch),
+        leave_scans=True,
+    )
+    all_bg_text = " ".join(s["text"] for s in seen_sections)
+    assert "Page three Project TITAN secret" in all_bg_text
+    assert summary_bg.meta.get("truncated") is True
+
+    # 2b. When OCR is NOT installed (available() == False), mixed PDF ALSO sets truncated=True!
+    monkeypatch.setattr(scanned_pages, "available", lambda: False)
+    seen_no_ocr: list[dict] = []
+    summary_no_ocr = extract_file_streaming(
+        pdf_path,
+        "three_page_scan.pdf",
+        on_batch=lambda _start, batch, _pr, _lay: seen_no_ocr.extend(batch),
+        leave_scans=False,
+    )
+    assert "Page three Project TITAN secret" in " ".join(s["text"] for s in seen_no_ocr)
+    assert summary_no_ocr.meta.get("truncated") is True
+
+    # 3. R3-7: BOM-less UTF-16BE, BOM-less UTF-32BE, and corrupt NUL-filled XMP!
+    guid_be = "88888888-9999-aaaa-bbbb-cccccccccccc"
+    xmp_str = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        f'<rdf:Description xmlns:pdfx="http://ns.adobe.com/pdfx/1.3/" '
+        f'pdfx:MSIP_Label_{guid_be}_Enabled="true" pdfx:MSIP_Label_{guid_be}_Name="Confidential - BE"/>'
+        "</rdf:RDF></x:xmpmeta>"
+    )
+    for enc, fname in (("utf-16-be", "u16be.pdf"), ("utf-32-be", "u32be.pdf"), ("utf-32-le", "u32le.pdf")):
+        w = PdfWriter()
+        w.add_blank_page(width=200, height=200)
+        st = DecodedStreamObject()
+        st.set_data(xmp_str.encode(enc))
+        w._root_object[NameObject("/Metadata")] = w._add_object(st)
+        p = tmp_path / fname
+        with p.open("wb") as fh:
+            w.write(fh)
+        assert extract_sensitivity_labels(p, "pdf") == [f"{guid_be}|Confidential - BE"], f"failed for {enc}"
+
+    w_bad = PdfWriter()
+    w_bad.add_blank_page(width=200, height=200)
+    st_bad = DecodedStreamObject()
+    st_bad.set_data(b"\x00\x00not_xml_with_nuls\x00\x00")
+    w_bad._root_object[NameObject("/Metadata")] = w_bad._add_object(st_bad)
+    p_bad = tmp_path / "bad_nul_xmp.pdf"
+    with p_bad.open("wb") as fh:
+        w_bad.write(fh)
+    assert extract_sensitivity_labels(p_bad, "pdf") == [UNREADABLE_MIP_SENTINEL]
+
+    # 4. R3-10: DOCX headers, footers, and comments + XLSX comments are extracted!
+    buf_docx = io.BytesIO()
+    with zipfile.ZipFile(buf_docx, "w") as zf:
+        zf.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        zf.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Body clean text</w:t></w:r></w:p></w:body></w:document>',
+        )
+        zf.writestr(
+            "word/header1.xml",
+            '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>HEADER_TITAN_SECRET</w:t></w:r></w:p></w:hdr>',
+        )
+        zf.writestr(
+            "word/footer1.xml",
+            '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>FOOTER_TITAN_SECRET</w:t></w:r></w:p></w:ftr>',
+        )
+        zf.writestr(
+            "word/comments.xml",
+            '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:comment w:id="1"><w:p><w:r><w:t>COMMENT_TITAN_SECRET</w:t></w:r></w:p></w:comment></w:comments>',
+        )
+    parsed_docx = parse_upload("with_hdr_cmt.docx", buf_docx.getvalue())
+    docx_all = " ".join(c["text"] for c in parsed_docx.chunks)
+    assert "HEADER_TITAN_SECRET" in docx_all
+    assert "FOOTER_TITAN_SECRET" in docx_all
+    assert "COMMENT_TITAN_SECRET" in docx_all
+
+    buf_xlsx = io.BytesIO()
+    with zipfile.ZipFile(buf_xlsx, "w") as zf:
+        zf.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+        zf.writestr(
+            "xl/workbook.xml",
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>CleanCell</t></is></c></row></sheetData></worksheet>',
+        )
+        zf.writestr(
+            "xl/comments1.xml",
+            '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><commentList><comment ref="A1" authorId="0"><text><t>XLSX_CMT_TITAN_SECRET</t></text></comment></commentList></comments>',
+        )
+    parsed_xlsx = parse_upload("with_cmt.xlsx", buf_xlsx.getvalue())
+    xlsx_all = " ".join(c["text"] for c in parsed_xlsx.chunks)
+    assert "XLSX_CMT_TITAN_SECRET" in xlsx_all

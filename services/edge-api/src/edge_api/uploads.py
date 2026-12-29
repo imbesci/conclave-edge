@@ -338,25 +338,61 @@ def _extract_ooxml_sensitivity_labels(zf: zipfile.ZipFile, budget: list[int], la
     return _combine_msip_pairs(custom_enabled, custom_names, custom_extras)
 
 
-def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes:
-    """Decode UTF-16 XMP streams (BOM or null-interleaved) to UTF-8 bytes before linear XML parsing (P2-N14)."""
-    if raw_xmp.startswith(b"\xff\xfe"):
-        return raw_xmp.decode("utf-16-le", errors="strict").lstrip("\ufeff").encode("utf-8")
-    if raw_xmp.startswith(b"\xfe\xff"):
-        return raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
-    if b"\x00" in raw_xmp[:64]:
-        # Detect BOM-less UTF-16LE/BE XMP streams (e.g., <?xpacket ...?> encoded in UTF-16).
-        if b"<\x00" in raw_xmp[:128]:
-            return raw_xmp.decode("utf-16-le", errors="strict").lstrip("\ufeff").encode("utf-8")
-        if b"\x00<" in raw_xmp[:128]:
-            return raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
-    return raw_xmp
+def _decode_xmp_to_utf8(raw_xmp: bytes) -> bytes | None:
+    """Decode UTF-16/UTF-32 XMP streams (BOM or BOM-less) to UTF-8 bytes; return None if NULs remain (R3-7)."""
+    if raw_xmp.startswith(b"\xff\xfe\x00\x00"):
+        out = raw_xmp.decode("utf-32-le", errors="strict").lstrip("\ufeff").encode("utf-8")
+    elif raw_xmp.startswith(b"\x00\x00\xfe\xff"):
+        out = raw_xmp.decode("utf-32-be", errors="strict").lstrip("\ufeff").encode("utf-8")
+    elif raw_xmp.startswith(b"\xff\xfe"):
+        out = raw_xmp.decode("utf-16-le", errors="strict").lstrip("\ufeff").encode("utf-8")
+    elif raw_xmp.startswith(b"\xfe\xff"):
+        out = raw_xmp.decode("utf-16-be", errors="strict").lstrip("\ufeff").encode("utf-8")
+    elif b"\x00" in raw_xmp:
+        # BOM-less UTF-32/UTF-16: pick whichever `<` byte pattern occurs earliest in the stream!
+        cands: list[tuple[int, str]] = []
+        for pat, enc in (
+            (b"<\x00\x00\x00", "utf-32-le"),
+            (b"\x00\x00\x00<", "utf-32-be"),
+            (b"<\x00", "utf-16-le"),
+            (b"\x00<", "utf-16-be"),
+        ):
+            idx = raw_xmp.find(pat)
+            if idx != -1:
+                # Prefer UTF-32 over UTF-16 when both start at the exact same `<` offset (UTF-32 matches 3 NULs).
+                cands.append((idx, enc))
+        if not cands:
+            return None
+        # Check UTF-32 patterns first if present at minimal offset (e.g. `<\x00\x00\x00` vs `<\x00`, or `\x00\x00\x00<` vs `\x00<`).
+        best_enc: str | None = None
+        min_lt_pos = len(raw_xmp)
+        for pat, enc in (
+            (b"\x00\x00\x00<", "utf-32-be"),
+            (b"<\x00\x00\x00", "utf-32-le"),
+            (b"\x00<", "utf-16-be"),
+            (b"<\x00", "utf-16-le"),
+        ):
+            idx = raw_xmp.find(pat)
+            if idx == -1:
+                continue
+            lt_pos = idx + pat.index(b"<")
+            if lt_pos < min_lt_pos:
+                min_lt_pos = lt_pos
+                best_enc = enc
+        if not best_enc:
+            return None
+        out = raw_xmp.decode(best_enc, errors="strict").lstrip("\ufeff").encode("utf-8")
+    else:
+        out = raw_xmp
+    if b"\x00" in out:
+        return None
+    return out
 
 
 def _parse_xmp_msip_linear(
     raw_xmp: bytes, enabled_map: dict[str, bool], name_map: dict[str, str], extras: list[str]
 ) -> bool:
-    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9/P2-N14).
+    """Strictly linear-time expat XML parse of PDF XMP metadata (zero backtracking regexes, P2-M2/P2-M9/P2-N14/R3-7).
 
     Returns False if the XMP stream exceeds MAX_PDF_XMP_BYTES or is malformed so callers fail closed.
     """
@@ -365,6 +401,8 @@ def _parse_xmp_msip_linear(
     try:
         norm_xmp = _decode_xmp_to_utf8(raw_xmp)
     except UnicodeDecodeError:
+        return False
+    if norm_xmp is None:
         return False
     # Trim optional XMP <?xpacket ...?> padding wrapper outside root XML element cleanly.
     start_idx = norm_xmp.find(b"<x:xmpmeta")
@@ -543,6 +581,7 @@ class _SectionSink:
         batch_size: int = 50,
         max_sections: int = MAX_SECTIONS,
         leave_scans: bool = False,
+        stop_at_scan: bool = False,
     ) -> None:
         self._on_batch = on_batch
         self._batch_size = max(1, batch_size)
@@ -553,7 +592,8 @@ class _SectionSink:
         self._buf: list[dict[str, Any]] = []
         self._buf_start = 0
         self.collected: list[dict[str, Any]] = []
-        self.leave_scans = leave_scans  # stop at a scanned page and set ``met_scan``: the background reader does those
+        self.leave_scans = leave_scans
+        self.stop_at_scan = stop_at_scan  # True only for inline handoff to background reader
         self.met_scan = False
         self._layouts: list[dict[str, Any]] = []
 
@@ -891,6 +931,7 @@ def _read_pdf_pages(
     recognized: list[int] = []
     unreadable_pages: list[int] = []
     left_scans: list[int] = []
+    unscanned_pages: list[int] = []
     unclear_tables: list[int] = []
     table_seconds = 0.0
     last_page_read = 0
@@ -902,12 +943,21 @@ def _read_pdf_pages(
         try:
             page = reader.pages[idx - 1]
             txt = (page.extract_text() or "").strip()
-            look = scans is not None and _may_be_scan(page, txt)
+            may_scan = _may_be_scan(page, txt)
+            look = scans is not None and may_scan
         except Exception:  # noqa: BLE001
-            txt, failed, look = "", True, scans is not None
+            txt, failed, may_scan, look = "", True, False, scans is not None
         if look and sink.leave_scans:
-            sink.met_scan = True
-            break
+            if sink.stop_at_scan:
+                # Inline upload handoff: let the background reader handle scanned pages.
+                sink.met_scan = True
+                break
+            # R3-2: Background reader with ocr_scans disabled must NOT drop remaining pages OR mark file ready.
+            unscanned_pages.append(idx)
+            look = False
+        if scans is None and may_scan and not failed:
+            # R3-2: When OCR is not installed, scanned pages must be flagged (not silently treated as blank).
+            unscanned_pages.append(idx)
         if look and scans.out_of_time:
             left_scans.append(idx)
             look = failed = False
@@ -963,6 +1013,8 @@ def _read_pdf_pages(
             f"{_format_page_ranges(left_scans).capitalize()} may be scans and were not read, because the file is too long."
             " Split it to read the rest."
         )
+    if unscanned_pages and extracted_pages > 0:
+        notices.append(f"{_format_page_ranges(unscanned_pages).capitalize()} may be scans and were not read.")
     if not sink.capped and total_pages > MAX_PDF_PAGES:
         notices.append(f"Pages {MAX_PDF_PAGES + 1:,} to {total_pages:,} were not read.")
     if recognized:
@@ -975,7 +1027,7 @@ def _read_pdf_pages(
             f"This PDF has {total_pages:,} {'page' if total_pages == 1 else 'pages'} with no readable text."
             " It may be photos, drawings or a very faint scan."
         )
-    truncated = total_pages > MAX_PDF_PAGES or sink.capped or bool(left_scans)
+    truncated = total_pages > MAX_PDF_PAGES or sink.capped or bool(left_scans) or bool(unscanned_pages) or sink.met_scan
     notice = " ".join(dict.fromkeys(notices))[:600]
     meta: dict[str, Any] = {
         "total_pages": total_pages,
@@ -1185,6 +1237,45 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     for line in _docx_notes(zf, member, budget, heading[:-1], notes[tag]):
                         push_line(line)
                     flush()
+            # R3-10: Also extract DOCX headers, footers, and comments so deal terms there are always DLP-screened.
+            extra_word_parts = sorted(
+                n
+                for n in names
+                if (
+                    (n.startswith("word/header") or n.startswith("word/footer") or n == "word/comments.xml")
+                    and n.endswith(".xml")
+                )
+            )
+            for extra_member in extra_word_parts:
+                if sink.capped:
+                    break
+                part_label = (
+                    "Comments"
+                    if extra_member == "word/comments.xml"
+                    else ("Header" if "header" in extra_member else "Footer")
+                )
+                cur_heading, cur_page = part_label, page
+                part_parts: list[str] = []
+                fb_depth = 0
+                for ev, tg, _at, tx in _iter_zip_xml(zf, extra_member, budget, "DOCX", text_tags=frozenset({"t"})):
+                    if tg == "Fallback":
+                        fb_depth += 1 if ev == "start" else -1
+                    elif fb_depth:
+                        continue
+                    elif ev == "end" and tg == "t" and tx:
+                        part_parts.append(tx)
+                    elif ev == "end" and tg in ("tab", "br", "cr"):
+                        part_parts.append(" ")
+                    elif ev == "end" and tg == "p":
+                        line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
+                        part_parts.clear()
+                        if line:
+                            push_line(line)
+                if part_parts:
+                    line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
+                    if line:
+                        push_line(line)
+                flush()
             if sink.capped:
                 truncated = True
                 notices.append(f"Only the first {sink.max_sections:,} sections were read.")
@@ -1837,6 +1928,29 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     notices.append(f"Only the first {sink.max_sections:,} sections were read.")
                     break
 
+            # R3-10: Also extract XLSX cell comments (xl/comments*.xml) so deal terms in comments are DLP-screened.
+            comment_parts = sorted(
+                n for n in names if n.startswith("xl/comments") and n.endswith(".xml")
+            )
+            for cm in comment_parts:
+                if sink.capped:
+                    break
+                cm_lines: list[str] = []
+                cur_cm: list[str] = []
+                for ev, tg, _at, tx in _iter_zip_xml(zf, cm, budget, "XLSX", text_tags=frozenset({"t"})):
+                    if ev == "end" and tg == "t" and tx:
+                        cur_cm.append(tx)
+                    elif ev == "end" and tg == "comment":
+                        txt_c = re.sub(r"\s+", " ", "".join(cur_cm)).strip()
+                        cur_cm.clear()
+                        if txt_c:
+                            cm_lines.append(txt_c)
+                if cm_lines:
+                    for ch in _pack_chunks("\n".join(cm_lines), page=1, heading="Workbook Comments"):
+                        if not sink.add(ch, pages_read=len(sheet_names) or 1):
+                            truncated = True
+                            break
+
             notice = " ".join(dict.fromkeys(notices))[:600]
             meta: dict[str, Any] = {"sheets": sheet_names, "rows": total_rows, "truncated": truncated}
             if sink.total == 0:
@@ -1946,7 +2060,14 @@ def _stream_csv_reader(fh, sink: _SectionSink) -> tuple[int, dict[str, Any], str
             if len(row) > MAX_CSV_COLS:
                 truncated = True
                 notices.append(f"Columns past {MAX_CSV_COLS} were left out.")
-            trimmed = [c.replace("\r", " ").replace("\n", " ").strip()[:MAX_CELL_CHARS] for c in row[:MAX_CSV_COLS]]
+            trimmed: list[str] = []
+            for c in row[:MAX_CSV_COLS]:
+                cleaned = c.replace("\r", " ").replace("\n", " ").strip()
+                if len(cleaned) > MAX_CELL_CHARS:
+                    # R3-2: Never silently drop cell text past MAX_CELL_CHARS without marking truncated!
+                    truncated = True
+                    cleaned = cleaned[:MAX_CELL_CHARS]
+                trimmed.append(cleaned)
             if any(trimmed):
                 line = " | ".join(trimmed)
                 if len(line) > MAX_SECTION_CHARS:
@@ -2102,7 +2223,7 @@ def parse_upload_path(
     if not kind:
         allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
         raise ValueError(f"unsupported file type '{Path(clean).suffix.lower() or '(none)'}'; allowed: {allowed}")
-    sink = _SectionSink(on_batch=None, max_sections=max_sections, leave_scans=True)
+    sink = _SectionSink(on_batch=None, max_sections=max_sections, leave_scans=True, stop_at_scan=True)
     with _PARSE_UPLOAD_SEM:
         page_count, meta, notice = _dispatch_parse(path, kind, sink)
     meta["raw_sha256"] = raw_sha256
