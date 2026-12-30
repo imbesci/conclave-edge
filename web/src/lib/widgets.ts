@@ -97,7 +97,9 @@ export function periodLabel(period: unknown, by: WidgetQuery["series_by"]): stri
   const [, year, month, day] = m;
   if (by === "quarter") return `Q${Math.ceil(Number(month) / 3)} ${year}`;
   const at = new Date(Number(year), Number(month) - 1, Number(day));
-  return at.toLocaleDateString("en-US", by === "month" ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" });
+  // Browsers differ on a two-digit year ("Apr 26" would read as a day), so the year is put on here.
+  if (by === "month") return `${at.toLocaleDateString("en-US", { month: "short" })} ’${String(at.getFullYear()).slice(2)}`;
+  return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 /** A line split by a group: one row for each period, one column for each of the groups that are largest at the end. */
