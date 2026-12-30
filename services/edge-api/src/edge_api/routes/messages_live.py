@@ -115,6 +115,9 @@ def _memories_digest(memories: list[dict[str, Any]]) -> str:
     ).hexdigest()
 
 
+_memories_sig = _memories_digest
+
+
 @router.websocket("/api/spaces/{space_id}/live")
 async def live(ws: WebSocket, space_id: str) -> None:
     """Real-time room stream: sub-50ms token & tool-activity deltas plus immediate message/file/approval updates."""

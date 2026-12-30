@@ -816,6 +816,19 @@ export function AgentCard({
               ))}
             </div>
           )}
+          {Array.isArray(message.body?.correction_warnings) && message.body.correction_warnings.length > 0 && (
+            <div
+              className="alert-box"
+              role="status"
+              data-testid="correction-warning-chip"
+              style={{ marginTop: 8, fontSize: 12.5, padding: "8px 10px" }}
+            >
+              <strong>Standing correction notice:</strong>{" "}
+              {(message.body.correction_warnings as Array<{ memory_id?: string; title?: string; detail?: string }>)
+                .map((w) => [w.title, w.detail].filter(Boolean).join(" — ") || "An active session correction was not fully reflected.")
+                .join(" · ")}
+            </div>
+          )}
           <div className="answer-proof-bar">
             <MessageStatusSlots message={message} />
             <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />

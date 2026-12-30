@@ -8,6 +8,7 @@ import { SourceChip } from "@/components/affectui/source-badge";
 import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
 import { ToolCallCard } from "@/components/affectui/tool-call-card";
 import { api, type TaskDetails } from "@/lib/api";
+import { isTitleDerivedFromBody, memoriesApi, type TaskSourcedMemory } from "@/lib/memories";
 import { fromTaskStep, nestSteps, type RunStep } from "@/lib/run-steps";
 import { groupedCitationToSource } from "@/lib/thinking-adapter";
 import { startVisibleInterval } from "@/lib/visibility-poll";
@@ -43,6 +44,7 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
   const [steering, setSteering] = useState(false);
   const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [lineageOpen, setLineageOpen] = useState(false);
+  const [sourcedMemories, setSourcedMemories] = useState<TaskSourcedMemory[]>([]);
 
   /** The approvals this person can decide now. The task itself lists all of them. */
   const [decidable, setDecidable] = useState<Set<string>>(new Set());
@@ -58,6 +60,12 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
       setDetails(d);
       setError(undefined);
       setLoading(false);
+      void memoriesApi
+        .taskSourced(taskId)
+        .then((res) => {
+          if (seqRef.current === seq) setSourcedMemories(res.sourced ?? []);
+        })
+        .catch(() => undefined);
       if (d.approvals.some((a) => a.status === "pending")) {
         const mine = await api.approvals().catch(() => []);
         if (seqRef.current === seq) setDecidable(new Set(mine.map((a) => a.approval_id)));
@@ -448,6 +456,51 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
                       )}
                     </div>
                   ))}
+                </div>
+              </section>
+            )}
+
+            {/* Memories actually sourced by this run */}
+            {sourcedMemories.length > 0 && (
+              <section>
+                <h2 className="page-sec-title run-h">Memories used ({sourcedMemories.length})</h2>
+                <div className="inbox-stack">
+                  {sourcedMemories.map((m) => {
+                    const derived = Boolean(m.snippet && isTitleDerivedFromBody(m.title, m.snippet));
+                    return (
+                      <div key={m.memory_id} className="inbox-card">
+                        <div className="inbox-card-head">
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <strong>{derived ? m.snippet : m.title}</strong>
+                            <Badge>{m.scope}</Badge>
+                            <Badge>{m.authority}</Badge>
+                            <Badge>{m.kind}</Badge>
+                            {m.deleted && <Badge variant="warning">Removed</Badge>}
+                          </div>
+                          {!m.deleted && (
+                            <a
+                              href={`/memories/${encodeURIComponent(m.memory_id)}`}
+                              className="link-btn"
+                              style={{ fontSize: 12 }}
+                              onClick={(e) => {
+                                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                                e.preventDefault();
+                                window.history.pushState(null, "", `/memories/${encodeURIComponent(m.memory_id)}`);
+                                window.dispatchEvent(new PopStateEvent("popstate"));
+                              }}
+                            >
+                              Edit in Memories →
+                            </a>
+                          )}
+                        </div>
+                        {m.snippet && !derived && (
+                          <div className="lbl" style={{ marginTop: 4 }}>
+                            {m.snippet}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}

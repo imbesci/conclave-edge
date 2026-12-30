@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import re
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,13 +19,18 @@ from ..deps import (
     ThinkingLevel,
     _launch_room_run,
     _space_for,
+    _task_for,
     svc,
 )
 from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
+_MCR_ID_RE = re.compile(r"^mcr_[a-z0-9]+$")
+_MSH_ID_RE = re.compile(r"^msh_[a-z0-9]+$")
 _MEM_CHK = {"memory_id": (_MEM_ID_RE, 400, "invalid memory id")}
+_MCR_CHK = {"request_id": (_MCR_ID_RE, 400, "invalid memory change request id")}
+_MSH_CHK = {"share_id": (_MSH_ID_RE, 400, "invalid memory share id")}
 _SKL_CHK = {"skill_id": (_SKILL_ID_RE, 400, "invalid skill id")}
 
 
@@ -32,6 +39,73 @@ class MemoryCreateIn(BaseModel):
     body: str = Field(default="", max_length=4000)
     source_message_id: str | None = Field(default=None, pattern=r"^msg_[a-z0-9]+$")
     task_id: str | None = Field(default=None, pattern=r"^t_[a-z0-9]+$")
+
+
+class GovernedMemoryCreateIn(BaseModel):
+    scope: Literal["personal", "session", "space", "division"] = "personal"
+    space_id: str | None = Field(default=None, max_length=120)
+    division_id: str | None = Field(default=None, max_length=120)
+    thread_root_id: str | None = Field(default=None, max_length=120)
+    kind: Literal["correction", "preference", "procedure", "decision", "fact", "reference"] = "preference"
+    authority: Literal["directive", "data"] = "directive"
+    title: str = Field(default="", max_length=160)
+    body: str = Field(min_length=1, max_length=4000)
+    subject_key: str = Field(default="", max_length=96)
+    keywords: list[str] = Field(default_factory=list, max_length=16)
+    shared_room_opt_in: bool = False
+    pinned: bool = False
+    valid_until: datetime | None = None
+
+
+class GovernedMemoryPatchIn(BaseModel):
+    title: str | None = Field(default=None, max_length=160)
+    body: str | None = Field(default=None, min_length=1, max_length=4000)
+    kind: Literal["correction", "preference", "procedure", "decision", "fact", "reference"] | None = None
+    authority: Literal["directive", "data"] | None = None
+    subject_key: str | None = Field(default=None, max_length=96)
+    keywords: list[str] | None = Field(default=None, max_length=16)
+    shared_room_opt_in: bool | None = None
+    valid_until: datetime | None = None
+    clear_valid_until: bool = False
+    status: Literal["active", "candidate", "removed"] | None = None
+    change_note: str = Field(default="", max_length=240)
+
+
+class MemoryConfirmIn(BaseModel):
+    authority: Literal["directive", "data"] | None = None
+    confirm_untrusted: bool = False
+
+
+class MemoryEligibleIn(BaseModel):
+    thread_root_id: str | None = Field(default=None, max_length=120)
+    prompt: str = Field(default="", max_length=20_000)
+
+
+class MemoryShareCreateIn(BaseModel):
+    recipient_ids: list[str] = Field(min_length=1, max_length=25)
+    note: str = Field(default="", max_length=400)
+
+
+class MemoryShareRespondIn(BaseModel):
+    action: Literal["accept", "reaccept", "decline", "mute"]
+
+
+class MemoryPublishIn(BaseModel):
+    request_kind: Literal["upgrade_room_directive", "publish_space", "publish_division"]
+    target_space_id: str | None = Field(default=None, max_length=120)
+    target_division_id: str | None = Field(default=None, max_length=120)
+    target_authority: Literal["directive", "data"] = "data"
+    rationale: str = Field(default="", max_length=500)
+
+
+class MemoryChangeDecideIn(BaseModel):
+    allow: bool
+    reason: str = Field(default="", max_length=500)
+    reviewed_sha256: str | None = Field(default=None, max_length=128)
+
+
+class MemoryChangeCancelIn(BaseModel):
+    reason: str = Field(default="", max_length=500)
 
 
 class SkillParamBody(BaseModel):
@@ -99,6 +173,48 @@ register_proxy_routes(
         ),
         ProxySpec("DELETE", "/api/spaces/{space_id}/memories/{memory_id}", guard="space", id_checks=_MEM_CHK, user_key="actor"),
         ProxySpec(
+            "POST",
+            "/api/spaces/{space_id}/memories/eligible",
+            guard="space",
+            body=MemoryEligibleIn,
+            user_key="viewer",
+        ),
+        ProxySpec(
+            "GET",
+            "/api/memories",
+            user_key="viewer",
+            query={
+                "scope": (str | None, None),
+                "status": (str | None, None),
+                "space_id": (str | None, None),
+                "q": (str | None, None),
+                "limit": (int, 120),
+            },
+            omit_falsy=("scope", "status", "space_id", "q"),
+        ),
+        ProxySpec("POST", "/api/memories", status_code=201, body=GovernedMemoryCreateIn, user_key="actor"),
+        ProxySpec("GET", "/api/memories/{memory_id}", id_checks=_MEM_CHK, user_key="viewer"),
+        ProxySpec("PATCH", "/api/memories/{memory_id}", id_checks=_MEM_CHK, body=GovernedMemoryPatchIn, exclude_none=True, user_key="actor"),
+        ProxySpec("POST", "/api/memories/{memory_id}/confirm", id_checks=_MEM_CHK, body=MemoryConfirmIn, exclude_none=True, user_key="actor"),
+        ProxySpec("POST", "/api/memories/{memory_id}/undo", id_checks=_MEM_CHK, user_key="actor"),
+        ProxySpec("DELETE", "/api/memories/{memory_id}", id_checks=_MEM_CHK, user_key="actor"),
+        ProxySpec("POST", "/api/memories/{memory_id}/shares", status_code=201, id_checks=_MEM_CHK, body=MemoryShareCreateIn, user_key="actor"),
+        ProxySpec("GET", "/api/memory-shares", user_key="viewer"),
+        ProxySpec("POST", "/api/memory-shares/{share_id}/respond", id_checks=_MSH_CHK, body=MemoryShareRespondIn, user_key="actor"),
+        ProxySpec("DELETE", "/api/memory-shares/{share_id}", id_checks=_MSH_CHK, user_key="actor"),
+        ProxySpec("POST", "/api/memories/{memory_id}/publish", status_code=201, id_checks=_MEM_CHK, body=MemoryPublishIn, user_key="actor"),
+        ProxySpec(
+            "GET",
+            "/api/memory-change-requests",
+            user_key="viewer",
+            query={"status": (str | None, None)},
+            omit_falsy=("status",),
+            response_model=list[dict],
+        ),
+        ProxySpec("GET", "/api/memory-change-requests/{request_id}", id_checks=_MCR_CHK, user_key="viewer"),
+        ProxySpec("POST", "/api/memory-change-requests/{request_id}/decide", id_checks=_MCR_CHK, body=MemoryChangeDecideIn, user_key="actor"),
+        ProxySpec("POST", "/api/memory-change-requests/{request_id}/cancel", id_checks=_MCR_CHK, body=MemoryChangeCancelIn, user_key="actor"),
+        ProxySpec(
             "GET",
             "/api/skills",
             user_key="viewer",
@@ -163,3 +279,10 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         },
     )
     return {**run, "skill_slug": rendered["slug"], "skill_name": rendered["name"]}
+
+
+@router.get("/api/tasks/{task_id}/memories/sourced")
+async def task_sourced_memories(task_id: str, user: str = Depends(current_user)) -> dict:
+    """Return exact memories actually sourced by a visible task (filtered against teammate private memories)."""
+    await _task_for(task_id, user)
+    return await svc.core("GET", f"/v1/tasks/{task_id}/memories/sourced", params={"viewer": user})

@@ -430,6 +430,9 @@ export type InboxData = {
   questions?: AgentQuestion[];
   feature_requests?: import("./feature-flags").FeatureChangeRequest[];
   calculator_promotions?: import("./scenarios").CalculatorPromotion[];
+  memory_change_requests?: import("./memories").MemoryChangeRequest[];
+  memory_shares_pending?: import("./memories").MemoryShare[];
+  memory_graduation_ready?: import("./memories").MemoryGraduationReady[];
   alerts?: InboxAlert[];
   finished: {
     message_id: string; space_id: string; space_name: string; author: string;

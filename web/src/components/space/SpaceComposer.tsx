@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowUp,
   Bot,
+  Brain,
   Check,
   ChevronDown,
   Code2,
@@ -20,6 +21,7 @@ import {
 import {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -53,6 +55,8 @@ import { Button } from "../ui/primitives";
 import { FileSourcePicker } from "../sources/FileSourcePicker";
 import { useFileSources } from "../sources/useFileSources";
 import { useRoomVerificationSetting } from "@/lib/verification";
+import { NavigateContext } from "@/lib/navigate-context";
+import { MemoryPreflightDrawer } from "./MemoryPreflightDrawer";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 
 function useIsCompactComposer(): boolean {
@@ -219,6 +223,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const [checkAnswer, setCheckAnswer] = useState(false);
     const [toolsOpen, setToolsOpen] = useState(false);
     const [modeOpen, setModeOpen] = useState(false);
+    const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
+    const navigate = useContext(NavigateContext);
     const hadTextareaFocusRef = useRef(false);
     const openedByTouchRef = useRef(false);
     const skipFocusRestoreRef = useRef(false);
@@ -1386,6 +1392,20 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                   returnFocusTo={textareaRef}
                 />
               )}
+
+              {willAskAgent && space && !(isCompact && activeTaskId && hasInput) && (
+                <button
+                  type="button"
+                  className="compact-mode-trigger"
+                  aria-label="Inspect eligible memories for this task"
+                  title="Inspect what memories this task could source (dry-run)"
+                  data-testid="composer-memory-preflight"
+                  onClick={() => setMemoryPreflightOpen(true)}
+                >
+                  <Brain size={13} className="shrink-0" />
+                  {!isCompact && <span>Memories</span>}
+                </button>
+              )}
             </div>
 
             <div className="composer-compact-right">
@@ -1485,6 +1505,17 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             </div>
           </div>
         </form>
+        {memoryPreflightOpen && space && (
+          <MemoryPreflightDrawer
+            spaceId={space.space_id}
+            prompt={draft}
+            onClose={() => setMemoryPreflightOpen(false)}
+            onManageMemories={(memoryId) => {
+              setMemoryPreflightOpen(false);
+              navigate?.({ view: "memories", ...(memoryId ? { memoryId } : {}) });
+            }}
+          />
+        )}
       </div>
     );
   },

@@ -2,6 +2,7 @@ import { Check, Shield } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence, type SourceCitation } from "@/lib/api";
+import { isTitleDerivedFromBody } from "@/lib/memories";
 import { findQuote } from "@/lib/quote";
 import { useSpace } from "@/lib/space-context";
 import { dateTime, exactNumber, sourceLabel } from "@/lib/utils";
@@ -944,7 +945,72 @@ export function CitationDrawer({
                   </div>
                 )}
               </>
-            ) : (
+            ) : citation.kind === "memory" || citation.server === "memory" ? (() => {
+              const memTitle = String(citation.evidence["title"] || "Agent Memory");
+              const memText = citation.evidence["text"] ? String(citation.evidence["text"]) : "";
+              const derivedMem = Boolean(memText && isTitleDerivedFromBody(memTitle, memText));
+              return (
+              <div
+                style={{
+                  border: "1px solid var(--line)",
+                  borderRadius: 10,
+                  padding: "12px 14px",
+                  background: "var(--card)",
+                  boxShadow: "var(--shadow-card)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {!derivedMem && (
+                    <strong style={{ fontSize: 14 }}>
+                      {memTitle}
+                    </strong>
+                  )}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {citation.evidence["scope"] && (
+                      <span className="pill">{String(citation.evidence["scope"])}</span>
+                    )}
+                    {citation.evidence["authority"] && (
+                      <span className="pill">{String(citation.evidence["authority"])}</span>
+                    )}
+                    {citation.evidence["memory_kind"] && (
+                      <span className="pill">{String(citation.evidence["memory_kind"])}</span>
+                    )}
+                  </div>
+                </div>
+                {memText && (
+                  <div style={{ fontSize: derivedMem ? 13.5 : 13, fontWeight: derivedMem ? 500 : 400, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>
+                    {memText}
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="lbl">
+                    {citation.evidence["created_by"] ? `By ${String(citation.evidence["created_by"])}` : ""}
+                    {citation.evidence["memory_id"] ? ` · ${String(citation.evidence["memory_id"])}` : ""}
+                  </span>
+                  {citation.evidence["memory_id"] && (
+                    <a
+                      href={`/memories/${encodeURIComponent(String(citation.evidence["memory_id"]))}`}
+                      className="link-btn"
+                      style={{ fontSize: 12 }}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                        e.preventDefault();
+                        const href = `/memories/${encodeURIComponent(String(citation.evidence["memory_id"]))}`;
+                        window.history.pushState(null, "", href);
+                        window.dispatchEvent(new PopStateEvent("popstate"));
+                        onClose();
+                      }}
+                    >
+                      Manage in Memories →
+                    </a>
+                  )}
+                </div>
+              </div>
+              );
+            })() : (
               <pre className="email-body" style={{ margin: 0, fontSize: 12 }}>
                 {JSON.stringify(citation.evidence ?? {}, null, 2)}
               </pre>
