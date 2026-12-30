@@ -124,7 +124,12 @@ def test_every_edge_route_authenticates_and_checks_space_access(client):
         ]
         proxy_spec = getattr(ep, "_conclave_proxy_spec", None)
         calls = func_calls.get((mod, fn), set())
-        has_auth = ("current_user" in dep_names) or bool(calls & WS_AUTH_HELPERS) or ("_current_user" in calls)
+        has_auth = (
+            ("current_user" in dep_names)
+            or (full_path.startswith("/internal/agent-ops/") and "_require_internal_core" in dep_names)
+            or bool(calls & WS_AUTH_HELPERS)
+            or ("_current_user" in calls)
+        )
 
         for method in methods:
             if (method, full_path) in PUBLIC_ROUTES:

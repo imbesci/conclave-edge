@@ -44,6 +44,7 @@ from .routes import (
     access,
     admin_bridges,
     admin_runs,
+    agent_ops,
     artifacts_files,
     compliance,
     diagrams,
@@ -208,6 +209,7 @@ app.include_router(compliance.router)
 app.include_router(memory_skills.router)
 app.include_router(slide_packs.router)
 app.include_router(admin_bridges.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(agent_ops.router)
 app.include_router(grids.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(verification.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(search.router)
