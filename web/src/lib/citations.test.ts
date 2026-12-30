@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { indexCitations, isFigure, rehypeCitations, withSourceList } from "./citations";
+import { indexCitations, isFigure, rehypeCitations, startOf, withSourceList } from "./citations";
 import { groupSteps, mergeSteps, type RunStep } from "./run-steps";
 import { preview } from "./utils";
 
@@ -107,4 +107,19 @@ it("copies an answer with numbers and a list of sources, or without either", () 
 it("leaves source ids out of a short quote", () => {
   expect(preview("Leverage is 4.1x (`art_0123abcd#2`, `doc-1#3`). See `gpt-4` and [Q3 (2026)] `docs:memo#1`."))
     .toBe("Leverage is 4.1x. See gpt-4 and [Q3 (2026)].");
+});
+
+it("reads a passage number that follows a full id in the same brackets, though that passage was never opened", () => {
+  const read = [{ server: "docs", object_ref: "art_1#0" }, { server: "docs", object_ref: "art_1#1" }];
+  expect(withSourceList("Net leverage was 4.1x (art_1#1, #3).", indexCitations("Net leverage was 4.1x (art_1#1, #3).", read), true)).toContain("Sources");
+  const p = { type: "element", tagName: "p", children: [text("Net leverage was 4.1x (art_1#1, #3).")] };
+  rehypeCitations({ isSource: (id) => id.startsWith("art_1"), isPassage: (id) => id === "art_1#1" })({ type: "root", children: [p] });
+  expect(p.children.map((k) => ("value" in k ? k.value : k.tagName))).toEqual(["Net leverage was 4.1x", "cite-ref", ""]);
+});
+
+it("never cuts a long answer inside an id or a bracket", () => {
+  expect(startOf("Short.", 20)).toBe("Short.");
+  expect(startOf("One `doc-a#1`. Two is longer `doc-b#1`.", 34)).toBe("One `doc-a#1`. Two is longer…");
+  expect(startOf("One (doc-a#1). Two is longer (doc-b#1).", 34)).toBe("One (doc-a#1). Two is longer…");
+  expect(startOf("One is longer (`doc-a#1`, `doc-b#1`).", 32)).toBe("One is longer…");
 });

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 import pytest
 from edge_api import pdf_tables, uploads
@@ -141,3 +143,54 @@ def test_a_table_that_cannot_be_lined_up_keeps_its_text_and_says_so(monkeypatch,
     text, notice = _read(data)
     assert text == _plain(data)
     assert "page 1" in notice and "which column" in notice
+
+
+# Statements as filings have them. The web app's tests look for rows in the text these give, so that text is kept in its folder.
+SAMPLES = Path(__file__).parents[1] / "web/src/test/pdf-tables.json"
+INCOME = [["", "2025", "2024", "2023"],
+        ["Revenue", "$ 1,310.8", "$ 1,204.2", "$ 1,101.0"],
+        ["Cost of revenue", "(812.4)", "(760.1)", "(701.5)"],
+        ["Gross profit", "498.4", "444.1", "399.5"],
+        ["Selling, general and administrative", "(262.8)", "(251.0)", "(240.2)"],
+        ["Provision for income taxes", "47.4", "41.0", "36.2"],
+        ["Net income", "142.2", "118.9", "97.3"],
+        ["Diluted earnings per share", "2.35", "1.97", "1.61"]]
+STATEMENTS: dict[str, tuple[list[list[str]], tuple[int, ...]]] = {
+    "pnl": (INCOME, (330, 420, 510)),
+    "blank": ([*INCOME[:5], ["Restructuring charges", "", "(9.0)", ""], *INCOME[5:]], (330, 420, 510)),
+    "debt": ([["Facility", "Outstanding", "Rate", "Maturity"],
+        ["Revolving credit facility", "$ 85.0", "S+225", "June 2029"],
+        ["Term Loan A", "$ 250.0", "S+275", "June 2029"],
+        ["Term Loan B", "$ 400.0", "S+325", "June 2031"],
+        ["7.00% Senior Notes", "$ 300.0", "7.00%", "March 2030"],
+        ["6.50% Senior Notes", "$ 300.0", "6.50%", "March 2032"],
+        ["Total debt", "$ 1,335.0", "", ""]], (300, 380, 480)),
+    "single": ([["", "December 31, 2025"],
+        ["Cash and equivalents", "112.4"],
+        ["Restricted cash", "31.0"],
+        ["Total current assets", "640.2"],
+        ["Goodwill", "1,020.7"]], (420,)),
+    "cap": ([["", "Amount", "x EBITDA"],
+        ["Senior secured debt", "650.0", "2.6x"],
+        ["Total debt", "1,250.0", "5.0x"],
+        ["Net debt", "1,137.6", "4.5x"]], (330, 420)),
+}
+
+
+def statement(name: str) -> bytes:
+    """A page with a table between two pieces of prose."""
+    rows, right = STATEMENTS[name]
+    prose = [
+        (720, "The following table presents our results of operations for the periods shown."),
+        (704, "Amounts are in millions, except per share data."),
+        (300, "Net debt was $398 million at year end, down from $410 million a year earlier. We expect it to"),
+        (286, "fall further in 2026."),
+    ]
+    table = [
+        (72.0 if k == 0 else right[k - 1] - _width(t), 640 - 14 * i, t) for i, row in enumerate(rows) for k, t in enumerate(row) if t
+    ]
+    return _pdf([(72, y, t) for y, t in prose[:2]] + table + [(72, y, t) for y, t in prose[2:]])
+
+
+def test_the_samples_the_web_tests_use_are_what_the_reader_gives():
+    assert {name: _read(statement(name))[0] for name in STATEMENTS} == json.loads(SAMPLES.read_text())

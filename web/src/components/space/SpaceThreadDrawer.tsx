@@ -59,6 +59,8 @@ import { ModeSelect } from "../ui/ModeSelect";
 import { CheckAnswerToggle } from "../verification/CheckAnswerToggle";
 import type { CitationTarget } from "../viewers/CitationDrawer";
 import { Markdown } from "../viewers/Markdown";
+import { indexCitations, startOf as shortenAnswer } from "@/lib/citations";
+import { useAnswerRefs } from "./useAnswerRefs";
 import { HouseFigureNotes } from "./CalculationProof";
 import { ChatRunSwimlane } from "./ChatRunSwimlane";
 import { LiveStreamCard, MessageRow, OptimisticMessageRow } from "./Feed";
@@ -101,6 +103,8 @@ type SpaceThreadDrawerProps = {
   onApprovalDecided?: (updated: Approval) => void;
   onQuestionAnswered?: () => void;
 };
+
+const NO_FILES: Artifact[] = [];
 
 export function SpaceThreadDrawer({
   spaceId,
@@ -637,6 +641,13 @@ export function SpaceThreadDrawer({
     (id) => showAgentSteps || !replies.some((m) => m.kind === "task" && m.task_id === id),
   );
   const isLongRoot = rootText.length > 240;
+  // Numbered from the whole answer, so a source has the same number here as in the room.
+  const rootSources = rootMessage.body?.sources;
+  const rootCitations = useMemo(
+    () => indexCitations(rootText, Array.isArray(rootSources) ? rootSources : [], files),
+    [rootText, rootSources, files],
+  );
+  const { refOf: rootRef } = useAnswerRefs(rootMessage, rootCitations, files, NO_FILES, onInspectCitation, onOpenArtifact);
 
   return (
     <aside
@@ -734,11 +745,8 @@ export function SpaceThreadDrawer({
           </div>
           <div style={{ fontSize: 12.5 }}>
             <Markdown
-              content={
-                isLongRoot && !rootExpanded
-                  ? `${rootText.slice(0, 240).trimEnd()}…`
-                  : rootText
-              }
+              content={isLongRoot && !rootExpanded ? shortenAnswer(rootText, 240) : rootText}
+              refs={rootMessage.kind === "agent" ? rootRef : undefined}
               hideIds={rootMessage.kind === "agent"}
             />
             <HouseFigureNotes figures={calculationsOf(rootMessage.body).figures} />

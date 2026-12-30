@@ -39,6 +39,15 @@ it("looks in the other passages when the one named doesn't hold the statement", 
   expect(at).toMatchObject({ ord: 3, page: 4 });
 });
 
+it("looks further when the passage named has the words but none of the figures", async () => {
+  serve({
+    "art_1#1": { text: "Stress case, FY27: freight volume falls and covenant headroom narrows on the downside.", page: 1 },
+    "art_1#2": { text: "Severe downside (+300bp, -12% volume): covenant waiver discussion likely by Q4 2027.", page: 2 },
+  });
+  const at = await locateCitation({ source: src("art_1#1"), allSources: [src("art_1#1"), src("art_1#2")], claimContext: "In the severe downside (+300bp, −12% volume) a covenant waiver is likely by Q4 2027" });
+  expect(at).toMatchObject({ ord: 2, page: 2 });
+});
+
 it("takes the page from a passage, not from the whole document", async () => {
   serve(PASSAGES);
   const whole = { source: src("art_1"), claimContext: claim, exact: false };

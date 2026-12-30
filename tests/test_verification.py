@@ -808,6 +808,7 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
         # Sign in as ana in dev mode and navigate to the verification room
         chrome.sign_in_dev("ana")
         chrome.wait_for("Boolean(document.querySelector('nav.nav'))")
+        chrome.wait_for("[...document.querySelectorAll('nav.nav button.ri')].some((b) => b.textContent.includes('Northwind Credit Desk'))", desc="the room in the sidebar")
         chrome.click_text("nav.nav button.ri", "Northwind Credit Desk")
 
         # Wait for verification strip, in-text mark, room setting, and blocked send-check card
