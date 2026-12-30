@@ -104,3 +104,74 @@ def test_tool_approvals_end_to_end_real_core_payload_schema(client):
     bbody = batch.json()
     assert bbody["count"] == 2 and len(bbody["updated"]) == 2
     assert bbody["updated"][-1]["effective_mode"] == "none"
+
+
+def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path, monkeypatch):
+    """H-4: Verify Kubernetes TokenReview succeeds for core:conclave-core and rejects unauthorized SAs."""
+    import httpx
+    from edge_api.routes import agent_ops
+
+    sa_dir = tmp_path / "sa"
+    sa_dir.mkdir()
+    (sa_dir / "token").write_text("edge-sa-jwt", encoding="utf-8")
+    (sa_dir / "ca.crt").write_text("dummy-ca", encoding="utf-8")
+    monkeypatch.setenv("CONCLAVE_SERVICE_AUTH", "k8s")
+    monkeypatch.setenv("CONCLAVE_K8S_SA_DIR", str(sa_dir))
+    monkeypatch.setenv("CONCLAVE_PROJECTED_TOKEN", str(sa_dir / "token"))
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
+    monkeypatch.setenv("KUBERNETES_SERVICE_PORT", "443")
+    monkeypatch.setenv("CONCLAVE_ALLOWED_CALLERS", "core:conclave-core")
+    agent_ops._K8S_TOKEN_CACHE.clear()
+
+    async def _fake_browse(source_id, viewer, at, q, more):
+        return {"items": [{"name": "ok.pdf"}], "source_id": source_id, "viewer": viewer}
+
+    monkeypatch.setattr(agent_ops.file_sources, "browse", _fake_browse)
+
+    def _fake_k8s_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("Authorization") == "Bearer edge-sa-jwt"
+        body = request.read().decode("utf-8")
+        if '"core-valid-jwt"' in body:
+            return httpx.Response(
+                200,
+                json={"status": {"authenticated": True, "user": {"username": "system:serviceaccount:core:conclave-core"}}},
+            )
+        if '"evil-sa-jwt"' in body:
+            return httpx.Response(
+                200,
+                json={"status": {"authenticated": True, "user": {"username": "system:serviceaccount:default:evil"}}},
+            )
+        return httpx.Response(200, json={"status": {"authenticated": False}})
+
+    real_client = httpx.Client
+
+    def _patched_client(*args, **kwargs):
+        kwargs.pop("verify", None)
+        return real_client(transport=httpx.MockTransport(_fake_k8s_handler), timeout=5.0)
+
+    monkeypatch.setattr(agent_ops.httpx, "Client", _patched_client)
+
+    # Unauthorized service account -> 403
+    r_evil = client.post(
+        "/internal/agent-ops/file-sources/fs_missing/browse",
+        json={"viewer": "ana"},
+        headers={"Authorization": "Bearer evil-sa-jwt"},
+    )
+    assert r_evil.status_code == 403
+
+    # Unauthenticated token -> 401
+    r_bad = client.post(
+        "/internal/agent-ops/file-sources/fs_missing/browse",
+        json={"viewer": "ana"},
+        headers={"Authorization": "Bearer bad-jwt"},
+    )
+    assert r_bad.status_code == 401
+
+    # Valid core:conclave-core token passes TokenReview auth and invokes the handler cleanly (200)
+    r_ok = client.post(
+        "/internal/agent-ops/file-sources/fs_1/browse",
+        json={"viewer": "ana"},
+        headers={"Authorization": "Bearer core-valid-jwt"},
+    )
+    assert r_ok.status_code == 200, f"Expected TokenReview auth pass (200), got {r_ok.status_code}: {r_ok.text}"
+    assert r_ok.json()["items"] == [{"name": "ok.pdf"}]

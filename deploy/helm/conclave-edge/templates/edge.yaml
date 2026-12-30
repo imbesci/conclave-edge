@@ -3,7 +3,7 @@ kind: ServiceAccount
 metadata:
   name: conclave-edge-api
   labels: { app.kubernetes.io/part-of: conclave }
-automountServiceAccountToken: false
+automountServiceAccountToken: true   # needed for TokenReview calls on /internal/agent-ops
 ---
 apiVersion: apps/v1
 kind: Deployment

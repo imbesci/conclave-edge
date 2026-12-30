@@ -34,6 +34,9 @@ _K8S_CACHE_LOCK = threading.Lock()
 _K8S_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 _K8S_CACHE_TTL_SECONDS = 30.0
 _MAX_CACHE_ENTRIES = 256
+_IMPORT_IDEM_LOCK = threading.Lock()
+_IMPORT_IDEM_CACHE: dict[tuple[str, str], tuple[dict[str, Any], float]] = {}
+_IMPORT_IDEM_TTL_SECONDS = 600.0
 
 
 def _allowed_callers() -> frozenset[str]:
@@ -54,7 +57,7 @@ def _verify_k8s_token(token: str) -> str:
                 return hit[0]
             _K8S_TOKEN_CACHE.pop(digest, None)
 
-    sa_dir = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+    sa_dir = Path(os.environ.get("CONCLAVE_K8S_SA_DIR") or "/var/run/secrets/kubernetes.io/serviceaccount")
     host = os.environ.get("KUBERNETES_SERVICE_HOST", "").strip()
     port = os.environ.get("KUBERNETES_SERVICE_PORT", "443").strip()
     if not host or not (sa_dir / "token").exists() or not (sa_dir / "ca.crt").exists():
@@ -148,6 +151,7 @@ class ImportBody(BaseModel):
     space_id: str = Field(min_length=1, max_length=120)
     at: str = Field(min_length=1, max_length=2000)
     post_message: bool = True
+    idempotency_key: str = Field(default="", max_length=240)
 
 
 @router.post("/grids/{grid_id}/export-excel")
@@ -268,16 +272,32 @@ async def internal_import_file_source(
     _: str = Depends(_require_internal_core),
 ) -> dict[str, Any]:
     await _space_for(body.space_id, body.viewer)
+    idem_key = (body.space_id, body.idempotency_key.strip()) if body.idempotency_key.strip() else None
+    if idem_key is not None:
+        now = time.monotonic()
+        with _IMPORT_IDEM_LOCK:
+            hit = _IMPORT_IDEM_CACHE.get(idem_key)
+            if hit is not None:
+                if now < hit[1]:
+                    return dict(hit[0])
+                _IMPORT_IDEM_CACHE.pop(idem_key, None)
     with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024) as held:
         name, source_meta = await file_sources.fetch_with_meta(source_id, body.viewer, body.at, held)
         held.seek(0)
-        return await store_room_file(
+        res = await store_room_file(
             body.space_id,
             body.viewer,
             UploadFile(held, filename=name),
             post_message=body.post_message,
-            skip_known=False,
+            skip_known=True,
             background=False,
             source_any_of_groups=source_meta.get("source_any_of_groups"),
             sensitivity_labels=source_meta.get("sensitivity_labels"),
         )
+    if idem_key is not None and isinstance(res, dict) and res.get("artifact_id"):
+        now = time.monotonic()
+        with _IMPORT_IDEM_LOCK:
+            if len(_IMPORT_IDEM_CACHE) >= _MAX_CACHE_ENTRIES:
+                _IMPORT_IDEM_CACHE.clear()
+            _IMPORT_IDEM_CACHE[idem_key] = (dict(res), now + _IMPORT_IDEM_TTL_SECONDS)
+    return res
