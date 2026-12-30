@@ -88,9 +88,10 @@ export function WidgetDialog({
       .drafts(JSON.parse(origin) as WidgetOrigin)
       .then(({ drafts }) => {
         if (!live) return;
-        setOffers(drafts);
+        const usable = drafts.filter((d) => d.problem === undefined);
+        setOffers([...usable, ...drafts.filter((d) => d.problem !== undefined)]);
         if (!drafts.length) setProblem("You can't open the figures behind this answer, so they can't go on your Home page.");
-        else if (drafts.length === 1) pick(drafts[0]!);
+        else if (usable.length === 1) pick(usable[0]!);
       })
       .catch((err) => live && setProblem((err as Error).message || "Couldn't look up the figures behind this answer."));
     return () => {
@@ -142,7 +143,7 @@ export function WidgetDialog({
       {notes.length > 0 && draft && <div className="lbl mb-3">{notes.join(" ")}</div>}
       {sources && !draft && offers && offers.length > 0 && (
         <>
-          <p className="lbl mb-3">{offers.length === 1 ? "This can't go on your Home page." : "Which figures do you want to keep an eye on?"}</p>
+          <p className="lbl mb-3">{offers.every((o) => o.problem !== undefined) ? "This can't go on your Home page." : "Which figures do you want to keep an eye on?"}</p>
           <div className="widget-gallery">
             {offers.map((o) =>
               o.problem !== undefined ? (

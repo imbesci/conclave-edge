@@ -60,3 +60,12 @@ it("says so when the reader can't open the figures", async () => {
   fireEvent.click(screen.getByText("Add to Home"));
   expect((await screen.findByRole("alert")).textContent).toContain("can't open the figures");
 });
+
+it("goes straight to the only one that can be used", async () => {
+  vi.spyOn(widgetsApi, "drafts").mockResolvedValue({ drafts: [{ object_ref: "x", about: "Four ways.", problem: "Too many splits." }, offer("Exposure")] });
+  render(<MessageWidgetAction message={answer(true)} />);
+  fireEvent.click(screen.getByText("Add to Home"));
+  expect(((await screen.findByLabelText("Name")) as HTMLInputElement).value).toBe("Exposure");
+  fireEvent.click(screen.getByText("Back"));
+  await screen.findByText("Too many splits.");
+});
