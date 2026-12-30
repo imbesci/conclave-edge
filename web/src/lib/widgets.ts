@@ -1,4 +1,5 @@
 import { enc, req } from "./api";
+import type { ShareStatus, ShareTarget } from "./pages";
 import { exactNumber, fieldLabel } from "./utils";
 
 /** A widget is a recipe: which question to ask of a data source, and which block shows the answer. It holds no code. */
@@ -51,6 +52,20 @@ export type WidgetOrigin = { message_id?: string; task_id?: string; object_ref?:
 /** One question behind an answer as a widget, or why it can't be one. `notes` say where it differs from the answer. */
 export type OriginDraft = { object_ref: string; about: string } & ((WidgetDraft & { notes: string[]; problem?: undefined }) | { problem: string });
 
+/** How a widget looks. It names no records, figures or conditions. */
+export type WidgetLayout = {
+  block: Block; size: WidgetSize; refresh_minutes: number; figures: number; groups: number; limit: number;
+  series_by: WidgetQuery["series_by"] | null; last_days: number | null; compare_days: number | null;
+};
+/** `layout` is only how it looks. `connected` is the question it asks as well, which somebody else approves first. */
+export type WidgetShare = {
+  share_id: string; widget_id: string; title: string; content_sha256: string; reason: string; status: ShareStatus;
+  requested_by: string; requested_by_name: string; decision_reason: string; decided_by: string | null; decided_by_name: string;
+  decided_at: string | null; created_at: string; targets: ShareTarget[];
+} & ({ kind: "layout"; content?: WidgetLayout } | { kind: "connected"; content?: WidgetDraft });
+
+export const shareLink = (shareId: string) => `${window.location.origin}/board#${enc(shareId)}`;
+
 export const widgetsApi = {
   board: () => req<Board>("GET", "/api/board"),
   refresh: (what: { widget_ids?: string[]; force?: boolean } = {}) => req<Board>("POST", "/api/board/refresh", what),
@@ -61,6 +76,16 @@ export const widgetsApi = {
   change: (id: string, patch: Partial<WidgetDraft>) => req<{ widget_id: string }>("PATCH", `/api/widgets/${enc(id)}`, patch),
   remove: (id: string) => req<{ ok: boolean }>("DELETE", `/api/widgets/${enc(id)}`),
   order: (widget_ids: string[]) => req<{ ok: boolean }>("PUT", "/api/board/order", { widget_ids }),
+  shares: (id: string) => req<WidgetShare[]>("GET", `/api/widgets/${enc(id)}/shares`),
+  share: (id: string, body: { kind: WidgetShare["kind"]; targets: string[]; reason: string }) =>
+    req<WidgetShare>("POST", `/api/widgets/${enc(id)}/shares`, body),
+  sharedWithMe: () => req<WidgetShare[]>("GET", "/api/widget-shares"),
+  shareTargets: () => req<{ targets: ShareTarget[] }>("GET", "/api/widget-shares/targets"),
+  toCheck: () => req<WidgetShare[]>("GET", "/api/widget-shares/to-check"),
+  addShared: (shareId: string) => req<{ widget_id: string }>("POST", `/api/widget-shares/${enc(shareId)}/add`),
+  decide: (shareId: string, body: { allow: boolean; reviewed_sha256: string; reason: string }) =>
+    req<WidgetShare>("POST", `/api/widget-shares/${enc(shareId)}/decide`, body),
+  endShare: (shareId: string) => req<WidgetShare>("POST", `/api/widget-shares/${enc(shareId)}/end`),
 };
 
 // ------------------------------------------------------------------ showing an answer
@@ -263,4 +288,68 @@ function same(a: WidgetSpec, b: WidgetSpec): boolean {
       .map(([k, x]) => [k, plain(x)]));
   };
   return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
+// ------------------------------------------------------------------ sharing
+/** A widget that looks like the one that was shared. What it shows is a first guess for its new owner to change. */
+export function draftFromLayout(look: WidgetLayout, fields: SourceField[]): WidgetDraft {
+  const figures: Metric[] = [
+    { op: "sum", field: "exposure" }, { op: "sum", field: "limit" }, { op: "used", field: "" }, { op: "count", field: "" },
+  ];
+  const form: WidgetForm = {
+    ...EMPTY_FORM,
+    block: look.block,
+    metrics: figures.slice(0, look.block === "table" ? look.figures : 1),
+    split: look.groups ? EMPTY_FORM.split : "",
+    every: look.series_by ?? EMPTY_FORM.every,
+    lastDays: look.last_days ?? EMPTY_FORM.lastDays,
+    compareDays: look.compare_days ?? 0,
+    limit: look.limit,
+  };
+  return { title: "", spec: specFromForm(form, fields), size: look.size, refresh_minutes: look.refresh_minutes };
+}
+
+const OP_WORDS: Record<string, string> = {
+  eq: "is", neq: "is not", in: "is one of", not_in: "is none of", between: "is between", gt: "is more than", gte: "is at least",
+  lt: "is less than", lte: "is at most", contains: "contains",
+};
+const MEASURE_WORDS: Record<MeasureOp, string> = {
+  sum: "Total", avg: "Average", weighted_avg: "Average", min: "Lowest", max: "Highest", median: "Median",
+  count: "Number of records", count_distinct: "Number of different values in",
+};
+
+/** Everything a widget asks for, in words, for somebody who checks it. It reads the question itself, not the names its owner chose. */
+export function describeSpec(spec: WidgetSpec, sources: Pick<WidgetSources, "kinds" | "fields">): { label: string; value: string }[] {
+  const q = spec.query;
+  if (!q) return [];
+  const fieldName = (key: string) => sources.fields.find((f) => f.field === key)?.label ?? fieldLabel(key);
+  const inText = (key: string) => (/^P&L/.test(fieldName(key)) ? fieldName(key) : fieldName(key).toLowerCase());
+  const words = new Map<string, string>();
+  for (const m of q.measures) {
+    const by = m.weight_field ? `, weighted by ${inText(m.weight_field)}` : "";
+    words.set(m.name, `${MEASURE_WORDS[m.op]}${m.field && m.op !== "count" ? ` ${inText(m.field)}` : ""}${by}`);
+  }
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  for (const r of q.ratios ?? []) words.set(r.name, `${words.get(r.numerator) ?? r.numerator} divided by ${lower(words.get(r.denominator) ?? r.denominator)}`);
+  for (const m of q.share_of_total ?? []) words.set(`${m}_share`, `${words.get(m) ?? m}, as a share of the whole`);
+  const word = (key: string) => words.get(key) ?? (key === "period" ? "Date" : fieldName(key));
+  const shown = (key: string) => (spec.labels?.[key] && spec.labels[key] !== word(key) ? `${word(key)} (named “${spec.labels[key]}”)` : word(key));
+  const values = (v: unknown, op: string) => (Array.isArray(v) ? v.join(op === "between" ? " and " : ", ") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
+  const condition = (name: string, op: string, v: unknown) =>
+    op === "is_empty" ? `${name} ${v === false ? "is filled in" : "is empty"}` : `${name} ${OP_WORDS[op] ?? op} ${values(v, op)}`;
+  const only = [
+    ...(q.filters ?? []).map((f) => condition(fieldName(f.field), f.op, f.value)),
+    ...(q.having ?? []).map((h) => condition(word(h.measure), h.op, h.value)),
+  ];
+  const rows: [string, string][] = [
+    ["Records", sources.kinds.find((k) => k.kind === q.kind)?.label ?? q.kind],
+    ["Figures", [...words.keys()].map(shown).join("\n")],
+    ["Split by", (q.group_by ?? []).map(shown).join(", ")],
+    ["Only include", only.join("\n") || "Everything its reader can see"],
+    ["Over time", q.series_by ? `Each ${q.series_by}, over the last ${q.last_days ?? 365} days` : ""],
+    ["Compared with", q.compare_days ? `${q.compare_days} ${q.compare_days === 1 ? "day" : "days"} earlier` : ""],
+    ["Sorted by", (q.sort_by ?? []).map((s) => `${word(s.field)}, ${s.direction === "asc" ? "lowest" : "highest"} first`).join("\n")],
+    ["Shows at most", q.group_by?.length || q.series_by ? `${q.limit ?? 10} rows` : ""],
+  ];
+  return rows.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
 }

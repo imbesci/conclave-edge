@@ -20,6 +20,7 @@ import {
   type MemoryGraduationReady,
   type MemoryShare,
 } from "@/lib/memories";
+import { WidgetShareInboxCard } from "../board/WidgetShareInboxCard";
 import { PageShareInboxCard } from "../pages/PageShareInboxCard";
 import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotionReviewModal";
 import { notificationsApi } from "@/lib/notifications";
@@ -212,6 +213,7 @@ export function InboxView({
   const featureRequests: FeatureChangeRequest[] = data?.feature_requests ?? [];
   const calculatorPromotions: CalculatorPromotion[] = data?.calculator_promotions ?? [];
   const pageShares: PageShare[] = data?.page_shares ?? [];
+  const widgetShares = data?.widget_shares ?? [];
   const memoryChangeRequests: MemoryChangeRequest[] = data?.memory_change_requests ?? [];
   const memorySharesPending: MemoryShare[] = data?.memory_shares_pending ?? [];
   const memoryGraduationReady: MemoryGraduationReady[] = data?.memory_graduation_ready ?? [];
@@ -222,6 +224,7 @@ export function InboxView({
     featureRequests.length +
     calculatorPromotions.length +
     pageShares.length +
+    widgetShares.length +
     memoryChangeRequests.length +
     memorySharesPending.length +
     memoryGraduationReady.length;
@@ -351,6 +354,16 @@ export function InboxView({
               ))}
               {pageShares.map((share) => (
                 <PageShareInboxCard key={share.share_id} share={share} />
+              ))}
+              {widgetShares.map((share) => (
+                <WidgetShareInboxCard
+                  key={share.share_id}
+                  share={share}
+                  onDecided={() => {
+                    void load();
+                    onApprovalsChanged?.();
+                  }}
+                />
               ))}
               {calculatorPromotions.map((cp) => (
                 <CalculatorPromotionInboxCard

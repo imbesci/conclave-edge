@@ -20,6 +20,7 @@ from .features import require_feature
 router = APIRouter(dependencies=[Depends(require_feature("board"))])
 
 _WIDGET_CHK = {"widget_id": (re.compile(r"^wg_[a-zA-Z0-9]{4,64}$"), 404, "widget not found")}
+_SHARE_CHK = {"share_id": (re.compile(r"^wgs_[a-zA-Z0-9]{4,64}$"), 404, "this isn't shared with you any more")}
 
 
 class WidgetBody(BaseModel):
@@ -55,6 +56,18 @@ class PreviewBody(BaseModel):
     spec: dict[str, Any]
 
 
+class ShareBody(BaseModel):
+    kind: Literal["layout", "connected"]
+    targets: list[str] = Field(min_length=1, max_length=20)
+    reason: str = Field(default="", max_length=500)
+
+
+class ShareDecision(BaseModel):
+    allow: bool
+    reviewed_sha256: str = Field(default="", max_length=80)
+    reason: str = Field(default="", max_length=500)
+
+
 register_proxy_routes(
     router,
     [
@@ -65,6 +78,14 @@ register_proxy_routes(
         ProxySpec("POST", "/api/widgets", body=WidgetBody, user_key="actor", status_code=201),
         ProxySpec("PATCH", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, body=WidgetPatch, exclude_none=True, user_key="actor"),
         ProxySpec("DELETE", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, user_key="actor"),
+        ProxySpec("GET", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, user_key="viewer", response_model=list[dict[str, Any]]),
+        ProxySpec("POST", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, body=ShareBody, user_key="actor", status_code=201),
+        ProxySpec("GET", "/api/widget-shares", user_key="viewer", response_model=list[dict[str, Any]]),
+        ProxySpec("GET", "/api/widget-shares/targets", user_key="viewer"),
+        ProxySpec("GET", "/api/widget-shares/to-check", user_key="viewer", response_model=list[dict[str, Any]]),
+        ProxySpec("POST", "/api/widget-shares/{share_id}/add", id_checks=_SHARE_CHK, user_key="actor", status_code=201),
+        ProxySpec("POST", "/api/widget-shares/{share_id}/decide", id_checks=_SHARE_CHK, body=ShareDecision, user_key="principal_id"),
+        ProxySpec("POST", "/api/widget-shares/{share_id}/end", id_checks=_SHARE_CHK, user_key="actor"),
     ],
 )
 

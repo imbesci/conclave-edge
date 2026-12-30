@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { ago, columnsOf, EMPTY_FORM, formatAmount, formatBig, formFromSpec, periodLabel, pivot, specFromForm, type SourceField, type WidgetSpec } from "./widgets";
+import { ago, columnsOf, describeSpec, draftFromLayout, EMPTY_FORM, formatAmount, formatBig, formFromSpec, periodLabel, pivot, specFromForm, type SourceField, type WidgetSpec } from "./widgets";
 
 const fields: SourceField[] = [
   { field: "exposure", label: "Exposure", type: "number", kinds: ["exposure"] },
@@ -100,4 +100,42 @@ it("opens a widget made from an answer in the form, whatever its columns were ca
 it("shows how far each figure of a table moved", () => {
   const spec: WidgetSpec = { type: "data", block: "table", query: { kind: "exposure", measures: [EXPOSURE], group_by: ["sector"], compare_days: 7 } };
   expect(columnsOf(spec).map((c) => c.key)).toEqual(["sector", "total_exposure", "total_exposure_change"]);
+});
+
+it("starts a widget from a look, in a shape the form can change", () => {
+  const look = { block: "table", size: "l", refresh_minutes: 60, figures: 4, groups: 1, limit: 20, series_by: null, last_days: null, compare_days: null } as const;
+  const table = draftFromLayout(look, fields);
+  expect(table).toMatchObject({ title: "", size: "l", refresh_minutes: 60, spec: { block: "table", query: { group_by: ["sector"], limit: 20 } } });
+  expect(formFromSpec(table.spec, fields)?.metrics).toHaveLength(4);
+  const line = draftFromLayout({ ...look, block: "line", figures: 1, groups: 0, limit: 100, series_by: "quarter", last_days: 1095 }, fields);
+  expect(line.spec.query).toMatchObject({ series_by: "quarter", last_days: 1095 });
+  expect(line.spec.query?.group_by).toBeUndefined();
+  const number = draftFromLayout({ ...look, block: "number", figures: 2, groups: 0, compare_days: 7 }, fields);
+  expect(number.spec.query).toMatchObject({ compare_days: 7, measures: [EXPOSURE] });
+});
+
+it("tells whoever checks a widget everything it asks for, by the real names", () => {
+  const sources = { kinds: [{ kind: "exposure", label: "Exposures" }], fields };
+  const spec: WidgetSpec = {
+    type: "data", block: "table", value: "used", labels: { total_exposure: "Harmless" },
+    query: {
+      kind: "exposure", measures: [EXPOSURE, LIMIT, { name: "w", op: "weighted_avg", field: "pnl", weight_field: "limit" }, { name: "n", op: "count_distinct", field: "issuer" }],
+      ratios: USED, share_of_total: ["total_limit"], group_by: ["sector"], limit: 20,
+      filters: [{ field: "sector", op: "in", value: ["Energy", "Retail"] }, { field: "limit", op: "between", value: [1, 5] }, { field: "issuer", op: "is_empty", value: false }],
+      having: [{ measure: "total_exposure", op: "gte", value: 10 }], sort_by: [{ field: "used", direction: "asc" }],
+    },
+  };
+  expect(Object.fromEntries(describeSpec(spec, sources).map((r) => [r.label, r.value.split("\n")]))).toEqual({
+    Records: ["Exposures"],
+    Figures: [
+      "Total exposure (named “Harmless”)", "Total limit", "Average P&L, weighted by limit", "Number of different values in issuer",
+      "Total exposure divided by total limit", "Total limit, as a share of the whole",
+    ],
+    "Split by": ["Sector"],
+    "Only include": ["Sector is one of Energy, Retail", "Limit is between 1 and 5", "Issuer is filled in", "Total exposure is at least 10"],
+    "Sorted by": ["Total exposure divided by total limit, lowest first"],
+    "Shows at most": ["20 rows"],
+  });
+  const over = describeSpec({ type: "data", block: "line", query: { kind: "exposure", measures: [EXPOSURE], series_by: "month" } }, sources);
+  expect(over.map((r) => r.value)).toEqual(["Exposures", "Total exposure", "Everything its reader can see", "Each month, over the last 365 days", "10 rows"]);
 });

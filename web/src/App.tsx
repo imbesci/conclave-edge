@@ -42,6 +42,7 @@ import {
   type FeatureFlagMap,
 } from "@/lib/feature-flags";
 import { pagesApi } from "@/lib/pages";
+import { widgetsApi } from "@/lib/widgets";
 import { calculatorLibraryApi } from "@/lib/scenarios";
 import {
   disableBrowserPush,
@@ -229,6 +230,7 @@ export function App() {
   const lastFeatRequestsRef = useRef(0);
   const lastCalcPromoRef = useRef(0);
   const lastPageSharesRef = useRef(0);
+  const lastWidgetSharesRef = useRef(0);
   const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
   const [scopedPilots, setScopedPilots] = useState<string[]>([]);
   const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
@@ -236,6 +238,8 @@ export function App() {
   calculatorsEnabledRef.current = userFeatures.calculators !== false;
   const pagesEnabledRef = useRef(true);
   pagesEnabledRef.current = userFeatures.pages !== false;
+  const boardEnabledRef = useRef(true);
+  boardEnabledRef.current = userFeatures.board !== false;
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
   const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
@@ -463,25 +467,28 @@ export function App() {
     const session = sessionRef.current;
     pendingAskedAtRef.current = Date.now();
     const ask = ++pendingAskRef.current.asked;
-    const [apprList, featCount, calcPromoCount, pageShares] = await Promise.all([
+    const [apprList, featCount, calcPromoCount, pageShares, widgetShares] = await Promise.all([
       api.approvals().catch(() => null),
       featureFlagsApi.pendingCount().catch(() => null),
       calculatorsEnabledRef.current
         ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
         : Promise.resolve({ count: 0 }),
       pagesEnabledRef.current ? pagesApi.toCheck().catch(() => null) : Promise.resolve([]),
+      boardEnabledRef.current ? widgetsApi.toCheck().catch(() => null) : Promise.resolve([]),
     ]);
     if (sessionRef.current !== session || ask < pendingAskRef.current.shown) return;
     pendingAskRef.current.shown = ask;
-    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount || !pageShares;
+    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount || !pageShares || !widgetShares;
     // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
     if (featCount) lastFeatRequestsRef.current = featCount.count;
     if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
     if (pageShares) lastPageSharesRef.current = pageShares.length;
-    if (apprList || featCount || calcPromoCount || pageShares) {
+    if (widgetShares) lastWidgetSharesRef.current = widgetShares.length;
+    if (apprList || featCount || calcPromoCount || pageShares || widgetShares) {
       setPendingApprovals(
-        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current + lastPageSharesRef.current,
+        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current +
+          lastPageSharesRef.current + lastWidgetSharesRef.current,
       );
     }
   }, []);
@@ -1482,6 +1489,7 @@ export function App() {
                 liveVersion={unread.liveVersion}
                 onNotificationsRead={handleNotificationsChanged}
                 widgetId={route.widgetId}
+                shareId={route.shareId}
               />
             )}
             {route.view === "pages" && <PagesView navigate={navigate} />}

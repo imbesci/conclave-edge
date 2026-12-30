@@ -1050,7 +1050,12 @@
   .widget-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 10px; }
   .widget-gallery button { display: flex; flex-direction: column; gap: 5px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
   .widget-gallery button:hover, .widget-gallery button:focus-visible { border-color: var(--line-strong); background: var(--hover); outline: none; }
+  .widget-gallery button.is-on { border-color: var(--text); background: var(--hover); }
   .widget-gallery svg { color: var(--muted-text); }
+  .widget-gallery-title { margin: 6px 0 0; font-size: 13px; font-weight: 600; }
+  .widget-facts { display: flex; flex-direction: column; gap: 12px; margin: 0; font-size: 13px; line-height: 1.5; }
+  .widget-facts dt { color: var(--muted-text); font-size: 12.5px; }
+  .widget-facts dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
   .widget-gallery strong { font-size: 13.5px; font-weight: 600; }
   .widget-gallery span { font-size: 12.5px; line-height: 1.45; color: var(--muted-text); }
   .widget-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 13px; }

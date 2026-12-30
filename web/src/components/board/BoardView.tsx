@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, EllipsisVertical, GripVertical, LayoutGrid, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, EllipsisVertical, GripVertical, LayoutGrid, Pencil, Plus, RefreshCw, Share2, Trash2, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -7,13 +7,14 @@ import { confirmDialog } from "@/lib/confirm";
 import type { AppRoute } from "@/lib/router";
 import { cn, dateTime } from "@/lib/utils";
 import { useVisibleInterval } from "@/lib/visibility-poll";
-import { ago, widgetsApi, type Board, type Widget, type WidgetDraft } from "@/lib/widgets";
+import { ago, widgetsApi, type Board, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Page } from "../ui/Page";
 import { Button } from "../ui/primitives";
 import { InboxWidget, RecentWidget } from "./BoardLists";
 import { SIZES, WidgetDialog } from "./WidgetDialog";
 import { WidgetBlock } from "./WidgetBlock";
+import { WidgetShareDialog } from "./WidgetShareDialog";
 
 const LOOK_AGAIN_MS = 60_000;
 
@@ -31,6 +32,7 @@ export function BoardView({
   liveVersion,
   onNotificationsRead,
   widgetId,
+  shareId,
 }: {
   me: Person;
   spaces: Space[];
@@ -41,12 +43,15 @@ export function BoardView({
   onNotificationsRead?: () => void;
   /** The one a link points at. */
   widgetId?: string;
+  /** One somebody shared, to add. */
+  shareId?: string;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [problem, setProblem] = useState("");
   const [stale, setStale] = useState("");
   const [reading, setReading] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({ open: false, widget: null });
+  const [sharing, setSharing] = useState<Widget | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   /** Counts what this person changed, so an answer asked for before a change doesn't undo it on screen. */
@@ -110,13 +115,20 @@ export function BoardView({
     next.splice(to, 0, next.splice(from, 1)[0]!);
     void apply((b) => ({ ...b, widgets: next }), () => widgetsApi.order(next.map((w) => w.widget_id)));
   };
-  const save = (draft: WidgetDraft) => {
-    const was = dialog.widget;
-    if (!was) return apply(null, () => widgetsApi.add(draft), "Widget added");
+  const save = (draft: WidgetDraft, share?: WidgetShare) => {
     const { spec, ...rest } = draft;
     // The old answer goes when the question changes, so an unchanged one isn't sent.
-    const patch = JSON.stringify(spec) === JSON.stringify(was.spec) ? rest : draft;
-    return apply(null, () => widgetsApi.change(was.widget_id, patch));
+    const patchFor = (was: WidgetDraft) => (JSON.stringify(spec) === JSON.stringify(was.spec) ? rest : draft);
+    const was = dialog.widget;
+    if (was) return apply(null, () => widgetsApi.change(was.widget_id, patchFor(was)));
+    const theirs = share?.kind === "connected" ? share.content : undefined;
+    if (!share || !theirs) return apply(null, () => widgetsApi.add(draft), "Widget added");
+    // Added from the share itself, so that what it was made from still counts. Then with what this person changed.
+    return apply(null, async () => {
+      const { widget_id } = await widgetsApi.addShared(share.share_id);
+      const same = (Object.keys(draft) as (keyof WidgetDraft)[]).every((k) => JSON.stringify(draft[k]) === JSON.stringify(theirs[k]));
+      if (!same) await widgetsApi.change(widget_id, patchFor(theirs));
+    }, "Widget added");
   };
   const remove = async (w: Widget) => {
     if (!(await confirmDialog({ title: `Remove “${w.title}”?`, body: "Only the widget goes. The data behind it stays as it is.", confirm: "Remove", danger: true }))) return;
@@ -210,6 +222,11 @@ export function BoardView({
                   <MenuItem icon={<Pencil size={14} />} onClick={() => setDialog({ open: true, widget: w })}>
                     Edit
                   </MenuItem>
+                  {w.spec.type === "data" && (
+                    <MenuItem icon={<Share2 size={14} />} onClick={() => setSharing(w)}>
+                      Share
+                    </MenuItem>
+                  )}
                   {SIZES.filter((s) => s.value !== w.size).map((s) => (
                     <MenuItem
                       key={s.value}
@@ -246,7 +263,17 @@ export function BoardView({
           ))}
         </div>
       )}
-      <WidgetDialog open={dialog.open} widget={dialog.widget} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} onSave={save} />
+      <WidgetDialog
+        open={dialog.open || Boolean(shareId)}
+        widget={shareId ? null : dialog.widget}
+        shareId={shareId}
+        onOpenChange={(open) => {
+          setDialog((d) => ({ ...d, open }));
+          if (!open && shareId) navigate({ view: "board" }, true);
+        }}
+        onSave={save}
+      />
+      {sharing && <WidgetShareDialog widget={sharing} me={me.principal_id} onClose={() => setSharing(null)} />}
     </Page>
   );
 }

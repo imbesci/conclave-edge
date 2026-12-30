@@ -1,9 +1,10 @@
 import { enc, qs, req } from "./api";
 
+export type ShareStatus = "pending" | "approved" | "declined" | "cancelled" | "expired" | "revoked";
 export type PageShare = {
   share_id: string; page_id: string; version: number; content_sha256: string; reason: string;
   requested_by: string; requested_by_name: string;
-  status: "pending" | "approved" | "declined" | "cancelled" | "expired" | "revoked";
+  status: ShareStatus;
   decision_reason: string; decided_by: string | null; decided_by_name: string; decided_at: string | null;
   created_at: string; ttl_hours: number;
   targets: ShareTarget[]; can_decide?: boolean; title?: string;

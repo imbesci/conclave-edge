@@ -448,6 +448,7 @@ export type InboxData = {
   feature_requests?: import("./feature-flags").FeatureChangeRequest[];
   calculator_promotions?: import("./scenarios").CalculatorPromotion[];
   page_shares?: import("./pages").PageShare[];
+  widget_shares?: import("./widgets").WidgetShare[];
   memory_change_requests?: import("./memories").MemoryChangeRequest[];
   memory_shares_pending?: import("./memories").MemoryShare[];
   memory_graduation_ready?: import("./memories").MemoryGraduationReady[];

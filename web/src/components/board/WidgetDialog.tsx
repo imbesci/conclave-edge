@@ -1,11 +1,11 @@
-import { ArrowLeft, ChartColumn, ChartLine, ChartPie, Hash, Inbox, MessageSquare, Plus, SlidersHorizontal, Table2, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChartColumn, ChartLine, ChartPie, Hash, Inbox, LayoutTemplate, MessageSquare, Plug, Plus, SlidersHorizontal, Table2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import {
-  EMPTY_FORM, formFromSpec, metricKey, metricLabel, OPS, specFromForm, widgetsApi,
-  type Block, type FormFilter, type Metric, type OriginDraft, type Row, type Widget, type WidgetDraft, type WidgetForm, type WidgetOrigin, type WidgetSize, type WidgetSources, type WidgetSpec,
+  draftFromLayout, EMPTY_FORM, formFromSpec, metricKey, metricLabel, OPS, specFromForm, widgetsApi,
+  type Block, type FormFilter, type Metric, type OriginDraft, type Row, type Widget, type WidgetDraft, type WidgetForm, type WidgetOrigin, type WidgetShare, type WidgetSize, type WidgetSources, type WidgetSpec,
 } from "@/lib/widgets";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -48,6 +48,7 @@ export function WidgetDialog({
   onOpenChange,
   widget = null,
   from,
+  shareId,
   onSave,
 }: {
   open: boolean;
@@ -56,21 +57,55 @@ export function WidgetDialog({
   widget?: Widget | null;
   /** Offer the questions behind this answer instead of the ready-made widgets. */
   from?: WidgetOrigin;
-  onSave: (draft: WidgetDraft) => Promise<boolean>;
+  /** Start from this one, which somebody shared. */
+  shareId?: string;
+  /** `share` is what the draft was made from, when somebody shared it. */
+  onSave: (draft: WidgetDraft, share?: WidgetShare) => Promise<boolean>;
 }) {
   const [sources, setSources] = useState<WidgetSources | null>(null);
   const [problem, setProblem] = useState("");
   const [draft, setDraft] = useState<WidgetDraft | null>(null);
   const [offers, setOffers] = useState<OriginDraft[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  const [shared, setShared] = useState<WidgetShare[] | null>(null);
+  const [share, setShare] = useState<WidgetShare>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setProblem("");
+    setShare(undefined);
+    setNotes([]);
     setDraft(widget && { title: widget.title, spec: widget.spec, size: widget.size, refresh_minutes: widget.refresh_minutes });
     widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what there is to show."));
   }, [open, widget]);
+
+  const pickShared = (s: WidgetShare, fields: WidgetSources["fields"]) => {
+    if (!s.content) return;
+    setShare(s);
+    setNotes([
+      s.kind === "layout"
+        ? `${s.requested_by_name} shared how this looks. Choose what yours shows.`
+        : `Shared by ${s.requested_by_name}. It reads with your own access, so your figures can differ from theirs.`,
+    ]);
+    setDraft(s.kind === "layout" ? draftFromLayout(s.content!, fields) : s.content);
+  };
+  const browsing = open && !widget && !from;
+  useEffect(() => {
+    if (!browsing) return;
+    let live = true;
+    setShared(null);
+    widgetsApi.sharedWithMe().then((r) => live && setShared(r)).catch(() => live && setShared([]));
+    return () => {
+      live = false;
+    };
+  }, [browsing, shareId]);
+  useEffect(() => {
+    if (!browsing || !shareId || !shared || !sources) return;
+    const found = shared.find((s) => s.share_id === shareId);
+    if (found) pickShared(found, sources.fields);
+    else setProblem("This widget isn't shared with you, or not any more.");
+  }, [browsing, shareId, shared, sources]);
 
   const origin = from && JSON.stringify(from);
   const pick = (offer: OriginDraft) => {
@@ -102,7 +137,7 @@ export function WidgetDialog({
   const save = async (d: WidgetDraft) => {
     setBusy(true);
     try {
-      if (await onSave(d)) onOpenChange(false);
+      if (await onSave(d, share)) onOpenChange(false);
     } finally {
       setBusy(false);
     }
@@ -126,7 +161,7 @@ export function WidgetDialog({
         draft ? (
           <>
             {!widget && !(origin && offers?.length === 1) && (
-              <Button variant="ghost" className="mr-auto" onClick={() => (setDraft(null), setNotes([]))}>
+              <Button variant="ghost" className="mr-auto" onClick={() => (setDraft(null), setNotes([]), setShare(undefined))}>
                 <ArrowLeft size={14} /> Back
               </Button>
             )}
@@ -159,6 +194,23 @@ export function WidgetDialog({
               ),
             )}
           </div>
+        </>
+      )}
+      {sources && !draft && !origin && shared && shared.length > 0 && (
+        <>
+          <h3 className="widget-gallery-title !mt-0">Shared with you</h3>
+          <div className="widget-gallery" data-testid="shared-widgets">
+            {shared.map((s) => (
+              <button key={s.share_id} type="button" onClick={() => pickShared(s, sources.fields)}>
+                {s.kind === "layout" ? <LayoutTemplate size={16} /> : <Plug size={16} />}
+                <strong>{s.title}</strong>
+                <span>
+                  {s.kind === "layout" ? "Just the look, from" : "From"} {s.requested_by_name}
+                </span>
+              </button>
+            ))}
+          </div>
+          <h3 className="widget-gallery-title">Make a new one</h3>
         </>
       )}
       {sources && !draft && !origin && (
@@ -435,7 +487,7 @@ function DataFields({ form, change, sources }: { form: WidgetForm; change: (patc
 }
 
 /** The widget as it will look, with the person's own data. It is read again once they stop changing things. */
-function Preview({ spec, title }: { spec: WidgetSpec; title: string }) {
+export function Preview({ spec, title }: { spec: WidgetSpec; title: string }) {
   const [shown, setShown] = useState<{ spec: WidgetSpec; rows: Row[] | null; error: string | null } | null>(null);
   const key = useMemo(() => JSON.stringify(spec), [spec]);
   const latest = useRef(key);

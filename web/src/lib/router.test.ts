@@ -4,6 +4,8 @@ import { parseRoute, routePath } from "./router";
 
 it("points at one widget on the Home page", () => {
   expect(parseRoute("/board", "", "#wg_12ab")).toEqual({ view: "board", widgetId: "wg_12ab" });
+  expect(parseRoute("/board", "", "#wgs_12ab")).toEqual({ view: "board", shareId: "wgs_12ab" });
+  expect(routePath({ view: "board", shareId: "wgs_12ab" })).toBe("/board#wgs_12ab");
   expect(parseRoute("/board", "", "#<x>")).toEqual({ view: "board" });
   expect(routePath({ view: "board", widgetId: "wg_12ab" })).toBe("/board#wg_12ab");
 });

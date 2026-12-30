@@ -193,3 +193,89 @@ def test_figures_from_an_answer_go_on_home(client, data):
         chrome.wait_for("document.querySelector('.widget.is-linked')?.innerText.includes('Energy only')")
         assert chrome.eval("location.hash") == f"#{made['widget_id']}"
         shot(chrome, "linked")
+
+
+def test_a_widget_is_shared_checked_and_added(client, data):
+    """Its look goes out at once. The whole widget waits for a second person, and then reads with its new owner's access."""
+    require_chrome()
+    from edge_api.app import app
+
+    energy = {**SPEC, "query": {**SPEC["query"], "filters": [{"field": "sector", "op": "in", "value": ["Energy", "Retail"]}]}}
+    mine = ok(client.post("/api/widgets", json={"title": "Energy and retail", "spec": energy}, headers=as_("ben")), 201)["widget_id"]
+    shares = f"/api/widgets/{mine}/shares"
+    assert client.get(shares, headers=as_("chloe")).status_code == 404
+    assert client.post(shares, json={"kind": "all", "targets": ["firm"]}, headers=as_("ben")).status_code == 422
+    assert client.post("/api/widget-shares/wg_1234/add", headers=as_("chloe")).status_code == 404
+
+    with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=950) as chrome:
+
+        def open_as(who: str, path: str) -> None:
+            chrome.goto(f"{srv.url}/healthz")
+            chrome.wait_for("location.pathname === '/healthz'")
+            chrome.eval(f"localStorage.setItem('conclave.user', '{who}')")
+            chrome.goto(f"{srv.url}{path}")
+
+        def pick_chloe() -> None:
+            chrome.set_value("[aria-label='Find people or teams']", "chloe")
+            chrome.wait_for("document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')")
+            chrome.click("[aria-label='People and teams'] button")
+
+        open_as("ben", "/board")
+        card = '[aria-label="Energy and retail"]'
+        chrome.wait_for(f"Boolean(document.querySelector('{card} .recharts-bar-rectangle'))")
+        chrome.click(f"{card} [aria-label^=Options]")
+        chrome.click_text(f"{card} button", "Share", exact=True)
+        chrome.wait_for("Boolean(document.querySelector('[role=radiogroup]'))")
+        pick_chloe()
+        shot(chrome, "share-look")
+        chrome.click_text("button", "Share the look")
+        chrome.wait_for("document.querySelectorAll('[data-testid=share-row]').length === 1")
+        chrome.click_text("[role=radio]", "The whole widget")
+        pick_chloe()
+        chrome.set_value("[aria-label='Why they need it']", "For the Monday call")
+        shot(chrome, "share-whole")
+        chrome.click_text("button", "Ask for approval")
+        chrome.wait_for("document.querySelectorAll('[data-testid=share-row]').length === 2")
+        shot(chrome, "share-waiting")
+
+        look = ok(client.get("/api/widget-shares", headers=as_("chloe")))
+        assert [s["kind"] for s in look] == ["layout"]
+        assert not any(word in str(look[0]) for word in ("sector", "Energy", "exposure")), "a look says nothing of the data"
+        asked = next(s for s in ok(client.get(shares, headers=as_("ben"))) if s["kind"] == "connected")
+        assert asked["share_id"] in [s["share_id"] for s in ok(client.get("/api/widget-shares/to-check", headers=as_("frank")))]
+
+        open_as("frank", "/inbox")
+        waiting = f"[data-testid=widget-share-card-{asked['share_id']}]"
+        chrome.wait_for(f"Boolean(document.querySelector('{waiting}'))")
+        shot(chrome, "share-inbox")
+        chrome.click(f"{waiting} button")
+        chrome.wait_for("document.querySelector('.widget-facts')?.innerText.includes('Sector is one of Energy, Retail')")
+        chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
+        shot(chrome, "share-check")
+        chrome.click_text("[role=dialog] button", "Approve", exact=True)
+        chrome.wait_for(f"!document.querySelector('{waiting}')")
+
+        open_as("chloe", "/board")
+        chrome.wait_for("document.querySelectorAll('[data-testid=widget]').length > 0")
+        chrome.click_text("button", "Add widget")
+        chrome.wait_for("document.querySelectorAll('[data-testid=shared-widgets] button').length === 2")
+        shot(chrome, "shared-with-me")
+        chrome.click_text("[data-testid=shared-widgets] button", "Bar chart")
+        chrome.wait_for("document.querySelector('[role=dialog]').innerText.includes('Choose what yours shows')")
+        shot(chrome, "shared-look")
+        chrome.goto(f"{srv.url}/board#{asked['share_id']}")
+        chrome.wait_for("document.querySelector('[role=dialog]')?.innerText.includes('Shared by Ben')")
+        chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
+        shot(chrome, "shared-whole")
+        chrome.click_text("button[type=submit]", "Add to Home")
+        chrome.wait_for(f"Boolean(document.querySelector('{card} .recharts-bar-rectangle'))")
+        assert chrome.eval("location.hash") == ""
+
+        chrome.set_viewport(390, 844, mobile=True)
+        chrome.goto(f"{srv.url}/board#{look[0]['share_id']}")
+        chrome.wait_for("document.querySelector('[role=dialog]')?.innerText.includes('Choose what yours shows')")
+        shot(chrome, "shared-phone")
+
+    ok(client.post(f"/api/widget-shares/{asked['share_id']}/end", headers=as_("ben")))
+    assert client.post(f"/api/widget-shares/{asked['share_id']}/add", headers=as_("chloe")).status_code == 404
+    assert "Energy and retail" in [w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]], "a copy stays"

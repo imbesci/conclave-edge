@@ -187,7 +187,7 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
         tab.click_text("[role=dialog] li button", "Chloe Park")
         shot(tab, "share")
         tab.click_text("[role=dialog] button", "Ask for approval")
-        tab.wait_for("document.querySelector('[data-testid=page-share]')?.innerText.includes('Waiting for approval')")
+        tab.wait_for("document.querySelector('[data-testid=share-row]')?.innerText.includes('Waiting for approval')")
         shot(tab, "waiting")
         as_user(tab, "chloe", f"/a/{page}")
         tab.wait_for("document.body.innerText.includes(\"hasn't been shared with you\")")
