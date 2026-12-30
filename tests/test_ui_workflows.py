@@ -542,6 +542,7 @@ def test_p1_thread_drawer_renders_verification_monitor_scenario_and_python_reset
     )
     _wait_el(chrome, '[data-testid="conclave-thread-drawer"]')
     chrome.click_text('[data-testid="conclave-thread-drawer"] button', "Ask the agent")
+    _wait_el(chrome, '[data-testid="conclave-thread-drawer"] [data-testid="conclave-message-verification"]')  # the replies
     time.sleep(0.5)
     state = chrome.eval(
         """(() => {
