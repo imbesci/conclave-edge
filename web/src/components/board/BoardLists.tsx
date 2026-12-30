@@ -39,7 +39,7 @@ export function waitingFor(d: InboxData): Item[] {
 }
 
 const newsIcon = (n: NotificationItem) =>
-  n.severity === "alert" ? TriangleAlert : n.category === "replies" ? MessageSquare : n.category === "finished" ? CheckCircle2 : Bell;
+  n.severity === "alert" || n.kind === "task.failed" ? TriangleAlert : n.category === "replies" ? MessageSquare : n.category === "finished" ? CheckCircle2 : Bell;
 
 /** Unread notifications, alerts first, without those about something that is already listed as waiting. */
 export function newsFor(unread: NotificationItem[], waiting: Item[]): Item[] {
