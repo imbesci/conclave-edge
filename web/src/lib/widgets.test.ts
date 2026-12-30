@@ -78,3 +78,26 @@ it("splits a line into the groups that are largest at the end", () => {
     data: [{ period: "2026-01-01", g0: 1, g1: 9 }, { period: "2026-02-01", g0: 5, g1: 2 }],
   });
 });
+
+it("opens a widget made from an answer in the form, whatever its columns were called", () => {
+  const asked: WidgetSpec = {
+    type: "data", block: "table", value: "utilization", percent: ["utilization"], labels: { exp: "Exposure" },
+    query: {
+      kind: "exposure", group_by: ["sector"], limit: 50, sort_by: [{ field: "utilization" }],
+      measures: [{ name: "exp", op: "sum", field: "exposure" }, { name: "lim", op: "sum", field: "limit" }],
+      ratios: [{ name: "utilization", numerator: "exp", denominator: "lim" }],
+    },
+  };
+  const form = formFromSpec(asked, fields)!;
+  expect(form).toMatchObject({ block: "table", split: "sector", main: "used", limit: 50 });
+  expect(form.metrics.map((m) => m.op)).toEqual(["sum", "sum", "used"]);
+  const bar: WidgetSpec = { type: "data", block: "bar", query: { kind: "exposure", group_by: ["sector"], measures: [{ name: "exp", op: "sum", field: "exposure" }] } };
+  expect(formFromSpec(bar, fields)).toMatchObject({ block: "bar", main: "total_exposure" });
+  const having = { ...bar, query: { ...bar.query!, having: [{ measure: "exp", op: "gt", value: 5 }] } };
+  expect(formFromSpec(having, fields)).toBeNull();
+});
+
+it("shows how far each figure of a table moved", () => {
+  const spec: WidgetSpec = { type: "data", block: "table", query: { kind: "exposure", measures: [EXPOSURE], group_by: ["sector"], compare_days: 7 } };
+  expect(columnsOf(spec).map((c) => c.key)).toEqual(["sector", "total_exposure", "total_exposure_change"]);
+});

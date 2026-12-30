@@ -30,6 +30,7 @@ export function BoardView({
   onAsk,
   liveVersion,
   onNotificationsRead,
+  widgetId,
 }: {
   me: Person;
   spaces: Space[];
@@ -38,6 +39,8 @@ export function BoardView({
   /** Changes when something new has arrived for this person. */
   liveVersion?: number;
   onNotificationsRead?: () => void;
+  /** The one a link points at. */
+  widgetId?: string;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [problem, setProblem] = useState("");
@@ -120,6 +123,11 @@ export function BoardView({
     await apply((b) => ({ ...b, widgets: b.widgets.filter((x) => x.widget_id !== w.widget_id) }), () => widgetsApi.remove(w.widget_id));
   };
 
+  const found = widgets.some((w) => w.widget_id === widgetId);
+  useEffect(() => {
+    if (found) document.getElementById(widgetId!)?.scrollIntoView?.({ block: "center" });
+  }, [found, widgetId]);
+
   const live = widgets.filter((w) => w.spec.type === "data").map((w) => w.widget_id);
   return (
     <Page
@@ -162,7 +170,8 @@ export function BoardView({
           {widgets.map((w, i) => (
             <section
               key={w.widget_id}
-              className={cn("widget", `is-${w.size}`, dragged === w.widget_id && "is-dragged", over === w.widget_id && dragged !== w.widget_id && "is-over")}
+              id={w.widget_id}
+              className={cn("widget", `is-${w.size}`, w.widget_id === widgetId && "is-linked", dragged === w.widget_id && "is-dragged", over === w.widget_id && dragged !== w.widget_id && "is-over")}
               aria-label={w.title}
               data-testid="widget"
               onDragOver={(e) => {

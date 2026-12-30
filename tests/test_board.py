@@ -106,7 +106,7 @@ def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
         chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
         shot(chrome, "builder")
         chrome.set_value('input[placeholder^="Such as"]', "My sectors")
-        chrome.click_text("button", "Add to home")
+        chrome.click_text("button", "Add to Home")
         chrome.wait_for("Boolean(document.querySelector('[aria-label=\"My sectors\"] .recharts-bar-rectangle'))")
         fits = "[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0"
         chrome.wait_for(fits)  # charts follow a new width a moment later
@@ -134,3 +134,62 @@ def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
         ok(client.patch("/api/preferences", json={"extras": {"start_page": "chat"}}, headers=as_("chloe")))
         chrome.goto(f"{srv.url}/")
         chrome.wait_for("location.pathname.startsWith('/spaces/')")
+
+
+def test_figures_from_an_answer_go_on_home(client, data):
+    """From an answer and from its source, for whoever may open it, and an agent's widget opens from its link."""
+    require_chrome()
+    from edge_api.app import app
+
+    core, sess = data["core"], data["session"]
+    space = ok(client.post("/api/spaces", json={"kind": "private", "name": "Limits review", "members": ["ben"]}, headers=as_("ana")), 201)["space_id"]
+    task = core.post(f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}).json()["task_id"]
+    label = core.post(f"{data['policy']}/v1/labels:intern", json={"all_of": [], "any_of": []}).json()["label_id"]
+    query = {"kind": "exposure", "group_by": ["sector"], "limit": 50, "compare_to": "2026-01-31", "as_of": "2026-03-31",
+             "measures": [{"name": "total", "op": "sum", "field": "exposure"}]}  # fmt: skip
+    plain = {k: v for k, v in query.items() if k not in ("compare_to", "as_of")}
+    reads = [{"label_id": label, "object_ref": f"query:exposure:{i}", "evidence": {
+        "kind": "sql_aggregate", "title": "Exposures by sector", "plain_query": f"Exposures, question {i}.", "query": q,
+        "columns": [{"key": "sector", "label": "Sector"}, {"key": "total", "label": "Total"}], "rows": [{"sector": "Energy", "total": 82.5}],
+    }} for i, q in enumerate((plain, query))]  # fmt: skip
+    core.post(f"{sess}/v1/tasks/{task}/reads", json={"server": "store1", "items": reads}).raise_for_status()
+    text = "Energy is our largest sector at $82.5 million `query:exposure:0`."
+    message = core.post(f"{sess}/v1/tasks/{task}/deliver", json={"body": {"text": text}}).json()["message_id"]
+
+    offered = ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("ben")))["drafts"]
+    assert [d["spec"]["block"] for d in offered] == ["bar", "table"] and offered[1]["spec"]["query"]["compare_days"] == 59
+    assert ok(client.post("/api/widget-drafts", json={"message_id": message}, headers=as_("chloe"))) == {"drafts": []}
+
+    with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=900) as chrome:
+        chrome.wait_for("location.pathname === '/healthz'")
+        chrome.eval("localStorage.setItem('conclave.user', 'ben')")
+        chrome.goto(f"{srv.url}/spaces/{space}")
+        chrome.wait_for("Boolean(document.querySelector('.ai-actions'))")
+        shot(chrome, "answer")
+        chrome.click_text(".ai-actions button", "Add to Home")
+        chrome.wait_for("document.querySelectorAll('.widget-gallery button').length === 2")
+        shot(chrome, "answer-choose")
+        chrome.click(".widget-gallery button")
+        chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
+        assert chrome.eval("Boolean(document.querySelector('.widget-editor [aria-label=\"Show as\"]'))"), "the whole form can edit it"
+        shot(chrome, "answer-editor")
+        chrome.click_text("button[type=submit]", "Add to Home")
+        chrome.wait_for("document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home page')")
+
+        chrome.click(".md-ref")
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=conclave-citation-drawer] table'))")
+        shot(chrome, "source")
+        chrome.click_text("[data-testid=conclave-citation-drawer] button", "Add to Home")
+        chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
+        shot(chrome, "source-editor")
+        chrome.click_text("button[type=submit]", "Add to Home")
+        chrome.wait_for("!document.querySelector('.widget-editor')")
+
+        new = core.post(f"{sess}/v1/tasks", json={"space_id": space, "requested_by": "ana", "agent_role": "lead"}).json()["task_id"]
+        made = ok(core.post(f"{sess}/v1/tasks/{new}/widgets", json={"title": "Energy only", "block": "number", "size": "s", "query": {
+            "kind": "exposure", "measures": [{"name": "total", "op": "sum", "field": "exposure"}]}}), 201)  # fmt: skip
+        chrome.eval("localStorage.setItem('conclave.user', 'ana')")
+        chrome.goto(f"{srv.url}{made['url']}")
+        chrome.wait_for("document.querySelector('.widget.is-linked')?.innerText.includes('Energy only')")
+        assert chrome.eval("location.hash") == f"#{made['widget_id']}"
+        shot(chrome, "linked")

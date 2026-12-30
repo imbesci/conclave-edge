@@ -12,6 +12,7 @@ export type WidgetQuery = {
   group_by?: string[];
   ratios?: { name: string; numerator: string; denominator: string }[];
   share_of_total?: string[];
+  having?: { measure: string; op: string; value: unknown }[];
   sort_by?: { field: string; direction?: "asc" | "desc" }[];
   limit?: number;
   series_by?: "day" | "month" | "quarter";
@@ -45,12 +46,17 @@ export type SourceField = { field: string; label: string; type: "number" | "text
 export type Preset = { key: string; title: string; description: string; size: WidgetSize; spec: WidgetSpec };
 export type WidgetSources = { kinds: { kind: string; label: string }[]; fields: SourceField[]; presets: Preset[] };
 export type WidgetDraft = { title: string; spec: WidgetSpec; size: WidgetSize; refresh_minutes: number };
+/** The answer, or the one source of it, that a widget is made from. */
+export type WidgetOrigin = { message_id?: string; task_id?: string; object_ref?: string };
+/** One question behind an answer as a widget, or why it can't be one. `notes` say where it differs from the answer. */
+export type OriginDraft = { object_ref: string; about: string } & ((WidgetDraft & { notes: string[]; problem?: undefined }) | { problem: string });
 
 export const widgetsApi = {
   board: () => req<Board>("GET", "/api/board"),
   refresh: (what: { widget_ids?: string[]; force?: boolean } = {}) => req<Board>("POST", "/api/board/refresh", what),
   preview: (spec: WidgetSpec) => req<{ rows: Row[] | null; error: string | null }>("POST", "/api/board/preview", { spec }),
   sources: () => req<WidgetSources>("GET", "/api/widget-sources"),
+  drafts: (from: WidgetOrigin) => req<{ drafts: OriginDraft[] }>("POST", "/api/widget-drafts", from),
   add: (draft: WidgetDraft) => req<{ widget_id: string }>("POST", "/api/widgets", draft),
   change: (id: string, patch: Partial<WidgetDraft>) => req<{ widget_id: string }>("PATCH", `/api/widgets/${enc(id)}`, patch),
   remove: (id: string) => req<{ ok: boolean }>("DELETE", `/api/widgets/${enc(id)}`),
@@ -68,7 +74,10 @@ export function columnsOf(spec: WidgetSpec): Column[] {
   return [
     ...(q.series_by ? [{ key: "period", label: { day: "Day", month: "Month", quarter: "Quarter" }[q.series_by], kind: "text" as const }] : []),
     ...(q.group_by ?? []).map((key): Column => ({ key, label: label(key), kind: "text" })),
-    ...q.measures.map((m) => amount(m.name)),
+    ...q.measures.flatMap((m): Column[] => [
+      amount(m.name),
+      ...(q.compare_days ? [{ key: `${m.name}_change`, label: `Change, ${q.compare_days === 1 ? "1 day" : `${q.compare_days} days`}`, kind: "number" as const }] : []),
+    ]),
     ...(q.ratios ?? []).map((r) => amount(r.name)),
     ...(q.share_of_total ?? []).map((m): Column => ({ key: `${m}_share`, label: `${label(m)}, share`, kind: "percent" })),
   ];
@@ -105,7 +114,8 @@ export function periodLabel(period: unknown, by: WidgetQuery["series_by"]): stri
 /** A line split by a group: one row for each period, one column for each of the groups that are largest at the end. */
 export function pivot(rows: Row[], group: string, value: string, most = 6): { data: Row[]; names: string[] } {
   const last = new Map<string, number>();
-  for (const r of rows) last.set(String(r[group] ?? "None"), Math.abs(Number(r[value] ?? 0)));
+  const inOrder = [...rows].sort((a, b) => String(a.period).localeCompare(String(b.period)));
+  for (const r of inOrder) last.set(String(r[group] ?? "None"), Math.abs(Number(r[value] ?? 0)));
   const names = [...last].sort((a, b) => b[1] - a[1]).slice(0, most).map(([n]) => n);
   const byPeriod = new Map<string, Row>();
   for (const r of rows) {
@@ -220,7 +230,28 @@ export function formFromSpec(spec: WidgetSpec, fields: SourceField[]): WidgetFor
     limit: q.limit ?? 10,
   };
   if (metrics.some((m) => !OPS.some((o) => o.op === m.op))) return null;
-  return same(specFromForm(form, fields), spec) ? form : null;
+  const own = inFormWords(spec);
+  form.main = own.value ?? "";
+  return same(specFromForm(form, fields), own) ? form : null;
+}
+
+/** The same widget with its columns named the way the form does. Agents and answers have names of their own for them. */
+function inFormWords(spec: WidgetSpec): WidgetSpec {
+  const q = spec.query!;
+  const names = new Map(q.measures.map((m) => [m.name, metricKey({ op: m.op as Metric["op"], field: m.field ?? "" })]));
+  const ratios = (q.ratios ?? []).map((r) => ({ numerator: names.get(r.numerator) ?? r.numerator, denominator: names.get(r.denominator) ?? r.denominator, name: r.name }));
+  if (ratios.length === 1 && ratios[0]!.numerator === "total_exposure" && ratios[0]!.denominator === "total_limit") {
+    names.set(ratios[0]!.name, "used");
+    ratios[0]!.name = "used";
+  }
+  const word = (name: string) => names.get(name) ?? name;
+  const value = word(spec.value ?? q.measures[0]!.name);
+  const sorted = q.sort_by?.length ? q.sort_by.map((s) => ({ ...s, field: word(s.field) }))
+    : q.group_by?.length && !q.series_by ? [{ field: word(q.measures[0]!.name) }] : [];
+  return {
+    ...spec, value, percent: spec.percent?.map(word),
+    query: { ...q, measures: q.measures.map((m) => ({ ...m, name: word(m.name) })), ratios, sort_by: sorted, limit: spec.block === "line" ? 100 : q.limit },
+  };
 }
 
 function same(a: WidgetSpec, b: WidgetSpec): boolean {

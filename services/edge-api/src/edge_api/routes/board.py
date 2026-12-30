@@ -36,6 +36,12 @@ class WidgetPatch(BaseModel):
     refresh_minutes: Literal[15, 60, 1440] | None = None
 
 
+class DraftsBody(BaseModel):
+    message_id: str | None = Field(default=None, max_length=120)
+    task_id: str | None = Field(default=None, max_length=120)
+    object_ref: str | None = Field(default=None, max_length=256)
+
+
 class OrderBody(BaseModel):
     widget_ids: list[str] = Field(max_length=100)
 
@@ -55,6 +61,7 @@ register_proxy_routes(
         ProxySpec("GET", "/api/board", user_key="viewer"),
         ProxySpec("PUT", "/api/board/order", body=OrderBody, user_key="actor"),
         ProxySpec("GET", "/api/widget-sources", user_key="viewer"),
+        ProxySpec("POST", "/api/widget-drafts", body=DraftsBody, exclude_none=True, user_key="viewer"),
         ProxySpec("POST", "/api/widgets", body=WidgetBody, user_key="actor", status_code=201),
         ProxySpec("PATCH", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, body=WidgetPatch, exclude_none=True, user_key="actor"),
         ProxySpec("DELETE", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, user_key="actor"),

@@ -2,6 +2,12 @@ import { expect, it } from "vitest";
 
 import { parseRoute, routePath } from "./router";
 
+it("points at one widget on the Home page", () => {
+  expect(parseRoute("/board", "", "#wg_12ab")).toEqual({ view: "board", widgetId: "wg_12ab" });
+  expect(parseRoute("/board", "", "#<x>")).toEqual({ view: "board" });
+  expect(routePath({ view: "board", widgetId: "wg_12ab" })).toBe("/board#wg_12ab");
+});
+
 it("opens a published page at /a/", () => {
   const page = { view: "page", pageId: "pg_12ab" };
   expect(parseRoute("/a/pg_12ab")).toMatchObject(page);

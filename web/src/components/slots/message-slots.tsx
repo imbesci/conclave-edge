@@ -1,5 +1,6 @@
 import type { Message } from "@/lib/api";
 import { FeatureGate, useFeature } from "@/lib/feature-flags";
+import { MessageWidgetAction } from "../board/AddToHome";
 import { MessageMonitorAction } from "../monitors/MessageMonitorAction";
 import { MessageVerification } from "../verification/MessageVerification";
 
@@ -17,8 +18,13 @@ export function MessageStatusSlots({ message }: { message: Message }) {
 /** Extra buttons in an answer's action bar. Use the `ai-act-btn` class. */
 export function MessageActionSlots({ message }: { message: Message }) {
   return (
-    <FeatureGate flag="monitors">
-      <MessageMonitorAction message={message} />
-    </FeatureGate>
+    <>
+      <FeatureGate flag="board">
+        <MessageWidgetAction message={message} />
+      </FeatureGate>
+      <FeatureGate flag="monitors">
+        <MessageMonitorAction message={message} />
+      </FeatureGate>
+    </>
   );
 }

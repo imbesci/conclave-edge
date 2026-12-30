@@ -1014,7 +1014,8 @@
   .widget.is-m { grid-column: span 2; }
   .widget.is-l { grid-column: 1 / -1; }
   .widget.is-dragged { opacity: 0.45; }
-  .widget.is-over { border-color: var(--ring); }
+  .widget.is-over, .widget.is-linked { border-color: var(--ring); }
+  .widget-gallery button:disabled { cursor: default; opacity: 0.7; }
   .widget > header { display: flex; align-items: center; gap: 4px; padding: 11px 8px 0 16px; cursor: grab; }
   .widget > header h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 550; color: var(--soft); }
   .widget-grip { flex: none; color: var(--muted-text); opacity: 0; transition: opacity 120ms ease; }

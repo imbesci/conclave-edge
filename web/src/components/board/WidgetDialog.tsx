@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import {
   EMPTY_FORM, formFromSpec, metricKey, metricLabel, OPS, specFromForm, widgetsApi,
-  type Block, type FormFilter, type Metric, type Row, type Widget, type WidgetDraft, type WidgetForm, type WidgetSize, type WidgetSources, type WidgetSpec,
+  type Block, type FormFilter, type Metric, type OriginDraft, type Row, type Widget, type WidgetDraft, type WidgetForm, type WidgetOrigin, type WidgetSize, type WidgetSources, type WidgetSpec,
 } from "@/lib/widgets";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -42,22 +42,27 @@ const COMPARE: [number, string][] = [[0, "Nothing"], [1, "Yesterday"], [7, "7 da
 const iconOf = (spec: WidgetSpec): LucideIcon =>
   spec.type === "inbox" ? Inbox : spec.type === "recent" ? MessageSquare : (BLOCKS.find((b) => b.id === spec.block)?.icon ?? Hash);
 
-/** Add a widget from the ready-made ones or from scratch, or change one. A preview shows the real data before it is saved. */
+/** Add a widget from the ready-made ones, from an answer or from scratch, or change one. A preview shows the real data before it is saved. */
 export function WidgetDialog({
   open,
   onOpenChange,
-  widget,
+  widget = null,
+  from,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The one being changed. Without it a new one is made. */
-  widget: Widget | null;
+  widget?: Widget | null;
+  /** Offer the questions behind this answer instead of the ready-made widgets. */
+  from?: WidgetOrigin;
   onSave: (draft: WidgetDraft) => Promise<boolean>;
 }) {
   const [sources, setSources] = useState<WidgetSources | null>(null);
   const [problem, setProblem] = useState("");
   const [draft, setDraft] = useState<WidgetDraft | null>(null);
+  const [offers, setOffers] = useState<OriginDraft[] | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -66,6 +71,32 @@ export function WidgetDialog({
     setDraft(widget && { title: widget.title, spec: widget.spec, size: widget.size, refresh_minutes: widget.refresh_minutes });
     widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what there is to show."));
   }, [open, widget]);
+
+  const origin = from && JSON.stringify(from);
+  const pick = (offer: OriginDraft) => {
+    if (offer.problem !== undefined) return;
+    const { title, spec, size, refresh_minutes } = offer;
+    setNotes(offer.notes);
+    setDraft({ title, spec, size, refresh_minutes });
+  };
+  useEffect(() => {
+    if (!open || !origin) return;
+    let live = true;
+    setOffers(null);
+    setNotes([]);
+    widgetsApi
+      .drafts(JSON.parse(origin) as WidgetOrigin)
+      .then(({ drafts }) => {
+        if (!live) return;
+        setOffers(drafts);
+        if (!drafts.length) setProblem("You can't open the figures behind this answer, so they can't go on your Home page.");
+        else if (drafts.length === 1) pick(drafts[0]!);
+      })
+      .catch((err) => live && setProblem((err as Error).message || "Couldn't look up the figures behind this answer."));
+    return () => {
+      live = false;
+    };
+  }, [open, origin]);
 
   const save = async (d: WidgetDraft) => {
     setBusy(true);
@@ -76,7 +107,7 @@ export function WidgetDialog({
     }
   };
 
-  const title = widget ? "Edit widget" : draft ? "New widget" : "Add a widget";
+  const title = widget ? "Edit widget" : from ? "Add to Home" : draft ? "New widget" : "Add a widget";
   return (
     <Modal
       open={open}
@@ -93,22 +124,43 @@ export function WidgetDialog({
       footer={
         draft ? (
           <>
-            {!widget && (
-              <Button variant="ghost" className="mr-auto" onClick={() => setDraft(null)}>
+            {!widget && !(origin && offers?.length === 1) && (
+              <Button variant="ghost" className="mr-auto" onClick={() => (setDraft(null), setNotes([]))}>
                 <ArrowLeft size={14} /> Back
               </Button>
             )}
             <Button onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" variant="default" disabled={busy || !sources}>
-              {widget ? "Save" : "Add to home"}
+              {widget ? "Save" : "Add to Home"}
             </Button>
           </>
         ) : undefined
       }
     >
       {problem && <div className="alert-box" role="alert">{problem}</div>}
-      {!sources && !problem && <div className="lbl">Loading…</div>}
-      {sources && !draft && (
+      {!problem && (!sources || (origin && !offers)) && <div className="lbl">Loading…</div>}
+      {notes.length > 0 && draft && <div className="lbl mb-3">{notes.join(" ")}</div>}
+      {sources && !draft && offers && offers.length > 0 && (
+        <>
+          <p className="lbl mb-3">{offers.length === 1 ? "This can't go on your Home page." : "Which figures do you want to keep an eye on?"}</p>
+          <div className="widget-gallery">
+            {offers.map((o) =>
+              o.problem !== undefined ? (
+                <button key={o.object_ref} type="button" disabled>
+                  <span>{o.about}</span>
+                  <span>{o.problem}</span>
+                </button>
+              ) : (
+                <button key={o.object_ref} type="button" onClick={() => pick(o)}>
+                  <strong>{o.title}</strong>
+                  <span>{o.about}</span>
+                </button>
+              ),
+            )}
+          </div>
+        </>
+      )}
+      {sources && !draft && !origin && (
         <div className="widget-gallery">
           <button type="button" onClick={() => setDraft({ title: "", spec: specFromForm(EMPTY_FORM, sources.fields), size: "m", refresh_minutes: 15 })}>
             <SlidersHorizontal size={16} />

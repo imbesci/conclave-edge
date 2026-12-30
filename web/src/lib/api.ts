@@ -202,7 +202,7 @@ export type SpaceDetail = Space & {
   members: string[]; people: Person[]; closed_at?: string | null; closed_by?: string | null;
   held?: boolean; keep_until?: string | null; can_close?: boolean;
 };
-export type SourceCitation = { server: string; object_ref: string; kind?: string; title?: string };
+export type SourceCitation = { server: string; object_ref: string; kind?: string; title?: string; /** It can go on the Home page as a widget. */ widget?: boolean };
 /** The exact place a figure or statement came from (core's EvidenceRef). Open one with `useOpenEvidence()`. */
 export type EvidenceRef = {
   server: string; object_ref: string; task_id?: string | null; artifact_id?: string | null;

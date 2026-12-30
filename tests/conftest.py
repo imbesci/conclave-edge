@@ -355,7 +355,7 @@ def stack(tmp_path_factory):
         json={
             "role": "lead",
             "version": 1,
-            "tools": ["store1.*", "room_files.*", "skills.load", "artifacts.*", "sandbox.*", "actions.email_send"],
+            "tools": ["widgets.*", "store1.*", "room_files.*", "skills.load", "artifacts.*", "sandbox.*", "actions.email_send"],
         },
     ).raise_for_status()
     core.post(

@@ -1,14 +1,16 @@
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutGrid, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type CitationEvidence } from "@/lib/api";
 import { locateCitation, passageOrd, placeOf, type CitationTarget, type Located } from "@/lib/cite-locate";
 import { isTitleDerivedFromBody } from "@/lib/memories";
 import { claimHasNumber, segmentsOf } from "@/lib/passage-match";
+import { useFeature } from "@/lib/feature-flags";
 import type { ReviewAnchor } from "@/lib/review";
 import { useSpace } from "@/lib/space-context";
 import { dateTime, exactNumber, fieldLabel, rawFieldValue, sourceLabel } from "@/lib/utils";
 import { schedulePrefetchDocument } from "@/lib/viewer-preload";
+import { AddToHome } from "../board/AddToHome";
 import { ReportCitationAction } from "../verification/ReportCitationAction";
 import { Button } from "../ui/primitives";
 import "../verification/verification.css";
@@ -223,6 +225,7 @@ type CitationDrawerProps = {
 /** What a source says, at the place an answer took it from. */
 export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact }: CitationDrawerProps) {
   const { spaceId } = useSpace();
+  const hasHome = useFeature("board");
   const [at, setAt] = useState<Located | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   /** Another passage of the same source, once the reader steps away from the cited one. */
@@ -366,6 +369,15 @@ export function CitationDrawer({ target, onClose, onOpenLineage, onOpenArtifact 
           >
             Open file
           </Button>
+        )}
+        {hasHome && citation?.kind === "sql_aggregate" && evidence["query"] && (
+          <AddToHome from={{ object_ref: citation.object_ref, ...(target.messageId ? { message_id: target.messageId } : { task_id: target.taskId ?? citation.task_id }) }}>
+            {(open) => (
+              <Button size="sm" variant="outline" onClick={open}>
+                <LayoutGrid size={13} /> Add to Home
+              </Button>
+            )}
+          </AddToHome>
         )}
         {citation && target.messageId && (
           <ReportCitationAction messageId={target.messageId} server={citation.server} objectRef={citation.object_ref} quote={target.quote ?? at?.quote} />

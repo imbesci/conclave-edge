@@ -1481,6 +1481,7 @@ export function App() {
                 onAsk={handleAskInNewChat}
                 liveVersion={unread.liveVersion}
                 onNotificationsRead={handleNotificationsChanged}
+                widgetId={route.widgetId}
               />
             )}
             {route.view === "pages" && <PagesView navigate={navigate} />}

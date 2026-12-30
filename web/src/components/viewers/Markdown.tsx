@@ -300,7 +300,7 @@ function CiteRefElement({ node }: { node?: { properties: Record<string, unknown>
 const ID = "[\\w\\-.@+']+"; // a person's own room is named after how they sign in, such as personal_kim.lee
 const APP_PAGE = new RegExp(
   `^/(?:spaces/(?!new(?:[/?]|$))${ID}(?:/(?:messages|notes)/${ID}|/artifacts/${ID}(?:\\?(?:page=\\d+|(?:comment|review)=[\\w-]+))?)?` +
-    `|(?:grids|scenarios|diagrams|monitors|inbox|skills|workflows)(?:/${ID})?|pages|a/${ID}|notifications(?:/(?:brief|settings))?)$`,
+    `|board(?:#wg_[A-Za-z0-9]+)?|(?:grids|scenarios|diagrams|monitors|inbox|skills|workflows)(?:/${ID})?|pages|a/${ID}|notifications(?:/(?:brief|settings))?)$`,
 );
 const opensInApp = (href: string) => APP_PAGE.test(href) && !/\/\.{1,2}(?:[/?]|$)/.test(href);
 
