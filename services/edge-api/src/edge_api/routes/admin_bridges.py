@@ -65,6 +65,40 @@ class PlaybookRunBody(BaseModel):
     input: str = Field(default="", max_length=4000)
 
 
+class ToolApprovalEntryOut(BaseModel):
+    tool: str
+    server_id: str
+    server_label: str
+    label: str
+    description: str = ""
+    default_mode: Literal["required", "none"]
+    override_mode: Literal["required", "none"] | None = None
+    effective_mode: Literal["required", "none"]
+    overridden: bool
+    uses_temporal: bool = False
+    reason: str = ""
+    updated_by: str | None = None
+    updated_at: Any | None = None
+    can_toggle: bool
+    required_permissions: list[str] = Field(default_factory=list)
+
+
+class ToolApprovalMutationOut(BaseModel):
+    tool: str
+    default_mode: Literal["required", "none"]
+    override_mode: Literal["required", "none"] | None = None
+    effective_mode: Literal["required", "none"]
+    overridden: bool
+    reason: str = ""
+    updated_by: str | None = None
+    updated_at: Any | None = None
+
+
+class ToolApprovalBatchOut(BaseModel):
+    updated: list[ToolApprovalMutationOut]
+    count: int
+
+
 def _schedule_id_for(pb: dict) -> str:
     div = pb.get("division_id")
     return f"conclave-playbook:div:{div}:{pb['slug']}" if div else f"conclave-playbook:global:{pb['slug']}"
@@ -109,10 +143,10 @@ register_proxy_routes(
         ProxySpec("POST", "/api/approval-policies", status_code=201, body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/approval-policies/{policy_id}", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/approval-policies/{policy_id}", user_key="actor"),
-        ProxySpec("GET", "/api/tool-approvals", guard="any_admin", user_key="viewer", response_model=list[dict]),
-        ProxySpec("PUT", "/api/tool-approvals/{tool}", body=dict, user_key="actor"),
-        ProxySpec("DELETE", "/api/tool-approvals/{tool}", user_key="actor"),
-        ProxySpec("POST", "/api/tool-approvals/batch", body=dict, user_key="actor"),
+        ProxySpec("GET", "/api/tool-approvals", guard="any_admin", user_key="viewer", response_model=list[ToolApprovalEntryOut]),
+        ProxySpec("PUT", "/api/tool-approvals/{tool}", body=dict, user_key="actor", response_model=ToolApprovalMutationOut),
+        ProxySpec("DELETE", "/api/tool-approvals/{tool}", user_key="actor", response_model=ToolApprovalMutationOut),
+        ProxySpec("POST", "/api/tool-approvals/batch", body=dict, user_key="actor", response_model=ToolApprovalBatchOut),
         ProxySpec("POST", "/api/policies/simulate-approval", guard="any_admin", body=dict, user_key="actor"),
         ProxySpec(
             "GET",

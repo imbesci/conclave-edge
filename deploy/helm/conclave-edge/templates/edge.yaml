@@ -113,6 +113,7 @@ spec:
             - { name: CONCLAVE_AGENTS_URL, value: {{ .Values.agentsUrl | quote }} }
             - { name: CONCLAVE_ARTIFACT_BASE, value: {{ .Values.artifacts.base | quote }} }
             - { name: CONCLAVE_SERVICE_AUTH, value: k8s }
+            - { name: CONCLAVE_ALLOWED_CALLERS, value: "core:conclave-core" }
             - { name: CONCLAVE_PROJECTED_TOKEN, value: /var/run/secrets/conclave/token }
             - { name: PORT, value: "8080" }
             - { name: OTEL_SERVICE_NAME, value: conclave-edge-api }
@@ -146,6 +147,30 @@ spec:
             sources:
               - serviceAccountToken: { audience: conclave-internal, expirationSeconds: 3600, path: token }
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: conclave-edge-tokenreview
+  labels: { app.kubernetes.io/part-of: conclave }
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: conclave-edge-tokenreview
+  labels: { app.kubernetes.io/part-of: conclave }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: conclave-edge-tokenreview
+subjects:
+  - kind: ServiceAccount
+    name: conclave-edge-api
+    namespace: {{ .Release.Namespace }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -166,6 +191,8 @@ metadata:
     alb.ingress.kubernetes.io/certificate-arn: {{ .Values.certificateArn | quote }}
     alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
     alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/actions.deny-internal: >-
+      {"type":"fixed-response","fixedResponseConfig":{"contentType":"text/plain","statusCode":"404","messageBody":"Not Found"}}
     {{- if eq (.Values.authMode | default "alb") "alb" }}
     alb.ingress.kubernetes.io/auth-type: oidc
     alb.ingress.kubernetes.io/auth-on-unauthenticated-request: authenticate
@@ -181,6 +208,9 @@ spec:
     - host: {{ .Values.host }}
       http:
         paths:
+          - path: /internal
+            pathType: Prefix
+            backend: { service: { name: deny-internal, port: { name: use-annotation } } }
           - path: /
             pathType: Prefix
             backend: { service: { name: conclave-edge-api, port: { number: 80 } } }
@@ -229,6 +259,12 @@ spec:
     - from:
         - ipBlock: { cidr: {{ .Values.oidc.albSubnetCidr }} }
       ports: [{ port: 8080 }]     # internal ALB subnets only (N1)
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: core }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: conclave-session }
+      ports: [{ port: 8080 }]     # conclave-session internal agent-ops calls (TokenReview authenticated)
   egress:
     - to:
         - namespaceSelector:

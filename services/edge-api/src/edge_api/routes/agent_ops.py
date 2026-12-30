@@ -5,12 +5,17 @@ Excel workbook generation (`openpyxl`), isolated workbook formula auditing, and 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import secrets
 import tempfile
+import threading
+import time
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from .. import file_sources
@@ -24,17 +29,105 @@ from .artifacts_files import _load_authorized_artifact_bytes, store_room_file
 
 router = APIRouter(prefix="/internal/agent-ops")
 
+_DEFAULT_ALLOWED_CALLERS = frozenset({"core:conclave-core", "conclave-core"})
+_K8S_CACHE_LOCK = threading.Lock()
+_K8S_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
+_K8S_CACHE_TTL_SECONDS = 30.0
+_MAX_CACHE_ENTRIES = 256
 
-def _require_internal_core(
+
+def _allowed_callers() -> frozenset[str]:
+    raw = os.environ.get("CONCLAVE_ALLOWED_CALLERS", "").strip()
+    if not raw:
+        return _DEFAULT_ALLOWED_CALLERS
+    return frozenset(c.strip() for c in raw.split(",") if c.strip())
+
+
+def _verify_k8s_token(token: str) -> str:
+    """Verify a Kubernetes projected ServiceAccount token via TokenReview (audience ``conclave-internal``)."""
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = time.monotonic()
+    with _K8S_CACHE_LOCK:
+        hit = _K8S_TOKEN_CACHE.get(digest)
+        if hit is not None:
+            if now < hit[1]:
+                return hit[0]
+            _K8S_TOKEN_CACHE.pop(digest, None)
+
+    sa_dir = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+    host = os.environ.get("KUBERNETES_SERVICE_HOST", "").strip()
+    port = os.environ.get("KUBERNETES_SERVICE_PORT", "443").strip()
+    if not host or not (sa_dir / "token").exists() or not (sa_dir / "ca.crt").exists():
+        raise HTTPException(503, "kubernetes service auth is not available in this environment")
+    review = {
+        "apiVersion": "authentication.k8s.io/v1",
+        "kind": "TokenReview",
+        "spec": {"token": token, "audiences": ["conclave-internal"]},
+    }
+    try:
+        with httpx.Client(verify=str(sa_dir / "ca.crt"), timeout=5.0) as client:
+            resp = client.post(
+                f"https://{host}:{port}/apis/authentication.k8s.io/v1/tokenreviews",
+                json=review,
+                headers={"Authorization": f"Bearer {(sa_dir / 'token').read_text().strip()}"},
+            )
+            resp.raise_for_status()
+            status = resp.json().get("status", {})
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, f"service token verification failed: {exc}") from exc
+
+    if not status.get("authenticated"):
+        raise HTTPException(401, "invalid service token")
+    username = str((status.get("user") or {}).get("username") or "")
+    parts = username.split(":", 3)
+    if len(parts) != 4 or parts[0] != "system" or parts[1] != "serviceaccount":
+        raise HTTPException(403, "caller is not a service account")
+    caller = f"{parts[2]}:{parts[3]}"
+    if caller not in _allowed_callers():
+        raise HTTPException(403, "internal agent-ops routes are restricted to conclave-core")
+
+    with _K8S_CACHE_LOCK:
+        if len(_K8S_TOKEN_CACHE) >= _MAX_CACHE_ENTRIES:
+            expired = [k for k, (_, exp) in _K8S_TOKEN_CACHE.items() if now >= exp]
+            for k in expired:
+                _K8S_TOKEN_CACHE.pop(k, None)
+            if len(_K8S_TOKEN_CACHE) >= _MAX_CACHE_ENTRIES:
+                _K8S_TOKEN_CACHE.clear()
+        _K8S_TOKEN_CACHE[digest] = (caller, now + _K8S_CACHE_TTL_SECONDS)
+    return caller
+
+
+async def _require_internal_core(
+    request: Request,
     authorization: str = Header(default=""),
     x_conclave_service: str = Header(default=""),
 ) -> str:
-    expected = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token").strip()
-    given = authorization.removeprefix("Bearer ").strip()
-    if not expected or not given or not secrets.compare_digest(given, expected):
+    mode = os.environ.get("CONCLAVE_SERVICE_AUTH", "static").strip().lower()
+    if mode == "k8s":
+        # Defense-in-depth alongside ALB fixed-response 404: never serve /internal over external ingress hops.
+        if request.headers.get("x-amzn-oidc-data") or request.headers.get("x-forwarded-for"):
+            raise HTTPException(404, "not found")
+        if not authorization.lower().startswith("bearer "):
+            raise HTTPException(401, "missing service token")
+        token = authorization.split(" ", 1)[1].strip()
+        if not token:
+            raise HTTPException(401, "missing service token")
+        return await asyncio.to_thread(_verify_k8s_token, token)
+
+    if mode != "static":
+        raise HTTPException(503, f"unsupported CONCLAVE_SERVICE_AUTH mode {mode!r}")
+
+    # Fail closed: never fall back to a hardcoded/public default token.
+    expected = os.environ.get("CONCLAVE_SERVICE_TOKEN", "").strip()
+    if not expected:
+        raise HTTPException(503, "CONCLAVE_SERVICE_TOKEN is not configured")
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "invalid service token")
+    given = authorization.split(" ", 1)[1].strip()
+    if not given or not secrets.compare_digest(given, expected):
         raise HTTPException(401, "invalid service token")
     caller = x_conclave_service.strip()
-    if caller not in ("conclave-core", "core:conclave-core"):
+    if caller not in _allowed_callers():
         raise HTTPException(403, "internal agent-ops routes are restricted to conclave-core")
     return caller
 

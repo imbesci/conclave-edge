@@ -165,14 +165,17 @@ export type ToolApprovalEntry = {
   server_id: string;
   server_label: string;
   label: string;
+  description?: string;
   default_mode: "required" | "none";
   effective_mode: "required" | "none";
   overridden: boolean;
   override_mode: "required" | "none" | null;
+  uses_temporal?: boolean;
   updated_by: string | null;
   reason: string;
   updated_at: string | null;
   can_toggle: boolean;
+  required_permissions?: string[];
 };
 export type Playbook = {
   playbook_id: string; division_id: string | null; space_id: string | null; slug: string; name: string;
@@ -972,7 +975,7 @@ export const api = {
   resetToolApproval: (tool: string) =>
     req<ToolApprovalEntry>("DELETE", `/api/tool-approvals/${enc(tool)}`),
   batchSetToolApprovals: (changes: { tool: string; mode: "required" | "none" | "default"; reason?: string }[]) =>
-    req<{ results: ToolApprovalEntry[]; count: number }>("POST", "/api/tool-approvals/batch", { changes }),
+    req<{ updated: ToolApprovalEntry[]; count: number }>("POST", "/api/tool-approvals/batch", { changes }),
   simulateApproval: (body: Record<string, any>) =>
     req<{ required: boolean; matched_policies: { policy_id: string; name: string; owner_tier: string }[]; stages: { role: string; division_id?: string }[] }>(
       "POST", "/api/policies/simulate-approval", body,

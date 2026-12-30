@@ -138,7 +138,7 @@ export function AdminApprovalsTab({
       if (toolModeFilter === "required" && r.effective_mode !== "required") continue;
       if (toolModeFilter === "none" && r.effective_mode !== "none") continue;
       if (toolModeFilter === "overridden" && !r.overridden) continue;
-      if (q && ![r.tool, r.label, r.server_label, r.server_id].some((s) => s.toLowerCase().includes(q))) continue;
+      if (q && ![r.tool, r.label, r.server_label, r.server_id, r.description].some((s) => (s ?? "").toLowerCase().includes(q))) continue;
       const g = groups.get(r.server_id) ?? { server_id: r.server_id, server_label: r.server_label, items: [] };
       g.items.push(r);
       groups.set(r.server_id, g);
