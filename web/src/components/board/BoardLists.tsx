@@ -17,7 +17,7 @@ export function waitingFor(d: InboxData): Item[] {
   const inbox: AppRoute = { view: "inbox" };
   const reviews: [unknown[] | undefined, string, string][] = [
     [d.page_shares, "page to check before it is shared", "pages to check before they are shared"],
-    [d.widget_shares, "widget to check before it is shared", "widgets to check before they are shared"],
+    [d.widget_shares, "widget or board to check before it is shared", "widgets and boards to check before they are shared"],
     [d.feature_requests, "feature change to decide", "feature changes to decide"],
     [d.calculator_promotions, "calculator to review", "calculators to review"],
     [[...(d.memory_change_requests ?? []), ...(d.memory_shares_pending ?? []), ...(d.memory_graduation_ready ?? [])], "memory change to review", "memory changes to review"],

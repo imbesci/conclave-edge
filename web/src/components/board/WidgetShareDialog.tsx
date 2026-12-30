@@ -20,7 +20,7 @@ const loadTeams = () => widgetsApi.shareTargets();
 export function WidgetShareDialog({ widget, me, onClose }: { widget: Widget; me: string; onClose: () => void }) {
   const [shares, setShares] = useState<WidgetShare[] | null>(null);
   const [problem, setProblem] = useState("");
-  const [kind, setKind] = useState<WidgetShare["kind"]>("layout");
+  const [kind, setKind] = useState<(typeof KINDS)[number]["kind"]>("layout");
   const [picked, setPicked] = useState<ShareTarget[]>([]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);

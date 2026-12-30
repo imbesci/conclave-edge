@@ -141,7 +141,7 @@ const DiagramsView = lazy(() =>
 const DiagramView = lazy(() =>
   import("./components/diagrams/DiagramView").then((m) => ({ default: m.DiagramView })),
 );
-const BoardView = lazy(() => import("./components/board/BoardView").then((m) => ({ default: m.BoardView })));
+const BoardPage = lazy(() => import("./components/board/BoardPage").then((m) => ({ default: m.BoardPage })));
 const PagesView = lazy(() => import("./components/pages/PagesView").then((m) => ({ default: m.PagesView })));
 const PageView = lazy(() => import("./components/pages/PageView").then((m) => ({ default: m.PageView })));
 const SearchView = lazy(() =>
@@ -1481,7 +1481,7 @@ export function App() {
               <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
             )}
             {route.view === "board" && (
-              <BoardView
+              <BoardPage
                 me={me}
                 spaces={spaces}
                 navigate={navigate}
@@ -1490,6 +1490,7 @@ export function App() {
                 onNotificationsRead={handleNotificationsChanged}
                 widgetId={route.widgetId}
                 shareId={route.shareId}
+                boardId={route.boardId}
               />
             )}
             {route.view === "pages" && <PagesView navigate={navigate} />}

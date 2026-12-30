@@ -48,7 +48,7 @@ export type AppRoute =
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
   /** The page people start on: their widgets. */
-  | { view: "board"; /** One to scroll to. */ widgetId?: string; /** One somebody shared, to add. */ shareId?: string }
+  | { view: "board"; /** One to scroll to. */ widgetId?: string; /** One somebody shared, to add. */ shareId?: string; /** A team's board instead of one's own Home. */ boardId?: string }
   | { view: "pages" }
   /** A published page. With `shareId`, somebody checks it before it is shared. */
   | { view: "page"; pageId: string; shareId?: string }
@@ -176,6 +176,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
   if (head === "board") {
+    if (segs[1] && /^tb_[A-Za-z0-9]+$/.test(segs[1])) return { view: "board", boardId: segs[1] };
     const id = /^#(wgs?_[A-Za-z0-9]+)$/.exec(hash)?.[1];
     return { view: "board", ...(id && (id.startsWith("wgs_") ? { shareId: id } : { widgetId: id })) };
   }
@@ -269,6 +270,7 @@ export function routePath(route: AppRoute): string {
     case "diagram":
       return `/diagrams/${encodeURIComponent(route.diagramId)}`;
     case "board":
+      if (route.boardId) return `/board/${encodeURIComponent(route.boardId)}`;
       return `/board${route.widgetId || route.shareId ? `#${route.shareId ?? route.widgetId}` : ""}`;
     case "pages":
       return "/pages";

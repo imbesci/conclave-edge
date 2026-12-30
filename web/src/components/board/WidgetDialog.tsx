@@ -81,7 +81,7 @@ export function WidgetDialog({
   }, [open, widget]);
 
   const pickShared = (s: WidgetShare, fields: WidgetSources["fields"]) => {
-    if (!s.content) return;
+    if (!s.content || s.kind === "board") return;
     setShare(s);
     setNotes([
       s.kind === "layout"

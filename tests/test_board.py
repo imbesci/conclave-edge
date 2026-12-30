@@ -279,3 +279,70 @@ def test_a_widget_is_shared_checked_and_added(client, data):
     ok(client.post(f"/api/widget-shares/{asked['share_id']}/end", headers=as_("ben")))
     assert client.post(f"/api/widget-shares/{asked['share_id']}/add", headers=as_("chloe")).status_code == 404
     assert "Energy and retail" in [w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]], "a copy stays"
+
+
+def test_a_team_board_is_asked_for_checked_and_opened(client, data):
+    """Made on Home, checked in the inbox, and read by its people with their own access."""
+    require_chrome()
+    from edge_api.app import app
+
+    ok(client.post("/api/widgets", json={"title": "Sectors for the desk", "spec": SPEC}, headers=as_("ben")), 201)
+    assert client.get("/api/boards/tb_none1", headers=as_("ben")).status_code == 404
+    assert client.post("/api/boards/not-one/refresh", json={"widget_ids": ["wg_1234"]}, headers=as_("ben")).status_code == 404
+
+    with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=950) as chrome:
+
+        def open_as(who: str, path: str) -> None:
+            chrome.goto(f"{srv.url}/healthz")
+            chrome.wait_for("location.pathname === '/healthz'")
+            chrome.eval(f"localStorage.setItem('conclave.user', '{who}')")
+            chrome.goto(f"{srv.url}{path}")
+
+        open_as("ben", "/board")
+        chrome.wait_for("document.querySelectorAll('[data-testid=widget]').length > 6")
+        chrome.click_text("button", "Share as a board")
+        chrome.wait_for("document.querySelectorAll('.board-choices input:checked').length > 4")
+        chrome.set_value('input[placeholder^="Such as"]', "Credit desk")
+        chrome.set_value("[aria-label='Find people or teams']", "chloe")
+        chrome.wait_for("document.querySelector('[aria-label=\"People and teams\"]')?.innerText.includes('Chloe')")
+        chrome.click("[aria-label='People and teams'] button")
+        shot(chrome, "team-ask")
+        chrome.click_text("button[type=submit]", "Ask for approval")
+        chrome.wait_for("location.pathname.startsWith('/board/tb_')")
+        chrome.wait_for("Boolean(document.querySelector('[data-testid=board-waiting]'))")
+        shot(chrome, "team-waiting")
+        board = chrome.eval("location.pathname.split('/').pop()")
+        assert client.get(f"/api/boards/{board}", headers=as_("chloe")).status_code == 404
+
+        open_as("frank", "/inbox")
+        chrome.wait_for("Boolean([...document.querySelectorAll('[data-testid^=widget-share-card]')].find(c => c.innerText.includes('Credit desk')))")
+        chrome.click_text("[data-testid^=widget-share-card] button", "Check board")
+        chrome.wait_for("document.querySelectorAll('.board-check').length > 4")
+        chrome.click(".board-check button")
+        chrome.wait_for("Boolean(document.querySelector('.board-check .widget-preview .widget-number'))")
+        shot(chrome, "team-check")
+        chrome.click_text("[role=dialog] button", "Approve", exact=True)
+        chrome.wait_for("!document.querySelector('[role=dialog]')")
+
+        open_as("chloe", "/board")
+        chrome.wait_for("document.querySelector('.page-tabs')?.innerText.includes('Credit desk')")
+        chrome.click_text(".page-tab", "Credit desk")
+        card = '[data-testid=team-board] [aria-label="Sectors for the desk"]'
+        chrome.wait_for(f"Boolean(document.querySelector('{card} .recharts-bar-rectangle'))")
+        shot(chrome, "team-open")
+        chrome.click(f"{card} [aria-label^=Options]")
+        chrome.click_text(f"{card} button", "Add to my Home")
+        chrome.wait_for("document.querySelector('[data-sonner-toast]')?.innerText.includes('Added to your Home')")
+        chrome.set_viewport(390, 844, mobile=True)
+        shot(chrome, "team-phone")
+        chrome.wait_for("[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0")
+        chrome.set_viewport(1360, 950)
+
+        open_as("ben", f"/board/{board}")
+        chrome.wait_for("[...document.querySelectorAll('.page-actions button')].some(b => b.innerText.includes('Change'))")
+        shot(chrome, "team-owner")
+
+    assert "Sectors for the desk" in [w["title"] for w in ok(client.get("/api/board", headers=as_("chloe")))["widgets"]]
+    live = ok(client.get(f"/api/boards/{board}", headers=as_("ben")))["share_id"]
+    ok(client.post(f"/api/widget-shares/{live}/end", headers=as_("ben")))
+    assert client.get(f"/api/boards/{board}", headers=as_("chloe")).status_code == 404

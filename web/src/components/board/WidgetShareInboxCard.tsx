@@ -7,9 +7,10 @@ import { Modal } from "../ui/Modal";
 import { Badge, Button, Input } from "../ui/primitives";
 import { Preview } from "./WidgetDialog";
 
-/** A widget that waits for this person's check before others can add it. */
+/** A widget, or a team board, that waits for this person's check before others can add it. */
 export function WidgetShareInboxCard({ share, onDecided }: { share: WidgetShare; onDecided: () => void }) {
   const [open, setOpen] = useState(false);
+  const board = share.kind === "board";
   return (
     <div
       className="policy-card flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] p-3.5 shadow-[var(--shadow-xs)]"
@@ -17,32 +18,30 @@ export function WidgetShareInboxCard({ share, onDecided }: { share: WidgetShare;
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">Widget</Badge>
+          <Badge variant="outline">{board ? "Board" : "Widget"}</Badge>
           <strong className="text-[13.5px] [overflow-wrap:anywhere]">{share.title}</strong>
         </div>
         <span className="text-[13px] text-[var(--soft)]">
-          {share.requested_by_name} wants to share it with {share.targets.map((t) => t.name).join(", ")}
+          {share.requested_by_name} wants to {board && share.replaces ? "change it for" : "share it with"} {share.targets.map((t) => t.name).join(", ")}
         </span>
         {share.reason && <span className="text-[13px]">“{share.reason}”</span>}
         <span className="lbl">{dateTime(share.created_at)}</span>
       </div>
       <Button variant="accent" onClick={() => setOpen(true)}>
-        Check widget
+        {board ? "Check board" : "Check widget"}
       </Button>
-      {open && share.kind === "connected" && share.content && (
-        <CheckDialog share={share} widget={share.content} onClose={() => setOpen(false)} onDecided={onDecided} />
-      )}
+      {open && <CheckDialog share={share} onClose={() => setOpen(false)} onDecided={onDecided} />}
     </div>
   );
 }
 
-function CheckDialog({ share, widget, onClose, onDecided }: { share: WidgetShare; widget: WidgetDraft; onClose: () => void; onDecided: () => void }) {
+function CheckDialog({ share, onClose, onDecided }: { share: WidgetShare; onClose: () => void; onDecided: () => void }) {
   const [sources, setSources] = useState<WidgetSources | null>(null);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what this widget reads."));
+    widgetsApi.sources().then(setSources).catch((err) => setProblem((err as Error).message || "Couldn't load what this reads."));
   }, []);
 
   const decide = async (allow: boolean) => {
@@ -62,7 +61,7 @@ function CheckDialog({ share, widget, onClose, onDecided }: { share: WidgetShare
     <Modal
       open
       onOpenChange={(open) => !open && onClose()}
-      title="Check this widget"
+      title={share.kind === "board" ? "Check this board" : "Check this widget"}
       className="!max-w-[920px]"
       footer={
         <>
@@ -85,27 +84,89 @@ function CheckDialog({ share, widget, onClose, onDecided }: { share: WidgetShare
       }
     >
       <p className="text-[13px] leading-[1.5]">
-        <strong>{share.requested_by_name}</strong> wants to share this widget with <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
+        <strong>{share.requested_by_name}</strong> wants to {share.kind === "board" && share.replaces ? "change this board for" : `share this ${share.kind === "board" ? "board" : "widget"} with`} <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
         {share.reason && <> “{share.reason}”</>}
       </p>
       {problem && <div className="alert-box" role="alert">{problem}</div>}
-      <div className="widget-editor">
-        <div>
-          <dl className="widget-facts" aria-label="What it reads">
-            {sources &&
-              describeSpec(widget.spec, sources).map(({ label, value }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-          </dl>
-          <p className="lbl leading-[1.5]">
-            The preview reads with your access. No figures are shared: whoever adds it sees only what they are allowed to see.
-          </p>
+      {sources && share.kind === "connected" && share.content && (
+        <div className="widget-editor">
+          <div>
+            <Facts widget={share.content} sources={sources} />
+            <NoFigures />
+          </div>
+          <Preview spec={share.content.spec} title={share.content.title} />
         </div>
-        <Preview spec={widget.spec} title={widget.title} />
-      </div>
+      )}
+      {sources && share.kind === "board" && share.content && (
+        <>
+          <NoFigures />
+          <BoardChanges share={share} />
+          {share.content.widgets.map((w) => (
+            <BoardWidget key={w.source} widget={w} was={share.replaces?.content.widgets} sources={sources} />
+          ))}
+        </>
+      )}
     </Modal>
+  );
+}
+
+function NoFigures() {
+  return (
+    <p className="lbl leading-[1.5]">
+      Previews read with your access. No figures are shared: whoever opens it sees only what they are allowed to see.
+    </p>
+  );
+}
+
+function Facts({ widget, sources }: { widget: WidgetDraft; sources: WidgetSources }) {
+  return (
+    <dl className="widget-facts" aria-label={`What ${widget.title} reads`}>
+      {describeSpec(widget.spec, sources).map(({ label, value }) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What a new version changes besides the widgets it shows: its name, its people, and what is gone. */
+function BoardChanges({ share }: { share: Extract<WidgetShare, { kind: "board" }> }) {
+  const was = share.replaces;
+  if (!was) return null;
+  const names = (targets: typeof share.targets) => targets.map((t) => t.name).join(", ");
+  const gone = was.content.widgets.filter((w) => !share.content!.widgets.some((x) => x.source === w.source)).map((w) => w.title);
+  const lines = [
+    was.title !== share.title && `Its name was “${was.title}”.`,
+    names(was.targets) !== names(share.targets) && `Until now it was for ${names(was.targets)}.`,
+    gone.length > 0 && `Taken off: ${gone.join(", ")}.`,
+  ].filter(Boolean);
+  return lines.length ? <p className="text-[13px] leading-[1.5]">{lines.join(" ")}</p> : null;
+}
+
+const plain = ({ title, spec, size, refresh_minutes }: WidgetDraft) => JSON.stringify([title, spec, size, refresh_minutes]);
+
+function BoardWidget({ widget, was, sources }: { widget: WidgetDraft & { source: string }; was?: (WidgetDraft & { source: string })[]; sources: WidgetSources }) {
+  // Each preview is a read of its own, so they are asked for one by one.
+  const [shown, setShown] = useState(false);
+  const before = was?.find((w) => w.source === widget.source);
+  const tag = !was ? "" : !before ? "New" : plain(before) !== plain(widget) ? "Changed" : "";
+  return (
+    <section className="board-check" aria-label={widget.title}>
+      <div>
+        <h3>
+          {widget.title} {tag && <Badge variant="warning">{tag}</Badge>}
+        </h3>
+        <Facts widget={widget} sources={sources} />
+      </div>
+      {shown ? (
+        <Preview spec={widget.spec} title={widget.title} />
+      ) : (
+        <Button className="justify-self-end self-start" onClick={() => setShown(true)}>
+          Show preview
+        </Button>
+      )}
+    </section>
   );
 }

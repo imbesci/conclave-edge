@@ -62,8 +62,26 @@ export type WidgetShare = {
   share_id: string; widget_id: string; title: string; content_sha256: string; reason: string; status: ShareStatus;
   requested_by: string; requested_by_name: string; decision_reason: string; decided_by: string | null; decided_by_name: string;
   decided_at: string | null; created_at: string; targets: ShareTarget[];
-} & ({ kind: "layout"; content?: WidgetLayout } | { kind: "connected"; content?: WidgetDraft });
+} & (
+  | { kind: "layout"; content?: WidgetLayout }
+  | { kind: "connected"; content?: WidgetDraft }
+  /** `replaces` is what people see of the board now. */
+  | { kind: "board"; board_id: string; content?: BoardContent; replaces?: { title: string; content: BoardContent; targets: ShareTarget[] } | null }
+);
+/** `source` is the widget on its owner's Home that this one was taken from. */
+export type BoardContent = { widgets: (WidgetDraft & { source: string })[] };
+export type BoardTab = { board_id: string; title: string; /** Somebody checked it, so its people can open it. */ live: boolean };
+/** A board people open together. Everybody has their own copies of its widgets, with their own figures. */
+export type TeamBoard = BoardTab & {
+  is_owner: boolean; owner_name: string; widgets: Widget[]; /** How many this person may not have. */ left_out: number;
+  /** Only for who may stop sharing it. */
+  share_id: string | null;
+  /** Only for its owner. */
+  targets: ShareTarget[]; sources: { source: string; title: string }[]; waiting: WidgetShare | null;
+};
+export type BoardAsk = { title: string; widget_ids: string[]; targets: string[]; reason: string };
 
+export const boardLink = (boardId: string) => `${window.location.origin}/board/${enc(boardId)}`;
 export const shareLink = (shareId: string) => `${window.location.origin}/board#${enc(shareId)}`;
 
 export const widgetsApi = {
@@ -77,7 +95,7 @@ export const widgetsApi = {
   remove: (id: string) => req<{ ok: boolean }>("DELETE", `/api/widgets/${enc(id)}`),
   order: (widget_ids: string[]) => req<{ ok: boolean }>("PUT", "/api/board/order", { widget_ids }),
   shares: (id: string) => req<WidgetShare[]>("GET", `/api/widgets/${enc(id)}/shares`),
-  share: (id: string, body: { kind: WidgetShare["kind"]; targets: string[]; reason: string }) =>
+  share: (id: string, body: { kind: "layout" | "connected"; targets: string[]; reason: string }) =>
     req<WidgetShare>("POST", `/api/widgets/${enc(id)}/shares`, body),
   sharedWithMe: () => req<WidgetShare[]>("GET", "/api/widget-shares"),
   shareTargets: () => req<{ targets: ShareTarget[] }>("GET", "/api/widget-shares/targets"),
@@ -86,6 +104,12 @@ export const widgetsApi = {
   decide: (shareId: string, body: { allow: boolean; reviewed_sha256: string; reason: string }) =>
     req<WidgetShare>("POST", `/api/widget-shares/${enc(shareId)}/decide`, body),
   endShare: (shareId: string) => req<WidgetShare>("POST", `/api/widget-shares/${enc(shareId)}/end`),
+  boards: () => req<BoardTab[]>("GET", "/api/boards"),
+  teamBoard: (id: string) => req<TeamBoard>("GET", `/api/boards/${enc(id)}`),
+  refreshTeamBoard: (id: string, what: { widget_ids: string[]; force?: boolean }) => req<TeamBoard>("POST", `/api/boards/${enc(id)}/refresh`, what),
+  /** Ask for a new board, or a change to one, to be checked. */
+  askBoard: (body: BoardAsk, id?: string) => req<WidgetShare>("POST", id ? `/api/boards/${enc(id)}` : "/api/boards", body),
+  keepFromBoard: (id: string, widgetId: string) => req<{ widget_id: string }>("POST", `/api/boards/${enc(id)}/widgets/${enc(widgetId)}/add`),
 };
 
 // ------------------------------------------------------------------ showing an answer
@@ -333,7 +357,12 @@ export function describeSpec(spec: WidgetSpec, sources: Pick<WidgetSources, "kin
   for (const r of q.ratios ?? []) words.set(r.name, `${words.get(r.numerator) ?? r.numerator} divided by ${lower(words.get(r.denominator) ?? r.denominator)}`);
   for (const m of q.share_of_total ?? []) words.set(`${m}_share`, `${words.get(m) ?? m}, as a share of the whole`);
   const word = (key: string) => words.get(key) ?? (key === "period" ? "Date" : fieldName(key));
-  const shown = (key: string) => (spec.labels?.[key] && spec.labels[key] !== word(key) ? `${word(key)} (named “${spec.labels[key]}”)` : word(key));
+  // "Exposure" for "Total exposure" says the same. Any other name might not, so it is shown.
+  const shown = (key: string) => {
+    const name = spec.labels?.[key];
+    const same = !name || [word(key), word(key).replace(/^Total /, "")].some((w) => w.toLowerCase() === name.toLowerCase());
+    return same ? word(key) : `${word(key)} (named “${name}”)`;
+  };
   const values = (v: unknown, op: string) => (Array.isArray(v) ? v.join(op === "between" ? " and " : ", ") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
   const condition = (name: string, op: string, v: unknown) =>
     op === "is_empty" ? `${name} ${v === false ? "is filled in" : "is empty"}` : `${name} ${OP_WORDS[op] ?? op} ${values(v, op)}`;

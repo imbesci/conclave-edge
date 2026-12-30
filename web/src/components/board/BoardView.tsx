@@ -1,22 +1,20 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, EllipsisVertical, GripVertical, LayoutGrid, Pencil, Plus, RefreshCw, Share2, Trash2, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { toast } from "sonner";
+import { ArrowDown, ArrowUp, ArrowUpRight, EllipsisVertical, GripVertical, LayoutGrid, Pencil, Plus, RefreshCw, Share2, Trash2, TriangleAlert, Users } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { AppRoute } from "@/lib/router";
 import { cn, dateTime } from "@/lib/utils";
-import { useVisibleInterval } from "@/lib/visibility-poll";
-import { ago, widgetsApi, type Board, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
+import { ago, widgetsApi, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
 import { Menu, MenuItem } from "../ui/Menu";
 import { Page } from "../ui/Page";
 import { Button } from "../ui/primitives";
 import { InboxWidget, RecentWidget } from "./BoardLists";
+import { TeamBoardDialog } from "./TeamBoardDialog";
+import { useWidgets } from "./useWidgets";
 import { SIZES, WidgetDialog } from "./WidgetDialog";
 import { WidgetBlock } from "./WidgetBlock";
 import { WidgetShareDialog } from "./WidgetShareDialog";
-
-const LOOK_AGAIN_MS = 60_000;
 
 function greeting(name: string, hour = new Date().getHours()): string {
   const part = hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -33,6 +31,8 @@ export function BoardView({
   onNotificationsRead,
   widgetId,
   shareId,
+  tabs,
+  onBoardsChanged,
 }: {
   me: Person;
   spaces: Space[];
@@ -45,68 +45,16 @@ export function BoardView({
   widgetId?: string;
   /** One somebody shared, to add. */
   shareId?: string;
+  tabs?: ReactNode;
+  /** This person asked for a new team board. */
+  onBoardsChanged?: () => void;
 }) {
-  const [board, setBoard] = useState<Board | null>(null);
-  const [problem, setProblem] = useState("");
-  const [stale, setStale] = useState("");
-  const [reading, setReading] = useState<Set<string>>(new Set());
+  const { board, problem, stale, reading, refresh, load, apply } = useWidgets(widgetsApi.board, widgetsApi.refresh);
   const [dialog, setDialog] = useState<{ open: boolean; widget: Widget | null }>({ open: false, widget: null });
+  const [making, setMaking] = useState(false);
   const [sharing, setSharing] = useState<Widget | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  /** Counts what this person changed, so an answer asked for before a change doesn't undo it on screen. */
-  const changes = useRef(0);
-
-  const show = useCallback((next: Board, asOf: number) => {
-    if (changes.current === asOf) setBoard(next);
-  }, []);
-
-  const refresh = useCallback(async (ids: string[], force = false) => {
-    if (!ids.length) return;
-    const asOf = changes.current;
-    setReading((was) => new Set([...was, ...ids]));
-    try {
-      show(await widgetsApi.refresh({ widget_ids: ids, force }), asOf);
-      setStale("");
-    } catch (err) {
-      setStale((err as Error).message || "Couldn't refresh.");
-      if (force) toast.error((err as Error).message || "Couldn't refresh.");
-    } finally {
-      setReading((was) => new Set([...was].filter((id) => !ids.includes(id))));
-    }
-  }, [show]);
-
-  const load = useCallback(async () => {
-    const asOf = changes.current;
-    try {
-      const next = await widgetsApi.board();
-      show(next, asOf);
-      setProblem("");
-      await refresh(next.widgets.filter((w) => w.due).map((w) => w.widget_id));
-    } catch (err) {
-      setProblem((err as Error).message || "Couldn't load your widgets.");
-    }
-  }, [refresh, show]);
-  useEffect(() => void load(), [load]);
-  useVisibleInterval(load, LOOK_AGAIN_MS);
-
-  /** Show a change at once, save it, and load the board as the server has it. */
-  const apply = async (change: ((b: Board) => Board) | null, save: () => Promise<unknown>, done?: string): Promise<boolean> => {
-    changes.current += 1;
-    if (change) setBoard((b) => b && change(b));
-    try {
-      await save();
-      if (done) toast.success(done);
-      return true;
-    } catch (err) {
-      toast.error((err as Error).message || "That didn't work. Try again.");
-      return false;
-    } finally {
-      changes.current += 1;
-      void load();
-    }
-  };
-
   const widgets = board?.widgets ?? [];
   const reorder = (id: string, to: number) => {
     const from = widgets.findIndex((w) => w.widget_id === id);
@@ -145,12 +93,18 @@ export function BoardView({
     <Page
       title={greeting(me.display_name)}
       testId="board"
+      tabs={tabs}
       busy={(!board && !problem) || reading.size > 0}
       actions={
         <>
           {live.length > 0 && (
             <Button variant="ghost" disabled={reading.size > 0} onClick={() => void refresh(live, true)}>
               <RefreshCw size={14} className={cn(reading.size > 0 && "animate-spin")} /> Refresh
+            </Button>
+          )}
+          {live.length > 0 && (
+            <Button variant="ghost" onClick={() => setMaking(true)}>
+              <Users size={14} /> Share as a board
             </Button>
           )}
           <Button disabled={!board || widgets.length >= board.max_widgets} onClick={() => setDialog({ open: true, widget: null })}>
@@ -273,13 +227,24 @@ export function BoardView({
         }}
         onSave={save}
       />
+      {making && (
+        <TeamBoardDialog
+          me={me.principal_id}
+          onClose={() => setMaking(false)}
+          onAsked={(id) => {
+            setMaking(false);
+            onBoardsChanged?.();
+            navigate({ view: "board", boardId: id });
+          }}
+        />
+      )}
       {sharing && <WidgetShareDialog widget={sharing} me={me.principal_id} onClose={() => setSharing(null)} />}
     </Page>
   );
 }
 
 /** Where the figures come from and how old they are. Old ones say so. */
-function Source({ widget: w, reading, problem }: { widget: Widget; reading: boolean; problem: string }) {
+export function Source({ widget: w, reading, problem }: { widget: Widget; reading: boolean; problem: string }) {
   const failed = w.error || problem;
   return (
     <footer className={cn(failed && w.rows && "is-old")} title={w.fetched_at ? `Read ${dateTime(w.fetched_at)}` : undefined}>

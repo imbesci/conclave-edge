@@ -1053,6 +1053,14 @@
   .widget-gallery button.is-on { border-color: var(--text); background: var(--hover); }
   .widget-gallery svg { color: var(--muted-text); }
   .widget-gallery-title { margin: 6px 0 0; font-size: 13px; font-weight: 600; }
+  .board-choices { display: flex; flex-direction: column; max-height: 230px; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .board-choices label { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 6px; color: var(--text); font-size: 13px; font-weight: 400; cursor: pointer; }
+  .board-choices label > input { flex: none; width: 14px; height: 14px; padding: 0; }
+  .board-choices label:hover { background: var(--hover); }
+  .board-choices label > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .board-check { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .board-check h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  @media (max-width: 740px) { .board-check { grid-template-columns: minmax(0, 1fr); } }
   .widget-facts { display: flex; flex-direction: column; gap: 12px; margin: 0; font-size: 13px; line-height: 1.5; }
   .widget-facts dt { color: var(--muted-text); font-size: 12.5px; }
   .widget-facts dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }

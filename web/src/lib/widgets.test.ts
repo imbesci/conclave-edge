@@ -117,7 +117,7 @@ it("starts a widget from a look, in a shape the form can change", () => {
 it("tells whoever checks a widget everything it asks for, by the real names", () => {
   const sources = { kinds: [{ kind: "exposure", label: "Exposures" }], fields };
   const spec: WidgetSpec = {
-    type: "data", block: "table", value: "used", labels: { total_exposure: "Harmless" },
+    type: "data", block: "table", value: "used", labels: { total_exposure: "Harmless", total_limit: "Limit" },
     query: {
       kind: "exposure", measures: [EXPOSURE, LIMIT, { name: "w", op: "weighted_avg", field: "pnl", weight_field: "limit" }, { name: "n", op: "count_distinct", field: "issuer" }],
       ratios: USED, share_of_total: ["total_limit"], group_by: ["sector"], limit: 20,
