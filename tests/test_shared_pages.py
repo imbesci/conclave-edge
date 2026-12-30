@@ -136,13 +136,13 @@ def test_a_hostile_page_reaches_nobody_in_chrome(client):
         with ChromeSession(f"{server.url}/healthz") as tab:
             tab.wait_for("location.pathname === '/healthz'")
             tab.eval("localStorage.setItem('conclave.user', 'ben')")
-            tab.goto(f"{server.url}/p/{page}")
+            tab.goto(f"{server.url}/a/{page}")
             tab.wait_for("Boolean(document.body)")
             tab.eval("addEventListener('message', e => { if (e.data && e.data.leaks) window.__leaks = e.data.leaks })")
             tab.wait_for("Boolean(document.querySelector('iframe[data-testid=page-frame]'))")
             time.sleep(5)
             leaks = tab.eval("JSON.stringify(window.__leaks || null)")
-            assert tab.eval("location.pathname") == f"/p/{page}", "the page couldn't move the app"
+            assert tab.eval("location.pathname") == f"/a/{page}", "the page couldn't move the app"
         assert leaks != "null", "its script did run"
         assert json.loads(leaks)["storage"] == "SecurityError"
         assert reached == []
@@ -177,7 +177,7 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
 
     with ChromeSession(f"{server.url}/healthz") as tab:
         tab.wait_for("location.pathname === '/healthz'")
-        as_user(tab, "ben", f"/p/{page}")
+        as_user(tab, "ben", f"/a/{page}")
         tab.wait_for(frame)
         shot(tab, "page")
         tab.click_text("button", "Share")
@@ -189,7 +189,7 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
         tab.click_text("[role=dialog] button", "Ask for approval")
         tab.wait_for("document.querySelector('[data-testid=page-share]')?.innerText.includes('Waiting for approval')")
         shot(tab, "waiting")
-        as_user(tab, "chloe", f"/p/{page}")
+        as_user(tab, "chloe", f"/a/{page}")
         tab.wait_for("document.body.innerText.includes(\"hasn't been shared with you\")")
         as_user(tab, "frank", "/inbox")
         tab.wait_for("document.body.innerText.includes('Lender comparison')")

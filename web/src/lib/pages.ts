@@ -26,7 +26,7 @@ export type PageInfo = {
   share_state?: "" | "pending" | "approved";
 };
 
-export const pageLink = (pageId: string) => `${window.location.origin}/p/${enc(pageId)}`;
+export const pageLink = (pageId: string) => `${window.location.origin}/a/${enc(pageId)}`;
 
 /** Who may open a page through its session, in words. */
 export function audienceWords(page: PageInfo): string {

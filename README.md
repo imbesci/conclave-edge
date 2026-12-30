@@ -73,7 +73,7 @@ A file brought in is a copy. Changes and deletions at the source don't reach it.
 
 ## Pages
 
-A page is a web page somebody (or their agent) published from a session, at `/p/<id>`. Core decides who may open it; see the
+A page is a web page somebody (or their agent) published from a session, at `/a/<id>`. Core decides who may open it; see the
 head of `pages_api.py` there. Its HTML is code nobody reviewed, so it never runs as part of the app: `/page-content/<ticket>`
 serves it to a sandboxed frame, with headers that give it no origin, cookies, storage or network (`routes/pages.py`).
 `tests/test_shared_pages.py` tries every known way out in Chrome. Two limits: Safari ignores `Connection-Allowlist`, so there
