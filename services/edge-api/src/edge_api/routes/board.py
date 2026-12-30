@@ -93,7 +93,7 @@ register_proxy_routes(
         ProxySpec("DELETE", "/api/widgets/{widget_id}", id_checks=_WIDGET_CHK, user_key="actor"),
         ProxySpec("GET", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, user_key="viewer", response_model=list[dict[str, Any]]),
         ProxySpec("POST", "/api/widgets/{widget_id}/shares", id_checks=_WIDGET_CHK, body=ShareBody, user_key="actor", status_code=201),
-        ProxySpec("GET", "/api/widget-shares", user_key="viewer", response_model=list[dict[str, Any]]),
+        ProxySpec("GET", "/api/widget-shares", user_key="viewer", query={"share_id": (str | None, None)}, response_model=list[dict[str, Any]]),
         ProxySpec("GET", "/api/widget-shares/targets", user_key="viewer"),
         ProxySpec("GET", "/api/widget-shares/to-check", user_key="viewer", response_model=list[dict[str, Any]]),
         ProxySpec("POST", "/api/widget-shares/{share_id}/add", id_checks=_SHARE_CHK, user_key="actor", status_code=201),

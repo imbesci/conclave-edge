@@ -141,6 +141,7 @@ function BoardChanges({ share }: { share: Extract<WidgetShare, { kind: "board" }
     was.title !== share.title && `Its name was “${was.title}”.`,
     names(was.targets) !== names(share.targets) && `Until now it was for ${names(was.targets)}.`,
     gone.length > 0 && `Taken off: ${gone.join(", ")}.`,
+    was.hidden && `It also had ${was.hidden === 1 ? "a widget" : `${was.hidden} widgets`} that you may not see.`,
   ].filter(Boolean);
   return lines.length ? <p className="text-[13px] leading-[1.5]">{lines.join(" ")}</p> : null;
 }

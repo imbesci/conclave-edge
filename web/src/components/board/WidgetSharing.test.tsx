@@ -31,7 +31,7 @@ beforeEach(() => {
   navigate.mockReset();
   vi.spyOn(widgetsApi, "board").mockResolvedValue({ widgets: [mine], max_widgets: 40 });
   vi.spyOn(widgetsApi, "preview").mockResolvedValue({ rows: [{ total_exposure: 5 }], error: null });
-  vi.spyOn(widgetsApi, "sharedWithMe").mockResolvedValue([whole, look]);
+  vi.spyOn(widgetsApi, "sharedWithMe").mockImplementation(async (id) => [whole, look].filter((s) => !id || s.share_id === id));
   vi.spyOn(widgetsApi, "shareTargets").mockResolvedValue({ targets: [{ target: "firm", kind: "firm", name: "Everyone" }] });
   vi.spyOn(widgetsApi, "add").mockResolvedValue({ widget_id: "wg_2" });
   vi.spyOn(widgetsApi, "addShared").mockResolvedValue({ widget_id: "wg_3" });
@@ -106,4 +106,24 @@ it("shows what a widget reads before it is approved", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(onDecided).toHaveBeenCalled());
   expect(decide).toHaveBeenCalledWith("wgs_1", { allow: true, reviewed_sha256: "abc", reason: "" });
+});
+
+it("adds a changed widget whole or not at all, so that trying again doesn't add it twice", async () => {
+  const remove = vi.spyOn(widgetsApi, "remove").mockResolvedValue({ ok: true });
+  vi.spyOn(widgetsApi, "change").mockRejectedValueOnce(new Error("that can't be asked"));
+  show("wgs_1");
+  fireEvent.change(await screen.findByPlaceholderText(/Such as/), { target: { value: "My energy" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add to Home" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("wg_3"));
+  expect(navigate).not.toHaveBeenCalled();
+  await waitFor(() => expect((screen.getByRole("button", { name: "Add to Home" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Home" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith({ view: "board" }, true));
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+it("looks a link up by itself when the list of the latest doesn't have it", async () => {
+  vi.spyOn(widgetsApi, "sharedWithMe").mockImplementation(async (id) => (id === "wgs_1" ? [whole] : [look]));
+  show("wgs_1");
+  await screen.findByText(/Shared by Ben Ortiz/);
 });

@@ -75,7 +75,12 @@ export function BoardView({
     return apply(null, async () => {
       const { widget_id } = await widgetsApi.addShared(share.share_id);
       const same = (Object.keys(draft) as (keyof WidgetDraft)[]).every((k) => JSON.stringify(draft[k]) === JSON.stringify(theirs[k]));
-      if (!same) await widgetsApi.change(widget_id, patchFor(theirs));
+      // Both or neither, so that trying again doesn't add it twice.
+      if (!same)
+        await widgetsApi.change(widget_id, patchFor(theirs)).catch(async (err) => {
+          await widgetsApi.remove(widget_id).catch(() => {});
+          throw err;
+        });
     }, "Widget added");
   };
   const remove = async (w: Widget) => {

@@ -66,7 +66,7 @@ export type WidgetShare = {
   | { kind: "layout"; content?: WidgetLayout }
   | { kind: "connected"; content?: WidgetDraft }
   /** `replaces` is what people see of the board now. */
-  | { kind: "board"; board_id: string; content?: BoardContent; replaces?: { title: string; content: BoardContent; targets: ShareTarget[] } | null }
+  | { kind: "board"; board_id: string; content?: BoardContent; replaces?: { title: string; content: BoardContent; /** Widgets on it that whoever checks this may not read. */ hidden?: number; targets: ShareTarget[] } | null }
 );
 /** `source` is the widget on its owner's Home that this one was taken from. */
 export type BoardContent = { widgets: (WidgetDraft & { source: string })[] };
@@ -97,7 +97,8 @@ export const widgetsApi = {
   shares: (id: string) => req<WidgetShare[]>("GET", `/api/widgets/${enc(id)}/shares`),
   share: (id: string, body: { kind: "layout" | "connected"; targets: string[]; reason: string }) =>
     req<WidgetShare>("POST", `/api/widgets/${enc(id)}/shares`, body),
-  sharedWithMe: () => req<WidgetShare[]>("GET", "/api/widget-shares"),
+  /** The latest ones, or the one a link names. */
+  sharedWithMe: (shareId?: string) => req<WidgetShare[]>("GET", `/api/widget-shares${shareId ? `?share_id=${enc(shareId)}` : ""}`),
   shareTargets: () => req<{ targets: ShareTarget[] }>("GET", "/api/widget-shares/targets"),
   toCheck: () => req<WidgetShare[]>("GET", "/api/widget-shares/to-check"),
   addShared: (shareId: string) => req<{ widget_id: string }>("POST", `/api/widget-shares/${enc(shareId)}/add`),
@@ -244,8 +245,8 @@ export function specFromForm(form: WidgetForm, fields: SourceField[]): WidgetSpe
   const filters = form.filters
     .filter((f) => f.value.trim())
     .map((f): WidgetFilter => {
-      const number = fields.find((x) => x.field === f.field)?.type === "number";
-      return { field: f.field, op: f.op, value: number ? Number(f.value) : f.value.trim() };
+      const number = fields.find((x) => x.field === f.field)?.type === "number" ? Number(f.value.replace(/[,\s]/g, "")) : NaN;
+      return { field: f.field, op: f.op, value: Number.isNaN(number) ? f.value.trim() : number };
     });
   const query: WidgetQuery = {
     kind: form.kind,

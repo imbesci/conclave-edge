@@ -278,6 +278,26 @@ def test_people_change_the_same_page_together(client):
             tab.screenshot(Path(shots, "page-store.png"))
         assert run("all", "remove", "task/1") == "ok"
         tab.wait_for("window.__got.seen.length === 1")
+
+        # Turned off, the page opens as before, says that nothing is kept, and gets nothing.
+        def turned_off(off: bool) -> None:
+            with psycopg.connect(f"{BASE}/{DB}", autocommit=True) as conn:
+                conn.execute("update feature_flag set kill_switched = %s where feature_key = 'pages.store'", (off,))
+
+        turned_off(True)
+        try:
+            assert client.get(items, headers=as_("chloe")).status_code == 403
+            # The page that is open finds out by itself.
+            tab.wait_for("document.body.innerText.includes('Saving on pages is turned off')", timeout=10)
+            open_as("chloe")
+            tab.wait_for("document.body.innerText.includes('Saving on pages is turned off')", timeout=10)
+            time.sleep(1)
+            assert "turned off" in run("all", "save", "task/3", {"text": "x", "done": False})
+            assert tab.eval("window.__got.seen === undefined")
+            if shots := os.environ.get("CONCLAVE_SHOTS"):
+                tab.screenshot(Path(shots, "page-store-off.png"))
+        finally:
+            turned_off(False)
     assert {i["key"] for i in ok(client.get(items, headers=as_("ben")))["items"]} == {"task/2", "note"}
     ok(client.post(f"/api/page-shares/{share['share_id']}/end", headers=as_("ben")))
     assert client.post(items, json={"key": "x", "value": 1}, headers=as_("chloe")).status_code == 404

@@ -2,12 +2,13 @@ import { render, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import { pagesApi } from "@/lib/pages";
 import { usePageStore } from "./usePageStore";
 
-function Host({ shareId }: { shareId?: string }) {
+function Host({ shareId, on, onRefused }: { shareId?: string; on?: boolean; onRefused?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
-  usePageStore(frame, "pg_1", shareId);
+  usePageStore(frame, "pg_1", shareId, on, onRefused);
   return <iframe ref={frame} title="page" />;
 }
 const items = { rev: 3, me: { id: "ana", name: "Ana" }, items: [] };
@@ -17,9 +18,9 @@ beforeEach(() => {
   vi.spyOn(pagesApi, "items").mockResolvedValue(items);
   vi.spyOn(pagesApi, "saveItem").mockResolvedValue({ ok: true });
 });
-const open = (shareId?: string) => {
-  const { getByTitle } = render(<Host shareId={shareId} />);
-  const page = (getByTitle("page") as HTMLIFrameElement).contentWindow!;
+const open = (shareId?: string, on?: boolean, onRefused?: () => void) => {
+  const { container } = render(<Host shareId={shareId} on={on} onRefused={onRefused} />);
+  const page = container.querySelector("iframe")!.contentWindow!;
   const reply = vi.spyOn(page, "postMessage").mockImplementation(() => {});
   const send = (data: unknown, source: Window = page) => window.dispatchEvent(new MessageEvent("message", { data, source }));
   return { reply, send };
@@ -51,4 +52,28 @@ it("stops a page that keeps saving", async () => {
   for (let i = 0; i < 125; i++) send({ conclave: i, op: "save", key: "a", value: i });
   await waitFor(() => expect(reply).toHaveBeenCalledTimes(125));
   expect(pagesApi.saveItem).toHaveBeenCalledTimes(120);
+});
+
+it("asks the server for nothing while saving on pages is turned off", async () => {
+  const { reply, send } = open(undefined, false);
+  send({ conclave: 1, op: "list" });
+  send({ conclave: 2, op: "save", key: "a", value: 1 });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+  expect(reply.mock.calls[1]![0]).toEqual({ conclave: 2, error: "Saving on pages is turned off." });
+  expect(pagesApi.items).not.toHaveBeenCalled();
+  expect(pagesApi.saveItem).not.toHaveBeenCalled();
+});
+
+it("stops a page that keeps asking, and says when this person may no longer read it", async () => {
+  const refused = vi.fn();
+  const { reply, send } = open(undefined, true, refused);
+  for (let i = 0; i < 310; i++) send({ conclave: i, op: "list" });
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(310));
+  expect(pagesApi.items).toHaveBeenCalledTimes(300);
+  expect(refused).not.toHaveBeenCalled();
+
+  const later = open(undefined, true, refused);
+  vi.spyOn(pagesApi, "items").mockRejectedValue(new ApiError(404, "page not found"));
+  later.send({ conclave: 1, op: "list" });
+  await waitFor(() => expect(refused).toHaveBeenCalledTimes(1));
 });

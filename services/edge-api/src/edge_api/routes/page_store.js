@@ -30,7 +30,13 @@
   };
   // One look at a time. One asked for meanwhile comes after it, so that it sees what was just saved.
   const look = () => (looks++, looking = (looking || Promise.resolve()).catch(() => {}).then(async () => {
-    const got = await ask({ op: "list", since: rev });
+    let got = await ask({ op: "list", since: rev });
+    if (me && me.id !== got.me.id) {
+      // Somebody else signed in: `since` was about what the person before could see.
+      rev = undefined;
+      items = [];
+      got = await ask({ op: "list" });
+    }
     me = got.me;
     if (!got.items) return;
     rev = got.rev;
@@ -43,10 +49,17 @@
   };
   addEventListener("visibilitychange", () => document.hidden || !watching.size || look().catch(() => {}));
 
+  const save = async (key, value, mine) => {
+    const json = JSON.stringify(value);
+    // NaN, an invalid date or a function would turn into nothing, and take the item away.
+    if (value !== null && value !== undefined && (json === undefined || json === "null")) throw new Error("This value can't be saved.");
+    await ask({ op: "save", key, value: json === undefined ? null : JSON.parse(json), mine });
+    await look().catch(() => {}); // it is saved, whatever comes of looking again
+  };
   const store = (mine) => ({
     list: () => look().then(() => pick(mine)),
-    save: (key, value) => ask({ op: "save", key, value: value === undefined ? null : JSON.parse(JSON.stringify(value)), mine }).then(look).then(() => {}),
-    remove: (key) => ask({ op: "save", key, value: null, mine }).then(look).then(() => {}),
+    save: (key, value) => save(key, value, mine),
+    remove: (key) => save(key, null, mine),
     watch: (fn) => {
       const w = { fn, mine };
       const known = rev !== undefined;

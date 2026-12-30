@@ -95,7 +95,11 @@ export function WidgetDialog({
     if (!browsing) return;
     let live = true;
     setShared(null);
-    widgetsApi.sharedWithMe().then((r) => live && setShared(r)).catch(() => live && setShared([]));
+    widgetsApi
+      .sharedWithMe()
+      // The list has only the latest.
+      .then(async (r) => (shareId && !r.some((s) => s.share_id === shareId) ? [...(await widgetsApi.sharedWithMe(shareId)), ...r] : r))
+      .then((r) => live && setShared(r)).catch(() => live && setShared([]));
     return () => {
       live = false;
     };

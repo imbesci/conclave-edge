@@ -1496,7 +1496,7 @@ export function App() {
             {route.view === "pages" && <PagesView navigate={navigate} />}
             {route.view === "page" && (
               <PageView
-                key={`${route.pageId}:${route.shareId ?? ""}`}
+                key={`${me.principal_id}:${route.pageId}:${route.shareId ?? ""}`}
                 pageId={route.pageId}
                 shareId={route.shareId}
                 navigate={navigate}

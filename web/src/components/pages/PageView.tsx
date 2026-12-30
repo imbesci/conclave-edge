@@ -31,7 +31,6 @@ export function PageView({
   const [problem, setProblem] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
-  usePageStore(frame, pageId, shareId);
 
   const load = useCallback(async () => {
     try {
@@ -51,6 +50,8 @@ export function PageView({
   }, [pageId, shareId]);
 
   useEffect(() => void load(), [load]);
+  // Once it is no longer open to them, looking again says so in place of a page that no longer changes.
+  usePageStore(frame, pageId, shareId, page?.store !== false, load);
 
   useEffect(() => {
     if (version === null) return;
@@ -115,6 +116,12 @@ export function PageView({
             navigate({ view: "inbox" }, true);
           }}
         />
+      )}
+      {page?.store === false && page.saves && (
+        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">Saving on pages is turned off, so what people do on this page isn&apos;t kept or shown.</div>
+      )}
+      {page?.closed && page.saves && page.store !== false && !page.archived && (
+        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">The session this page is from is closed, so nothing more can be saved on it.</div>
       )}
       {page?.archived && <div className="safe-note !m-2.5">This page is taken down. Only you can see it.</div>}
 
@@ -183,7 +190,7 @@ function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; on
         {share.reason && <div className="text-[var(--soft)]">“{share.reason}”</div>}
         <div className="lbl">
           They will see everything on it, even if they can&apos;t open the data behind it.
-          {page.saves && " They can also save things on it, which everyone who opens it can see and change."}
+          {page.saves && page.store !== false && " They can also save things on it, which everyone who opens it can see and change."}
         </div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">

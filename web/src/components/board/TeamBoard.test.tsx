@@ -108,13 +108,13 @@ it("shows whoever checks a new version what is different", async () => {
   const decide = vi.spyOn(widgetsApi, "decide").mockResolvedValue(asked);
   const share: WidgetShare = {
     ...asked, content: { widgets: [w("Same"), w("Other", "Acme"), w("Fresh")] },
-    replaces: { title: "Desk", targets: [{ ...team, name: "Research" }], content: { widgets: [w("Same"), w("Other"), w("Gone")] } },
+    replaces: { title: "Desk", targets: [{ ...team, name: "Research" }], content: { widgets: [w("Same"), w("Other"), w("Gone")] }, hidden: 1 },
   };
   render(<WidgetShareInboxCard share={share} onDecided={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Check board" }));
   const tag = async (name: string) => within(await screen.findByRole("region", { name })).getByRole("heading").textContent;
   expect([await tag("Same"), await tag("Other"), await tag("Fresh")]).toEqual(["Same ", "Other Changed", "Fresh New"]);
-  expect(screen.getByText("Its name was “Desk”. Until now it was for Research. Taken off: Gone.")).toBeTruthy();
+  expect(screen.getByText("Its name was “Desk”. Until now it was for Research. Taken off: Gone. It also had a widget that you may not see.")).toBeTruthy();
   expect(screen.getByText("Issuer is Acme")).toBeTruthy();
   expect(widgetsApi.preview).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));

@@ -23,8 +23,12 @@ export type PageInfo = {
   shares?: PageShare[]; never_widens?: boolean;
   opened_by?: { principal_id: string; display_name: string; last_seen_at: string; opens: number }[];
   review?: PageShare;
-  /** Only while checking: people can save things on it that others see. */
+  /** People can save things on it that others see. Only while checking, or when it can't be saved now. */
   saves?: boolean;
+  /** Whether saving on pages is turned on for this person. */
+  store?: boolean;
+  /** Its session is closed, so what is saved stays as it is. */
+  closed?: boolean;
   /** Only in the list. */
   share_state?: "" | "pending" | "approved";
 };
