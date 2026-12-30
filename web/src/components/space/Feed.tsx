@@ -23,8 +23,8 @@ import {
 } from "@/lib/api";
 import { calculationsOf, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
-import { indexCitations } from "@/lib/citations";
-import { useShowAgentSteps } from "@/lib/preferences";
+import { indexCitations, withSourceList } from "@/lib/citations";
+import { useShowAgentSteps, useShowCitations } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
@@ -40,9 +40,9 @@ import { MessageActionSlots, MessageStatusSlots } from "../slots/message-slots";
 import { Menu, MenuItem, MenuSlotContext } from "../ui/Menu";
 import { Avatar, Badge, Button } from "../ui/primitives";
 import { MessageVerificationScope } from "../verification/ClaimHighlightContext";
-import { computeOutdatedSources, useProofActions, type OutdatedSourceNotice } from "../verification/ProofContext";
+import { computeOutdatedSources, type OutdatedSourceNotice } from "../verification/ProofContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
-import type { CitationTarget } from "../viewers/CitationDrawer";
+import type { CitationTarget } from "@/lib/cite-locate";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
 
 const InlineChart = lazy(() => import("../viewers/InlineChart").then((m) => ({ default: m.InlineChart })));
@@ -129,7 +129,7 @@ export function LiveStreamCard({
       )}
       {draft.text && (
         <div className="ai-body">
-          <Markdown content={draft.text} streaming />
+          <Markdown content={draft.text} streaming hideIds />
         </div>
       )}
       {draft.steers.length > 0 && (
@@ -635,49 +635,19 @@ export function AgentCard({
     return out;
   }, [message.body?.artifacts, message.created_at, message.task_id, files]);
 
-  const proofActions = useProofActions();
   const citations = useMemo(() => indexCitations(text, sources, files), [text, sources, files]);
   const outdatedFiles = useMemo<OutdatedSourceNotice[]>(
     () => computeOutdatedSources(citations, files, message.created_at),
     [citations, files, message.created_at],
   );
 
-  const makeTarget = useCallback(
-    (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string): CitationTarget => ({
-      source, allSources: g.items, label: g.label, artifactId: g.artifactId,
+  const showCitations = useShowCitations();
+  const targetOf = useCallback(
+    (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string, exact = true): CitationTarget => ({
+      source, allSources: g.items, label: g.label, artifactId: g.artifactId, exact,
       messageId: message.message_id, taskId: message.task_id, ...(claimContext ? { claimContext } : {}),
     }),
     [message.message_id, message.task_id],
-  );
-
-  const openSource = useCallback(
-    (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string) => {
-      const target = makeTarget(g, source, claimContext);
-      if (proofActions && !inThread) {
-        proofActions.openProof({ message, tab: "sources", citation: target, citations, outdatedFiles });
-        return;
-      }
-      onInspectCitation?.(target);
-    },
-    [proofActions, inThread, message, citations, outdatedFiles, onInspectCitation, makeTarget],
-  );
-
-  const openAllSources = useMemo(
-    () => proofActions && !inThread
-      ? () => proofActions.openProof({ message, tab: "sources", citations, outdatedFiles })
-      : undefined,
-    [proofActions, inThread, message, citations, outdatedFiles],
-  );
-
-  const openUncitedSources = useMemo(
-    () => proofActions && !inThread
-      ? () => proofActions.openProof({
-          message, tab: "sources", expandUncited: true,
-          citation: citations.others[0] ? makeTarget(citations.others[0]) : null,
-          citations, outdatedFiles,
-        })
-      : undefined,
-    [proofActions, inThread, message, citations, outdatedFiles, makeTarget],
   );
 
   const calculations = useMemo(() => calculationsOf(message.body), [message.body]);
@@ -688,12 +658,21 @@ export function AgentCard({
       const at = calculations.runs.findIndex((c) => c.run_id === id);
       if (at >= 0) {
         const run = calculations.runs[at]!;
-        return { n: at + 1, calculation: true, label: `${run.title} v${run.version}`, open: () => setOpenRun(run) };
+        return { n: at + 1, kind: "calculation", label: `${run.title} v${run.version}`, open: () => setOpenRun(run) };
       }
-      const hit = onInspectCitation || proofActions ? citations.resolve(id) : null;
-      return hit && { n: hit.n, label: hit.group.label, open: (ctx) => openSource(hit.group, hit.source, ctx) };
+      const hit = citations.resolve(id);
+      if (hit) {
+        const target = (ctx?: string) => targetOf(hit.group, hit.source, ctx, hit.exact);
+        return { n: hit.n, label: hit.group.label, hidden: !showCitations || !onInspectCitation, target, open: (ctx) => onInspectCitation?.(target(ctx)) };
+      }
+      // A file the agent made or one from an earlier turn: its id means nothing to a reader, but the file does.
+      if (!/^art_\w+$/.test(id)) return null;
+      const file = artifacts.find((a) => a.artifact_id === id) ?? files.find((f) => f.artifact_id === id);
+      return file && !file.removed
+        ? { n: 0, kind: "file", label: file.title || file.name, open: () => onOpenArtifact?.(id) }
+        : null;
     },
-    [onInspectCitation, proofActions, citations, openSource, calculations],
+    [onInspectCitation, onOpenArtifact, citations, targetOf, calculations, showCitations, artifacts, files],
   );
 
   const inlineCharts = useMemo(() => {
@@ -720,7 +699,11 @@ export function AgentCard({
 
   const copyAnswer = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      const named = withSourceList(text, citations, showCitations).replace(/`(art_\w+)`/g, (whole, id: string) => {
+        const file = artifacts.find((a) => a.artifact_id === id) ?? files.find((f) => f.artifact_id === id);
+        return file ? file.title || file.name : whole;
+      });
+      await navigator.clipboard.writeText(named);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch { toast.error("Could not copy to clipboard"); }
@@ -832,8 +815,8 @@ export function AgentCard({
           <div className="answer-proof-bar">
             <MessageStatusSlots message={message} />
             <CalculationStrip runs={calculations.runs} more={calculations.more} onOpen={setOpenRun} />
-            {(onInspectCitation || proofActions) && (
-              <CiteStrip index={citations} onOpen={(g) => openSource(g)} onOpenAll={openAllSources} onOpenUncited={openUncitedSources} />
+            {showCitations && onInspectCitation && (
+              <CiteStrip index={citations} outdated={outdatedFiles} onOpen={(g) => onInspectCitation(targetOf(g))} onOpenFile={onOpenArtifact} />
             )}
           </div>
           {!inThread && onOpenThread && (

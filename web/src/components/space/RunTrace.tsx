@@ -124,7 +124,7 @@ export function ThinkingLine({
         steps={[]}
       >
         <div className="reasoning-body">
-          <Markdown content={text} streaming={live} />
+          <Markdown content={text} streaming={live} hideIds />
         </div>
       </ThinkingState>
     </div>

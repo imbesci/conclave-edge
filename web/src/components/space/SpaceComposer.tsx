@@ -49,7 +49,7 @@ import {
   type AudienceMode,
 } from "@/lib/review";
 import { useUserPreferences } from "@/lib/preferences";
-import { useFeature } from "@/lib/feature-flags";
+import { useAnswerChecks, useFeature } from "@/lib/feature-flags";
 import { cn, formatBytes } from "@/lib/utils";
 import { Button } from "../ui/primitives";
 import { FileSourcePicker } from "../sources/FileSourcePicker";
@@ -202,7 +202,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const canExternalSources = useFeature("external_file_sources");
     const canAgentModes = useFeature("agent_modes");
     const canSkills = useFeature("automations.skills");
-    const canVerification = useFeature("verification");
+    const canVerification = useAnswerChecks();
     const canModelPicker = useFeature("model_picker");
     const isCompact = useIsCompactComposer();
     const { setting: verifySetting } = useRoomVerificationSetting(

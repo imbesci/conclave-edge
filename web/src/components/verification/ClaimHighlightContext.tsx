@@ -33,7 +33,6 @@ type ScopeValue = {
   activeClaim: number | null;
   isInspecting: boolean;
   focusClaim: (n: number | null) => void;
-  openSources: () => void;
   refreshFull: () => Promise<AnswerVerification | undefined>;
   startCheck: () => Promise<AnswerVerification | undefined>;
   updateLocal: (next: AnswerVerification) => void;
@@ -77,7 +76,6 @@ export function MessageVerificationScope({
       if (proofActions) {
         proofActions.openProof({
           message,
-          tab: "proof",
           focusedClaim: n,
           citations,
           outdatedFiles,
@@ -92,17 +90,6 @@ export function MessageVerificationScope({
     },
     [proofActions, message, citations, outdatedFiles, state?.claims, refreshFull],
   );
-
-  const openSources = useCallback(() => {
-    if (proofActions) {
-      proofActions.openProof({
-        message,
-        tab: "sources",
-        citations,
-        outdatedFiles,
-      });
-    }
-  }, [proofActions, message, citations, outdatedFiles]);
 
   const flagged = useMemo(
     () => (state?.status === "done" ? (state.flagged ?? []) : []),
@@ -150,7 +137,6 @@ export function MessageVerificationScope({
       activeClaim,
       isInspecting,
       focusClaim,
-      openSources,
       refreshFull,
       startCheck,
       updateLocal,
@@ -168,7 +154,6 @@ export function MessageVerificationScope({
       activeClaim,
       isInspecting,
       focusClaim,
-      openSources,
       refreshFull,
       startCheck,
       updateLocal,

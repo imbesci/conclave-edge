@@ -38,17 +38,23 @@ TEST_DB_URL = f"{PG_BASE}/{TEST_DB}"
 
 
 def _start_service_proc(module_app: str, port: int, env_vars: dict[str, str]) -> subprocess.Popen:
+    # A file, not a pipe: nobody reads along, and a full pipe would stop the service in the middle of a request.
+    log = tempfile.TemporaryFile()  # noqa: SIM115  it lives as long as the service
+
+    def said() -> str:
+        log.seek(0)
+        return log.read().decode(errors="replace")
+
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", module_app, "--host", "127.0.0.1", "--port", str(port), "--log-level", "error"],
         env=env_vars,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stderr=log,
     )
     deadline = time.time() + 20
     while time.time() < deadline:
         if proc.poll() is not None:
-            err = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
-            raise RuntimeError(f"{module_app} exited early ({proc.returncode}): {err}")
+            raise RuntimeError(f"{module_app} exited early ({proc.returncode}): {said()}")
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=1) as resp:
                 if resp.status == 200:
@@ -56,8 +62,7 @@ def _start_service_proc(module_app: str, port: int, env_vars: dict[str, str]) ->
         except (OSError, urllib.error.URLError):
             time.sleep(0.1)
     proc.terminate()
-    err = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
-    raise RuntimeError(f"{module_app} on port {port} did not become healthy: {err}")
+    raise RuntimeError(f"{module_app} on port {port} did not become healthy: {said()}")
 
 
 def _large_60_section_text() -> bytes:
@@ -261,6 +266,9 @@ def env():
     from conclave_db import apply_migrations
 
     apply_migrations(TEST_DB_URL)
+    # Checking answers claim by claim ships turned off. What it looks like when an admin turns it on is tested here.
+    with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
+        conn.execute("update feature_flag set default_enabled = true where feature_key = 'verification.answers'")
 
     p_port, s_port, e_port = free_port(), free_port(), free_port()
     p_url, s_url, e_url = f"http://127.0.0.1:{p_port}", f"http://127.0.0.1:{s_port}", f"http://127.0.0.1:{e_port}"

@@ -18,16 +18,14 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { SourceBadge } from "@/components/affectui/source-badge";
 import { MatrixLoader, ShimmerText, ThinkingState } from "@/components/affectui/thinking-state";
 import { useSpace } from "@/lib/space-context";
-import { groupedCitationToSource, sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
-import { cn, dateTime, type GroupedCitation } from "@/lib/utils";
+import { groupedCitationToSource } from "@/lib/thinking-adapter";
+import { cn, dateTime } from "@/lib/utils";
 import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
 import { Badge, Button } from "../ui/primitives";
-import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { EvidenceLink } from "../viewers/EvidenceViewer";
-import type { ProofTab, ProofTarget } from "./ProofContext";
+import type { ProofTarget } from "./ProofContext";
 import {
   ClaimCalculations,
   ClaimReportsList,
@@ -65,13 +63,6 @@ function scrollAnswerToClaim(messageId: string, claimN: number) {
     .getElementById(`msg-${messageId}`)
     ?.querySelector<HTMLElement>(`[data-claim-n="${claimN}"]`)
     ?.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
-function highlightCitedInAnswer(messageId: string, n: number, on: boolean) {
-  document
-    .getElementById(`msg-${messageId}`)
-    ?.querySelectorAll(`[data-cite="${n}"]`)
-    .forEach((el) => el.closest("li, p, td, h2, h3, h4")?.classList.toggle("is-cited", on));
 }
 
 function ClaimListRow({
@@ -128,27 +119,21 @@ function ClaimListRow({
 type ProofDrawerProps = {
   target: ProofTarget;
   onClose: () => void;
-  onTabChange: (tab: ProofTab) => void;
   onSelectClaim: (n: number | null) => void;
-  onSelectCitation: (citation: CitationTarget | null) => void;
   onOpenArtifact: (
     artifactId: string,
     opts?: { page?: number | null; highlight?: string | null; ord?: number | null },
   ) => void;
-  onOpenLineage?: (messageId: string) => void;
 };
 
 export function ProofDrawer({
   target,
   onClose,
-  onTabChange,
   onSelectClaim,
-  onSelectCitation,
   onOpenArtifact,
-  onOpenLineage,
 }: ProofDrawerProps) {
   const { spaceId, closed } = useSpace();
-  const { message, tab, focusedClaim, citation, citations, outdatedFiles } = target;
+  const { message, focusedClaim, citations, outdatedFiles } = target;
   const contentText = String(message.body?.text ?? "");
 
   const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
@@ -161,7 +146,6 @@ export function ProofDrawer({
   const [resizing, setResizing] = useState(false);
   const [loadingClaims, setLoadingClaims] = useState(false);
   const [showVerified, setShowVerified] = useState(false);
-  const [showUncited, setShowUncited] = useState(false);
 
   const actions = useVerificationActions({
     messageId: message.message_id,
@@ -170,10 +154,8 @@ export function ProofDrawer({
     updateLocal,
   });
 
-  const tabRefs = useRef<Record<ProofTab, HTMLButtonElement | null>>({ proof: null, sources: null });
-
   useEffect(() => {
-    if (tab !== "proof" || !message.message_id || state?.claims !== undefined || state?.status === "none") return;
+    if (!message.message_id || state?.claims !== undefined || state?.status === "none") return;
     let alive = true;
     setLoadingClaims(true);
     void refreshFull()
@@ -182,12 +164,11 @@ export function ProofDrawer({
     return () => {
       alive = false;
     };
-  }, [tab, message.message_id, state?.claims, state?.status, refreshFull]);
+  }, [message.message_id, state?.claims, state?.status, refreshFull]);
 
   useEffect(() => {
     setShowVerified(false);
-    setShowUncited(Boolean(target.expandUncited));
-  }, [message.message_id, target.expandUncited]);
+  }, [message.message_id]);
 
   const persistWidth = useCallback((w: number) => {
     const clamped = Math.max(320, Math.min(620, Math.round(w)));
@@ -245,36 +226,6 @@ export function ProofDrawer({
   };
 
   const citedGroups = citations?.cited ?? [];
-  const otherGroups = citations?.others ?? [];
-  const totalSourcesCount = citedGroups.length + otherGroups.length;
-
-  const activeCitationTarget: CitationTarget | null = useMemo(() => {
-    if (citation) return citation;
-    const first = citedGroups[0] ?? otherGroups[0];
-    if (!first) return null;
-    return {
-      source: first.items[0]!,
-      allSources: first.items,
-      label: first.label,
-      artifactId: first.artifactId,
-      messageId: message.message_id,
-      taskId: message.task_id,
-    };
-  }, [citation, citedGroups, otherGroups, message.message_id, message.task_id]);
-
-  const isSelectedGroup = (g: GroupedCitation) =>
-    activeCitationTarget?.source.object_ref === g.items[0]?.object_ref ||
-    Boolean(activeCitationTarget?.allSources?.some((s) => s.object_ref === g.items[0]?.object_ref));
-
-  const openGroup = (g: GroupedCitation) =>
-    onSelectCitation({
-      source: g.items[0]!,
-      allSources: g.items,
-      label: g.label,
-      artifactId: g.artifactId,
-      messageId: message.message_id,
-      taskId: message.task_id,
-    });
 
   const isWorking = state?.status === "queued" || state?.status === "checking";
   const hasCheckedClaims = state?.status === "done" && state.total > 0;
@@ -284,15 +235,6 @@ export function ProofDrawer({
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = Boolean(state?.can_approve && !myApproval);
   const pendingCount = state?.pending ?? waitingClaims.length;
-
-  const handleTabKeyDown = (e: React.KeyboardEvent, cur: ProofTab) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
-    const next: ProofTab =
-      e.key === "Home" ? "proof" : e.key === "End" ? "sources" : cur === "proof" ? "sources" : "proof";
-    onTabChange(next);
-    tabRefs.current[next]?.focus();
-  };
 
   const spotlightTone = activeClaim
     ? activeClaim.passes
@@ -311,7 +253,7 @@ export function ProofDrawer({
       className={cn("aside is-sidecard proof-drawer mobile-open", resizing && "sidebar-resizing")}
       data-testid="conclave-proof-drawer"
       style={{ "--aside-w": `${width}px`, width } as React.CSSProperties}
-      aria-label="Answer proof and sources"
+      aria-label="Answer check"
     >
       <div
         className="aside-resizer"
@@ -343,7 +285,7 @@ export function ProofDrawer({
             />
             <div className="flex min-w-0 flex-col gap-px">
               <h2 className="m-0 text-[13.5px] font-[620] tracking-[-0.01em] text-[var(--text)]">
-                Proof &amp; Sources
+                Answer check
               </h2>
               {hasCheckedClaims && (
                 <span className="truncate text-[11.5px] text-[var(--muted-text)]">
@@ -364,53 +306,7 @@ export function ProofDrawer({
           </Button>
         </div>
 
-        <div className="aside-tabs" role="tablist" aria-label="Proof sections">
-          {(["proof", "sources"] as const).map((t) => (
-            <button
-              key={t}
-              ref={(el) => {
-                tabRefs.current[t] = el;
-              }}
-              id={`proof-tab-${t}`}
-              type="button"
-              role="tab"
-              tabIndex={tab === t ? 0 : -1}
-              aria-selected={tab === t}
-              aria-controls={`proof-panel-${t}`}
-              className={cn("aside-tab", tab === t && "is-on")}
-              onKeyDown={(e) => handleTabKeyDown(e, t)}
-              onClick={() => onTabChange(t)}
-            >
-              {t === "proof" &&
-                (isWorking ? (
-                  <span className="dot running aside-tab-dot" aria-hidden="true" />
-                ) : flaggedClaims.length > 0 ? (
-                  <span className="aside-tab-dot is-warn" aria-hidden="true" />
-                ) : allPassed ? (
-                  <span className="dot done aside-tab-dot" aria-hidden="true" />
-                ) : null)}
-              <span>{t === "proof" ? "Proof" : "Sources"}</span>
-              {t === "proof" && state && state.total > 0 && <span className="aside-tab-ct">· {state.total}</span>}
-              {t === "sources" && totalSourcesCount > 0 && <span className="aside-tab-ct">· {totalSourcesCount}</span>}
-            </button>
-          ))}
-        </div>
-
-        <div
-          id={tab === "proof" ? "proof-panel-sources" : "proof-panel-proof"}
-          role="tabpanel"
-          aria-labelledby={tab === "proof" ? "proof-tab-sources" : "proof-tab-proof"}
-          hidden
-        />
-
-        <div
-          id={`proof-panel-${tab}`}
-          className={cn("aside-scroll", tab === "proof" && "verif-panel proof-panel")}
-          role="tabpanel"
-          aria-labelledby={`proof-tab-${tab}`}
-          tabIndex={0}
-        >
-          {tab === "proof" ? (
+        <div className="aside-scroll verif-panel proof-panel" tabIndex={0}>
             <>
               {outdatedFiles && outdatedFiles.length > 0 && (
                 <div
@@ -766,114 +662,6 @@ export function ProofDrawer({
                 </div>
               )}
             </>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {totalSourcesCount > 0 ? (
-                <>
-                  {citedGroups.length > 0 && (
-                    <div className="flex flex-wrap gap-[5px]" aria-label="Cited sources">
-                      {citedGroups.map((g, i) => {
-                        const on = isSelectedGroup(g);
-                        return (
-                          <button
-                            key={g.key}
-                            type="button"
-                            className={cn(
-                              "inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border pr-[9px] pl-1.5 font-[inherit] text-[12px] font-medium transition-colors duration-150",
-                              on
-                                ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
-                                : "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] text-[var(--soft)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]",
-                            )}
-                            onMouseEnter={() => highlightCitedInAnswer(message.message_id, i + 1, true)}
-                            onMouseLeave={() => highlightCitedInAnswer(message.message_id, i + 1, false)}
-                            onClick={() => openGroup(g)}
-                          >
-                            <span
-                              className={cn(
-                                "inline-flex size-4 flex-none items-center justify-center rounded-full border text-[10px] font-[650]",
-                                on
-                                  ? "border-transparent bg-[var(--brand-accent)] text-white"
-                                  : "border-[var(--line)] bg-[var(--card)] text-[var(--muted-text)]",
-                              )}
-                            >
-                              {i + 1}
-                            </span>
-                            <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
-                            <span className="truncate">{g.label}</span>
-                            {g.items.length > 1 && <span className="lbl shrink-0">{g.badge}</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {otherGroups.length > 0 && (
-                    <div className="flex flex-col">
-                      {citedGroups.length > 0 ? (
-                        <button
-                          type="button"
-                          className={cn(COLLAPSE_LBL_CLS, "cursor-pointer hover:text-[var(--text)]")}
-                          aria-expanded={showUncited}
-                          onClick={() => setShowUncited((o) => !o)}
-                        >
-                          <BookOpen size={12} className="shrink-0 opacity-70" />
-                          <span>{otherGroups.length} more read, not cited</span>
-                          {showUncited ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                        </button>
-                      ) : (
-                        <span className={COLLAPSE_LBL_CLS}>
-                          <BookOpen size={12} className="shrink-0 opacity-70" />
-                          <span>Read for this answer ({otherGroups.length})</span>
-                        </span>
-                      )}
-                      {(showUncited || citedGroups.length === 0) && (
-                        <div className="mt-1.5 flex flex-wrap gap-[5px]">
-                          {otherGroups.map((g) => {
-                            const on = isSelectedGroup(g);
-                            return (
-                              <button
-                                key={g.key}
-                                type="button"
-                                className={cn(
-                                  "inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-full border pr-[9px] pl-2 font-[inherit] text-[12px] font-medium transition-colors duration-150",
-                                  on
-                                    ? "border-[var(--brand-accent)] bg-[var(--accent-bg)] text-[var(--accent-ink)]"
-                                    : "border-[var(--line)] bg-[color-mix(in_srgb,var(--surface-subtle)_55%,transparent)] text-[var(--muted-text)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]",
-                                )}
-                                onClick={() => openGroup(g)}
-                              >
-                                <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
-                                <span className="truncate">{g.label}</span>
-                                {g.items.length > 1 && <span className="lbl shrink-0">{g.badge}</span>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {activeCitationTarget && (
-                    <CitationDrawer
-                      embedded
-                      target={activeCitationTarget}
-                      onClose={onClose}
-                      onOpenArtifact={onOpenArtifact}
-                      onOpenLineage={onOpenLineage}
-                    />
-                  )}
-                </>
-              ) : (
-                <div className={EMPTY_CARD_CLS}>
-                  <BookOpen size={18} className="text-muted-foreground" />
-                  <strong>No sources read for this answer</strong>
-                  <p className="lbl">
-                    This reply did not read any room files, warehouse rows, or documents. Verify figures independently.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
         </div>
 
         {(approvals.length > 0 || canSignOff) && (

@@ -95,14 +95,14 @@ import {
   useRoomPendingSends,
   type PendingRoomSend,
 } from "@/lib/pending-sends";
-import { reviewApi, type AudienceMode } from "@/lib/review";
+import { reviewApi, type AudienceMode, type ReviewAnchor } from "@/lib/review";
 import { scenariosApi } from "@/lib/scenarios";
 import { searchApi } from "@/lib/search";
 import { cn, nameOf, typingInField } from "@/lib/utils";
 import "../search/search.css";
 import { Badge, Button } from "../ui/primitives";
 import type { ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
-import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
+import { CitationDrawer } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { closeEvidencePanel } from "../viewers/EvidenceViewer";
 
@@ -149,13 +149,13 @@ import { ClosedBar } from "./ClosedBar";
 import { SpaceInviteModal } from "./SpaceInviteModal";
 import { SpaceShareDrawer } from "./SpaceShareDrawer";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
+import { locateCitation, type CitationTarget, type Located } from "@/lib/cite-locate";
 import { indexCitations } from "@/lib/citations";
 import {
   computeOutdatedSources,
   ProofActionsContext,
   ProofActiveContext,
   ProofInspectorContext,
-  type ProofTab,
   type ProofTarget,
 } from "../verification/ProofContext";
 import { ProofDrawer } from "../verification/ProofDrawer";
@@ -870,6 +870,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       page?: number | null;
       ord?: number | null;
       highlight?: string | null;
+      anchor?: ReviewAnchor | null;
+      /** Counts up when the same place is asked for again, so the file goes back to it. */
+      jump?: number;
       commentId?: string | null;
       reviewId?: string | null;
     } | null>(() => {
@@ -2989,7 +2992,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       page?: number | null,
       highlight?: string | null,
       ord?: number | null,
-      opts?: { confirmed?: boolean },
+      opts?: { confirmed?: boolean; anchor?: ReviewAnchor | null; fromThread?: Message | null },
     ) => {
       const nextPage = page ?? null;
       const nextHighlight = highlight ?? null;
@@ -2999,8 +3002,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         activeArtifact!.id === id &&
         (activeArtifact!.page ?? null) === nextPage &&
         (activeArtifact!.highlight ?? null) === nextHighlight &&
-        (activeArtifact!.ord ?? null) === nextOrd;
-      if (sameTarget) {
+        (activeArtifact!.ord ?? null) === nextOrd &&
+        JSON.stringify(activeArtifact!.anchor ?? null) === JSON.stringify(opts?.anchor ?? null);
+      if (sameTarget && !nextHighlight && !opts?.anchor) {
         if (!opts?.confirmed && !closeEvidencePanel()) return;
         return;
       }
@@ -3012,12 +3016,24 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         setThreadRoot(null);
         setFocusThreadReplyId(null);
         setMobileAsideOpen(false);
-        setActiveArtifact({ id, page: nextPage, ord: nextOrd, highlight: nextHighlight });
+        returnThreadRef.current = opts?.fromThread ?? null;
+        setActiveArtifact((prev) => ({
+          id, page: nextPage, ord: nextOrd, highlight: nextHighlight, anchor: opts?.anchor ?? null,
+          jump: (prev?.jump ?? 0) + 1,
+        }));
         onArtifactRouteChange?.(id, nextPage, nextHighlight, { confirmed: true });
       };
       if (opts?.confirmed) show();
       else ifDiscardable(show);
     };
+
+    /** The thread a source was opened from. It comes back when the source is closed. */
+    const returnThreadRef = useRef<Message | null>(null);
+    const returnToThread = useCallback(() => {
+      const thread = returnThreadRef.current;
+      returnThreadRef.current = null;
+      if (thread) setThreadRoot(thread);
+    }, []);
 
     const closeArtifact = () => {
       setActiveArtifact(null);
@@ -3062,12 +3078,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       () => ({
         openProof,
         closeProof,
-        setProofTab: (tab: ProofTab) =>
-          setProofTarget((prev) => (prev ? { ...prev, tab } : null)),
         selectProofClaim: (n: number | null) =>
-          setProofTarget((prev) => (prev ? { ...prev, tab: "proof", focusedClaim: n } : null)),
-        selectProofCitation: (citation: CitationTarget | null) =>
-          setProofTarget((prev) => (prev ? { ...prev, tab: "sources", citation } : null)),
+          setProofTarget((prev) => (prev ? { ...prev, focusedClaim: n } : null)),
       }),
       [openProof, closeProof],
     );
@@ -3089,27 +3101,42 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       };
     }, [proofTarget, messages, files]);
 
-    const returnThreadAfterCitationRef = useRef<Message | null>(null);
-
     const closeCitation = useCallback(() => {
       setCitationTarget(null);
-      const restore = returnThreadAfterCitationRef.current;
-      returnThreadAfterCitationRef.current = null;
-      if (restore) setThreadRoot(restore);
-    }, []);
+      returnToThread();
+    }, [returnToThread]);
 
-    const openCitation = (target: CitationTarget, opts?: { fromThread?: Message | null }) => {
+    const showCitationPanel = (target: CitationTarget, fromThread: Message | null) => {
       ifDiscardable(() => {
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
         setProofTarget(null);
         setShareMessage(null);
-        returnThreadAfterCitationRef.current = opts?.fromThread ?? null;
+        returnThreadRef.current = fromThread;
         setThreadRoot(null);
         setFocusThreadReplyId(null);
         setMobileAsideOpen(false);
         setCitationTarget(target);
       });
+    };
+
+    /** A source number was clicked. A file of this room opens at the cited words; anything else is shown in a panel. */
+    const citationSeqRef = useRef(0);
+    const openCitation = (target: CitationTarget, opts?: { fromThread?: Message | null }) => {
+      const seq = ++citationSeqRef.current;
+      const fromThread = opts?.fromThread ?? null;
+      const id = target.artifactId;
+      if (!id || !filesRef.current.some((f) => f.artifact_id === id)) {
+        showCitationPanel(target, fromThread);
+        return;
+      }
+      const show = (at?: Located) => {
+        if (seq !== citationSeqRef.current || lastSpaceIdRef.current !== spaceId) return;
+        rowActionRef.current.openArtifact(id, at?.page, at?.quote, at?.ord, { anchor: at?.anchor, fromThread });
+      };
+      // The chip for a whole file, or a file whose passage can't be told, still opens the file.
+      if (!target.claimContext && !target.quote) show();
+      else locateCitation(target).then(show, () => show());
     };
 
     const openShare = (m: Message) => {
@@ -3838,27 +3865,20 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           <ProofDrawer
             target={liveProofTarget}
             onClose={closeProof}
-            onTabChange={proofActionsApi.setProofTab}
             onSelectClaim={proofActionsApi.selectProofClaim}
-            onSelectCitation={proofActionsApi.selectProofCitation}
             onOpenArtifact={(id, opts) =>
               openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null)
             }
-            onOpenLineage={(mid) => {
-              setProofTarget(null);
-              setLineageReq({ messageId: mid });
-            }}
           />
         ) : citationTarget ? (
           <CitationDrawer
             target={citationTarget}
             onClose={closeCitation}
-            onOpenArtifact={(id, opts) => {
-              returnThreadAfterCitationRef.current = null;
-              openArtifact(id, opts?.page ?? null, opts?.highlight ?? null, opts?.ord ?? null);
-            }}
+            onOpenArtifact={(id, opts) =>
+              openArtifact(id, opts?.page, opts?.highlight, opts?.ord, { anchor: opts?.anchor, fromThread: returnThreadRef.current })
+            }
             onOpenLineage={(mid) => {
-              returnThreadAfterCitationRef.current = null;
+              returnThreadRef.current = null;
               setCitationTarget(null);
               setLineageReq({ messageId: mid });
             }}
@@ -3872,6 +3892,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               initialPage={activeArtifact.page}
               initialOrd={activeArtifact.ord}
               highlight={activeArtifact.highlight}
+              initialFocusAnchor={activeArtifact.anchor}
+              jump={activeArtifact.jump}
               initialCommentId={activeArtifact.commentId}
               initialReviewId={activeArtifact.reviewId}
               people={space?.people ?? []}
@@ -3887,7 +3909,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   shareMessage ||
                   liveThreadRoot,
               )}
-              onClose={closeArtifact}
+              onClose={() => {
+                closeArtifact();
+                returnToThread();
+              }}
               onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true })}
               onCompareVersions={({ leftId, rightId }) =>
                 setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })

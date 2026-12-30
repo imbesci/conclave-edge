@@ -167,7 +167,7 @@ export const featureFlagsApi = {
 
 // ------------------------------------------------------------------ React context & gates
 
-/** Default-open map when a key isn't present yet (matches server default_enabled = true). */
+/** Default-open map when a key isn't present yet, as nearly every feature is on by default. */
 export const FeaturesContext = createContext<FeatureFlagMap>({});
 
 export function FeaturesProvider({
@@ -189,6 +189,15 @@ export function useFeature(flag: string | undefined): boolean {
   const map = useContext(FeaturesContext);
   if (!flag) return true;
   return map[flag] !== false;
+}
+
+/**
+ * Whether agents' answers are checked claim by claim. This one is off until somebody turns it on, so it also stays off while
+ * the flags are still loading.
+ */
+export function useAnswerChecks(): boolean {
+  const map = useContext(FeaturesContext);
+  return map["verification"] !== false && map["verification.answers"] === true;
 }
 
 export function useAnyFeature(...flags: string[]): boolean {

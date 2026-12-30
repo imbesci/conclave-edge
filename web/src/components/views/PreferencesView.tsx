@@ -16,7 +16,7 @@ import {
   type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { useShowAgentSteps, useUserPreferences } from "@/lib/preferences";
+import { useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
@@ -58,6 +58,7 @@ export function PreferencesView({
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const { preferences, loaded, updatePreferences } = useUserPreferences();
   const showAgentSteps = useShowAgentSteps();
+  const showCitations = useShowCitations();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
@@ -211,6 +212,23 @@ export function PreferencesView({
                 disabled={!loaded || savingKey === "enter_to_send"}
                 checked={preferences.enter_to_send}
                 onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
+              />
+            </label>
+            <label className="set-row">
+              <div className="set-text">
+                <strong>Show sources in answers</strong>
+                <span>
+                  {showCitations
+                    ? "Numbers in an answer open the exact place each statement came from"
+                    : "Answers show without source numbers or a list of sources"}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                className="switch"
+                disabled={!loaded || savingKey === "show_citations"}
+                checked={showCitations}
+                onChange={(e) => void persist("show_citations", { extras: { show_citations: e.target.checked } })}
               />
             </label>
             <label className="set-row">

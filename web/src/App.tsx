@@ -58,7 +58,7 @@ import { SpaceContext } from "@/lib/space-context";
 import {
   DEFAULT_USER_PREFERENCES,
   preferencesBeforeLoad,
-  rememberShowAgentSteps,
+  rememberChatChoices,
   UserPreferencesContext,
 } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
@@ -600,7 +600,7 @@ export function App() {
 
   // Only what the server has stored: updated_at is empty when it couldn't be read.
   useEffect(() => {
-    if (me && userPrefsLoaded && userPrefs.updated_at) rememberShowAgentSteps(me.principal_id, userPrefs.extras);
+    if (me && userPrefsLoaded && userPrefs.updated_at) rememberChatChoices(me.principal_id, userPrefs.extras);
   }, [me, userPrefsLoaded, userPrefs.updated_at, userPrefs.extras]);
 
   // Persist theme toggles to the server whenever a user is signed in.

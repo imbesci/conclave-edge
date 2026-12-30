@@ -23,6 +23,17 @@ export function exactNumber(value: number): string {
   return value.toLocaleString("en-US", { maximumSignificantDigits: 12 });
 }
 
+/** A record's field name in words: `as_of` is "As of". */
+export function fieldLabel(key: string): string {
+  const words = key.replace(/_/g, " ").trim();
+  return /^(?:pnl|oas|dv01|ltv|cds|ebitda|isin|cusip|fx)$/i.test(words) ? words.toUpperCase().replace("PNL", "P&L") : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function rawFieldValue(value: unknown): string {
+  if (typeof value === "number") return exactNumber(value);
+  return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "—");
+}
+
 export const AVATAR_CLASSES = [
   "av-violet",
   "av-emerald",
@@ -293,6 +304,9 @@ export function preview(text: string, max = 240): string {
     .replace(/```[\s\S]*?(```|$)/g, " ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[[a-z]+-[\w:.-]+\]/gi, "")
+    // Source ids the system made up, and passages: `art_0f3c…`, `doc-1#2`.
+    .replace(/\s*`(?:[a-z]{1,4}_[0-9a-f]{8,}|[\w:.-]*#\d)[\w#,;:.\s–-]*`/g, "")
+    .replace(/\s*[([][\s,;]*[)\]]/g, "")
     .replace(/\n\s*([-*+]|\d+\.)\s+/g, "; ")
     .replace(/^\s*(#{1,6}|[-*+]|>|\d+\.)\s+/gm, "")
     .replace(/([:.!?])\s*;/g, "$1")

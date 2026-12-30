@@ -46,6 +46,7 @@ import {
   type ReviewRole,
   type TrackedChange,
 } from "@/lib/review";
+import { findQuote } from "@/lib/quote";
 import { SpaceContext, useSpace } from "@/lib/space-context";
 import { useFeature } from "@/lib/feature-flags";
 import { ifDiscardable } from "@/lib/unsaved-guard";
@@ -82,8 +83,10 @@ type ArtifactDrawerProps = {
   initialFocusAnchor?: ReviewAnchor | null;
   initialCommentId?: string | null;
   initialReviewId?: string | null;
-  /** Words to mark in the extracted text, when a citation opened this file. */
+  /** Words to mark in the file, when a citation opened it. */
   highlight?: string | null;
+  /** Changes when the same place is asked for again. */
+  jump?: number;
   people?: Person[];
   modelPref?: ThreadModelPref;
   /** Incremented by SpaceView when live WS receives a comment/review event so open drawers refresh immediately. */
@@ -156,6 +159,25 @@ function effectiveRenderMode(artifact?: Artifact): string {
   return "file";
 }
 
+/** Files whose own view marks quoted words. */
+const MARKS_QUOTES = new Set(["markdown", "text", "json"]);
+
+/** Quoted words as a page shows them. A file is read with a bar between the cells of a table and with Markdown's own marks. */
+function findable(quote: string): string {
+  return quote.replace(/(?:^|\s)(?:\||#{1,6}|[-*+>])(?=\s|$)/g, " ").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+}
+
+/** The paragraph or table cell of a Word file that holds the quoted words. */
+function blockWithQuote(blocks: DocumentBlock[], quote: string): DocumentBlock | undefined {
+  const words = findable(quote);
+  const holds = blocks.find((b) => findQuote(b.text, words));
+  if (holds) return holds;
+  // The quote can run over several paragraphs, or along a table row: then the longest one inside it is the place.
+  return blocks
+    .filter((b) => b.text.trim().length >= 6 && findQuote(quote, b.text))
+    .sort((a, b) => b.text.length - a.text.length)[0];
+}
+
 function readInitialWidth(panel: boolean): number {
   try {
     const raw = Number(localStorage.getItem(panel ? PANEL_WIDTH_STORAGE_KEY : WIDTH_STORAGE_KEY));
@@ -178,6 +200,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       initialCommentId = null,
       initialReviewId = null,
       highlight = null,
+      jump = 0,
       people,
       modelPref,
       liveRefreshTick = 0,
@@ -474,7 +497,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           ? "comments"
           : initialFocusAnchor
             ? "preview"
-            : (initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight
+            : !highlight && ((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0))
               ? "extracted"
               : "preview";
       setTab(initialTab);
@@ -504,6 +527,11 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           if (!initialCommentId && !initialReviewId) {
             if (m === "pdf" && !initialFocusAnchor && ((initialPage && initialPage >= 1) || highlight)) {
               setTab("preview"); // the page itself, with the quoted words marked
+            } else if (m === "pptx" && !initialFocusAnchor && initialPage && initialPage >= 1) {
+              setFocusAnchor({ kind: "slide", slide: initialPage, ...(highlight ? { quote: findable(highlight) } : {}) });
+              setTab("preview");
+            } else if (highlight && !initialFocusAnchor && (m === "docx" || MARKS_QUOTES.has(m))) {
+              setTab("preview"); // the words are looked for there, and in the extracted text when they can't be found
             } else if (initialFocusAnchor) {
               if (m === "xlsx" || m === "csv" || m === "docx" || m === "pptx") {
                 setFocusAnchor({ ...initialFocusAnchor });
@@ -514,9 +542,6 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                 setTab("preview");
               }
             } else if (((initialPage && initialPage >= 1) || (initialOrd != null && initialOrd >= 0) || highlight) && !hasExtracted) {
-              if (m === "pptx" && initialPage && initialPage >= 1) {
-                setFocusAnchor({ kind: "slide", slide: initialPage, ...(highlight ? { quote: highlight } : {}) });
-              }
               setTab("preview");
             }
           }
@@ -534,9 +559,16 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             void reviewApi
               .blocks(spaceId, artifactId)
               .then((res) => {
-                if (loadSeqRef.current === seq) setBlocks(res.blocks);
+                if (loadSeqRef.current !== seq) return;
+                setBlocks(res.blocks);
+                if (m !== "docx" || !highlight || initialFocusAnchor || initialCommentId || initialReviewId) return;
+                const block = blockWithQuote(res.blocks, highlight);
+                if (block) setFocusAnchor({ kind: "paragraph", ref: block.ref, quote: findable(highlight) });
+                else showWordsInsteadRef.current(d.artifact);
               })
-              .catch(() => undefined);
+              .catch(() => {
+                if (loadSeqRef.current === seq && m === "docx" && highlight) showWordsInsteadRef.current(d.artifact);
+              });
             if (m === "docx") {
               setTrackedLoading(true);
               void reviewApi
@@ -565,7 +597,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
           }
         }
       })();
-    }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight]);
+    }, [spaceId, artifactId, initialPage, initialOrd, initialFocusAnchor, initialCommentId, initialReviewId, highlight, jump]);
 
     /** Somebody came to see quoted words that the pages can't show: the extracted text has them. Only once, so the person
      * can still go back to the pages. */
@@ -574,6 +606,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       quoteMissedRef.current = loadSeqRef.current;
       if ((detailRef.current?.chunks.length ?? 0) > 0 || art.uploaded_by) setTab("extracted");
     };
+    const showWordsInsteadRef = useRef(showWordsInstead);
+    showWordsInsteadRef.current = showWordsInstead;
 
     const loadedArtifact = detail?.artifact;
     useEffect(() => {
@@ -1298,7 +1332,8 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   comments={comments}
                   selectedCommentId={selectedCommentId}
                   focusAnchor={focusAnchor}
-                  highlight={highlight}
+                  highlight={mode === "markdown" && highlight ? findable(highlight) : highlight}
+                  onQuoteMissing={() => showWordsInstead(artifact)}
                   onRequestComment={onRequestComment}
                   onClickCommentMark={handleClickCommentMark}
                 />
@@ -1308,7 +1343,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                   spaceId={spaceId}
                   artifactId={artifact.artifact_id}
                   initialPage={initialPage}
-                  highlight={highlight}
+                  highlight={highlight && findable(highlight)}
                   onQuoteMissing={() => showWordsInstead(artifact)}
                   comments={comments}
                   focusAnchor={focusAnchor}

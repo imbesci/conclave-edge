@@ -43,7 +43,7 @@ filtered exactly as their own reads are.
 | `GET /api/approvals`, `POST /api/approvals/{id}` | Your pending approvals; decide (requester only), which also wakes the agent |
 | `POST /api/questions/{id}/answer` | Answer an agent's question, which also wakes the agent; 409 says who was first |
 | `GET /api/spaces/{id}/artifacts`, `GET /api/artifacts/{id}` | Files; download after a flow check for you |
-| `GET /api/citations` | Click-to-Verify Citation Drawer (passage, SQL row/aggregate, CRM note, or sandbox cell re-checked live) |
+| `GET /api/citations` | What a source said when an answer read it (passage, SQL row/aggregate, CRM note, or sandbox cell), for the reader who points at or opens its number |
 | `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams channel bridges & self-confirmed external identity links |
 | `POST /api/bridges/{provider}/webhook` | HMAC-SHA256 + replay-protected interactive Adaptive Card callbacks |
 

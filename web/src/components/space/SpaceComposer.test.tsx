@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Skill, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
+import { FeaturesProvider } from "@/lib/feature-flags";
 import { SpaceComposer, type SpaceComposerHandle } from "./SpaceComposer";
 import { activeRoomRun } from "./SpaceView";
 
@@ -211,7 +212,7 @@ describe("compact mobile composer (iPhone viewport)", () => {
       };
 
       const { container } = render(
-        <SpaceComposer
+        <FeaturesProvider features={{ "verification.answers": true }}><SpaceComposer
           {...props}
           roomId="m1"
           space={room("m1")}
@@ -219,7 +220,7 @@ describe("compact mobile composer (iPhone viewport)", () => {
           modelPref={{ provider: "openrouter", modelId: "google/gemini-4-neon", thinkingLevel: null }}
           onModelPrefChange={onModelPrefChange}
           onSend={onSend}
-        />,
+        /></FeaturesProvider>,
       );
 
       expect(container.querySelector("form.composer.is-compact")).toBeTruthy();
@@ -235,7 +236,7 @@ describe("compact mobile composer (iPhone viewport)", () => {
       // Toggle Check this answer via the + tools sheet
       fireEvent.click(screen.getByRole("button", { name: "Attachments and options" }));
       fireEvent.click(await screen.findByText("Check this answer"));
-      expect(screen.getByRole("button", { name: "Check this answer enabled" })).toBeTruthy();
+      expect(await screen.findByRole("button", { name: "Check this answer enabled" })).toBeTruthy();
 
       // Unified model + thinking popover
       fireEvent.click(screen.getByRole("button", { name: "Choose model for this thread" }));

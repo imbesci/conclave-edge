@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useContext, useMemo } from "react";
+import { FileText } from "lucide-react";
+import { createContext, lazy, Suspense, useContext, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -6,8 +7,10 @@ import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
 import { useFeature } from "@/lib/feature-flags";
 import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/text-marks";
 import { parseChartSpec } from "@/lib/chart-spec";
+import type { CitationTarget } from "@/lib/cite-locate";
 import { isFigure, rehypeCitations } from "@/lib/citations";
 import { cn } from "@/lib/utils";
+import { CitePeek } from "./CitePeek";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { RenderErrorBoundary } from "../ui/ErrorBoundary";
 import { ClaimMark, VerifiedClaimSpan, useClaimRanges } from "../verification/ClaimHighlightContext";
@@ -58,9 +61,19 @@ const NUMERIC_RE = /^\s*[-+$€£(]?[\d,]+(?:\.\d+)?[%xMbBkK)]*\s*$/;
 
 const NO_MARKS: QuoteMark[] = [];
 
-/** The source an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
-/** `calculation`: a calculator run, numbered on its own (ƒ1, ƒ2) beside the sources (1, 2). */
-export type SourceRef = { n: number; label: string; open: (context?: string) => void; calculation?: boolean };
+/** What an id in the answer stands for: its number in the list under the answer, its name, and how to open it. */
+export type SourceRef = {
+  n: number;
+  label: string;
+  /** `context` is the statement the number stands behind. */
+  open: (context?: string) => void;
+  /** What to look up when somebody points at the number. */
+  target?: (context?: string) => CitationTarget;
+  /** `calculation`: a calculator run, numbered on its own (ƒ1, ƒ2) beside the sources (1, 2). `file`: a file the agent made. */
+  kind?: "calculation" | "file";
+  /** The reader turned source numbers off: the id is left out and nothing takes its place. */
+  hidden?: boolean;
+};
 
 const CITE_ABBREVS = new Set([
   "u.s", "u.k", "e.u", "u.s.a", "inc", "corp", "ltd", "llc", "co", "vs", "v",
@@ -203,7 +216,14 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
       const cells = Array.from(row.cells);
       const colIdx = cells.indexOf(block as HTMLTableCellElement);
       const firstCell = cells[0];
-      if (firstCell && firstCell !== block) {
+      // A cell of its own for the sources says nothing itself: what they support is the rest of the row.
+      if (!/[A-Za-z0-9]{2,}/.test(ctx)) {
+        ctx = cells
+          .filter((c) => c !== block)
+          .map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .join(" · ");
+      } else if (firstCell && firstCell !== block) {
         const rowHdr = (firstCell.textContent ?? "").replace(/\s+/g, " ").trim();
         if (rowHdr) headers.push(rowHdr);
       }
@@ -227,31 +247,50 @@ export function extractCiteContextFromButton(btn: HTMLElement): string | undefin
 
 const RefsContext = createContext<((id: string) => SourceRef | null) | undefined>(undefined);
 
+const REF_NAME = { source: "Source", calculation: "Calculation", file: "File" };
+
+function RefButton({ to }: { to: SourceRef }) {
+  const kind = to.kind ?? "source";
+  const ref = useRef<HTMLButtonElement>(null);
+  const button = (
+    <button
+      ref={ref}
+      type="button"
+      className={cn("md-ref", kind === "file" && "is-file")}
+      data-cite={kind === "source" ? to.n : undefined}
+      title={to.target ? undefined : to.label}
+      aria-label={`${REF_NAME[kind]}${kind === "file" ? "" : ` ${to.n}`}: ${to.label}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        to.open(extractCiteContextFromButton(e.currentTarget));
+      }}
+    >
+      {kind === "file" ? <FileText size={10} aria-hidden /> : `${kind === "calculation" ? "ƒ" : ""}${to.n}`}
+    </button>
+  );
+  if (!to.target) return button;
+  return <CitePeek target={() => to.target!(ref.current ? extractCiteContextFromButton(ref.current) : undefined)}>{button}</CitePeek>;
+}
+
 function CiteRefElement({ node }: { node?: { properties: Record<string, unknown> } }) {
   const refs = useContext(RefsContext);
   const found = ((node?.properties.dataRefs as string[]) ?? [])
     .map((id) => refs?.(id))
-    .filter((r): r is SourceRef => Boolean(r));
+    .filter((r): r is SourceRef => Boolean(r) && !r!.hidden);
+  const same = (a: SourceRef, b: SourceRef) => a.kind === b.kind && (a.kind === "file" ? a.label === b.label : a.n === b.n);
+  const tail = node?.properties.dataTail as string | undefined;
+  if (!found.length) return tail ?? null;
+  const buttons = found
+    .filter((r, i) => found.findIndex((o) => same(o, r)) === i)
+    .map((r) => <RefButton key={`${r.kind ?? ""}${r.kind === "file" ? r.label : r.n}`} to={r} />);
+  if (!tail) return <>{buttons}</>;
   return (
     <>
-      {found
-        .filter((r, i) => found.findIndex((o) => o.n === r.n && !o.calculation === !r.calculation) === i)
-        .map((r) => (
-          <button
-            key={`${r.calculation ? "f" : ""}${r.n}`}
-            type="button"
-            className="md-ref"
-            data-cite={r.calculation ? undefined : r.n}
-            title={r.label}
-            aria-label={`${r.calculation ? "Calculation" : "Source"} ${r.n}: ${r.label}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              r.open(extractCiteContextFromButton(e.currentTarget));
-            }}
-          >
-            {r.calculation ? "ƒ" : ""}{r.n}
-          </button>
-        ))}
+      {buttons.slice(0, -1)}
+      <span className="md-ref-end">
+        {buttons.at(-1)}
+        {tail}
+      </span>
     </>
   );
 }
@@ -368,24 +407,27 @@ export function Markdown({
   streaming = false,
   marks = NO_MARKS,
   refs,
+  hideIds = false,
 }: {
   content: string;
   streaming?: boolean;
   marks?: QuoteMark[];
   refs?: (id: string) => SourceRef | null;
+  /** The text is an agent's, and what its source ids stand for isn't known (yet): leave them out. */
+  hideIds?: boolean;
 }) {
   const ranges = useClaimRanges(content);
   // Only bind `content` into rehype plugins when there are actual verified/flagged claim ranges,
   // avoiding unified/rehype pipeline reconstruction on every single streaming token.
   const claimSource = ranges.length > 0 ? content : "";
   const rehypePlugins = useMemo(() => {
-    if (ranges.length === 0 && marks.length === 0 && !refs) return NO_REHYPE_PLUGINS;
+    if (ranges.length === 0 && marks.length === 0 && !refs && !hideIds) return NO_REHYPE_PLUGINS;
     const plugins: any[] = [];
     if (ranges.length > 0) plugins.push([rehypeClaimMarks, { source: claimSource, ranges }]);
     if (marks.length > 0) plugins.push([rehypeQuoteMarks, { marks }]);
-    if (refs) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs(id) }]);
+    if (refs || hideIds) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs?.(id), hideUnknown: hideIds }]);
     return plugins;
-  }, [claimSource, ranges, marks, refs]);
+  }, [claimSource, ranges, marks, refs, hideIds]);
   return (
     <RefsContext.Provider value={refs}>
       <div className={cn("md-root", streaming && "md-streaming")}>

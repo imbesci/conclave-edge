@@ -2,6 +2,7 @@ import { ChevronUp, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { useAnswerChecks } from "@/lib/feature-flags";
 import { cn } from "@/lib/utils";
 import {
   MODE_LABELS,
@@ -39,6 +40,7 @@ export function RoomVerificationSetting({
   const { setting, loading, error, reload, saveMode } = useRoomVerificationSetting(spaceId);
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const checks = useAnswerChecks();
 
   const onSelect = async (mode: VerificationMode) => {
     if (!setting || !setting.can_change || saving || setting.mode === mode) return;
@@ -105,6 +107,9 @@ export function RoomVerificationSetting({
       )}
     </div>
   ) : null;
+
+  // A room set to "Before send" still holds back what leaves it, so its people must still be able to see and change that.
+  if (!checks && setting?.effective !== "required") return null;
 
   if (variant === "footer") {
     const isOn = Boolean(setting && setting.effective !== "off");

@@ -100,9 +100,9 @@ const tasks: SpaceTaskSummary[] = [
   },
 ];
 
-function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}) {
+function renderAside(overrides: Partial<Parameters<typeof SpaceAside>[0]> = {}, features: Record<string, boolean> = {}) {
   return render(
-    <FeaturesProvider features={{}}>
+    <FeaturesProvider features={features}>
       <SpaceAside
         space={space}
         files={files}
@@ -143,7 +143,7 @@ it("lists open questions, and shows them in the chat", () => {
 describe("Tabbed Floating Sidecard (SpaceAside)", () => {
   it("shows Overview with sources, calculators, pinned notes, and bottom Answer checking, and switches to Files and Runs tabs", () => {
     const onOpenTask = vi.fn();
-    renderAside({ onOpenTask });
+    renderAside({ onOpenTask }, { "verification.answers": true });
 
     // Overview shows files (with link-btn for E2E compatibility), calculators separately, pinned notes, and bottom-docked verification switch
     expect(screen.getByTestId("conclave-aside-files").textContent).toContain("Northwind_Credit_Agr.pdf");
@@ -171,6 +171,11 @@ describe("Tabbed Floating Sidecard (SpaceAside)", () => {
     // Home returns to Overview
     fireEvent.keyDown(screen.getByRole("tab", { name: /Runs/i }), { key: "Home" });
     expect(screen.getByRole("tab", { name: /Overview/i }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("says nothing about answer checking while that is off for everybody", () => {
+    renderAside();
+    expect(screen.queryByTestId("conclave-room-verification-setting")).toBeNull();
   });
 
   it("shows a locked status pill instead of a fake switch when answer checking is required", () => {

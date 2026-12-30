@@ -739,6 +739,7 @@ export function SpaceThreadDrawer({
                   ? `${rootText.slice(0, 240).trimEnd()}…`
                   : rootText
               }
+              hideIds={rootMessage.kind === "agent"}
             />
             <HouseFigureNotes figures={calculationsOf(rootMessage.body).figures} />
           </div>

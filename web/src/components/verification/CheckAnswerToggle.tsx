@@ -1,20 +1,27 @@
 import { ShieldCheck } from "lucide-react";
 
+import { useAnswerChecks } from "@/lib/feature-flags";
 import { cn } from "@/lib/utils";
 import { useRoomVerificationSetting } from "@/lib/verification";
 
 /** Compact per-run verification toggle placed next to the send box. */
-export function CheckAnswerToggle({
-  spaceId,
-  checked,
-  onChange,
-  disabled = false,
-}: {
+export function CheckAnswerToggle(props: CheckAnswerToggleProps) {
+  return useAnswerChecks() ? <Toggle {...props} /> : null;
+}
+
+type CheckAnswerToggleProps = {
   spaceId?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
-}) {
+};
+
+function Toggle({
+  spaceId,
+  checked,
+  onChange,
+  disabled = false,
+}: CheckAnswerToggleProps) {
   const { setting } = useRoomVerificationSetting(spaceId);
   const autoOn = setting?.effective === "on" || setting?.effective === "required";
 

@@ -122,11 +122,9 @@ describe("Unified ProofDrawer", () => {
     });
 
     const onSelectClaim = vi.fn();
-    const onTabChange = vi.fn();
     const onOpenArtifact = vi.fn();
     const target: ProofTarget = {
       message: msg,
-      tab: "proof",
       focusedClaim: null,
       outdatedFiles: [
         {
@@ -145,9 +143,7 @@ describe("Unified ProofDrawer", () => {
         <ProofDrawer
           target={target}
           onClose={vi.fn()}
-          onTabChange={onTabChange}
           onSelectClaim={onSelectClaim}
-          onSelectCitation={vi.fn()}
           onOpenArtifact={onOpenArtifact}
         />
       </SpaceContext>,
@@ -171,10 +167,6 @@ describe("Unified ProofDrawer", () => {
     expect(screen.queryByText("Net leverage is 4.1x.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Verified · 1/i }));
     expect(screen.getByText("Net leverage is 4.1x.")).toBeTruthy();
-
-    // Keyboard tablist navigation switches to Sources
-    fireEvent.keyDown(screen.getByRole("tab", { name: /Proof/i }), { key: "ArrowRight" });
-    expect(onTabChange).toHaveBeenCalledWith("sources");
   });
 
   it("displays progressive Stage-1 verified count while checker agent is still running", () => {
@@ -197,11 +189,9 @@ describe("Unified ProofDrawer", () => {
     render(
       <SpaceContext value={{ spaceId: "sp_1", me: "ana" }}>
         <ProofDrawer
-          target={{ message: msg, tab: "proof" }}
+          target={{ message: msg }}
           onClose={vi.fn()}
-          onTabChange={vi.fn()}
           onSelectClaim={vi.fn()}
-          onSelectCitation={vi.fn()}
           onOpenArtifact={vi.fn()}
         />
       </SpaceContext>,
@@ -247,11 +237,9 @@ describe("Unified ProofDrawer", () => {
     render(
       <SpaceContext value={{ spaceId: "sp_1", me: "ana" }}>
         <ProofDrawer
-          target={{ message: msg, tab: "proof" }}
+          target={{ message: msg }}
           onClose={vi.fn()}
-          onTabChange={vi.fn()}
           onSelectClaim={vi.fn()}
-          onSelectCitation={vi.fn()}
           onOpenArtifact={vi.fn()}
         />
       </SpaceContext>,

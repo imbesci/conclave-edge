@@ -355,6 +355,9 @@ def stack(tmp_path_factory):
         core.close()
         for srv in (agents, policy, session):
             srv.stop()
+        from session_svc.live import hub
+
+        hub.stop()  # anything published late starts its listener again, and that must not log while Python exits
 
 
 @pytest.fixture(scope="session")
