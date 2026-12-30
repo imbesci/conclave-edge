@@ -301,3 +301,75 @@ def test_people_change_the_same_page_together(client):
     assert {i["key"] for i in ok(client.get(items, headers=as_("ben")))["items"]} == {"task/2", "note"}
     ok(client.post(f"/api/page-shares/{share['share_id']}/end", headers=as_("ben")))
     assert client.post(items, json={"key": "x", "value": 1}, headers=as_("chloe")).status_code == 404
+
+
+# Each library does something that shows it works where nothing may be loaded, evaluated or run in a worker.
+USES = {
+    "three": """const r = new THREE.WebGLRenderer(); const s = new THREE.Scene(), c = new THREE.PerspectiveCamera();
+      s.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())); new THREE.OrbitControls(c, r.domElement); r.render(s, c); return r.info.render.triangles === 12""",
+    "pdfjs": """const text = "%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]/Contents 4 0 R/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj\\n4 0 obj<</Length 36>>stream\\nBT /F 12 Tf 9 9 Td (Term sheet) Tj ET\\nendstream endobj\\ntrailer<</Root 1 0 R>>";
+      const doc = await pdfjsLib.getDocument({data: new TextEncoder().encode(text)}).promise, page = await doc.getPage(1);
+      const canvas = document.createElement("canvas"), viewport = page.getViewport({scale: 1}); canvas.width = canvas.height = 99;
+      await page.render({canvas, canvasContext: canvas.getContext("2d"), viewport}).promise;
+      const drawn = canvas.getContext("2d").getImageData(0, 0, 99, 99).data.some((v, i) => i % 4 < 3 && v < 200);
+      return drawn && (await page.getTextContent()).items[0].str === "Term sheet" """,
+    "d3": """const rows = d3.csvParse("a,b\\n1,2\\n3,4", d3.autoType); return rows.columns.length === 2 && d3.sum(rows, d => d.b) === 6 && d3.scaleLinear([0, 1], [0, 10])(0.5) === 5""",
+    "chart": """const c = document.body.appendChild(document.createElement("canvas")); return new Chart(c, {type: "bar", data: {labels: ["a"], datasets: [{data: [1]}]}}).getDatasetMeta(0).data.length === 1""",
+    "echarts": """const d = document.body.appendChild(document.createElement("div")); d.style = "width:200px;height:100px"; const e = echarts.init(d);
+      e.setOption({xAxis: {data: ["a"]}, yAxis: {}, series: [{type: "candlestick", data: [[1, 2, 0, 3]]}]}); return !!d.querySelector("canvas")""",
+    "react": """const d = document.body.appendChild(document.createElement("div")); const App = () => { const [n, set] = React.useState(1); React.useEffect(() => set(2), []); return html`<b>${n}</b>` };
+      ReactDOM.createRoot(d).render(html`<${App} />`); await wait(200); return d.textContent === "2" """,
+    "tailwind": """const d = document.body.appendChild(document.createElement("div")); d.className = "pt-[7px]"; await wait(500); return getComputedStyle(d).paddingTop === "7px" """,
+    "mermaid": """mermaid.initialize({startOnLoad: false}); return (await mermaid.render("m", "graph TD; Buyer-->Seller")).svg.includes("Seller")""",
+    "katex": """return katex.renderToString("x^2").includes("katex") && document.fonts.size > 0 && (await document.fonts.load("12px KaTeX_Main")).length > 0""",
+    "markdown": """return DOMPurify.sanitize(marked.parse("**a**<img src=x onerror=1>")).trim() === '<p><strong>a</strong><img src="x"></p>' """,
+    "papaparse": """return Papa.parse("a,b\\n1,2", {header: true}).data[0].b === "2" """,
+    "xlsx": """const b = XLSX.utils.book_new(XLSX.utils.aoa_to_sheet([["a"], [5]]), "S"); const back = XLSX.read(XLSX.write(b, {type: "array"})); return XLSX.utils.sheet_to_json(back.Sheets.S)[0].a === 5""",
+    "dayjs": """return dayjs("2026-12-30").quarter() === 4 && dayjs("2026-12-30").add(2, "day").format("D MMM YYYY") === "1 Jan 2027" """,
+    "sortable": """const ul = document.body.appendChild(document.createElement("ul")); ul.innerHTML = "<li data-id=a>a<li data-id=b>b"; return Sortable.create(ul).toArray().join() === "a,b" """,
+    "lucide": """const i = document.body.appendChild(document.createElement("i")); i.dataset.lucide = "check"; lucide.createIcons(); return !!document.querySelector("svg.lucide-check")""",
+}  # fmt: skip
+
+
+def test_the_libraries_are_the_ones_agents_are_told_of_and_never_change():
+    import hashlib
+
+    from edge_api.routes.pages import _LIBS, LIBRARIES, with_libraries
+    from session_svc.page_libraries import LIBRARIES as TOLD
+
+    assert set(TOLD) <= set(LIBRARIES) and {name.split("@")[0] for name in TOLD} == set(USES)
+    for name, about in LIBRARIES.items():
+        code = (_LIBS / f"{name}.js").read_bytes()
+        assert hashlib.sha256(code).hexdigest() == about["sha256"], f"{name} was changed: pages that use it would change too"
+        assert b"</script" not in code.lower() and b"<!--" not in code and (_LIBS / f"{name}.LICENSE.txt").stat().st_size > 100
+    tag = '<SCRIPT defer src="conclave:dayjs@1.11.23"></SCRIPT>'
+    assert with_libraries(tag + "a" + tag).count("<script>") == 1
+    for other in ('<script src="conclave:nope@1.0"></script>', '<script src="conclave:../x@1"></script>', "<script>'conclave:d3@7.9.2'</script>"):
+        assert with_libraries(other) == other
+
+
+def test_every_library_works_in_a_sealed_page(client):
+    require_chrome()
+    from edge_api.app import app
+    from session_svc.page_libraries import LIBRARIES as TOLD
+
+    tags = "".join(f'<script src="conclave:{name}"></script>' for name in TOLD)
+    tests = ",".join(f"{name}: async () => {{ {code} }}" for name, code in USES.items())
+    page = publish(client, f"""<!doctype html><title>Libraries</title><body>{tags}<script>
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {{}}, blocked = [];
+      addEventListener("securitypolicyviolation", (e) => blocked.push(e.violatedDirective + " " + e.blockedURI + " " + e.sample));
+      (async () => {{
+        for (const [name, f] of Object.entries({{{tests}}})) try {{ out[name] = await Promise.race([f(), wait(8000).then(() => "too slow")]) }} catch (e) {{ out[name] = String(e) }}
+        parent.postMessage({{ libraries: out, blocked }}, "*");
+      }})();
+    </script>""", title="Libraries")["page_id"]  # fmt: skip
+    with Served(app, "edge-pages") as server, ChromeSession(f"{server.url}/healthz") as tab:
+        tab.wait_for("location.pathname === '/healthz'")
+        tab.eval("localStorage.setItem('conclave.user', 'ben')")
+        tab.goto(f"{server.url}/a/{page}")
+        tab.wait_for("Boolean(document.body)")
+        tab.eval("addEventListener('message', e => { if (e.data?.libraries) window.__libs = e.data }); true")
+        tab.wait_for("Boolean(window.__libs)", timeout=60)
+        got = json.loads(tab.eval("JSON.stringify(window.__libs)"))
+    print(got["blocked"])
+    assert got["libraries"] == dict.fromkeys(USES, True), got

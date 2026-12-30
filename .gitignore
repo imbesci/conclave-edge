@@ -5,6 +5,6 @@ __pycache__/
 .ruff_cache/
 dist/
 .conclave/
-web/node_modules/
+node_modules/
 web/dist/
 web/*.tsbuildinfo

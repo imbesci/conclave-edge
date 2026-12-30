@@ -120,8 +120,8 @@ export function PageView({
       {page?.store === false && page.saves && (
         <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">Saving on pages is turned off, so what people do on this page isn&apos;t kept or shown.</div>
       )}
-      {page?.closed && page.saves && page.store !== false && !page.archived && (
-        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">The session this page is from is closed, so nothing more can be saved on it.</div>
+      {page?.frozen && page.saves && page.store !== false && !page.archived && (
+        <div className="lbl flex-none border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-2">This page is kept as it is, so nothing more can be saved on it.</div>
       )}
       {page?.archived && <div className="safe-note !m-2.5">This page is taken down. Only you can see it.</div>}
 

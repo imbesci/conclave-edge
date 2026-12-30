@@ -10,7 +10,9 @@ which saves it as the person who is signed in. The page never holds a key or an 
 
 from __future__ import annotations
 
+import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -51,6 +53,32 @@ _PRELUDE = (
     "if(/RTC/.test(k))delete window[k];document.currentScript.remove()</script>"
     f"<script>{(Path(__file__).parent / 'page_store.js').read_text()}document.currentScript.remove()</script>"
 )
+
+# Libraries that come with the app (built by `page-libs/`). The code goes into the page itself, so the seal above needs no hole.
+_LIBS = Path(__file__).parents[1] / "page_libs"
+LIBRARIES: dict[str, dict[str, Any]] = json.loads((_LIBS / "index.json").read_text())
+_LIB_TAG = re.compile(r"<script\b[^>]*?[\s\"']src\s*=\s*[\"']?conclave:([a-z0-9]+@[0-9.]+)[\"']?[^>]*>\s*</script\s*>", re.IGNORECASE)
+
+
+@lru_cache
+def _library(name: str) -> str:
+    return f"<script>{(_LIBS / f'{name}.js').read_text()}</script>"
+
+
+def with_libraries(html: str) -> str:
+    """The page with the code of each library it names, once, where it first names it."""
+    put: set[str] = set()
+
+    def code(m: re.Match[str]) -> str:
+        name = m[1].lower()
+        if name not in LIBRARIES:
+            return m[0]
+        if name in put:
+            return ""
+        put.add(name)
+        return _library(name)
+
+    return _LIB_TAG.sub(code, html)
 
 
 class PublishBody(BaseModel):
@@ -122,4 +150,4 @@ async def page_content(ticket: str, request: Request) -> HTMLResponse:
     if request.headers.get("sec-fetch-dest", "iframe") != "iframe" or not _TICKET_RE.fullmatch(ticket):
         raise HTTPException(404, "page not found")
     page = await svc.core("GET", f"/v1/page-content/{ticket}")
-    return HTMLResponse(_PRELUDE + page["html"], headers=PAGE_HEADERS)
+    return HTMLResponse(_PRELUDE + with_libraries(page["html"]), headers=PAGE_HEADERS)

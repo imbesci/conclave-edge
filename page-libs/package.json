@@ -1,0 +1,28 @@
+{
+  "name": "conclave-page-libs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "@tailwindcss/browser": "4.3.5",
+    "chart.js": "4.6.4",
+    "d3": "7.9.2",
+    "dayjs": "1.11.23",
+    "dompurify": "3.5.2",
+    "echarts": "6.1.0",
+    "esbuild": "0.28.2",
+    "htm": "3.1.1",
+    "katex": "0.19.6",
+    "lucide": "1.97.0",
+    "marked": "18.4.5",
+    "mermaid": "13.0.0",
+    "papaparse": "5.7.2",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sortablejs": "1.15.7",
+    "three": "0.188.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

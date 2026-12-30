@@ -89,6 +89,12 @@ serves it to a sandboxed frame, with headers that give it no origin, cookies, st
 a page can still make the browser connect to another host (`<link rel=preconnect>`), though not read from it. And pages share
 the app's address; before Conclave is open to the internet, give `/page-content/` a domain of its own as a second wall.
 
+A page can use a fixed set of libraries (three.js, PDF.js, D3 and others): `<script src="conclave:three@0.188.0"></script>`. Their
+code is in this repository (`edge_api/page_libs`) and is put into the page as it is served, so nothing is loaded from outside and
+the seal stays as it is. To add or upgrade one: change `page-libs/libs.mjs` or `package.json`, run `pnpm build` there, add a use of it
+to `test_shared_pages.py`, deploy, and then name it in core's `page_libraries.py` and the `pages.publish` tool. Files of older
+versions stay, as published pages use them.
+
 ## Sign-in
 
 On AWS the ALB signs people in with the firm's OIDC provider and forwards a signed `x-amzn-oidc-data` JWT; the edge

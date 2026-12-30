@@ -1,0 +1,109 @@
+{
+  "three@0.188.0": {
+    "globals": [
+      "THREE"
+    ],
+    "bytes": 830059,
+    "sha256": "87fc369bb68d66ff54212232e30f2f4e5be3f8782f6cdbeb89bb4c28fb2c45f1"
+  },
+  "pdfjs@6.5.438": {
+    "globals": [
+      "pdfjsLib"
+    ],
+    "bytes": 1639762,
+    "sha256": "659c67fc4c1400007d9129117d1050324f6995bc941dc193c1c6c346ceda4464"
+  },
+  "d3@7.9.2": {
+    "globals": [
+      "d3"
+    ],
+    "bytes": 283665,
+    "sha256": "9940de06b39931acb8407c386e668ceee07a45f0796780ccae3e9e6d1d66aa43"
+  },
+  "chart@4.6.4": {
+    "globals": [
+      "Chart"
+    ],
+    "bytes": 221618,
+    "sha256": "7736c737ce91fc016b36b8674789887e6acec8d2f9282ce1522d98329040ce74"
+  },
+  "echarts@6.1.0": {
+    "globals": [
+      "echarts"
+    ],
+    "bytes": 1140423,
+    "sha256": "18f575d136d9b709d8a5ca6c22d87461afea23d35dbf093b33ee68217171b9aa"
+  },
+  "react@19.3.1": {
+    "globals": [
+      "React",
+      "ReactDOM",
+      "html"
+    ],
+    "bytes": 222794,
+    "sha256": "b2492b928d34fdace27c6bdd2a9b6bbaedb3fff25f6dc1340d867277152bfc8b"
+  },
+  "tailwind@4.3.5": {
+    "globals": [],
+    "bytes": 287298,
+    "sha256": "c2cf2ae46c2bf59a2080e76a2510c54ba435fff5d3a7df60c731da466b2a2f16"
+  },
+  "mermaid@13.0.0": {
+    "globals": [
+      "mermaid"
+    ],
+    "bytes": 2629880,
+    "sha256": "bfec284a6c0a856f5903ca5c05ba4053c868e1b66c9655715ea6ad782eb4db80"
+  },
+  "katex@0.19.6": {
+    "globals": [
+      "katex",
+      "renderMathInElement"
+    ],
+    "bytes": 640042,
+    "sha256": "2e87c31bc6c30188b6c630b46adf466d58388b6425e668abe1292c3cea88ee93"
+  },
+  "markdown@18.4.5": {
+    "globals": [
+      "marked",
+      "DOMPurify"
+    ],
+    "bytes": 108952,
+    "sha256": "f578f753ab1c279fc6953ac220a7a4e5cb3f65c24f3fbc3ff746f162f382e2d8"
+  },
+  "papaparse@5.7.2": {
+    "globals": [
+      "Papa"
+    ],
+    "bytes": 19552,
+    "sha256": "642d8bec3c02fbe4806c79ac2395eeccc3e940fd9fffc69b2d61cab0a6c9cee9"
+  },
+  "xlsx@0.20.3": {
+    "globals": [
+      "XLSX"
+    ],
+    "bytes": 502701,
+    "sha256": "009b5906766ebe928c8d11bbe841767d832af32643271f71852905915c09749a"
+  },
+  "dayjs@1.11.23": {
+    "globals": [
+      "dayjs"
+    ],
+    "bytes": 12286,
+    "sha256": "7fd1c38f8d2c079a833f549eb4e897203eaa3b0a4878abbd4d700564e4019764"
+  },
+  "sortable@1.15.7": {
+    "globals": [
+      "Sortable"
+    ],
+    "bytes": 36983,
+    "sha256": "3f258d36cbb450ff03272129184ce7e9cfb4d71570aa2c7fda5b1b105b432bbc"
+  },
+  "lucide@1.97.0": {
+    "globals": [
+      "lucide"
+    ],
+    "bytes": 555828,
+    "sha256": "966d65d69c586c72128a656a79ab2ad491cef71d2140f5bdc48dfd40f1b84f70"
+  }
+}

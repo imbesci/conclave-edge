@@ -27,8 +27,8 @@ export type PageInfo = {
   saves?: boolean;
   /** Whether saving on pages is turned on for this person. */
   store?: boolean;
-  /** Its session is closed, so what is saved stays as it is. */
-  closed?: boolean;
+  /** What is saved has to stay as it is. */
+  frozen?: boolean;
   /** Only in the list. */
   share_state?: "" | "pending" | "approved";
 };

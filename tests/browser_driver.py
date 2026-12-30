@@ -106,6 +106,7 @@ class ChromeSession:
                 [
                     self._chrome,
                     "--headless=new",
+                    "--enable-unsafe-swiftshader",  # WebGL without a graphics card
                     "--no-sandbox",
                     "--disable-gpu",
                     f"--window-size={self._width},{self._height}",
