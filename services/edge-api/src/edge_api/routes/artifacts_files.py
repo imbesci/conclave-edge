@@ -151,6 +151,7 @@ async def store_room_file(
     label_groups: list[str] | None = None,
     source_any_of_groups: list[str] | None = None,
     sensitivity_labels: list[str] | None = None,
+    idempotency_key: str = "",
 ) -> dict:
     """Stream a file to storage, then parse inline (small files) or in the background (large, bulk or scanned)."""
     sp = await _space_for(space_id, user)
@@ -190,6 +191,8 @@ async def store_room_file(
         defer=background or size_bytes > INLINE_PARSE_BYTES,
         upload=file,
     )
+    if idempotency_key.strip():
+        meta = {**meta, "import_idempotency_key": idempotency_key.strip()}
     payload: dict = {
         "uploaded_by": user,
         "uri": uri,
@@ -204,6 +207,7 @@ async def store_room_file(
         "skip_known": skip_known,
         "post_message": post_message,
         "caption": caption,
+        **({"idempotency_key": idempotency_key.strip()} if idempotency_key.strip() else {}),
     }
     if label_groups:
         payload["label_groups"] = label_groups
