@@ -736,7 +736,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     ref,
   ) {
     const canModelPicker = useFeature("model_picker");
-    const canAgentModes = useFeature("agent_modes");
+    const canSandboxPython = useFeature("sandbox_python");
     const canVerification = useFeature("verification");
     const feedRef = useRef<HTMLDivElement>(null);
     const feedListRef = useRef<MessageFeedHandle>(null);
@@ -2261,7 +2261,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
               const res = await reviewApi.sendMessage(targetSpaceId, {
                 text: entry.text,
                 to: entry.to,
-                role: canAgentModes ? entry.role : "lead",
+                role: entry.role === "analyst" && !canSandboxPython ? "lead" : entry.role,
                 artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
                 model_id: canModelPicker ? modelPref.modelId : undefined,
                 thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
@@ -2333,7 +2333,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         });
       },
       [
-        canAgentModes,
+        canSandboxPython,
         canModelPicker,
         canVerification,
         jumpToLatest,

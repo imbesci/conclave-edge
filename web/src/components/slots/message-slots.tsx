@@ -1,5 +1,5 @@
 import type { Message } from "@/lib/api";
-import { FeatureGate } from "@/lib/feature-flags";
+import { FeatureGate, useFeature } from "@/lib/feature-flags";
 import { MessageMonitorAction } from "../monitors/MessageMonitorAction";
 import { MessageVerification } from "../verification/MessageVerification";
 
@@ -8,17 +8,16 @@ import { MessageVerification } from "../verification/MessageVerification";
  * Use `useSpace()` for the room. A slot renders nothing when it has nothing to say.
  */
 export function MessageStatusSlots({ message }: { message: Message }) {
-  return (
-    <FeatureGate flag="verification">
-      <MessageVerification message={message} />
-    </FeatureGate>
-  );
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
+  if (!canVerification && !canDeskSignoff) return null;
+  return <MessageVerification message={message} />;
 }
 
 /** Extra buttons in an answer's action bar. Use the `ai-act-btn` class. */
 export function MessageActionSlots({ message }: { message: Message }) {
   return (
-    <FeatureGate flag="automations.monitors">
+    <FeatureGate flag="monitors">
       <MessageMonitorAction message={message} />
     </FeatureGate>
   );

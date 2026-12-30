@@ -87,14 +87,20 @@ async def process_one_file() -> bool:
                 raise _ClaimLostError() from exc
             raise
 
-    ocr_enabled = True
-    try:
-        from .routes.features import effective_features_for
+    if "ocr_enabled" in info:
+        ocr_enabled = bool(info["ocr_enabled"])
+    else:
+        ocr_enabled = False
+        try:
+            from .routes.features import effective_features_for
 
-        feats = await effective_features_for(str(info.get("uploaded_by") or "system"), space_id=info.get("space_id"))
-        ocr_enabled = bool(feats.get("ocr_scans", True))
-    except Exception:  # noqa: BLE001
-        ocr_enabled = True
+            uploader = info.get("uploaded_by")
+            if uploader:
+                feats = await effective_features_for(str(uploader), space_id=info.get("space_id"))
+                ocr_enabled = bool(feats.get("ocr_scans", True))
+        except Exception:  # noqa: BLE001
+            log.warning("could not resolve ocr_scans flag for %s; failing closed", artifact_id)
+            ocr_enabled = False
 
     try:
         async with artifact_file_path(uri) as path:

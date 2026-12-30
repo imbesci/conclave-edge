@@ -401,7 +401,7 @@ type PendingSave = {
 };
 
 export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps & { scenarioId: string }) {
-  const canUserAuthor = useFeature("calculators.user_authoring");
+  const canUserAuthor = useFeature("calculators");
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
   const [loading, setLoading] = useState(true);

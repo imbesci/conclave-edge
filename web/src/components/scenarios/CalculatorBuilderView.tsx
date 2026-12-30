@@ -32,8 +32,8 @@ const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
 
 /** Where calculators are made and changed: a worksheet or a map of the same steps, with tests and details beside them. */
 export function CalculatorBuilderView({ calcId, scenarioId, fromCalcId, spaces, navigate }: FeatureViewProps & BuilderSource) {
-  const canAuthor = useFeature("calculators.user_authoring");
-  const agentsOn = useFeature("calculators.agents");
+  const canAuthor = useFeature("calculators");
+  const agentsOn = useFeature("calculators");
   const draft = useCalculatorDraft({ calcId, scenarioId, fromCalcId }, navigate);
   const [tab, setTab] = useState<Tab>("build");
   const [layout, setLayout] = useState<Layout>(() => (window.localStorage.getItem(LAYOUT_KEY) === "map" ? "map" : "worksheet"));

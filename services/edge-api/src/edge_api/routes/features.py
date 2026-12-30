@@ -18,7 +18,7 @@ from ..proxy import ProxySpec, register_proxy_routes
 router = APIRouter()
 
 _CACHE_TTL_SECONDS = 5.0
-_CACHE: dict[tuple[str, str], tuple[float, dict[str, bool]]] = {}
+_CACHE: dict[tuple[str, str], tuple[float, dict[str, bool], frozenset[str]]] = {}
 _CACHE_GEN = 0
 
 
@@ -28,22 +28,28 @@ def invalidate_feature_cache() -> None:
     _CACHE.clear()
 
 
-async def effective_features_for(user: str, space_id: str | None = None) -> dict[str, bool]:
+async def _effective_with_pilots(user: str, space_id: str | None = None) -> tuple[dict[str, bool], frozenset[str]]:
     key = (user, space_id or "")
     now = time.monotonic()
     hit = _CACHE.get(key)
     if hit and hit[0] > now:
-        return hit[1]
+        return hit[1], hit[2]
     gen = _CACHE_GEN
     params: dict[str, str] = {"principal_id": user}
     if space_id:
         params["space_id"] = space_id
     res = await svc.core("GET", "/v1/features/effective", params=params)
     feats = dict(res.get("features") or {})
+    pilots = frozenset(str(k) for k in (res.get("scoped_pilots") or []))
     if gen == _CACHE_GEN:
         if len(_CACHE) > 2048:
             _CACHE.clear()
-        _CACHE[key] = (time.monotonic() + _CACHE_TTL_SECONDS, feats)
+        _CACHE[key] = (time.monotonic() + _CACHE_TTL_SECONDS, feats, pilots)
+    return feats, pilots
+
+
+async def effective_features_for(user: str, space_id: str | None = None) -> dict[str, bool]:
+    feats, _pilots = await _effective_with_pilots(user, space_id=space_id)
     return feats
 
 
@@ -57,6 +63,32 @@ async def _verified_space_id(conn: HTTPConnection, user: str) -> str | None:
     return space_id
 
 
+_CORE_SPACE_ENFORCED_ID_PREFIXES = (
+    "/api/grids/",
+    "/api/scenarios/",
+    "/api/diagrams/",
+    "/api/monitors/",
+    "/api/workflows/",
+    "/api/playbooks/",
+    "/api/messages/",
+    "/api/artifacts/",
+    "/api/releases/",
+)
+
+
+def _may_defer_pilot_to_core(conn: HTTPConnection, feature_key: str, pilots: frozenset[str]) -> bool:
+    """Only defer to core for routes where core enforces space-scoped `is_feature_enabled` (High #7)."""
+    if feature_key not in pilots:
+        return False
+    path = conn.url.path
+    if feature_key == "redacted_releases" and path == "/api/releases":
+        return True
+    params = conn.path_params or {}
+    if "space_id" in params or not params:
+        return False
+    return path.startswith(_CORE_SPACE_ENFORCED_ID_PREFIXES)
+
+
 def require_feature(feature_key: str):
     """FastAPI dependency for dedicated HTTP feature routers (skips WebSocket so handlers close with 4403 cleanly)."""
 
@@ -65,7 +97,10 @@ def require_feature(feature_key: str):
             return
         user = await current_user(conn)  # type: ignore[arg-type]
         space_id = await _verified_space_id(conn, user)
-        if not (await effective_features_for(user, space_id=space_id)).get(feature_key, True):
+        eff, pilots = await _effective_with_pilots(user, space_id=space_id)
+        if not eff.get(feature_key, True):
+            if space_id is None and _may_defer_pilot_to_core(conn, feature_key, pilots):
+                return  # Verified room/division pilot exists — defer exact space-scoped enforcement to core.
             raise HTTPException(403, f"Feature {feature_key!r} is disabled")
 
     return _guard
@@ -76,33 +111,49 @@ def _feature_for_mixed_path(path: str) -> str | None:
     if path.startswith(("/api/events/ingest/", "/api/bridges/")):
         return None
     if "/diff/files" in path or "/diff/artifacts" in path or path.endswith("/diff"):
-        return "diff_viewer"
+        return None
     if path.endswith(("/send", "/address")) or ("/messages/" in path and not path.endswith("/verification")):
         return None
+    if path.endswith("/scanned-pages"):
+        return "ocr_scans"
     if "/files" in path and not path.endswith("/from-source"):
         return None
+    if path.endswith("/python-session/reset"):
+        return "sandbox_python"
     if path.startswith(("/api/grids", "/api/question-sets")) or path.endswith("/grids"):
         return "data_rooms"
+    if path.endswith(("/edits", "/versions")) and "/artifacts/" in path:
+        return "in_browser_editing"
     if (
         "/comments" in path
         or "/reviews" in path
-        or path.endswith(("/blocks", "/tracked-changes", "/tracked-changes/settle", "/source-documents", "/edits", "/compare"))
+        or path.endswith(("/blocks", "/tracked-changes", "/tracked-changes/settle", "/source-documents"))
     ):
         return "document_review"
     if path.startswith("/api/desk-approvals"):
         return "desk_signoff"
+    if path.startswith("/api/releases"):
+        return "redacted_releases"
+    if path.startswith(("/api/memories", "/api/memory-shares", "/api/memory-change-requests")) or (
+        "/memories" in path and not path.endswith("/memories/sourced")
+    ):
+        return "memory"
+    if path.startswith("/api/skills") or path.endswith("/skills/resolve"):
+        return "skills"
     if path.startswith(("/api/send-checks", "/api/model-quality")) or path.endswith(
         ("/verification", "/verification-setting", "/workbook-check")
     ):
         return "verification"
     if path.startswith(("/api/workflows", "/api/event-sources", "/api/bus-events")):
-        return "automations.workflows"
+        return "workflows"
     if path.startswith(("/api/playbooks", "/api/schedules")) and not path.endswith("/diff"):
-        return "automations.playbooks"
+        return "playbooks"
     if path.startswith(("/api/digest", "/api/morning-brief")):
         return "digest"
     if path.startswith(("/api/channel-bindings", "/api/chat-accounts")):
-        return "chat_bridges"
+        return "microsoft_teams"
+    if path.startswith("/api/push-subscriptions"):
+        return "external_notifications"
     return None
 
 
@@ -110,7 +161,35 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
     """Path-level guard for routers serving a mix of baseline and gated features (C1, H1, M1, M12)."""
     if conn.scope.get("type") == "websocket":
         return
-    fkey = _feature_for_mixed_path(conn.url.path)
+    path = conn.url.path
+    # `/compare` serves both co-review and the direct editor's conflict dialog; allow if either is enabled.
+    if path.endswith("/compare") and "/artifacts/" in path:
+        try:
+            user = await current_user(conn)  # type: ignore[arg-type]
+        except HTTPException:
+            return
+        space_id = await _verified_space_id(conn, user)
+        eff, _pilots = await _effective_with_pilots(user, space_id=space_id)
+        if not eff.get("document_review", True) and not eff.get("in_browser_editing", True):
+            raise HTTPException(403, "Feature 'document_review' is disabled")
+        return
+    # GET `/verification` also carries desk sign-off approvals & eligibility, so allow when `desk_signoff` is on (H8).
+    if path.endswith("/verification") and conn.scope.get("method") == "GET":
+        try:
+            user = await current_user(conn)  # type: ignore[arg-type]
+        except HTTPException:
+            return
+        space_id = await _verified_space_id(conn, user)
+        eff, pilots = await _effective_with_pilots(user, space_id=space_id)
+        if eff.get("verification", True) or eff.get("desk_signoff", True):
+            return
+        if space_id is None and (
+            _may_defer_pilot_to_core(conn, "verification", pilots)
+            or _may_defer_pilot_to_core(conn, "desk_signoff", pilots)
+        ):
+            return
+        raise HTTPException(403, "Feature 'verification' is disabled")
+    fkey = _feature_for_mixed_path(path)
     if not fkey:
         return
     try:
@@ -118,7 +197,10 @@ async def require_feature_by_path(conn: HTTPConnection) -> None:
     except HTTPException:
         return
     space_id = await _verified_space_id(conn, user)
-    if not (await effective_features_for(user, space_id=space_id)).get(fkey, True):
+    eff, pilots = await _effective_with_pilots(user, space_id=space_id)
+    if not eff.get(fkey, True):
+        if space_id is None and _may_defer_pilot_to_core(conn, fkey, pilots):
+            return
         raise HTTPException(403, f"Feature {fkey!r} is disabled")
 
 

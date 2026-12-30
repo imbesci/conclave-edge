@@ -200,8 +200,9 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     const { preferences: userPrefs } = useUserPreferences();
     const enterToSend = userPrefs.enter_to_send;
     const canExternalSources = useFeature("external_file_sources");
-    const canAgentModes = useFeature("agent_modes");
-    const canSkills = useFeature("automations.skills");
+    const canSandboxPython = useFeature("sandbox_python");
+    const canSkills = useFeature("skills");
+    const canMemory = useFeature("memory");
     const canVerification = useFeature("verification");
     const canModelPicker = useFeature("model_picker");
     const isCompact = useIsCompactComposer();
@@ -661,7 +662,8 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     );
 
     const willAskAgent = effectiveAudience.to === "agent";
-    const effectiveRole: AgentRole = canAgentModes ? (effectiveAudience.role ?? role) : "lead";
+    const rawRole: AgentRole = effectiveAudience.role ?? role;
+    const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
     const stagedArtifactIdsKey = useMemo(
       () => stagedArtifacts.map((a) => a.artifact_id).join(","),
       [stagedArtifacts],
@@ -1319,7 +1321,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 </button>
               )}
 
-              {willAskAgent && canAgentModes && !(isCompact && activeTaskId && hasInput) && (
+              {willAskAgent && !(isCompact && activeTaskId && hasInput) && (
                 <Popover.Root open={modeOpen} onOpenChange={handlePopoverOpenChange(setModeOpen)}>
                   <Popover.Trigger asChild>
                     <button
@@ -1355,7 +1357,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                       onCloseAutoFocus={handlePopoverCloseAutoFocus}
                     >
                       <div className="composer-sheet-head">Agent mode</div>
-                      {AGENT_MODES.map((m) => {
+                      {AGENT_MODES.filter((m) => m.id !== "analyst" || canSandboxPython).map((m) => {
                         const Icon = MODE_ICONS[m.id];
                         const selected = effectiveRole === m.id;
                         return (
@@ -1393,7 +1395,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
                 />
               )}
 
-              {willAskAgent && space && !(isCompact && activeTaskId && hasInput) && (
+              {willAskAgent && canMemory && space && !(isCompact && activeTaskId && hasInput) && (
                 <button
                   type="button"
                   className="compact-mode-trigger"
@@ -1505,7 +1507,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             </div>
           </div>
         </form>
-        {memoryPreflightOpen && space && (
+        {canMemory && memoryPreflightOpen && space && (
           <MemoryPreflightDrawer
             spaceId={space.space_id}
             prompt={draft}

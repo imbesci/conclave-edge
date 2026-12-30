@@ -48,7 +48,7 @@ const PLACES: {
   anyFlags?: { flag: string; route: AppRoute }[];
 }[] = [
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
-  { label: "Memories", icon: Brain, route: { view: "memories" }, views: ["memories"] },
+  { label: "Memories", icon: Brain, route: { view: "memories" }, views: ["memories"], flag: "memory" },
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
   { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario", "calculator-builder"], flag: "calculators" },
   { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },
@@ -58,9 +58,9 @@ const PLACES: {
     route: { view: "workflows" },
     views: ["workflows", "monitors", "skills"],
     anyFlags: [
-      { flag: "automations.workflows", route: { view: "workflows" } },
-      { flag: "automations.monitors", route: { view: "monitors" } },
-      { flag: "automations.skills", route: { view: "skills" } },
+      { flag: "workflows", route: { view: "workflows" } },
+      { flag: "monitors", route: { view: "monitors" } },
+      { flag: "skills", route: { view: "skills" } },
     ],
   },
 ];

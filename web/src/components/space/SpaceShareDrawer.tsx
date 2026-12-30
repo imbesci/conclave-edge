@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Message, type Space } from "@/lib/api";
+import { useFeature } from "@/lib/feature-flags";
 import { Button } from "../ui/primitives";
 
 type SpaceShareDrawerProps = {
@@ -26,6 +27,7 @@ export function SpaceShareDrawer({
   onClose,
   onShared,
 }: SpaceShareDrawerProps) {
+  const canRedactedReleases = useFeature("redacted_releases");
   const destinations = useMemo(
     () =>
       allSpaces.filter(
@@ -198,7 +200,7 @@ export function SpaceShareDrawer({
               Direct share blocked
             </div>
             <div style={{ fontSize: 12.5, marginTop: 4 }}>{error}</div>
-            {blockedByLabel && !showReleaseForm && (
+            {blockedByLabel && canRedactedReleases && !showReleaseForm && (
               <div style={{ marginTop: 8 }}>
                 <Button
                   size="sm"
@@ -212,7 +214,7 @@ export function SpaceShareDrawer({
           </div>
         )}
 
-        {blockedByLabel && showReleaseForm && (
+        {blockedByLabel && canRedactedReleases && showReleaseForm && (
           <form
             onSubmit={(e) => void handleRequestRelease(e)}
             style={{

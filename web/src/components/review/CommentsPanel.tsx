@@ -23,6 +23,7 @@ import type {
   ThreadModelPref,
 } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
+import { useFeature } from "@/lib/feature-flags";
 import {
   commentMatchesCurrentVersion,
   formatAnchorLabel,
@@ -444,6 +445,7 @@ export function CommentsPanel({
   const applyIds = checkedIds.size > 0 ? Array.from(checkedIds) : openComments.map((c) => c.comment_id);
   const applyCount = Math.min(applyIds.length, MAX_APPLY);
 
+  const canModelPicker = useFeature("model_picker");
   const startApply = async () => {
     const ids = applyIds;
     const targetArtifactId = mode === "pdf" ? selectedSourceId : artifact.artifact_id;
@@ -456,8 +458,8 @@ export function CommentsPanel({
         comments_on: mode === "pdf" ? artifact.artifact_id : undefined,
         instruction: applyInstruction.trim(),
         role: applyRole,
-        model_id: modelPref?.modelId,
-        thinking_level: modelPref?.thinkingLevel,
+        model_id: canModelPicker ? modelPref?.modelId : undefined,
+        thinking_level: canModelPicker ? modelPref?.thinkingLevel : undefined,
       });
       setApplyOpen(false);
       setApplyInstruction("");

@@ -21,8 +21,8 @@ type AdminFeaturesTabProps = {
 };
 
 const CATEGORY_LABELS: Record<string, string> = {
-  all: "All", workspaces: "Workspaces", automations: "Automations",
-  room_tools: "In-room & docs", integrations: "Integrations", ai_controls: "AI controls",
+  all: "All", workspaces: "Workspaces", room_tools: "Documents & sandbox",
+  automations: "Automations & briefings", ai_controls: "AI & quality", integrations: "Sign-off & integrations",
 };
 
 const targetLabel = (t: FeatureTarget) => t.label || (t.kind === "owner" ? "Feature owner" : `${t.kind}:${t.id ?? ""}`);

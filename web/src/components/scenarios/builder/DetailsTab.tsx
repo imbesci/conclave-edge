@@ -14,7 +14,7 @@ const TEXTAREA = "w-full rounded-lg border border-[var(--input)] bg-[var(--card)
 
 function About() {
   const b = useBuilder();
-  const agentsOn = useFeature("calculators.agents");
+  const agentsOn = useFeature("calculators");
   return (
     <Section title="About">
       <div className="cb-card flex flex-col gap-3">

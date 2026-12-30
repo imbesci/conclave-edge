@@ -449,6 +449,7 @@ async def settle_tracked_changes(
                 "note": note[:500],
                 "post_message": True,
                 "only_if_latest": body.only_if_latest,
+                "source": "tracked_changes",
             },
         )
     except BaseException:
@@ -491,6 +492,12 @@ async def apply_comments_review(
     detail, art = await _detail_with_flow_check(space_id, artifact_id, user)
     mode = _infer_mode(art)
     payload: dict = {"actor": user, **body.model_dump(exclude_none=True)}
+    if payload.get("model_id") or payload.get("thinking_level"):
+        from .features import effective_features_for
+
+        if not (await effective_features_for(user, space_id=space_id)).get("model_picker", True):
+            payload.pop("model_id", None)
+            payload.pop("thinking_level", None)
     if not payload.get("model_id"):
         payload.pop("model_id", None)
 
@@ -552,6 +559,12 @@ async def edit_artifact_directly(
     sp = await _space_for(space_id, user)
     _detail, art = await _detail_with_flow_check(space_id, artifact_id, user)
     payload: dict = {"actor": user, **body.model_dump(exclude_none=True)}
+    if payload.get("model_id") or payload.get("thinking_level"):
+        from .features import effective_features_for
+
+        if not (await effective_features_for(user, space_id=space_id)).get("model_picker", True):
+            payload.pop("model_id", None)
+            payload.pop("thinking_level", None)
     if not payload.get("model_id"):
         payload.pop("model_id", None)
     if art.get("inline_content") is not None:

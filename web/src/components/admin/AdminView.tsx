@@ -61,9 +61,11 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
     const raw = adminParts(me);
     const open: Record<AdminTab, boolean> = {
       ...raw,
-      playbooks: raw.playbooks && features["automations.playbooks"] !== false,
-      bridges: raw.bridges && features["chat_bridges"] !== false,
+      playbooks: raw.playbooks && features["playbooks"] !== false,
+      connectors: raw.connectors,
+      bridges: raw.bridges && features["microsoft_teams"] !== false,
       quality: raw.quality && features["verification"] !== false,
+      "slide-packs": raw["slide-packs"] && features["office_deliverables"] !== false,
     };
     return GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => open[t.id]) })).filter((g) => g.tabs.length);
   }, [me, features]);
@@ -82,19 +84,22 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
   const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [lineageId, setLineageId] = useState<string | null>(null);
 
+  const canPlaybooks = features["playbooks"] !== false;
+  const canTeams = features["microsoft_teams"] !== false;
+
   const loadAll = useCallback(async () => {
     setRefreshing(true);
     const ep = getCacheEpoch();
     try {
       const specs = [
         ["policies", "Approval rules", () => api.approvalPolicies()],
-        ["playbooks", "Playbooks", () => api.playbooks()],
-        ["schedules", "Schedules", () => api.schedules()],
+        ["playbooks", "Playbooks", () => (canPlaybooks ? api.playbooks() : Promise.resolve([]))],
+        ["schedules", "Schedules", () => (canPlaybooks ? api.schedules() : Promise.resolve([]))],
         ["divisions", "Divisions", () => api.divisions()],
         ["platform", "Platform config", () => (canViewPlatform ? api.platformConfig() : Promise.resolve(undefined))],
         ["platformHistory", "Platform history", () => (canViewPlatform ? api.platformConfigHistory() : Promise.resolve([]))],
         ["connectors", "Connectors", () => (canViewPlatform ? api.connectors() : Promise.resolve([]))],
-        ["bindings", "Channel bridges", () => api.channelBindings()],
+        ["bindings", "Channel bridges", () => (canTeams ? api.channelBindings() : Promise.resolve([]))],
         ["adminDivSpaces", "Division spaces", () => api.adminDivisionSpaces()],
         ["secrets", "Provider secrets", () => (mayManageKeys ? api.providerSecrets() : Promise.resolve(undefined))],
       ] as const;
@@ -120,7 +125,7 @@ export function AdminView({ me, spaces, initialTab = "roles", onTabChange, onSpa
     } finally {
       setRefreshing(false);
     }
-  }, [canViewPlatform, mayManageKeys]);
+  }, [canViewPlatform, mayManageKeys, canPlaybooks, canTeams]);
 
   useEffect(() => void loadAll(), [loadAll]);
 

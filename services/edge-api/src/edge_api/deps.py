@@ -205,6 +205,19 @@ async def _launch_room_run(
         )
         effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
     clean_model = (model_id or "").strip() or None
+    if clean_model or thinking_level or role == "analyst" or check_answer or can_ask:
+        from .routes.features import effective_features_for
+
+        eff_feats = await effective_features_for(user, space_id=space_id)
+        if not eff_feats.get("model_picker", True):
+            clean_model = None
+            thinking_level = None
+        if role == "analyst" and not eff_feats.get("sandbox_python", True):
+            role = "lead"
+        if not eff_feats.get("verification", True):
+            check_answer = False
+        if not eff_feats.get("agent_questions", True):
+            can_ask = False
     title_prompt = display_prompt.strip()[:2000]
     if attached and title_prompt:
         file_names = ", ".join(a["name"] for a in attached[:5])

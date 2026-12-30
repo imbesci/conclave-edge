@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 import type { Message } from "@/lib/api";
 import type { CitationIndex } from "@/lib/citations";
+import { useFeature } from "@/lib/feature-flags";
 import { claimRanges, type ClaimRange } from "@/lib/text-marks";
 import { useSpace } from "@/lib/space-context";
 import { cn } from "@/lib/utils";
@@ -56,13 +57,16 @@ export function MessageVerificationScope({
   children: ReactNode;
 }) {
   const { spaceId } = useSpace();
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
   const proofActions = useProofActions();
   const activeProof = useProofActive();
   const contentKey = String(message.body?.text ?? "");
+  const shouldLoad = canVerification || canDeskSignoff;
   const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
-    spaceId,
-    message.message_id,
-    contentKey,
+    shouldLoad ? spaceId : "",
+    shouldLoad ? message.message_id : "",
+    shouldLoad ? contentKey : "",
   );
   const [panelOpen, setPanelOpen] = useState(false);
   const [focusedClaim, setFocusedClaim] = useState<number | null>(null);
@@ -105,12 +109,12 @@ export function MessageVerificationScope({
   }, [proofActions, message, citations, outdatedFiles]);
 
   const flagged = useMemo(
-    () => (state?.status === "done" ? (state.flagged ?? []) : []),
-    [state],
+    () => (canVerification && state?.status === "done" ? (state.flagged ?? []) : []),
+    [canVerification, state],
   );
 
   const spans = useMemo<ClaimSpan[]>(() => {
-    if (!state) return [];
+    if (!canVerification || !state) return [];
     if (state.status !== "done" && state.status !== "checking") return [];
     if (state.spans && state.spans.length > 0) {
       // While checking, only highlight already-settled passing spans (avoid premature failure marks while checker runs).

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { api, type ConnectorConfig, type Division, type Space } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
+import { useFeature } from "@/lib/feature-flags";
 import { dateTime } from "@/lib/utils";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/primitives";
@@ -64,6 +65,8 @@ export const shortNameFrom = (name: string) =>
 const origin = (url: string) => { try { return new URL(url.trim()).origin; } catch { return url.trim(); } };
 
 export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onChanged }: AdminConnectorsTabProps) {
+  const canCustomConnectors = useFeature("custom_connectors");
+  const canExternalFileSources = useFeature("external_file_sources");
   const [connSearch, setConnSearch] = useState("");
   const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
   const [connSaving, setConnSaving] = useState(false);
@@ -73,10 +76,17 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
 
+  const visibleConnectors = useMemo(
+    () => (canCustomConnectors ? connectors : connectors.filter((c) => KNOWN_SERVERS.includes(c.server_id) || c.enabled)),
+    [connectors, canCustomConnectors],
+  );
+
   const filteredConnectors = useMemo(() => {
     const q = connSearch.trim().toLowerCase();
-    return q ? connectors.filter((c) => [c.server_id, c.display_name, c.url].some((s) => s.toLowerCase().includes(q))) : connectors;
-  }, [connectors, connSearch]);
+    return q
+      ? visibleConnectors.filter((c) => [c.server_id, c.display_name, c.url].some((s) => s.toLowerCase().includes(q)))
+      : visibleConnectors;
+  }, [visibleConnectors, connSearch]);
 
   const openConnEdit = (c?: ConnectorConfig) => {
     setConnForm(c ? {
@@ -172,19 +182,19 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
 
   return (
     <div data-testid="conclave-admin-connectors-tab" className="flex flex-col gap-4">
-      {mayEdit && <FileSourcesSection />}
+      {mayEdit && canExternalFileSources && <FileSourcesSection />}
 
       <section className="page-sec">
         <div className="page-sec-head">
           <h2 className="page-sec-title">Tools for agents</h2>
           <div className="flex flex-wrap items-center gap-2">
-            {connectors.length > 8 && (
+            {visibleConnectors.length > 8 && (
               <div className="page-search">
                 <Search size={14} />
                 <input aria-label="Find a connector" value={connSearch} onChange={(e) => setConnSearch(e.target.value)} placeholder="Find a connector…" />
               </div>
             )}
-            {mayEdit && <Button size="sm" variant="outline" onClick={() => openConnEdit()}><Plus size={13} /> Add connector</Button>}
+            {mayEdit && canCustomConnectors && <Button size="sm" variant="outline" onClick={() => openConnEdit()}><Plus size={13} /> Add connector</Button>}
           </div>
         </div>
 
@@ -192,7 +202,11 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
           {filteredConnectors.length === 0 ? (
             <div className="row-list">
               <div className="list-row lbl">
-                {connSearch.trim() ? "No connector matches." : "None yet. Add an MCP server by its address, and agents can use its tools from their next run."}
+                {connSearch.trim()
+                  ? "No connector matches."
+                  : canCustomConnectors
+                    ? "None yet. Add an MCP server by its address, and agents can use its tools from their next run."
+                    : "Custom connectors are currently disabled."}
               </div>
             </div>
           ) : filteredConnectors.map((c) => {
@@ -200,6 +214,7 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
             const accessMode = c.access_mode ?? "read_only";
             const authType = c.auth_type ?? "broker_jwt";
             const isRefreshing = refreshingId === c.server_id;
+            const isBuiltin = KNOWN_SERVERS.includes(c.server_id);
             return (
               <AdminSubRow key={c.server_id} className="flex-col items-stretch gap-1.5">
                 <div className="flex flex-wrap items-start justify-between gap-2.5">
@@ -228,10 +243,12 @@ export function AdminConnectorsTab({ connectors, divisions, spaces, mayEdit, onC
                   </div>
                   {mayEdit && (
                     <div className="flex max-w-full flex-wrap items-center gap-1">
-                      <Button size="sm" variant="outline" disabled={Boolean(refreshingId)} onClick={() => void refreshConnectorTools(c.server_id)}>
-                        <RefreshCw size={12} className={isRefreshing ? "animate-spin" : undefined} />
-                        {isRefreshing ? "Reading…" : "Refresh tools"}
-                      </Button>
+                      {(canCustomConnectors || isBuiltin) && (
+                        <Button size="sm" variant="outline" disabled={Boolean(refreshingId)} onClick={() => void refreshConnectorTools(c.server_id)}>
+                          <RefreshCw size={12} className={isRefreshing ? "animate-spin" : undefined} />
+                          {isRefreshing ? "Reading…" : "Refresh tools"}
+                        </Button>
+                      )}
                       <Button size="sm" variant="ghost" onClick={() => openConnEdit(c)}><Pencil size={12} /> Edit</Button>
                     </div>
                   )}

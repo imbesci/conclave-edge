@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SourceBadge } from "@/components/affectui/source-badge";
 import { MatrixLoader, ShimmerText, ThinkingState } from "@/components/affectui/thinking-state";
+import { useFeature } from "@/lib/feature-flags";
 import { useSpace } from "@/lib/space-context";
 import { groupedCitationToSource, sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
 import { cn, dateTime, type GroupedCitation } from "@/lib/utils";
@@ -148,13 +149,15 @@ export function ProofDrawer({
   onOpenLineage,
 }: ProofDrawerProps) {
   const { spaceId, closed } = useSpace();
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
   const { message, tab, focusedClaim, citation, citations, outdatedFiles } = target;
   const contentText = String(message.body?.text ?? "");
 
   const { state, refreshFull, startCheck, updateLocal } = useAnswerVerification(
-    spaceId,
-    message.message_id,
-    contentText,
+    canVerification || canDeskSignoff ? spaceId : "",
+    canVerification || canDeskSignoff ? message.message_id : "",
+    canVerification || canDeskSignoff ? contentText : "",
   );
 
   const [width, setWidth] = useState<number>(readProofWidth);
@@ -276,13 +279,13 @@ export function ProofDrawer({
       taskId: message.task_id,
     });
 
-  const isWorking = state?.status === "queued" || state?.status === "checking";
-  const hasCheckedClaims = state?.status === "done" && state.total > 0;
+  const isWorking = canVerification && (state?.status === "queued" || state?.status === "checking");
+  const hasCheckedClaims = canVerification && state?.status === "done" && state.total > 0;
   const allPassed = hasCheckedClaims && state.passed === state.total;
-  const approvals = state?.approvals ?? [];
-  const reports = state?.reports ?? [];
+  const approvals = canDeskSignoff ? (state?.approvals ?? []) : [];
+  const reports = canVerification ? (state?.reports ?? []) : [];
   const myApproval = approvals.find((a) => a.mine);
-  const canSignOff = Boolean(state?.can_approve && !myApproval);
+  const canSignOff = Boolean(canDeskSignoff && state?.can_approve && !myApproval);
   const pendingCount = state?.pending ?? waitingClaims.length;
 
   const handleTabKeyDown = (e: React.KeyboardEvent, cur: ProofTab) => {

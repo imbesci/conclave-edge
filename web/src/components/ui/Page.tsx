@@ -53,9 +53,9 @@ const HUBS = {
   automations: {
     title: "Automations",
     tabs: [
-      { id: "workflows", label: "Workflows", route: { view: "workflows" }, flag: "automations.workflows" },
-      { id: "monitors", label: "Monitors", route: { view: "monitors" }, flag: "automations.monitors" },
-      { id: "skills", label: "Skills", route: { view: "skills" }, flag: "automations.skills" },
+      { id: "workflows", label: "Workflows", route: { view: "workflows" }, flag: "workflows" },
+      { id: "monitors", label: "Monitors", route: { view: "monitors" }, flag: "monitors" },
+      { id: "skills", label: "Skills", route: { view: "skills" }, flag: "skills" },
     ],
   },
 } satisfies Record<string, { title: string; tabs: { id: string; label: string; route: AppRoute; flag?: string }[] }>;

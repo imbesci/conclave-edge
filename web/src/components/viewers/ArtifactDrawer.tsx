@@ -233,6 +233,9 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const mermaidRef = useRef<MermaidDiagramHandle>(null);
     const canInlineVisuals = useFeature("inline_visuals");
     const canDiagrams = useFeature("diagrams");
+    const canInBrowserEditing = useFeature("in_browser_editing");
+    const canDocReview = useFeature("document_review");
+    const canVerification = useFeature("verification");
     const loadSeqRef = useRef(0);
     const quoteMissedRef = useRef(-1);
 
@@ -470,7 +473,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       setSelectedCommentId(initialCommentId ?? null);
       setBlobUrl(null);
       const initialTab =
-        initialCommentId || initialReviewId
+        (initialCommentId || initialReviewId) && canDocReview
           ? "comments"
           : initialFocusAnchor
             ? "preview"
@@ -520,34 +523,38 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
               setTab("preview");
             }
           }
-          // Load reviews in parallel
-          void reviewApi
-            .listReviews(spaceId, artifactId)
-            .then((rv) => {
-              if (loadSeqRef.current !== seq) return;
-              reviewsRef.current = rv;
-              setReviews(rv);
-            })
-            .catch(() => undefined);
-
-          if (m === "docx" || m === "xlsx" || m === "pptx") {
+          // Load reviews in parallel (only when document_review is enabled)
+          if (canDocReview) {
             void reviewApi
-              .blocks(spaceId, artifactId)
-              .then((res) => {
-                if (loadSeqRef.current === seq) setBlocks(res.blocks);
+              .listReviews(spaceId, artifactId)
+              .then((rv) => {
+                if (loadSeqRef.current !== seq) return;
+                reviewsRef.current = rv;
+                setReviews(rv);
               })
               .catch(() => undefined);
-            if (m === "docx") {
-              setTrackedLoading(true);
+          }
+
+          if (m === "docx" || m === "xlsx" || m === "pptx") {
+            if (canDocReview) {
               void reviewApi
-                .trackedChanges(spaceId, artifactId)
+                .blocks(spaceId, artifactId)
                 .then((res) => {
-                  if (loadSeqRef.current === seq) setTrackedChanges(res.changes);
+                  if (loadSeqRef.current === seq) setBlocks(res.blocks);
                 })
-                .catch(() => undefined)
-                .finally(() => {
-                  if (loadSeqRef.current === seq) setTrackedLoading(false);
-                });
+                .catch(() => undefined);
+              if (m === "docx") {
+                setTrackedLoading(true);
+                void reviewApi
+                  .trackedChanges(spaceId, artifactId)
+                  .then((res) => {
+                    if (loadSeqRef.current === seq) setTrackedChanges(res.changes);
+                  })
+                  .catch(() => undefined)
+                  .finally(() => {
+                    if (loadSeqRef.current === seq) setTrackedLoading(false);
+                  });
+              }
             }
             return;
           }
@@ -671,7 +678,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     const mode = effectiveRenderMode(artifact);
     const isOffice = mode === "docx" || mode === "xlsx" || mode === "pptx";
     const textFailed = mode !== "image" && failedContentId === artifactId;
-    const canDirectEdit = DIRECT_EDIT_MODES.has(mode) && !contentLoading && !closed;
+    const canDirectEdit = canInBrowserEditing && DIRECT_EDIT_MODES.has(mode) && !contentLoading && !closed;
 
     const chartSpec: ChartSpec | undefined = useMemo(() => {
       if (mode !== "chart" || !textContent) return undefined;
@@ -732,16 +739,29 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       [handleSwitchTab],
     );
 
-    const onRequestComment = closed ? undefined : handleRequestComment;
+    const onRequestComment = closed || !canDocReview ? undefined : handleRequestComment;
 
     // Viewer mark clicked -> highlight and open that comment (keeps active editor alive)
     const handleClickCommentMark = useCallback(
       (commentId: string) => {
+        if (!canDocReview) return;
         setSelectedCommentId(commentId);
         handleSwitchTab("comments");
       },
-      [handleSwitchTab],
+      [canDocReview, handleSwitchTab],
     );
+
+    // If a feature turns off live while its tab is active, return cleanly to Preview instead of showing a blank/403 panel.
+    useEffect(() => {
+      if (tab === "edit" && !canInBrowserEditing) {
+        setDirectEditorAlive(false);
+        setTab("preview");
+      } else if ((tab === "changes" || tab === "comments") && !canDocReview) {
+        setTab("preview");
+      } else if (tab === "formulas" && !canVerification) {
+        setTab("preview");
+      }
+    }, [tab, canInBrowserEditing, canDocReview, canVerification]);
 
     // Comment clicked -> jump/scroll to its place in Preview
     const handleSelectComment = useCallback(
@@ -945,7 +965,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     Edit
                   </button>
                 )}
-                {mode === "docx" && trackedChanges.length > 0 && (
+                {canDocReview && mode === "docx" && trackedChanges.length > 0 && (
                   <button
                     type="button"
                     className={cn(tab === "changes" && "on")}
@@ -968,7 +988,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     </span>
                   </button>
                 )}
-                {mode === "xlsx" && (
+                {canVerification && mode === "xlsx" && (
                   <button
                     type="button"
                     className={cn(tab === "formulas" && "on")}
@@ -977,15 +997,17 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
                     Formula check
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={cn(tab === "comments" && "on")}
-                  onClick={() => handleSwitchTab("comments")}
-                  data-testid="artifact-comments-tab"
-                >
-                  Comments
-                  {openComments.length > 0 && <span className="seg-count">{openComments.length}</span>}
-                </button>
+                {canDocReview && (
+                  <button
+                    type="button"
+                    className={cn(tab === "comments" && "on")}
+                    onClick={() => handleSwitchTab("comments")}
+                    data-testid="artifact-comments-tab"
+                  >
+                    Comments
+                    {openComments.length > 0 && <span className="seg-count">{openComments.length}</span>}
+                  </button>
+                )}
               </div>
 
               {versions.length > 1 && (
@@ -1009,25 +1031,27 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             <div className="flex flex-none items-center gap-1 sm:flex-wrap sm:gap-1.5">
               {!closed && (
                 <>
-                  <Button
-                    size="sm"
-                    variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
-                    className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
-                    aria-label={
-                      mode === "diagram" && selectedDiagramElements.length > 0
-                        ? `Revise with agent (${selectedDiagramElements.length} selected)`
-                        : "Revise with agent"
-                    }
-                    title="Revise with agent"
-                    onClick={() => setReviseOpen((o) => !o)}
-                  >
-                    <Sparkles size={13} className="hidden max-sm:inline" />
-                    <span className="max-sm:hidden">
-                      {mode === "diagram" && selectedDiagramElements.length > 0
-                        ? `Revise with agent (${selectedDiagramElements.length} selected)`
-                        : "Revise with agent"}
-                    </span>
-                  </Button>
+                  {(mode === "diagram" ? canDiagrams : canDocReview) && (
+                    <Button
+                      size="sm"
+                      variant={reviseOpen || (mode === "diagram" && selectedDiagramElements.length > 0) ? "accent" : "outline"}
+                      className="max-sm:h-7 max-sm:w-7 max-sm:px-0"
+                      aria-label={
+                        mode === "diagram" && selectedDiagramElements.length > 0
+                          ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                          : "Revise with agent"
+                      }
+                      title="Revise with agent"
+                      onClick={() => setReviseOpen((o) => !o)}
+                    >
+                      <Sparkles size={13} className="hidden max-sm:inline" />
+                      <span className="max-sm:hidden">
+                        {mode === "diagram" && selectedDiagramElements.length > 0
+                          ? `Revise with agent (${selectedDiagramElements.length} selected)`
+                          : "Revise with agent"}
+                      </span>
+                    </Button>
+                  )}
                   <ArtifactActionSlots artifact={artifact} />
                 </>
               )}
@@ -1377,7 +1401,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             </div>
           )}
 
-          {!loading && !error && artifact && tab === "changes" && mode === "docx" && (
+          {!loading && !error && artifact && canDocReview && tab === "changes" && mode === "docx" && (
             <TrackedChangesPanel
               spaceId={spaceId}
               artifactId={artifact.artifact_id}
@@ -1406,7 +1430,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             />
           )}
 
-          {!loading && !error && artifact && tab === "formulas" && mode === "xlsx" && (
+          {!loading && !error && artifact && canVerification && tab === "formulas" && mode === "xlsx" && (
             <WorkbookCheckPanel
               artifactId={artifact.artifact_id}
               onJumpToCell={(sheet, cell) => {
@@ -1421,7 +1445,7 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             />
           )}
 
-          {!loading && !error && artifact && tab === "comments" && (
+          {!loading && !error && artifact && canDocReview && tab === "comments" && (
             <CommentsPanel
               spaceId={spaceId}
               me={me}

@@ -243,6 +243,10 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         if len(str(v)) > 500:
             raise HTTPException(400, f"parameter '{k}' exceeds 500 characters")
     await _space_for(body.space_id, user)
+    from .features import effective_features_for
+
+    if not (await effective_features_for(user, space_id=body.space_id)).get("skills", True):
+        raise HTTPException(403, "Feature 'skills' is disabled")
     rendered = await svc.core(
         "POST",
         f"/v1/skills/{skill_id}/render",

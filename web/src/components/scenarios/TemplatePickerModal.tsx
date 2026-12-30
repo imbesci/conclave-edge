@@ -21,7 +21,7 @@ export function TemplatePickerModal({
   onClose: () => void;
   onCreated?: (scenarioId: string) => void;
 }) {
-  const canUserAuthor = useFeature("calculators.user_authoring");
+  const canUserAuthor = useFeature("calculators");
   const memberSpaces = (spaces ?? []).filter((s) => s.member && !s.archived_at);
   const [targetSpaceId, setTargetSpaceId] = useState(spaceId || pickDefaultSpace(memberSpaces));
   const [calculators, setCalculators] = useState<LibraryCalculatorSummary[]>([]);

@@ -55,6 +55,7 @@ describe("feature flags UI gating", () => {
   it("shows all places by default and completely hides disabled features immediately on re-render", () => {
     const { rerender } = renderSidebar({});
     expect(screen.getByText("Inbox")).toBeTruthy();
+    expect(screen.getByText("Memories")).toBeTruthy();
     expect(screen.getByText("Data rooms")).toBeTruthy();
     expect(screen.getByText("Calculators")).toBeTruthy();
     expect(screen.getByText("Diagrams")).toBeTruthy();
@@ -63,12 +64,13 @@ describe("feature flags UI gating", () => {
     rerender(
       <FeaturesProvider
         features={{
+          memory: false,
           data_rooms: false,
           calculators: false,
           diagrams: true,
-          "automations.workflows": false,
-          "automations.monitors": false,
-          "automations.skills": false,
+          workflows: false,
+          monitors: false,
+          skills: false,
         }}
       >
         <Sidebar
@@ -109,6 +111,7 @@ describe("feature flags UI gating", () => {
 
     expect(screen.getByText("Inbox")).toBeTruthy();
     expect(screen.getByText("Diagrams")).toBeTruthy();
+    expect(screen.queryByText("Memories")).toBeNull();
     expect(screen.queryByText("Data rooms")).toBeNull();
     expect(screen.queryByText("Calculators")).toBeNull();
     expect(screen.queryByText("Automations")).toBeNull();
@@ -134,8 +137,13 @@ describe("feature flags UI gating", () => {
 
     expect(featureForRoute({ view: "grids" })).toBe("data_rooms");
     expect(featureForRoute({ view: "scenarios" })).toBe("calculators");
+    expect(featureForRoute({ view: "calculator-builder" })).toBe("calculators");
     expect(featureForRoute({ view: "diagrams" })).toBe("diagrams");
-    expect(featureForRoute({ view: "workflows" })).toBe("automations.workflows");
+    expect(featureForRoute({ view: "memories" })).toBe("memory");
+    expect(featureForRoute({ view: "workflows" })).toBe("workflows");
+    expect(featureForRoute({ view: "monitors" })).toBe("monitors");
+    expect(featureForRoute({ view: "skills" })).toBe("skills");
+    expect(featureForRoute({ view: "connect-chat" })).toBe("microsoft_teams");
     expect(featureForRoute({ view: "inbox" })).toBeNull();
   });
 });

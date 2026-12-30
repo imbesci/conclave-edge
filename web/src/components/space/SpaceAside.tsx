@@ -125,11 +125,11 @@ export function SpaceAside({
   onApprovalsChanged,
 }: SpaceAsideProps) {
   const closed = Boolean(space.closed_at);
-  const canDiff = useFeature("diff_viewer");
-  const canSandboxPython = useFeature("sandbox.python");
+  const canDiff = true;
+  const canSandboxPython = useFeature("sandbox_python");
   const canCalculators = useFeature("calculators");
-  const canPinnedMemory = useFeature("pinned_memory");
-  const canChatBridges = useFeature("chat_bridges");
+  const canPinnedMemory = useFeature("memory");
+  const canChatBridges = useFeature("microsoft_teams");
   const canVerification = useFeature("verification");
   const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
   const [resizing, setResizing] = useState(false);

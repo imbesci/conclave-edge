@@ -28,6 +28,7 @@ import {
   type WallCrossing,
 } from "@/lib/api";
 import { can } from "@/lib/access";
+import { useFeature } from "@/lib/feature-flags";
 import { cn, dateTime } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
 import { ClosedRooms } from "./ClosedRooms";
@@ -39,6 +40,7 @@ type ComplianceTab = "crossings" | "releases" | "audit" | "explorer" | "walls" |
 type ExplorerSubTab = "events" | "mints" | "entitlements";
 
 export function ComplianceView({ me }: { me: Person }) {
+  const canRedactedReleases = useFeature("redacted_releases");
   const cached = getCachedCompliance();
   const [tab, setTab] = useState<ComplianceTab>("crossings");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -85,6 +87,12 @@ export function ComplianceView({ me }: { me: Person }) {
   const decidesReleases = can(me, "approvals.compliance");
   const seesAudit = can(me, "audit.view");
 
+  useEffect(() => {
+    if (tab === "releases" && !canRedactedReleases) {
+      setTab("crossings");
+    }
+  }, [tab, canRedactedReleases]);
+
   /** Lists that loaded at least once: until then an empty one means nothing. */
   const [loaded, setLoaded] = useState({
     crossings: Boolean(cached),
@@ -100,7 +108,7 @@ export function ComplianceView({ me }: { me: Person }) {
     const seq = ++loadSeqRef.current;
     const [wc, rel, aud, bc] = await Promise.allSettled([
       api.wallCrossings(),
-      api.releases(),
+      canRedactedReleases ? api.releases() : Promise.resolve([]),
       seesAudit ? api.auditExports() : Promise.resolve([]),
       managesWalls ? api.barrierConflicts() : Promise.resolve([]),
     ]);
@@ -286,7 +294,7 @@ export function ComplianceView({ me }: { me: Person }) {
           onChange={setTab}
           items={[
             { id: "crossings", label: "Wall-crossings", count: loaded.crossings ? pendingCrossings : undefined },
-            { id: "releases", label: "Redacted releases", count: loaded.releases ? pendingReleases : undefined },
+            ...(canRedactedReleases ? [{ id: "releases" as const, label: "Redacted releases", count: loaded.releases ? pendingReleases : undefined }] : []),
             ...(managesWalls ? [{ id: "walls" as const, label: "Ethical walls" }] : []),
             ...(can(me, "rooms.hold") ? [{ id: "closed" as const, label: "Closed rooms" }] : []),
             ...(seesAudit
@@ -403,7 +411,7 @@ export function ComplianceView({ me }: { me: Person }) {
           </div>
         )}
 
-        {tab === "releases" && (
+        {tab === "releases" && canRedactedReleases && (
           <div className="inbox-stack">
             {!loaded.releases ? (
               <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>

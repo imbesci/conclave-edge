@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { toast } from "sonner";
 
 import { api, ApiError, type Artifact, type ArtifactComment } from "@/lib/api";
+import { useFeature } from "@/lib/feature-flags";
 import { preloadOfficeViewer } from "@/lib/viewer-preload";
 import { useSpace } from "@/lib/space-context";
 import type { SelectionSum } from "@/lib/formula-refs";
@@ -93,6 +94,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
   ) {
     const { isDark } = useTheme();
     const { closed } = useSpace();
+    const canInBrowserEditing = useFeature("in_browser_editing");
+    const canDocReview = useFeature("document_review");
     const mountRef = useRef<HTMLDivElement>(null);
     const handleRef = useRef<MountedHandle | undefined>(undefined);
     const unsubRef = useRef<(() => void) | undefined>(undefined);
@@ -670,7 +673,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
       <div className="office-wrap">
         <div className="office-bar">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {onRequestComment && !loading && !initError && (
+            {canDocReview && onRequestComment && !loading && !initError && (
               <button
                 className="btn small"
                 type="button"
@@ -689,7 +692,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 {anchorPillText ? `Comment on ${anchorPillText}` : "Select to comment"}
               </button>
             )}
-            {!closed && ready && (kind === "docx" || kind === "xlsx") && (
+            {!closed && canInBrowserEditing && ready && (kind === "docx" || kind === "xlsx") && (
               <button
                 className="btn small"
                 type="button"

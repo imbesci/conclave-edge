@@ -657,6 +657,12 @@ async def revise_artifact_with_agent(
         json={"viewer": user, "include_open_comments": body.include_open_comments},
     )
     mode = preflight.get("render_mode") or "file"
+    from .features import effective_features_for
+
+    eff_feats = await effective_features_for(user, space_id=space_id)
+    req_flag = "diagrams" if mode == "diagram" else "document_review"
+    if not eff_feats.get(req_flag, True):
+        raise HTTPException(403, f"Feature {req_flag!r} is disabled")
     title = preflight.get("title") or preflight.get("name") or artifact_id
     version = int(preflight.get("version") or 1)
     parts = [

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { confirmDialog } from "@/lib/confirm";
+import { useFeature } from "@/lib/feature-flags";
 import {
   CHANNEL_LABELS,
   currentPushEndpoint,
@@ -96,6 +97,9 @@ function toDraft(s: NotificationSettings): Draft {
 }
 
 export function NotificationSettingsPanel({ me }: { me: string }) {
+  const canExternalNotifications = useFeature("external_notifications");
+  const canTeams = useFeature("microsoft_teams");
+  const canDigest = useFeature("digest");
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -137,11 +141,14 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
   }, [load]);
 
   const timeZones = useMemo(() => getTimeZones(draft?.time_zone ?? "UTC"), [draft?.time_zone]);
-  const availableChannels = settings?.channels ?? [];
+  const rawChannels = settings?.channels ?? [];
+  const availableChannels = canExternalNotifications
+    ? rawChannels.filter((c) => c.id !== "teams" || canTeams)
+    : [];
   const pushOffer = availableChannels.find((c) => c.id === "push");
-  const chatOffers = availableChannels.filter(
-    (c): c is typeof c & { id: "teams" } => c.id === "teams",
-  );
+  const chatOffers = canTeams
+    ? rawChannels.filter((c): c is typeof c & { id: "teams" } => c.id === "teams")
+    : [];
 
   const toggleMatrix = (catId: string, ch: OutsideChannel) =>
     setDraft((prev) =>
@@ -447,7 +454,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
         )}
       </section>
 
-      <section className={CARD_CLS}>
+      {canDigest && <section className={CARD_CLS}>
         <div className={CARD_HEAD_CLS}>
           <div className="flex items-start gap-2">
             <Sun size={15} className="mt-0.5 shrink-0 text-muted-foreground" />
@@ -550,7 +557,7 @@ export function NotificationSettingsPanel({ me }: { me: string }) {
             )}
           </>
         )}
-      </section>
+      </section>}
 
       <div className="flex justify-end gap-2">
         <Button type="submit" variant="accent" disabled={saving}>

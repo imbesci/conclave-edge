@@ -44,8 +44,8 @@ export function ScenariosView({
   navigate,
   onApprovalsChanged,
 }: FeatureViewProps & { onApprovalsChanged?: () => void }) {
-  const canAgentUse = useFeature("calculators.agents");
-  const canUserAuthor = useFeature("calculators.user_authoring");
+  const canAgentUse = useFeature("calculators");
+  const canUserAuthor = useFeature("calculators");
 
   const [tab, setTab] = useState<DirTab>("personal");
   const [library, setLibrary] = useState<LibraryListResponse | null>(null);
@@ -257,7 +257,7 @@ export function ScenariosView({
       {!effectiveAgentsOn && (
         <ScBanner className="mb-3.5">
           <span>
-            <strong>Agent calculator use is disabled by platform policy.</strong> You can still build and configure calculators here; agents will discover opted-in calculators once an admin enables <code>calculators.agents</code>.
+            <strong>Calculators are disabled by platform policy.</strong> Once an admin enables <code>calculators</code>, calculators will be available here and to agents.
           </span>
         </ScBanner>
       )}

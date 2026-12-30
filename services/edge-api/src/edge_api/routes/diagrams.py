@@ -155,12 +155,9 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
     """Real-time collaborative diagram WebSocket: live Excalidraw element deltas, cursors, and agent updates."""
 
     async def _authorize(sess) -> dict[str, Any]:
-        from .features import effective_features_for
-
-        if not (await effective_features_for(sess.principal_id)).get("diagrams", True):
-            raise HTTPException(403, "Feature 'diagrams' is disabled")
         if not _ART_ID_RE.fullmatch(diagram_id):
             raise HTTPException(404, "diagram not found")
+        # Core's GET /v1/diagrams/{id} enforces both room membership and space-scoped `diagrams` feature flags.
         return await svc.core("GET", f"/v1/diagrams/{diagram_id}", params={"viewer": sess.principal_id})
 
     relay, initial_detail = await open_ws_relay(ws, authorize=_authorize)

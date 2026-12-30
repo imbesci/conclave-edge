@@ -131,9 +131,8 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
         assert dec.json()["applied"] is True
         pub_id = dec.json()["request"]["applied_calc_id"]
 
-        # 5. Disable `calculators.user_authoring` -> Ana cannot create new custom calculators,
-        #    but CAN still instantiate the approved division calculator into a room!
-        _sql("update feature_flag set default_enabled = false where feature_key = 'calculators.user_authoring'")
+        # 5. Disable whole `calculators` feature -> both creating and instantiating calculators are blocked!
+        _sql("update feature_flag set default_enabled = false where feature_key = 'calculators'")
         from edge_api.routes.features import invalidate_feature_cache
 
         invalidate_feature_cache()
@@ -150,10 +149,10 @@ def test_edge_calculator_library_three_layers_and_feature_flags(client, stack):
             json={"space_id": room},
             headers=as_("ana"),
         )
-        assert inst.status_code == 201, inst.text
+        assert inst.status_code == 403, inst.text
     finally:
         _sql("delete from principal_role where principal_id = 'ben' and role = 'platform_admin'")
-        _sql("update feature_flag set default_enabled = true, kill_switched = false where feature_key in ('calculators', 'calculators.agents', 'calculators.user_authoring')")
+        _sql("update feature_flag set default_enabled = true, kill_switched = false where feature_key = 'calculators'")
         from edge_api.routes.features import invalidate_feature_cache
 
         invalidate_feature_cache()

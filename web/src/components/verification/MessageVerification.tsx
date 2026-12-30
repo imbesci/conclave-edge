@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import type { Message } from "@/lib/api";
+import { useFeature } from "@/lib/feature-flags";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
 import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
@@ -45,12 +46,14 @@ const TRIGGER_ACTIVE = "border-[var(--brand-accent)] shadow-[0_0_0_2px_color-mix
 
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
+  const canVerification = useFeature("verification");
+  const canDeskSignoff = useFeature("desk_signoff");
   const scope = useMessageVerificationScope();
   const inspector = useProofInspector();
   const fallback = useAnswerVerification(
-    scope ? "" : spaceId,
-    scope ? "" : message.message_id,
-    scope ? "" : String(message.body?.text ?? ""),
+    scope || (!canVerification && !canDeskSignoff) ? "" : spaceId,
+    scope || (!canVerification && !canDeskSignoff) ? "" : message.message_id,
+    scope || (!canVerification && !canDeskSignoff) ? "" : String(message.body?.text ?? ""),
   );
 
   const state = scope ? scope.state : fallback.state;
@@ -89,16 +92,16 @@ export function MessageVerification({ message }: { message: Message }) {
 
   if (!state) return null;
 
-  const hasCheckedClaims = state.status === "done" && state.total > 0;
-  const isWorking = state.status === "queued" || state.status === "checking";
-  const isFailed = state.status === "failed";
-  const isStale = state.status === "stale";
-  const canManualCheck = state.status === "none" && state.can_check;
-  const approvals = state.approvals ?? [];
-  const reports = state.reports ?? [];
+  const hasCheckedClaims = canVerification && state.status === "done" && state.total > 0;
+  const isWorking = canVerification && (state.status === "queued" || state.status === "checking");
+  const isFailed = canVerification && state.status === "failed";
+  const isStale = canVerification && state.status === "stale";
+  const canManualCheck = canVerification && state.status === "none" && state.can_check;
+  const approvals = canDeskSignoff ? (state.approvals ?? []) : [];
+  const reports = canVerification ? (state.reports ?? []) : [];
   const myApproval = approvals.find((a) => a.mine);
-  const canSignOff = state.can_approve && !myApproval;
-  const nothingToCheck = askedToCheck && state.status === "done" && state.total === 0;
+  const canSignOff = canDeskSignoff && state.can_approve && !myApproval;
+  const nothingToCheck = canVerification && askedToCheck && state.status === "done" && state.total === 0;
   const outdatedFiles = scope?.outdatedFiles ?? [];
   const hasSources = Boolean(scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0));
   const pendingCount = state.pending ?? 0;

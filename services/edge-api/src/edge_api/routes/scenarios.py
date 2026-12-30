@@ -29,8 +29,8 @@ _PROMO_CHK = {"request_id": (_PROMO_ID_RE, 404, "promotion request not found")}
 
 
 async def _require_user_authoring(user: str, space_id: str | None = None) -> None:
-    if not (await effective_features_for(user, space_id=space_id)).get("calculators.user_authoring", True):
-        raise HTTPException(403, "User-created calculators are disabled by feature flag policy.")
+    if not (await effective_features_for(user, space_id=space_id)).get("calculators", True):
+        raise HTTPException(403, "Calculators are disabled by feature flag policy.")
 
 
 class CreateScenarioBody(BaseModel):

@@ -224,6 +224,8 @@ export function App() {
   const lastFeatRequestsRef = useRef(0);
   const lastCalcPromoRef = useRef(0);
   const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  const [scopedPilots, setScopedPilots] = useState<string[]>([]);
+  const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
   const calculatorsEnabledRef = useRef(true);
   calculatorsEnabledRef.current = userFeatures.calculators !== false;
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
@@ -629,13 +631,16 @@ export function App() {
     setFeaturesVersion((v) => v + 1);
     if (pushed) {
       setUserFeatures(pushed);
-      return;
     }
     const session = sessionRef.current;
     void featureFlagsApi
       .effective()
       .then((res) => {
-        if (sessionRef.current === session) setUserFeatures(res.features);
+        if (sessionRef.current === session) {
+          setUserFeatures(res.features);
+          setScopedPilots(res.scoped_pilots ?? []);
+          setScopedPilotsLoaded(true);
+        }
       })
       .catch(() => undefined);
   }, []);
@@ -694,13 +699,13 @@ export function App() {
 
   // Completely hide disabled top-level routes while respecting unsaved-change guards.
   useEffect(() => {
-    if (!me) return;
+    if (!me || !scopedPilotsLoaded) return;
     const required = featureForRoute(route);
-    if (required && userFeatures[required] === false) {
+    if (required && userFeatures[required] === false && !scopedPilots.includes(required)) {
       const fallback = spaces.find((s) => s.member && !s.archived_at);
       navigate(fallback ? { view: "space", spaceId: fallback.space_id } : { view: "inbox" }, true);
     }
-  }, [me, route, userFeatures, spaces, navigate]);
+  }, [me, route, userFeatures, scopedPilots, scopedPilotsLoaded, spaces, navigate]);
 
   /** Nothing of the previous person stays behind in this tab. */
   const forgetPerson = useCallback(() => {
@@ -716,6 +721,8 @@ export function App() {
     lastFeatRequestsRef.current = 0;
     lastCalcPromoRef.current = 0;
     setUserFeatures({});
+    setScopedPilots([]);
+    setScopedPilotsLoaded(false);
     setSpaceFeatures(null);
     setModelsCatalog(undefined);
     setUserPrefs(DEFAULT_USER_PREFERENCES);
@@ -774,7 +781,21 @@ export function App() {
         if (prevPid !== person.principal_id) setUserPrefs(preferencesBeforeLoad(person.principal_id));
         setMe(person);
         setUserFeatures(person.features ?? {});
+        setScopedPilots([]);
+        setScopedPilotsLoaded(false);
         setSpaceFeatures(null);
+        void featureFlagsApi
+          .effective()
+          .then((res) => {
+            if (current()) {
+              setUserFeatures(res.features);
+              setScopedPilots(res.scoped_pilots ?? []);
+              setScopedPilotsLoaded(true);
+            }
+          })
+          .catch(() => {
+            if (current()) setScopedPilotsLoaded(true);
+          });
         setAuthError(undefined);
         setReauthOverlay(false);
         setAuthChecked(true);

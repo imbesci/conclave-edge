@@ -16,6 +16,7 @@ import {
   type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
+import { useFeature } from "@/lib/feature-flags";
 import { useShowAgentSteps, useUserPreferences } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,8 @@ export function PreferencesView({
 }: PreferencesViewProps) {
   const { preference: themePref, setPreference: setThemePref } = useTheme();
   const { preferences, loaded, updatePreferences } = useUserPreferences();
+  const canModelPicker = useFeature("model_picker");
+  const canCustomConnectors = useFeature("custom_connectors");
   const showAgentSteps = useShowAgentSteps();
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
@@ -65,11 +68,15 @@ export function PreferencesView({
   const [connBusy, setConnBusy] = useState<string | null>(null);
 
   const loadConnections = useCallback(() => {
+    if (!canCustomConnectors) {
+      setConnections([]);
+      return;
+    }
     void api
       .myConnectorConnections()
       .then(setConnections)
       .catch(() => setConnections([]));
-  }, []);
+  }, [canCustomConnectors]);
 
   useEffect(() => {
     loadConnections();
@@ -230,64 +237,68 @@ export function PreferencesView({
                 onChange={(e) => void persist("show_agent_steps", { extras: { show_agent_steps: e.target.checked } })}
               />
             </label>
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Default model</strong>
-                <span>Used unless you pick another in a chat</span>
-              </div>
-              <select
-                aria-label="Default model"
-                disabled={!loaded || savingKey === "default_model"}
-                value={preferences.default_model}
-                onChange={(e) => {
-                  const nextModel = e.target.value;
-                  void persist("default_model", {
-                    default_model: nextModel,
-                    extras: {
-                      default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
-                    },
-                  });
-                }}
-              >
-                <option value="">
-                  Workspace default{modelsCatalog?.default_model ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})` : ""}
-                </option>
-                {modelChoices.cur && !modelChoices.hasCur && (
-                  <option value={modelChoices.cur}>{formatModelShortName(modelChoices.cur)} (not available now)</option>
-                )}
-                {modelChoices.list.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.group})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="set-row">
-              <div className="set-text">
-                <strong>Thinking effort</strong>
-                <span>More effort takes longer and costs more</span>
-              </div>
-              <select
-                aria-label="Default thinking effort"
-                disabled={!loaded || savingKey === "default_thinking"}
-                value={preferences.default_thinking}
-                onChange={(e) =>
-                  void persist("default_thinking", {
-                    default_thinking: e.target.value as ThinkingLevel | "",
-                  })
-                }
-              >
-                {THINKING_CHOICES.map((c) => (
-                  <option key={c.id || "default"} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {canModelPicker && (
+              <>
+                <div className="set-row">
+                  <div className="set-text">
+                    <strong>Default model</strong>
+                    <span>Used unless you pick another in a chat</span>
+                  </div>
+                  <select
+                    aria-label="Default model"
+                    disabled={!loaded || savingKey === "default_model"}
+                    value={preferences.default_model}
+                    onChange={(e) => {
+                      const nextModel = e.target.value;
+                      void persist("default_model", {
+                        default_model: nextModel,
+                        extras: {
+                          default_model_provider: nextModel ? (modelsCatalog?.provider ?? null) : null,
+                        },
+                      });
+                    }}
+                  >
+                    <option value="">
+                      Workspace default{modelsCatalog?.default_model ? ` (${formatModelShortName(modelsCatalog.default_model, modelsCatalog)})` : ""}
+                    </option>
+                    {modelChoices.cur && !modelChoices.hasCur && (
+                      <option value={modelChoices.cur}>{formatModelShortName(modelChoices.cur)} (not available now)</option>
+                    )}
+                    {modelChoices.list.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.group})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="set-row">
+                  <div className="set-text">
+                    <strong>Thinking effort</strong>
+                    <span>More effort takes longer and costs more</span>
+                  </div>
+                  <select
+                    aria-label="Default thinking effort"
+                    disabled={!loaded || savingKey === "default_thinking"}
+                    value={preferences.default_thinking}
+                    onChange={(e) =>
+                      void persist("default_thinking", {
+                        default_thinking: e.target.value as ThinkingLevel | "",
+                      })
+                    }
+                  >
+                    {THINKING_CHOICES.map((c) => (
+                      <option key={c.id || "default"} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
         </section>
 
-        {connections.length > 0 && (
+        {canCustomConnectors && connections.length > 0 && (
           <section className="page-sec">
             <h2 className="page-sec-title">Connected accounts</h2>
             <div className="set-list">

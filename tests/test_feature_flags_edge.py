@@ -249,3 +249,37 @@ def test_chrome_admin_features_kill_modal_and_instant_sidebar_toggle(ff_users, c
             )
     finally:
         _reset_flags()
+
+
+def test_edge_whole_feature_route_guards_comprehensive(ff_users, client):
+    """Verify every newly added and consolidated whole-feature flag cleanly gates its edge-api routes."""
+    h_user, h_plat = as_user("ff_user"), as_user("ff_plat")
+    sid = create_room(client, "ff_user", "Edge Whole Flags Room")
+
+    checks = [
+        ("memory", "GET", "/api/memories"),
+        ("office_deliverables", "GET", "/api/slide-packs"),
+        ("redacted_releases", "GET", "/api/releases"),
+        ("skills", "GET", "/api/skills"),
+        ("monitors", "GET", "/api/monitors"),
+        ("workflows", "GET", "/api/workflows"),
+        ("microsoft_teams", "GET", "/api/channel-bindings"),
+        ("sandbox_python", "POST", f"/api/spaces/{sid}/python-session/reset"),
+    ]
+    try:
+        for flag_key, method, path in checks:
+            r_kill = client.post(
+                f"/api/features/{flag_key}/kill",
+                headers=h_plat,
+                json={"killed": True, "reason": f"Test {flag_key}"},
+            )
+            assert r_kill.status_code == 200, f"failed killing {flag_key}: {r_kill.text}"
+            resp = client.request(method, path, headers=h_user)
+            assert resp.status_code == 403, f"expected 403 on {method} {path} when {flag_key} killed, got {resp.status_code}"
+            client.post(
+                f"/api/features/{flag_key}/kill",
+                headers=h_plat,
+                json={"killed": False, "reason": f"Restore {flag_key}"},
+            ).raise_for_status()
+    finally:
+        _reset_flags()

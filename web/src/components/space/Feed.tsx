@@ -24,6 +24,7 @@ import {
 import { calculationsOf, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations } from "@/lib/citations";
+import { useFeature } from "@/lib/feature-flags";
 import { useShowAgentSteps } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
@@ -608,6 +609,7 @@ export function AgentCard({
   const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
   const showAgentSteps = useShowAgentSteps();
+  const canInlineVisuals = useFeature("inline_visuals");
 
   const text = String(message.body?.text ?? "");
   const sources: SourceCitation[] = Array.isArray(message.body?.sources) ? message.body.sources : [];
@@ -761,7 +763,7 @@ export function AgentCard({
             <Markdown content={text} refs={sourceRef} />
           </div>
           <HouseFigureNotes figures={calculations.figures} />
-          {inlineCharts.map((c) => (
+          {canInlineVisuals && inlineCharts.map((c) => (
             <div key={c.id} style={{ marginTop: 10 }}>
               <Suspense fallback={<div className="lbl" style={{ padding: 12 }}>Loading chart…</div>}>
                 <InlineChart spec={c.spec} />

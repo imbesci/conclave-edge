@@ -111,7 +111,12 @@ const enc = encodeURIComponent;
 
 export const featureFlagsApi = {
   effective: (spaceId?: string) =>
-    req<{ features: FeatureFlagMap; version: number; private_room_policy: PrivateRoomPolicy }>(
+    req<{
+      features: FeatureFlagMap;
+      scoped_pilots?: string[];
+      version: number;
+      private_room_policy: PrivateRoomPolicy;
+    }>(
       "GET",
       `/api/features${spaceId ? `?space_id=${enc(spaceId)}` : ""}`,
     ),
@@ -215,26 +220,27 @@ export function featureForRoute(route: AppRoute): string | null {
       return "data_rooms";
     case "scenarios":
     case "scenario":
-      return "calculators";
     case "calculator-builder":
-      return "calculators.user_authoring";
+      return "calculators";
     case "diagrams":
     case "diagram":
       return "diagrams";
+    case "memories":
+      return "memory";
     case "digest":
       return "digest";
     case "notifications":
       return route.tab === "brief" ? "digest" : null;
     case "workflows":
-      return "automations.workflows";
+      return "workflows";
     case "monitors":
-      return "automations.monitors";
+      return "monitors";
     case "skills":
-      return "automations.skills";
+      return "skills";
     case "connect-files":
       return "external_file_sources";
     case "connect-chat":
-      return "chat_bridges";
+      return "microsoft_teams";
     default:
       return null;
   }

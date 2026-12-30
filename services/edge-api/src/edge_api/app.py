@@ -196,7 +196,7 @@ def auth_config() -> dict:
     return {"mode": auth().mode}
 
 
-app.include_router(spaces.router)
+app.include_router(spaces.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(messages_live.router)
 app.include_router(runs_approvals.router)
 app.include_router(artifacts_files.router, dependencies=[Depends(features.require_feature_by_path)])
@@ -204,15 +204,15 @@ app.include_router(file_sources.router, dependencies=[Depends(features.require_f
 app.include_router(access.router)
 app.include_router(admin_runs.router)
 app.include_router(features.router)
-app.include_router(compliance.router)
-app.include_router(memory_skills.router)
-app.include_router(slide_packs.router)
+app.include_router(compliance.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(memory_skills.router, dependencies=[Depends(features.require_feature_by_path)])
+app.include_router(slide_packs.router, dependencies=[Depends(features.require_feature("office_deliverables"))])
 app.include_router(admin_bridges.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(agent_ops.router)
 app.include_router(grids.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(verification.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(search.router)
-app.include_router(monitors.router, dependencies=[Depends(features.require_feature("automations.monitors"))])
+app.include_router(monitors.router, dependencies=[Depends(features.require_feature("monitors"))])
 app.include_router(notifications.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(reviews.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(scenarios.router, dependencies=[Depends(features.require_feature("calculators"))])
