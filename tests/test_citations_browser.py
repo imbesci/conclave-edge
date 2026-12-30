@@ -14,6 +14,7 @@ from docx import Document
 from .browser_driver import ChromeSession, require_chrome
 from .conftest import Served
 from .helpers import as_user, minimal_docx, minimal_pdf, minimal_pptx, minimal_xlsx
+from .test_pdf_tables import statement
 
 SHOTS = Path(os.environ["CITATION_SCREENSHOT_DIR"]) if os.environ.get("CITATION_SCREENSHOT_DIR") else None
 FILLER = [f"Section {i}. The parties agree to the customary terms of notice, delivery and record keeping." for i in range(1, 40)]
@@ -38,6 +39,7 @@ def schedule() -> bytes:
 
 FILES = {
     "memo.pdf": minimal_pdf(["Northwind credit memo. Overview of the borrower.", "Net leverage stood at 4.1x at the end of March 2026.", "Appendix"]),
+    "loans.pdf": statement("debt"),
     "agreement.docx": minimal_docx([*FILLER, "The Cure Amount may not exceed $25.0 million in any fiscal year.", *FILLER]),
     "model.xlsx": minimal_xlsx({
         "Cover": [["Northwind model"], ["Prepared for committee"]],
@@ -53,6 +55,7 @@ FILES = {
 #: file, what to search for, and the statement in the answer
 CLAIMS = [
     ("memo.pdf", "Net leverage stood", "Net leverage was 4.1x at the end of March 2026"),
+    ("loans.pdf", "Senior Notes Maturity", "The Term Loan B has $400.0 million outstanding and matures in June 2031"),
     ("agreement.docx", "Cure Amount exceed", "The cure amount is capped at $25.0 million a year"),
     ("model.xlsx", "Revolver Drawn", "The revolver is drawn by 85"),
     ("returns.xlsx", "Net return FY2026", "The net return was 12.7 in FY2026"),
@@ -145,8 +148,15 @@ def marked(selector):
     return f"(() => {{ const all = [...{DRAWER}.querySelectorAll({selector!r})]; return all.length > 0 && ({ON_SCREEN})(all[0]) && all.map((e) => e.textContent).join(''); }})()"
 
 
+#: The pieces of a PDF page's text that lie under the marker.
+UNDER_MARKER = f"""(() => {{ const marks = [...{DRAWER}.querySelectorAll('.pdf-page > span[aria-hidden]')].map((m) => m.getBoundingClientRect());
+  return [...{DRAWER}.querySelectorAll('.textLayer span')].filter((s) => {{ const b = s.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    return s.childElementCount === 0 && s.textContent.trim() && marks.some((m) => x > m.left && x < m.right && y > m.top && y < m.bottom); }}).map((s) => s.textContent).join(' '); }})()"""
+
+
 LANDS = {
     "memo.pdf": (f"[...{DRAWER}.querySelectorAll('.pdf-page')].length > 0 && document.querySelector('input[aria-label*=\"age\"]').value", "2"),
+    "loans.pdf": (UNDER_MARKER, "Term Loan B $ 400.0 S+325 June 2031"),
     "agreement.docx": (PAINTED, "The Cure Amount may not exceed $25.0 million in any fiscal year."),
     "schedule.docx": (PAINTED, "Revolving facility$85.0 million"),
     "rates.csv": (marked("td.is-cited-cell"), "2.9"),
@@ -202,6 +212,63 @@ def test_a_click_before_the_files_are_listed_still_opens_the_file(chrome):
     chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
 
 
+THREAD = "document.querySelector('[data-testid=\"conclave-thread-drawer\"]')"
+
+
+def test_closing_a_source_goes_back_to_the_thread_it_was_opened_from(chrome):
+    visit(chrome, chrome.room_url)
+    chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
+    close = f"{DRAWER}.querySelector('[aria-label=\"Close artifact drawer\"]').click()"
+
+    def open_from_thread():
+        chrome.wait_for(f"{THREAD}?.querySelectorAll('.md-ref').length > 0 && !/art_/.test({THREAD}.innerText)", desc="the thread")
+        chrome.eval(f"{THREAD}.querySelectorAll('.md-ref')[0].click()")
+        chrome.wait_for(f"{DRAWER}?.innerText.includes('memo.pdf')", desc="the file")
+
+    chrome.eval("document.querySelector('.feed .ai-act-btn[title^=Reply]').click()")
+    open_from_thread()
+    chrome.eval(close)
+    # Another source clicked in the room itself has no thread to go back to.
+    open_from_thread()
+    number(chrome, [c[0] for c in CLAIMS].index("agreement.docx") + 1)
+    chrome.wait_for(f"{DRAWER}?.innerText.includes('agreement.docx')")
+    chrome.eval(close)
+    chrome.wait_for(f"!{DRAWER}")
+    time.sleep(0.5)
+    assert not chrome.eval(f"Boolean({THREAD})")
+    # Nor does a file the reader left with Back.
+    chrome.eval("document.querySelector('.feed .ai-act-btn[title^=Reply]').click()")
+    open_from_thread()
+    chrome.eval("history.back()")
+    chrome.wait_for(f"!{DRAWER}?.innerText.includes('memo.pdf')")
+    number(chrome, [c[0] for c in CLAIMS].index("agreement.docx") + 1)
+    chrome.wait_for(f"{DRAWER}?.innerText.includes('agreement.docx')")
+    chrome.eval(close)
+    chrome.wait_for(f"!{DRAWER}")
+    time.sleep(0.5)
+    assert not chrome.eval(f"Boolean({THREAD})")
+
+
+def test_a_slow_source_never_replaces_what_was_opened_since(chrome):
+    slow = """{ const real = window.fetch; window.fetch = async (u, o) => {
+      if (/\\/api\\/citation/.test(String(u?.url ?? u))) { window.askedForSource = true; await new Promise((r) => setTimeout(r, 1500)); window.sourceCame = true; }
+      return real(u, o); }; }"""
+    added = chrome.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": slow})["identifier"]
+    try:
+        visit(chrome, chrome.room_url)
+        chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
+        number(chrome, 1)
+        chrome.wait_for("window.askedForSource")
+        chrome.eval("document.querySelector('.feed .ai-act-btn[title^=Reply]').click()")
+        chrome.wait_for(f"{THREAD} && window.sourceCame")
+        time.sleep(1)
+        assert chrome.eval(f"Boolean({THREAD}) && !{DRAWER}")
+    finally:
+        chrome.cdp("Page.removeScriptToEvaluateOnNewDocument", {"identifier": added})
+    visit(chrome, chrome.room_url)
+    chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
+
+
 def test_a_record_opens_beside_the_answer_with_its_figure_marked(chrome):
     number(chrome, len(CLAIMS) + 1)
     chrome.wait_for("document.querySelector('[data-testid=\"conclave-citation-drawer\"] mark')?.textContent === '72,500,000'")
@@ -212,7 +279,7 @@ def test_a_record_opens_beside_the_answer_with_its_figure_marked(chrome):
 
 def test_pointing_at_a_number_shows_the_words(chrome):
     time.sleep(0.5)  # the answer takes the width of the panel that was just closed
-    box = chrome.eval("(() => { const b = document.querySelectorAll('.feed .md-ref')[1].getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()")
+    box = chrome.eval("(() => { const b = document.querySelectorAll('.feed .md-ref')[2].getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()")
     for off in (40, 1, 0, 1, 0, 1, 0, 1, 0, 1):  # a hand is never quite still
         chrome.mouse("mouseMoved", box[0] + off, box[1], button="none", buttons=0, click_count=0)
         time.sleep(0.12)

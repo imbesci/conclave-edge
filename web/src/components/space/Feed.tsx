@@ -24,7 +24,7 @@ import {
 import { calculationsOf, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { indexCitations, withSourceList } from "@/lib/citations";
-import { useShowAgentSteps, useShowCitations } from "@/lib/preferences";
+import { useShowAgentSteps } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
@@ -43,6 +43,7 @@ import { MessageVerificationScope } from "../verification/ClaimHighlightContext"
 import { computeOutdatedSources, type OutdatedSourceNotice } from "../verification/ProofContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import type { CitationTarget } from "@/lib/cite-locate";
+import { useAnswerRefs } from "./useAnswerRefs";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
 
 const InlineChart = lazy(() => import("../viewers/InlineChart").then((m) => ({ default: m.InlineChart })));
@@ -641,14 +642,7 @@ export function AgentCard({
     [citations, files, message.created_at],
   );
 
-  const showCitations = useShowCitations();
-  const targetOf = useCallback(
-    (g: GroupedCitation, source: SourceCitation = g.items[0]!, claimContext?: string, exact = true): CitationTarget => ({
-      source, allSources: g.items, label: g.label, artifactId: g.artifactId, exact,
-      messageId: message.message_id, taskId: message.task_id, ...(claimContext ? { claimContext } : {}),
-    }),
-    [message.message_id, message.task_id],
-  );
+  const { showCitations, targetOf, refOf } = useAnswerRefs(message, citations, files, artifacts, onInspectCitation, onOpenArtifact);
 
   const calculations = useMemo(() => calculationsOf(message.body), [message.body]);
   const [openRun, setOpenRun] = useState<Calculation | null>(null);
@@ -660,19 +654,9 @@ export function AgentCard({
         const run = calculations.runs[at]!;
         return { n: at + 1, kind: "calculation", label: `${run.title} v${run.version}`, open: () => setOpenRun(run) };
       }
-      const hit = citations.resolve(id);
-      if (hit) {
-        const target = (ctx?: string) => targetOf(hit.group, hit.source, ctx, hit.exact);
-        return { n: hit.n, label: hit.group.label, hidden: !showCitations || !onInspectCitation, target, open: (ctx) => onInspectCitation?.(target(ctx)) };
-      }
-      // A file the agent made or one from an earlier turn: its id means nothing to a reader, but the file does.
-      if (!/^art_\w+$/.test(id)) return null;
-      const file = artifacts.find((a) => a.artifact_id === id) ?? files.find((f) => f.artifact_id === id);
-      return file && !file.removed
-        ? { n: 0, kind: "file", label: file.title || file.name, open: () => onOpenArtifact?.(id) }
-        : null;
+      return refOf(id);
     },
-    [onInspectCitation, onOpenArtifact, citations, targetOf, calculations, showCitations, artifacts, files],
+    [calculations, refOf],
   );
 
   const inlineCharts = useMemo(() => {

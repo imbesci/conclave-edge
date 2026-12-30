@@ -1968,8 +1968,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       const urlParams = new URLSearchParams(window.location.search);
       const commentId = initialArtifactCommentId ?? urlParams.get("comment");
       const reviewId = initialArtifactReviewId ?? urlParams.get("review");
-      // Back closed the file, so nothing is left to return from.
-      if (!initialArtifactId && activeArtifactRef.current) returnThreadRef.current = null;
+      // Back, or a link, left the file that was opened from the thread.
+      if (activeArtifactRef.current && activeArtifactRef.current.id !== initialArtifactId) returnThreadRef.current = null;
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
         if (
@@ -3933,7 +3933,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 closeArtifact();
                 returnToThread();
               }}
-              onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true })}
+              onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true, fromThread: returnThreadRef.current })}
               onCompareVersions={({ leftId, rightId }) =>
                 setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
               }

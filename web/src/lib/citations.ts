@@ -55,7 +55,7 @@ function idsIn(inside: string, read: (written: string, prose?: boolean) => strin
   if (!parts.length || !parts.every((id) => /[-_#\d]/.test(id) && !/\s/.test(id))) return null;
   const out: string[] = [];
   for (const part of parts) {
-    const ids = read(part, true);
+    const ids = read(part, out.length === 0); // after a full id, "#3" can only be a passage
     if (!ids) return null;
     out.push(...ids);
   }
@@ -239,6 +239,14 @@ export function withSourceList(text: string, index: CitationIndex, showSources: 
     .join("");
   if (!showSources || !index.cited.length) return body;
   return `${body.trimEnd()}\n\nSources\n${index.cited.map((g, i) => `[${i + 1}] ${g.label}`).join("\n")}`;
+}
+
+/** The start of a long answer, never cut inside an id or a bracket. */
+export function startOf(text: string, length: number): string {
+  if (text.length <= length) return text;
+  let start = text.slice(0, length);
+  if ((start.match(/`/g)?.length ?? 0) % 2) start = start.slice(0, start.lastIndexOf("`"));
+  return `${start.replace(/[([][^()[\]\n]*$/, "").trimEnd()}…`;
 }
 
 const UNITS = /(?<![A-Za-z])(?:bps?|bn|mm|tn|yr|yoy|qoq|sofr|oas|[mbktx])(?![A-Za-z])/gi;

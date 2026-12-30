@@ -49,6 +49,31 @@ function stemWord(w: string): string {
   return w;
 }
 
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const DAYS = [
+  new RegExp(`(\\b${MONTH}\\s+)(\\d{1,2}(?:st|nd|rd|th)?)(?![\\d%]|[.,]\\d|\\s*(?:x|bps|million|billion|thousand|percent)\\b)`, "gi"),
+  new RegExp(`()\\b(\\d{1,2}(?:st|nd|rd|th)?)(?=\\s+${MONTH}(?:\\s|,|$))`, "gi"),
+  /(\b(?:19|20)\d\d)(-\d\d-\d\d)\b/g,
+  /()\b(\d{1,2}\/\d{1,2}\/)(?=\d{2}(?:\d{2})?\b)/g,
+];
+
+/** The text with the day of each date blanked, so that the 31 of "December 31, 2025" is not taken for a figure. */
+const withoutDays = (text: string) => DAYS.reduce((s, re) => s.replace(re, (_, lead: string, day: string) => lead + " ".repeat(day.length)), text);
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** The days a text names, such as `day:12-17`, however they are written. */
+function daysIn(text: string): Set<string> {
+  const out = new Set<string>();
+  const add = (month: string, day: string) => out.add(`day:${/\d/.test(month) ? Number(month) : MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1}-${parseInt(day, 10)}`);
+  for (const m of text.matchAll(DAYS[0]!)) add(m[1]!.trim(), m[2]!);
+  for (const m of text.matchAll(DAYS[1]!)) add(text.slice(m.index + m[0].length).trim(), m[2]!);
+  for (const m of text.matchAll(DAYS[2]!)) add(m[2]!.slice(1, 3), m[2]!.slice(4));
+  return out;
+}
+
+const ORDINALS = ["first", "second", "third", "fourth"];
+
 type NumericSignals = {
   strong: Set<string>;
   years: Set<string>;
@@ -81,7 +106,8 @@ function addTypedNum(
   }
 }
 
-function extractNumericSignals(text: string): NumericSignals {
+function extractNumericSignals(written: string): NumericSignals {
+  const text = withoutDays(written);
   const strong = new Set<string>();
   const years = new Set<string>();
   const consumed: Array<[number, number]> = [];
@@ -111,7 +137,7 @@ function extractNumericSignals(text: string): NumericSignals {
   }
 
   // Remaining numbers: classify bare calendar years separately from strong standalone figures
-  for (const m of text.matchAll(/(?:[$€£]\s*)?(\d[\d,]{0,24}(?:\.\d+)?)/g)) {
+  for (const m of text.matchAll(/(?:[$€£]\s*)?(?<![A-Za-z]'?|[A-Za-z][\d,]{0,24})(\d[\d,]{0,24}(?:\.\d+)?)/g)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
     if (isConsumed(start, end)) continue;
@@ -128,6 +154,11 @@ function extractNumericSignals(text: string): NumericSignals {
   }
 
   for (const m of text.matchAll(/\b(?:q([1-4])|([1-4])q)(?=\b|\d)/gi)) years.add(`q:${m[1] ?? m[2]}`);
+  for (const m of text.matchAll(/\b(?:fy|cy)\s?['’]?(?:20)?(\d\d)(?!\d)/gi)) years.add(`yr:20${m[1]}`);
+  for (const m of text.matchAll(/\b(?:h([12])|([12])h)(?=\b|\d)/gi)) years.add(`h:${m[1] ?? m[2]}`);
+  for (const m of text.toLowerCase().matchAll(/\b(first|second|third|fourth)[\s-]+(?:fiscal\s+)?(quarter|half)\b/g)) {
+    years.add(`${m[2]![0]}:${ORDINALS.indexOf(m[1]!) + 1}`);
+  }
 
   return { strong, years };
 }
@@ -156,12 +187,19 @@ function tokenizeWords(text: string): { exact: Set<string>; stemmed: Set<string>
   return { exact, stemmed };
 }
 
+/** What people write in short and filings write out. */
+const SHORT_FOR: Record<string, string[]> = Object.fromEntries(
+  Object.entries({ capex: "capital expenditures", opex: "operating expenses", eps: "earnings share", fcf: "free cash flow" })
+    .map(([short, long]) => [short, long.split(" ").map(stemWord)]),
+);
+
 function extractClaimWordGroups(claim: string): WordGroup[] {
   const groups: WordGroup[] = [];
   const seen = new Set<string>();
-  for (const m of claim.toLowerCase().matchAll(/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/g)) {
-    const tok = m[0];
-    if (tok.length < 4 || STOPWORDS.has(tok)) continue;
+  for (const m of claim.matchAll(/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/gi)) {
+    const tok = m[0].toLowerCase();
+    const measure = /^[A-Z]{3}$/.test(m[0]) && !/^(?:USD|EUR|GBP|THE|AND|FOR)$/.test(m[0]); // EPS, LTV
+    if ((tok.length < 4 && !measure) || STOPWORDS.has(tok)) continue;
     const stem = stemWord(tok);
     if (seen.has(stem)) continue;
     seen.add(stem);
@@ -171,7 +209,7 @@ function extractClaimWordGroups(claim: string): WordGroup[] {
           .filter((p) => p.length >= 4 && !STOPWORDS.has(p))
           .map(stemWord)
       : [];
-    groups.push({ compound: stem, parts });
+    groups.push({ compound: stem, parts: SHORT_FOR[tok] ?? parts });
   }
   return groups;
 }
@@ -206,11 +244,75 @@ function isShortHeadingOrLabel(trimmed: string): boolean {
 /** A line of a table as files are read: cells between bars or tabs. */
 export const isTableRow = (line: string) => line.includes(" | ") || /^\|.*\|$/.test(line) || line.split("\t").length > 2;
 
+const FIGURE = /^(?:[$€£¥([+–−-]*\d[\d.,]*(?:%|x|bps|[kmb]n?)?[)\]%x*†‡]*|[$€£¥]?[-–—−]+|n\/?[am]\.?|nmf?|nil|[a-z]{1,7}\+\d+)$/i;
+const PERIOD = new RegExp(`^(?:(?:fy|cy|q[1-4]|h[12]|[1-4]q|[12]h)['’]?(?:\\d\\d){0,2}[aefbp]?|(?:19|20)\\d\\d[aefbp]?|ltm|ttm|ytd|ntm|${MONTH})$`, "i");
+const PERIOD_START = /^(?:q[1-4]|h[12]|fy|cy)$/i;
+const SIGN = /^[$€£¥(]+$/;
+const CLOSE = /^(?:[)%x*]+|bps)$/i;
+/** What a sentence can end a line with before a figure on the next, but a row's label can't. */
+const OPEN_ENDED = /(?:^|\s)(?:was|were|is|are|of|to|from|at|in|by|and|or|the|a|an|than|about|approximately|with|on|for|over|under|between|reached|totaled|totalled|versus|vs\.?)$/; // small letters only: "Term Loan A" is a name
+
+type FigureRow = { cells: string[]; sure: boolean };
+
+/**
+ * The cells of a line that a PDF table gives, where only spaces stand between them: a name and then figures, such as
+ * `Net income 142.2 118.9`. Not `sure` with a single figure, as a line of a sentence can end in one.
+ */
+function figureRow(line: string): FigureRow | null {
+  const text = line.trim();
+  if (!text || text.length > 400 || !/\d/.test(text) || /[;:]$|[a-z)]\.$/i.test(text)) return null;
+  const cells: { text: string; figure: boolean }[] = [];
+  const words = [...text.matchAll(/\S+/g)];
+  let sign = "";
+  let end = 0;
+  for (const m of words) {
+    const w = m[0];
+    const gap = m.index - end;
+    end = m.index + w.length;
+    const last = cells[cells.length - 1];
+    if (SIGN.test(w)) sign += w;
+    else if (CLOSE.test(w) && last?.figure) last.text += w;
+    else if (sign || FIGURE.test(w) || PERIOD.test(w)) {
+      // "June 30, 2031" is one cell.
+      if (last?.figure && gap < 2 && !sign && PERIOD_START.test(last.text) && /^(?:19|20)\d\d[aefbp]?$/i.test(w) && !PERIOD_START.test(cells[cells.length - 2]?.text ?? "")) last.text += ` ${w}`; // "Q4 2026"
+      else if (last?.figure && gap < 2 && !sign && /[a-z]\.?(?: \d{1,2},?)?$/i.test(last.text) && new RegExp(`^${MONTH}`, "i").test(last.text)) last.text += ` ${w}`;
+      else cells.push({ text: sign + w, figure: true });
+      sign = "";
+    } else if (last && !last.figure && gap < 2) last.text += ` ${w}`;
+    else cells.push({ text: w, figure: false });
+  }
+  let trailing = 0;
+  while (trailing < cells.length && cells[cells.length - 1 - trailing]!.figure) trailing++;
+  if (!trailing) return null;
+  const label = cells.slice(0, cells.length - trailing).map((c) => c.text).join(" ");
+  if (label.split(" ").length > 14 || /[a-z)][.;!?] |[A-Za-z]{4,}[.;!?] [A-Z]/.test(label) || OPEN_ENDED.test(label)) return null;
+  const wide = /\S\s{2,}[^a-z\s]/i.test(text);
+  if (trailing < 2 && !wide && (!/^[A-Z(]/.test(label) || new RegExp(`^(?:${PERIOD.source.slice(1, -1)})`, "i").test(cells[cells.length - 1]!.text))) return null;
+  return { cells: cells.map((c) => c.text), sure: trailing >= 2 || wide };
+}
+
+/** The table rows of a text, by where their lines start, each with its cells. */
+function tableRows(raw: string): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const loose: { at: number; row: FigureRow | null }[] = [];
+  let at = 0;
+  for (const line of raw.slice(0, MAX_PASSAGE_SCAN_CHARS).split("\n")) {
+    if (isTableRow(line)) out.set(at, rowCells(line));
+    else if (line.trim()) loose.push({ at, row: figureRow(line) });
+    at += line.length + 1;
+  }
+  // One figure after a name is a row when the line above or below is one too.
+  loose.forEach(({ at: from, row }, i) => {
+    if (row && (row.sure || loose[i - 1]?.row || loose[i + 1]?.row)) out.set(from, row.cells);
+  });
+  return out;
+}
+
 /** `"ltv": 0.65,` as one line of a JSON file, with its value. */
 const JSON_FIELD = /^"[^"]+"\s*:\s*"?([^",{}[\]]+)"?,?$/;
 
 /** Collect paragraph blocks preserving exact offsets while unwrapping soft PDF line breaks. A table row stands alone. */
-function collectLogicalBlocks(raw: string): Array<[number, number]> {
+function collectLogicalBlocks(raw: string, rows: Map<number, string[]>): Array<[number, number]> {
   const blocks: Array<[number, number]> = [];
   const limit = Math.min(raw.length, MAX_PASSAGE_SCAN_CHARS);
   let curStart = -1;
@@ -244,8 +346,9 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
       const continuesWrapped = /^[a-z]/.test(trimmed);
       const startsNew =
         curStart < 0 ||
-        isTableRow(line) ||
+        rows.has(lineStart) ||
         prevIsRow ||
+        (prevEndsSentence && rows.has(nl + 1)) || // the headings above a table
         isBlockStarterLine(trimmed) ||
         isShortHeadingOrLabel(prevTrimmed) ||
         (!continuesWrapped && prevTrimmed.length < 52 && prevEndsSentence);
@@ -258,7 +361,7 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
         curEnd = absEnd;
       }
       prevTrimmed = trimmed;
-      prevIsRow = isTableRow(line);
+      prevIsRow = rows.has(lineStart);
     }
 
     if (nl >= limit) break;
@@ -267,6 +370,19 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
 
   if (curStart >= 0) blocks.push([curStart, curEnd]);
   return blocks;
+}
+
+/** The rows of a table that has each cell on a line of its own, as slides give it: a name and the figures under it. */
+function stackedRows(raw: string, [from, to]: [number, number]): { at: [number, number]; cells: string[] }[] {
+  const lines = [...raw.slice(from, to).matchAll(/[^\n]+/g)].map((m) => ({ at: from + m.index, text: m[0].trim(), end: from + m.index + m[0].length }));
+  const out: { at: [number, number]; cells: string[] }[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    let end = i;
+    while (end < lines.length && FIGURE.test(lines[end]!.text)) end++;
+    if (end - i > 1) out.push({ at: [lines[i - 1]!.at, lines[end - 1]!.end], cells: lines.slice(i - 1, end).map((l) => l.text) });
+    if (end > i) i = end;
+  }
+  return out;
 }
 
 /** Split a logical block into sentences in strict O(n) linear time with abbreviation & decimal guards. */
@@ -312,7 +428,7 @@ type ClaimNumber = { value: number; mult: number; pct: boolean; step: number };
 function claimNumbers(claim: string): ClaimNumber[] {
   const out: ClaimNumber[] = [];
   const re = /(?<![\w.])[-−+]?([$€£]\s*)?(\d[\d,]{0,24}(?:\.\d+)?)\s*(%|bps?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)?/gi;
-  for (const m of claim.matchAll(re)) {
+  for (const m of withoutDays(claim).matchAll(re)) {
     const digits = m[2]!.replace(/,/g, "");
     const unit = (m[3] ?? "").toLowerCase();
     if (!m[1] && !unit && (/^(?:19|20)\d{2}$/.test(digits) || digits.length < 2)) continue;
@@ -367,8 +483,12 @@ function headingScore(claim: string, heading: string): number {
 
 /** Which cell of a row holds the number the claim states, or -1 when none does or the headings can't tell which of several. */
 export function claimCell(claim: string, line: string, headings: string[] = []): number {
+  return cellOf(claim, rowCells(line), headings);
+}
+
+function cellOf(claim: string, cells: string[], headings: string[]): number {
   const nums = claimNumbers(claim);
-  const hits = rowCells(line).flatMap((c, i) => (nums.some((n) => sameNumber(n, c)) ? [{ i, score: headingScore(claim, headings[i] ?? "") }] : []));
+  const hits = cells.flatMap((c, i) => (nums.some((n) => sameNumber(n, c)) ? [{ i, score: headingScore(claim, headings[i] ?? "") }] : []));
   if (hits.length < 2) return hits[0]?.i ?? -1;
   hits.sort((a, b) => b.score - a.score);
   return hits[0]!.score > hits[1]!.score ? hits[0]!.i : -1;
@@ -383,14 +503,20 @@ export function cellAt(raw: string, at: number, claim?: string | null): { col: n
   return { col: claim ? claimCell(claim, line, headings) : -1, cells: rowCells(line).length };
 }
 
+/** The heading over the cell that holds the claim's number. Without bars a blank cell leaves no trace, so columns are counted from the right. */
+function headingOf(claim: string, cells: string[], columns: string[]): string {
+  const shift = columns.length - cells.length;
+  return columns[cellOf(claim, cells, cells.map((_, i) => columns[i + shift] ?? "")) + shift] ?? "";
+}
+
 const GRAMMAR = new Set(["a", "an", "the", "of", "in", "on", "at", "to", "by", "is", "was", "are", "be", "as", "it", "its", "and", "or", "for", "has", "had", "our", "we", "up", "per"]);
 const NEGATIVE = /(?:^|[\s$€£(])[-−]\s?[$€£]?\d|[$€£]\s?\(\d|\(\s?(?!(?:19|20)\d\d\))[$€£]?\d[\d,.]*\)|\b(?:loss|negative|deficit|outflow)\b/i;
 
 /** The small words that tell similar rows apart, such as the `B` of "Term Loan B" or the `net` of "net income". */
 function smallWords(text: string): Set<string> {
   const out = new Set<string>();
-  for (const m of text.matchAll(/(?<![\w.,$€£])(?:[A-Za-z]\w*|\d)(?![\w%]|[.,]\d)/g)) {
-    const word = m[0].toLowerCase();
+  for (const m of text.matchAll(/(?<![\w.,$€£])(?:[A-Za-z]\w*|\d[\d,]{0,24}(?:\.\d+)?%?)(?![\w%]|[.,]\d)/g)) {
+    const word = /^\d/.test(m[0]) ? normalizeNum(m[0].replace("%", "")) + (m[0].endsWith("%") ? "%" : "") : m[0].toLowerCase();
     // "a loan" says nothing, "Loan A" does.
     if (GRAMMAR.has(word) && !(m[0] === "A" && m.index > 0)) continue;
     out.add(stemWord(word));
@@ -401,11 +527,13 @@ function smallWords(text: string): Set<string> {
 /** Tells apart lines that carry the same numbers and words: above zero for each small thing that agrees, below for what doesn't. */
 function finePoints(claim: string, line: string, cells: string[] | null): number {
   const said = smallWords(claim);
+  // "Adj." stands for "adjusted".
+  const has = (all: Set<string>, w: string) => all.has(w) || (/^[a-z]{3,}$/.test(w) && [...all].some((o) => o.length >= 3 && (o.startsWith(w) || w.startsWith(o))));
   const own = smallWords(line);
-  let points = [...said].filter((w) => own.has(w)).length;
+  let points = [...said].filter((w) => has(own, w)).length;
   if (cells) {
     const label = cells.find((c) => /[A-Za-z]/.test(c)) ?? "";
-    points -= [...smallWords(label)].filter((w) => !said.has(w)).length;
+    points -= [...smallWords(label)].filter((w) => !has(said, w)).length;
     const nums = claimNumbers(claim);
     const cell = cells.find((c) => nums.some((n) => sameNumber(n, c)));
     if (cell && NEGATIVE.test(claim) === /^(?:\(|[$€£]?\s*[-−])/.test(cell)) points += 1;
@@ -419,6 +547,8 @@ export type PassageMatch = {
   /** The strongest of them, for opening the file at it. Null when several rows fit equally well: no mark is better than a wrong one. */
   best: [number, number] | null;
   score: number;
+  /** The statement has figures and these words have none of them, so another passage may well fit better. */
+  weak: boolean;
 };
 
 /** The one or two sentences or table rows of a passage that a cited statement rests on, or null when none clearly does. */
@@ -430,17 +560,27 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
   const claimNums = extractNumericSignals(claim);
   const numbers = claimNumbers(claim);
   const wordGroups = extractClaimWordGroups(claim);
+  // A date is what a statement is about only when it has no figure: tables have dates over all their columns.
+  const days = claimNums.strong.size ? new Set<string>() : daysIn(claim);
   if (claimNums.strong.size === 0 && claimNums.years.size === 0 && wordGroups.length === 0) return null;
 
-  const spans: { start: number; end: number; score: number; row: boolean; numbers: Set<string> }[] = [];
+  const spans: { start: number; end: number; score: number; row: boolean; numbers: Set<string>; which: string }[] = [];
+  const rows = tableRows(raw);
   let columns: string[] | null = null; // the headings of the table being read
-  for (const [bStart, bEnd] of collectLogicalBlocks(raw)) {
-    const field = JSON_FIELD.exec(raw.slice(bStart, bEnd));
-    const line = lineAt(raw, bStart);
-    const row = Boolean(field) || isTableRow(line);
-    const cells = field ? [field[1]!] : row ? rowCells(line) : null;
+  const blocks = collectLogicalBlocks(raw, rows).flatMap((at): { at: [number, number]; cells: string[] | null; stacked?: boolean }[] => {
+    const field = JSON_FIELD.exec(raw.slice(...at));
+    const own = field ? [field[1]!] : (rows.get(raw.lastIndexOf("\n", at[0] - 1) + 1) ?? null);
+    const stacked = own ? [] : stackedRows(raw, at);
+    return stacked.length ? stacked.map((r) => ({ ...r, stacked: true })) : [{ at, cells: own }];
+  });
+  for (const { at: [bStart, bEnd], cells, stacked } of blocks) {
+    const field = stacked || JSON_FIELD.test(raw.slice(bStart, bEnd));
+    const row = cells !== null;
+    const heads = row && !field && !columns; // the first row of a table names its columns
     if (!row) columns = null;
-    else if (!field && !columns) columns = cells;
+    else if (heads) columns = cells;
+    // The years over the columns are not amounts, though 2024 is close to $2.0 billion in millions.
+    const amounts = cells?.filter((c) => !(heads && /^(?:19|20)\d\d$/.test(c))) ?? [];
     for (const [s0, s1] of row ? [[bStart, bEnd] as [number, number]] : splitBlockSentences(raw, bStart, bEnd)) {
       let start = s0;
       let end = s1;
@@ -453,9 +593,10 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
       let found = new Set([...claimNums.strong].filter((n) => spanNums.strong.has(n)));
       if (cells) {
         // A cell holds the bare number: its unit is in the heading above or in the sheet's format.
-        const held = numbers.flatMap((n, i) => (cells.some((c) => sameNumber(n, c)) ? [`cell:${i}`] : []));
+        const held = numbers.flatMap((n, i) => (amounts.some((c) => sameNumber(n, c)) ? [`cell:${i}`] : []));
         if (held.length >= found.size) found = new Set(held);
       }
+      if (days.size) for (const d of daysIn(slice)) if (days.has(d)) found.add(d);
       const strongNumHits = found.size;
       let yearHits = 0;
       for (const y of claimNums.years) {
@@ -463,7 +604,7 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
       }
 
       // In a table, the heading of the column says what the number is.
-      const column = row && columns && strongNumHits > 0 ? columns[claimCell(claim, line, columns)] : "";
+      const column = row && columns && strongNumHits > 0 ? headingOf(claim, cells, columns) : "";
       const spanWords = tokenizeWords(column ? `${slice} ${column}` : slice);
       let wordHits = 0;
       for (const g of wordGroups) {
@@ -486,20 +627,25 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
       if (!meetsEvidenceGate) continue;
 
       const score = strongNumHits * 4 + wordHits * 1.5 + Math.min(yearHits, 2) * 0.7 + finePoints(claim, slice, cells) * 0.01;
-      spans.push({ start, end, score, row, numbers: found });
+      spans.push({ start, end, score, row, numbers: found, which: [...spanNums.years, ...slice.match(/\b[A-Z0-9]\b/g) ?? []].sort().join() });
     }
   }
 
   if (!spans.length) return null;
   const top = spans.reduce((a, b) => (b.score > a.score ? b : a));
   if (top.score < 3.45) return null;
-  if (top.row && spans.some((s) => s !== top && s.row && top.score - s.score < 0.005)) return { ranges: [], best: null, score: top.score };
+  const weak = claimNums.strong.size > 0 && top.numbers.size === 0;
+  // Another place fits as well: a row with the same number, or a sentence about another period or another of a kind.
+  const same = (s: (typeof spans)[number]) => raw.slice(s.start, s.end) === raw.slice(top.start, top.end); // passages overlap
+  const rival = (s: (typeof spans)[number]) =>
+    s !== top && !same(s) && s.row === top.row && top.score - s.score < 0.005 && [...s.numbers].every((n) => top.numbers.has(n)) && (s.row || s.which !== top.which);
+  if (spans.some(rival)) return { ranges: [], best: null, score: top.score, weak };
   // A second place is marked only for a number of the statement that the first one doesn't have.
   const second = spans
     .filter((s) => s !== top && s.row === top.row && s.score >= top.score * 0.72 && [...s.numbers].some((n) => !top.numbers.has(n)))
     .reduce<(typeof spans)[number] | null>((a, b) => (a && a.score >= b.score ? a : b), null);
   const picked = (second ? [top, second] : [top]).sort((a, b) => a.start - b.start);
-  return { ranges: picked.map((s) => [s.start, s.end]), best: [top.start, top.end], score: top.score };
+  return { ranges: picked.map((s) => [s.start, s.end]), best: [top.start, top.end], score: top.score, weak };
 }
 
 /** A text cut at the given ranges, so each piece can be drawn marked or plain. */

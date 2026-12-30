@@ -89,24 +89,24 @@ function cut(words: string): string | null {
   return s.slice(0, QUOTE_CHARS).replace(/\s+\S*$/, "");
 }
 
-type Hit = { source: SourceCitation; citation: CitationEvidence; ranges: [number, number][]; best: [number, number] | null; score: number };
+type Hit = { source: SourceCitation; citation: CitationEvidence; ranges: [number, number][]; best: [number, number] | null; score: number; weak?: boolean };
 
 function read(target: CitationTarget, source: SourceCitation, citation: CitationEvidence): Hit {
   const text = String(citation.evidence["text"] ?? "");
   const said = findQuote(text, target.quote);
   if (said) return { source, citation, ranges: [said], best: said, score: Infinity };
   const m = matchPassage(text, target.claimContext);
-  return { source, citation, ranges: m?.ranges ?? [], best: m?.best ?? null, score: m?.score ?? 0 };
+  return { source, citation, ranges: m?.ranges ?? [], best: m?.best ?? null, score: m?.score ?? 0, weak: m?.weak };
 }
 
 /**
  * The passage and words behind a citation. The agent sometimes names the document but not the passage, or a neighbour of the
- * right one, so when the passage it named doesn't hold the statement, the others it read from the same document are searched.
+ * right one, so when the passage it named doesn't hold the statement or its figures, the others it read from the same document are searched.
  */
 export async function locateCitation(target: CitationTarget): Promise<Located> {
   let hit = read(target, target.source, await citationEvidence(target));
   const others = (target.allSources ?? []).filter((s) => s.object_ref !== target.source.object_ref && s.server !== "artifacts");
-  if (others.length && target.claimContext && (!hit.best || target.exact === false)) {
+  if (others.length && target.claimContext && (!hit.best || hit.weak || target.exact === false)) {
     const at = passageOrd(target.source.object_ref) ?? 0;
     const near = others
       .sort((a, b) => Math.abs((passageOrd(a.object_ref) ?? 1e6) - at) - Math.abs((passageOrd(b.object_ref) ?? 1e6) - at))
