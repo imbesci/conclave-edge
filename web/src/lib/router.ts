@@ -174,7 +174,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
   }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
   if (head === "pages") return { view: "pages" };
-  if ((head === "a" || head === "p") && segs[1]) { // "p" is what the first links said
+  if (head === "a" && segs[1]) {
     return { view: "page", pageId: segs[1], shareId: new URLSearchParams(search).get("check") || undefined };
   }
   if (head === "digest") return { view: "digest" };
