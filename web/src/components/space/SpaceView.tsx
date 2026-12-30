@@ -3126,17 +3126,26 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       const seq = ++citationSeqRef.current;
       const fromThread = opts?.fromThread ?? null;
       const id = target.artifactId;
-      if (!id || !filesRef.current.some((f) => f.artifact_id === id)) {
-        showCitationPanel(target, fromThread);
-        return;
-      }
-      const show = (at?: Located) => {
-        if (seq !== citationSeqRef.current || lastSpaceIdRef.current !== spaceId) return;
-        rowActionRef.current.openArtifact(id, at?.page, at?.quote, at?.ord, { anchor: at?.anchor, fromThread });
+      const stale = () => seq !== citationSeqRef.current || lastSpaceIdRef.current !== spaceId;
+      const showPanel = () => { if (!stale()) showCitationPanel(target, fromThread); };
+      if (!id) return showPanel();
+      const openFile = () => {
+        const show = (at?: Located) => {
+          if (!stale()) rowActionRef.current.openArtifact(id, at?.page, at?.quote, at?.ord, { anchor: at?.anchor, fromThread });
+        };
+        // The chip for a whole file, or a file whose passage can't be told, still opens the file.
+        if (!target.claimContext && !target.quote) show();
+        else locateCitation(target).then(show, () => show());
       };
-      // The chip for a whole file, or a file whose passage can't be told, still opens the file.
-      if (!target.claimContext && !target.quote) show();
-      else locateCitation(target).then(show, () => show());
+      if (filesRef.current.some((f) => f.artifact_id === id)) return openFile();
+      // Answers are shown before the list of files has come, so ask before calling it a file of another room.
+      api.artifacts(spaceId).then((list) => {
+        if (stale()) return;
+        if (!list.some((f) => f.artifact_id === id)) return showPanel();
+        filesRef.current = list;
+        setFiles(list);
+        openFile();
+      }, showPanel);
     };
 
     const openShare = (m: Message) => {

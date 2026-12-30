@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import time
 from pathlib import Path
@@ -102,7 +103,16 @@ def chrome(room):
         c.room_url = f"{srv.url}/spaces/{room['space']}"
         c.wait_for("document.querySelectorAll('.md-ref').length > 7", timeout=15)
         yield c
+        set_theme(c, "light")  # the people are shared with the other tests
         c.goto("about:blank")  # lets go of the live connections, so the server can stop
+
+
+def set_theme(c, theme):
+    """Sets the reader's theme, and forgets the sources switch that a test may have used."""
+    body = json.dumps({"theme": theme, "extras": {"show_citations": None}})
+    headers = json.dumps({"Content-Type": "application/json", "X-Conclave-User": "ana"})
+    status = c.eval(f"fetch('/api/preferences', {{method: 'PATCH', headers: {headers}, body: {body!r}}}).then((r) => r.status)")
+    assert status == 200
 
 
 def shot(c, name):
@@ -169,6 +179,25 @@ def test_a_second_click_goes_back_to_the_words(chrome):
     assert chrome.wait_for(script, desc="marked words again") == words
 
 
+def test_a_click_before_the_files_are_listed_still_opens_the_file(chrome):
+    """Answers show first; the list of files comes later, here a good deal later."""
+    slow = """{ const real = window.fetch; window.fetch = async (u, o) => {
+      if (/\\/api\\/spaces\\/[^/]+\\/artifacts(\\?|$)/.test(String(u?.url ?? u))) { window.askedForFiles = true; await new Promise((r) => setTimeout(r, 1500)); }
+      return real(u, o); }; }"""
+    added = chrome.cdp("Page.addScriptToEvaluateOnNewDocument", {"source": slow})["identifier"]
+    try:
+        visit(chrome, chrome.room_url)
+        chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
+        number(chrome, 1)
+        chrome.wait_for(f"{DRAWER}?.innerText.includes('memo.pdf')")
+        assert chrome.eval("window.askedForFiles") is True
+        assert not chrome.eval("document.querySelector('[data-testid=\"conclave-citation-drawer\"]')")
+    finally:
+        chrome.cdp("Page.removeScriptToEvaluateOnNewDocument", {"identifier": added})
+    visit(chrome, chrome.room_url)
+    chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
+
+
 def test_a_record_opens_beside_the_answer_with_its_figure_marked(chrome):
     number(chrome, len(CLAIMS) + 1)
     chrome.wait_for("document.querySelector('[data-testid=\"conclave-citation-drawer\"] mark')?.textContent === '72,500,000'")
@@ -231,7 +260,7 @@ def test_on_a_phone(chrome):
 
 
 def test_in_the_dark(chrome):
-    chrome.eval("fetch('/api/preferences', {method: 'PATCH', headers: {'Content-Type': 'application/json', 'X-Conclave-User': 'ana'}, body: JSON.stringify({theme: 'dark'})}).then((r) => r.status)")
+    set_theme(chrome, "dark")
     visit(chrome, chrome.room_url)
     chrome.wait_for(f"document.querySelectorAll('.feed .md-ref').length === {len(CLAIMS) + 1}")
     for name in ("thesis.md", "agreement.docx", "model.xlsx", "schedule.docx"):

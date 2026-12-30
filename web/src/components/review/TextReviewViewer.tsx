@@ -154,7 +154,7 @@ export function TextReviewViewer({
     }
     if (highlight && mode !== "csv") {
       const el = containerRef.current.querySelector('[data-cite-hit="true"]');
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el) el.scrollIntoView({ block: "center" }); // at once: a smooth scroll is lost when the page redraws on the way
       else if (content) missingRef.current?.();
     }
   }, [focusAnchor, selectedCommentId, highlight, mode, content]);
