@@ -23,8 +23,16 @@ export type PageInfo = {
   shares?: PageShare[]; never_widens?: boolean;
   opened_by?: { principal_id: string; display_name: string; last_seen_at: string; opens: number }[];
   review?: PageShare;
+  /** Only while checking: people can save things on it that others see. */
+  saves?: boolean;
   /** Only in the list. */
   share_state?: "" | "pending" | "approved";
+};
+
+/** What people saved on a page. `items` is null when nothing has changed since the `rev` that was asked with. */
+export type PageItems = {
+  rev: number; me: { id: string; name: string };
+  items: { key: string; value: unknown; mine: boolean; by: string; by_name: string; at: string }[] | null;
 };
 
 export const pageLink = (pageId: string) => `${window.location.origin}/a/${enc(pageId)}`;
@@ -43,6 +51,9 @@ export const pagesApi = {
     const { ticket } = await req<{ ticket: string }>("POST", `/api/pages/${enc(id)}/open`, at);
     return `/page-content/${enc(ticket)}`;
   },
+  items: (id: string, at: { since?: number; share_id?: string } = {}) => req<PageItems>("GET", `/api/pages/${enc(id)}/items${qs(at)}`),
+  /** Null takes the item away. */
+  saveItem: (id: string, item: { key: string; value: unknown; mine: boolean }) => req<{ ok: boolean }>("POST", `/api/pages/${enc(id)}/items`, item),
   publish: (
     spaceId: string,
     body: { artifact_id: string; title: string; page_id?: string; audience?: "session" | "owner"; note?: string },

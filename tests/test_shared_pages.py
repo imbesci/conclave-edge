@@ -212,3 +212,72 @@ def test_sharing_from_the_page_and_checking_it_in_the_browser(client):
         tab.click_text("button", "Lender comparison")
         tab.wait_for(frame)
         assert not tab.eval("[...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Share')")
+
+
+CHECKLIST = """<!doctype html><title>Closing list</title><body style="font:15px system-ui;padding:24px"><h1>Closing list</h1><p id=who></p>
+<ul id=list></ul><p id=notes></p><script>
+const store = conclave.store, el = (id) => document.getElementById(id);
+conclave.me().then(me => el("who").textContent = "You are " + me.name);
+store.watch(items => { el("list").innerHTML = ""; for (const i of items) {
+  const li = document.createElement("li"), box = document.createElement("input"); box.type = "checkbox"; box.checked = i.value.done;
+  box.onchange = () => store.save(i.key, {...i.value, done: box.checked});
+  li.append(box, " " + i.value.text + " (" + i.by_name + ")"); el("list").append(li) }
+  parent.postMessage({ seen: items.map(i => i.key + ":" + i.value.done + ":" + i.by) }, "*") });
+store.mine.watch(items => parent.postMessage({ mine: items.map(i => i.value) }, "*"));
+addEventListener("message", e => { if (e.data.run) { const [on, call, ...args] = e.data.run; (on === "mine" ? store.mine : store)[call](...args).then(() => parent.postMessage({ ran: "ok" }, "*"), err => parent.postMessage({ ran: err.message }, "*")) } });
+</script>"""
+
+
+def test_people_change_the_same_page_together(client):
+    """`conclave.store` in a sealed page: what one person saves, the others see, under the name of who is signed in."""
+    require_chrome()
+    from edge_api.app import app
+
+    page = publish(client, CHECKLIST, title="Closing list")["page_id"]
+    items = f"/api/pages/{page}/items"
+    assert client.get(items, headers=as_("chloe")).status_code == 404
+    share = ok(client.post(f"/api/pages/{page}/shares", headers=as_("ben"), json={"version": 1, "targets": ["user:chloe"]}), 201)
+    checked = ok(client.get(f"/api/pages/{page}", params={"share_id": share["share_id"]}, headers=as_("frank")))
+    assert checked["saves"]
+    ok(client.post(f"/api/page-shares/{share['share_id']}/decide", json={"allow": True, "reviewed_sha256": checked["content_sha256"]}, headers=as_("frank")))
+
+    with Served(app, "edge-pages") as server, ChromeSession(f"{server.url}/healthz") as tab:
+
+        def open_as(who: str) -> None:
+            tab.goto(f"{server.url}/healthz")
+            tab.wait_for("location.pathname === '/healthz'")
+            tab.eval(f"localStorage.setItem('conclave.user', '{who}')")
+            tab.goto(f"{server.url}/a/{page}")
+            tab.wait_for("Boolean(document.body)")
+            tab.eval("window.__got = {}; addEventListener('message', e => Object.assign(window.__got, e.data)); true")
+            tab.wait_for("Boolean(document.querySelector('iframe[data-testid=page-frame]'))")
+
+        def run(*call) -> str:
+            tab.eval("window.__got.ran = null; true")
+            tab.eval(f"document.querySelector('iframe').contentWindow.postMessage({{run: {json.dumps(call)}}}, '*'); true")
+            tab.wait_for("Boolean(window.__got.ran)")
+            return tab.eval("window.__got.ran")
+
+        open_as("ben")
+        tab.wait_for("Array.isArray(window.__got.mine)", timeout=10)
+        assert run("all", "save", "task/1", {"text": "Sign the term sheet", "done": False}) == "ok"
+        assert run("mine", "save", "note", "only for me") == "ok"
+        tab.wait_for("window.__got.seen?.[0] === 'task/1:false:ben' && window.__got.mine[0] === 'only for me'")
+        # Somebody else changes it meanwhile: the open page follows by itself.
+        ok(client.post(items, json={"key": "task/1", "value": {"text": "Sign the term sheet", "done": True}}, headers=as_("chloe")))
+        tab.wait_for("window.__got.seen?.[0] === 'task/1:true:chloe'", timeout=10)
+
+        open_as("chloe")
+        tab.wait_for("window.__got.seen?.[0] === 'task/1:true:chloe'", timeout=10)
+        tab.wait_for("Array.isArray(window.__got.mine)", timeout=10)
+        assert tab.eval("window.__got.mine.length") == 0
+        assert run("all", "save", "task/2", {"text": "Send the memo", "done": False}) == "ok"
+        assert "50 KB" in run("all", "save", "big", "x" * 60_000)
+        if shots := os.environ.get("CONCLAVE_SHOTS"):
+            time.sleep(0.5)
+            tab.screenshot(Path(shots, "page-store.png"))
+        assert run("all", "remove", "task/1") == "ok"
+        tab.wait_for("window.__got.seen.length === 1")
+    assert {i["key"] for i in ok(client.get(items, headers=as_("ben")))["items"]} == {"task/2", "note"}
+    ok(client.post(f"/api/page-shares/{share['share_id']}/end", headers=as_("ben")))
+    assert client.post(items, json={"key": "x", "value": 1}, headers=as_("chloe")).status_code == 404

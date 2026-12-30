@@ -3,11 +3,15 @@
 A page's HTML is code somebody else wrote, so it never runs as part of the app. The app shows it in a sandboxed frame
 whose source is ``/page-content/{ticket}``: a two-minute ticket that core gives to a person who may open the page. The
 answer's own headers seal it again: it runs as a site of its own, with no cookies, no storage and no way to the network.
+
+It can keep things through ``conclave.store``. That only posts a message to the app's page around the frame (`PageView`),
+which saves it as the person who is signed in. The page never holds a key or an address.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -45,6 +49,7 @@ PAGE_HEADERS = {
 _PRELUDE = (
     "<!doctype html><script>for(const k of Object.getOwnPropertyNames(window))"
     "if(/RTC/.test(k))delete window[k];document.currentScript.remove()</script>"
+    f"<script>{(Path(__file__).parent / 'page_store.js').read_text()}document.currentScript.remove()</script>"
 )
 
 
@@ -65,6 +70,12 @@ class OpenBody(BaseModel):
 class PagePatch(BaseModel):
     audience: Literal["session", "owner"] | None = None
     archived: bool | None = None
+
+
+class ItemBody(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    mine: bool = False
+    value: Any = None
 
 
 class ShareBody(BaseModel):
@@ -89,6 +100,11 @@ register_proxy_routes(
         ),
         ProxySpec("GET", "/api/pages/{page_id}", id_checks=_PAGE_CHK, user_key="viewer", query={"share_id": (str | None, None)}),
         ProxySpec("PATCH", "/api/pages/{page_id}", id_checks=_PAGE_CHK, body=PagePatch, exclude_none=True, user_key="actor"),
+        ProxySpec(
+            "GET", "/api/pages/{page_id}/items", id_checks=_PAGE_CHK, user_key="viewer",
+            query={"since": (int | None, None), "share_id": (str | None, None)},
+        ),
+        ProxySpec("POST", "/api/pages/{page_id}/items", id_checks=_PAGE_CHK, body=ItemBody, user_key="actor"),
         ProxySpec("POST", "/api/pages/{page_id}/open", id_checks=_PAGE_CHK, body=OpenBody, exclude_none=True, user_key="viewer"),
         ProxySpec("POST", "/api/pages/{page_id}/shares", id_checks=_PAGE_CHK, body=ShareBody, user_key="actor", status_code=201),
         ProxySpec("GET", "/api/page-shares", user_key="viewer", response_model=list[dict[str, Any]]),

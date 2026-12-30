@@ -1,5 +1,5 @@
 import { ArrowLeft, Loader2, Share2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
@@ -8,6 +8,7 @@ import type { AppRoute } from "@/lib/router";
 import { dateTime } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
 import { PageShareDialog } from "./PageShareDialog";
+import { usePageStore } from "./usePageStore";
 
 const words = (err: unknown, otherwise: string) => (err as Error).message || otherwise;
 
@@ -29,6 +30,8 @@ export function PageView({
   const [shown, setShown] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  usePageStore(frame, pageId, shareId);
 
   const load = useCallback(async () => {
     try {
@@ -125,6 +128,7 @@ export function PageView({
           {src && (
             <iframe
               key={src}
+              ref={frame}
               src={src}
               title={title}
               data-testid="page-frame"
@@ -177,7 +181,10 @@ function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; on
         <strong>{share.requested_by_name}</strong> wants to share this page with{" "}
         <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
         {share.reason && <div className="text-[var(--soft)]">“{share.reason}”</div>}
-        <div className="lbl">They will see everything on it, even if they can&apos;t open the data behind it.</div>
+        <div className="lbl">
+          They will see everything on it, even if they can&apos;t open the data behind it.
+          {page.saves && " They can also save things on it, which everyone who opens it can see and change."}
+        </div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Input
