@@ -47,6 +47,9 @@ export type AppRoute =
   | { view: "calculator-builder"; calcId?: string; scenarioId?: string; fromCalcId?: string }
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
+  | { view: "pages" }
+  /** A published page. With `shareId`, somebody checks it before it is shared. */
+  | { view: "page"; pageId: string; shareId?: string }
   | { view: "digest" }
   | { view: "workflows"; workflowId?: string }
   | { view: "compliance" }
@@ -170,6 +173,10 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     return { view: "scenarios" };
   }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
+  if (head === "pages") return { view: "pages" };
+  if (head === "p" && segs[1]) {
+    return { view: "page", pageId: segs[1], shareId: new URLSearchParams(search).get("check") || undefined };
+  }
   if (head === "digest") return { view: "digest" };
   if (head === "workflows") return { view: "workflows", workflowId: segs[1] };
   if (head === "compliance") return { view: "compliance" };
@@ -255,6 +262,10 @@ export function routePath(route: AppRoute): string {
       return "/diagrams";
     case "diagram":
       return `/diagrams/${encodeURIComponent(route.diagramId)}`;
+    case "pages":
+      return "/pages";
+    case "page":
+      return `/p/${encodeURIComponent(route.pageId)}${route.shareId ? `?check=${encodeURIComponent(route.shareId)}` : ""}`;
     case "digest":
       return "/digest";
     case "workflows":

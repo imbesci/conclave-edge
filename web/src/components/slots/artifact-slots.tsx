@@ -1,5 +1,6 @@
 import type { Artifact } from "@/lib/api";
 import { FeatureGate } from "@/lib/feature-flags";
+import { ArtifactPageAction } from "../pages/ArtifactPageAction";
 import { ArtifactReviewAction } from "../review/ArtifactReviewAction";
 import { ArtifactScenarioAction } from "../scenarios/ArtifactScenarioAction";
 import { ArtifactDeskApproval } from "../verification/ArtifactDeskApproval";
@@ -13,6 +14,9 @@ export function ArtifactActionSlots({ artifact }: { artifact: Artifact }) {
       </FeatureGate>
       <FeatureGate flag="document_review">
         <ArtifactReviewAction artifact={artifact} />
+      </FeatureGate>
+      <FeatureGate flag="pages">
+        <ArtifactPageAction artifact={artifact} />
       </FeatureGate>
       <FeatureGate flag="calculators">
         <ArtifactScenarioAction artifact={artifact} />

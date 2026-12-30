@@ -54,6 +54,7 @@ from .routes import (
     messages_live,
     monitors,
     notifications,
+    pages,
     reviews,
     runs_approvals,
     scenarios,
@@ -215,6 +216,7 @@ app.include_router(notifications.router, dependencies=[Depends(features.require_
 app.include_router(reviews.router, dependencies=[Depends(features.require_feature_by_path)])
 app.include_router(scenarios.router, dependencies=[Depends(features.require_feature("calculators"))])
 app.include_router(diagrams.router, dependencies=[Depends(features.require_feature("diagrams"))])
+app.include_router(pages.router)
 app.include_router(workflows_events.router, dependencies=[Depends(features.require_feature_by_path)])
 
 
@@ -256,9 +258,11 @@ _HOST_RE = re.compile(r"^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$")
 def _spa_headers(host: str) -> dict[str, str]:
     """The headers of the app's page. It loads pictures and data only from here, so nothing on it can send data away."""
     # Older Safari doesn't count this host's WebSocket as 'self'.
-    live = f" ws://{host} wss://{host}" if _HOST_RE.match(host) else ""
+    known = bool(_HOST_RE.match(host))
+    live = f" ws://{host} wss://{host}" if known else ""
+    pages = f" {host}/page-content/" if known else ""  # published pages, sealed by their own headers
     policy = (
-        "frame-src blob:; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
+        f"frame-src blob:{pages}; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; "
         "font-src 'self' data:; "
         f"connect-src 'self' blob:{live}"
     )

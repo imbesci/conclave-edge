@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Archive,
   ArchiveRestore,
   BellOff,
@@ -52,6 +53,7 @@ const PLACES: {
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
   { label: "Calculators", icon: Calculator, route: { view: "scenarios" }, views: ["scenarios", "scenario", "calculator-builder"], flag: "calculators" },
   { label: "Diagrams", icon: Shapes, route: { view: "diagrams" }, views: ["diagrams", "diagram"], flag: "diagrams" },
+  { label: "Pages", icon: AppWindow, route: { view: "pages" }, views: ["pages", "page"], flag: "pages" },
   {
     label: "Automations",
     icon: Workflow,

@@ -1,4 +1,4 @@
-import { Bell, Calculator, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, Calculator, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
 
 import type { Person, Space } from "./api";
 import type { AppRoute } from "./router";
@@ -26,4 +26,5 @@ export const FEATURE_NAV: {
   { route: { view: "notifications" }, views: ["notifications"], label: "Notifications", icon: Bell, ready: true },
   { route: { view: "scenarios" }, views: ["scenarios", "scenario"], label: "Calculators", icon: Calculator, ready: true, flag: "calculators" },
   { route: { view: "diagrams" }, views: ["diagrams", "diagram"], label: "Diagrams", icon: Shapes, ready: true, flag: "diagrams" },
+  { route: { view: "pages" }, views: ["pages", "page"], label: "Pages", icon: AppWindow, ready: true, flag: "pages" },
 ];

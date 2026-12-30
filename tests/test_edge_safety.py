@@ -427,10 +427,11 @@ def test_the_page_may_only_talk_to_its_own_server():
         return dict(x.strip().split(" ", 1) for x in _spa_headers(host)["Content-Security-Policy"].split(";"))
 
     own = policy("conclave.example:8443")
-    assert own["img-src"] == "'self' data: blob:" and own["frame-src"] == "blob:" and own["object-src"] == "'none'"
+    assert own["img-src"] == "'self' data: blob:" and own["object-src"] == "'none'"
+    assert own["frame-src"] == "blob: conclave.example:8443/page-content/", "nothing but published pages, sealed by their own headers"
     assert own["connect-src"] == "'self' blob: ws://conclave.example:8443 wss://conclave.example:8443"
     for odd in ("", "x; script-src *", "evil.example *", "*"):
-        assert policy(odd)["connect-src"] == "'self' blob:"
+        assert policy(odd)["connect-src"] == "'self' blob:" and policy(odd)["frame-src"] == "blob:"
 
 
 def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):

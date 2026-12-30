@@ -71,6 +71,15 @@ permissions don't tell people apart.
 
 A file brought in is a copy. Changes and deletions at the source don't reach it.
 
+## Pages
+
+A page is a web page somebody (or their agent) published from a session, at `/p/<id>`. Core decides who may open it; see the
+head of `pages_api.py` there. Its HTML is code nobody reviewed, so it never runs as part of the app: `/page-content/<ticket>`
+serves it to a sandboxed frame, with headers that give it no origin, cookies, storage or network (`routes/pages.py`).
+`tests/test_shared_pages.py` tries every known way out in Chrome. Two limits: Safari ignores `Connection-Allowlist`, so there
+a page can still make the browser connect to another host (`<link rel=preconnect>`), though not read from it. And pages share
+the app's address; before Conclave is open to the internet, give `/page-content/` a domain of its own as a second wall.
+
 ## Sign-in
 
 On AWS the ALB signs people in with the firm's OIDC provider and forwards a signed `x-amzn-oidc-data` JWT; the edge

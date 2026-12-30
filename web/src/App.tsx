@@ -41,6 +41,7 @@ import {
   FeaturesProvider,
   type FeatureFlagMap,
 } from "@/lib/feature-flags";
+import { pagesApi } from "@/lib/pages";
 import { calculatorLibraryApi } from "@/lib/scenarios";
 import {
   disableBrowserPush,
@@ -138,6 +139,8 @@ const DiagramsView = lazy(() =>
 const DiagramView = lazy(() =>
   import("./components/diagrams/DiagramView").then((m) => ({ default: m.DiagramView })),
 );
+const PagesView = lazy(() => import("./components/pages/PagesView").then((m) => ({ default: m.PagesView })));
+const PageView = lazy(() => import("./components/pages/PageView").then((m) => ({ default: m.PageView })));
 const SearchView = lazy(() =>
   import("./components/search/SearchView").then((m) => ({ default: m.SearchView })),
 );
@@ -223,9 +226,12 @@ export function App() {
   const lastToolApprovalsRef = useRef(0);
   const lastFeatRequestsRef = useRef(0);
   const lastCalcPromoRef = useRef(0);
+  const lastPageSharesRef = useRef(0);
   const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
   const calculatorsEnabledRef = useRef(true);
   calculatorsEnabledRef.current = userFeatures.calculators !== false;
+  const pagesEnabledRef = useRef(true);
+  pagesEnabledRef.current = userFeatures.pages !== false;
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
   const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
@@ -453,23 +459,25 @@ export function App() {
     const session = sessionRef.current;
     pendingAskedAtRef.current = Date.now();
     const ask = ++pendingAskRef.current.asked;
-    const [apprList, featCount, calcPromoCount] = await Promise.all([
+    const [apprList, featCount, calcPromoCount, pageShares] = await Promise.all([
       api.approvals().catch(() => null),
       featureFlagsApi.pendingCount().catch(() => null),
       calculatorsEnabledRef.current
         ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
         : Promise.resolve({ count: 0 }),
+      pagesEnabledRef.current ? pagesApi.toCheck().catch(() => null) : Promise.resolve([]),
     ]);
     if (sessionRef.current !== session || ask < pendingAskRef.current.shown) return;
     pendingAskRef.current.shown = ask;
-    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount;
+    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount || !pageShares;
     // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
     if (featCount) lastFeatRequestsRef.current = featCount.count;
     if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
-    if (apprList || featCount || calcPromoCount) {
+    if (pageShares) lastPageSharesRef.current = pageShares.length;
+    if (apprList || featCount || calcPromoCount || pageShares) {
       setPendingApprovals(
-        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current,
+        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current + lastPageSharesRef.current,
       );
     }
   }, []);
@@ -1115,7 +1123,7 @@ export function App() {
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
       {/* Mobile top bar (non-space views; SpaceView integrates its own single-row mobile header) */}
-      {route.view !== "space" && (
+      {route.view !== "space" && route.view !== "page" && (
         <div className="mobile-bar" inert={mobileNavOpen || undefined}>
           <Button
             size="icon"
@@ -1168,6 +1176,7 @@ export function App() {
         />
       )}
 
+      {route.view !== "page" && (
       <Sidebar
         me={me}
         route={route}
@@ -1213,6 +1222,7 @@ export function App() {
         }}
         onHoverEnd={cancelHoverPrefetch}
       />
+      )}
 
       {/* Main Content Stage */}
       <main className="main-stage" inert={mobileNavOpen || undefined}>
@@ -1425,6 +1435,16 @@ export function App() {
             )}
             {route.view === "diagram" && (
               <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "pages" && <PagesView navigate={navigate} />}
+            {route.view === "page" && (
+              <PageView
+                key={`${route.pageId}:${route.shareId ?? ""}`}
+                pageId={route.pageId}
+                shareId={route.shareId}
+                navigate={navigate}
+                onApprovalsChanged={handleInboxApprovalsChanged}
+              />
             )}
             {route.view === "digest" && (
               <DigestView
