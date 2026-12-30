@@ -10,7 +10,7 @@ const PEEK_CHARS = 260;
 /** The supporting words with a little of what stands around them. */
 function Quoted({ at }: { at: Located }) {
   const text = String(at.citation.evidence["text"] ?? "");
-  const hit = at.ranges[0];
+  const hit = at.best;
   if (!hit) return <p className="cite-peek-text">{text.trim().slice(0, PEEK_CHARS)}{text.trim().length > PEEK_CHARS ? "…" : ""}</p>;
   const [from, to] = [hit[0], Math.min(hit[1], hit[0] + PEEK_CHARS)];
   const room = Math.max(0, PEEK_CHARS - (to - from)) / 2;

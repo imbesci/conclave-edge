@@ -2,7 +2,7 @@
 
 import { api, type CitationEvidence, type SourceCitation } from "./api";
 import { onClearClientCaches } from "./http";
-import { claimCell, matchPassage } from "./passage-match";
+import { cellAt, matchPassage } from "./passage-match";
 import { findQuote } from "./quote";
 import type { ReviewAnchor } from "./review";
 
@@ -26,7 +26,9 @@ export type Located = {
   citation: CitationEvidence;
   /** The words to mark in the passage. Empty when nothing in it clearly carries the statement. */
   ranges: [number, number][];
-  /** The strongest of those words, short enough to look for in the file. */
+  /** The strongest of those words, where the file opens. */
+  best: [number, number] | null;
+  /** The same words, short enough to look for in the file. */
   quote: string | null;
   page: number | null;
   ord: number | null;
@@ -76,9 +78,8 @@ export function cellAnchor(heading: unknown, text: string, best: [number, number
   const sheet = m[1] ? { sheet: m[1] } : {};
   if (!best) return m[1] ? { kind: "cell", ...sheet, range: "" } : null;
   const row = Number(m[2]) + text.slice(0, best[0]).split("\n").length - 1;
-  const line = text.slice(...best);
-  const col = claim ? claimCell(claim, line) : -1;
-  const range = col >= 0 ? `${colLetter(col)}${row}` : `A${row}:${colLetter(Math.min(25, Math.max(0, line.split(" | ").length - 1)))}${row}`;
+  const { col, cells } = cellAt(text, best[0], claim);
+  const range = col >= 0 ? `${colLetter(col)}${row}` : `A${row}:${colLetter(Math.min(25, cells - 1))}${row}`;
   return { kind: "cell", ...sheet, range };
 }
 
@@ -105,7 +106,7 @@ function read(target: CitationTarget, source: SourceCitation, citation: Citation
 export async function locateCitation(target: CitationTarget): Promise<Located> {
   let hit = read(target, target.source, await citationEvidence(target));
   const others = (target.allSources ?? []).filter((s) => s.object_ref !== target.source.object_ref && s.server !== "artifacts");
-  if (others.length && target.claimContext && (!hit.best || (target.exact === false && passageOrd(hit.source.object_ref) === null))) {
+  if (others.length && target.claimContext && (!hit.best || target.exact === false)) {
     const at = passageOrd(target.source.object_ref) ?? 0;
     const near = others
       .sort((a, b) => Math.abs((passageOrd(a.object_ref) ?? 1e6) - at) - Math.abs((passageOrd(b.object_ref) ?? 1e6) - at))
@@ -113,7 +114,7 @@ export async function locateCitation(target: CitationTarget): Promise<Located> {
     const found = await Promise.all(near.map((s) => citationEvidence(target, s).then((c) => read(target, s, c), () => null)));
     // A passage says which page it is on; the whole document doesn't, so it is only used when no passage has the words.
     const value = (h: Hit) => h.score - (passageOrd(h.source.object_ref) === null ? 0.5 : 0);
-    for (const h of found) if (h?.best && (!hit.best || value(h) > value(hit))) hit = h;
+    for (const h of found) if (h?.best && value(h) > value(hit)) hit = h;
   }
   const { source, citation, best } = hit;
   const text = String(citation.evidence["text"] ?? "");
@@ -124,6 +125,7 @@ export async function locateCitation(target: CitationTarget): Promise<Located> {
     source,
     citation,
     ranges: hit.ranges,
+    best,
     quote: best ? cut(text.slice(...best)) : cut(target.quote ?? ""),
     page: Number.isInteger(page) && page >= 1 && !wholeFile ? page : null,
     ord,

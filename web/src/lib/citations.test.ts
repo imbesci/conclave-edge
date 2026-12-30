@@ -70,6 +70,16 @@ it("reads the short ways agents write several passages of one document", () => {
   expect(refs).toEqual([["art_9#1", "art_9#3"], ["art_9#4"], ["art_9#0", "art_9#1", "art_9#2"]]);
 });
 
+it("leaves a plain (#12) in a sentence alone, unless that passage was read", () => {
+  const read = [1, 13].map((n) => ({ server: "room_files", object_ref: `art_9#${n}`, title: "Memo.pdf" }));
+  const known = new Set(["art_9#1", "art_9#13"]);
+  const p = { type: "element", tagName: "p", children: [text("A "), code("art_9#1"), text(", ranked (#12) in the league table (#13).")] };
+  rehypeCitations({ isSource: (id) => id.startsWith("art_9"), isPassage: (id) => known.has(id) })({ type: "root", children: [p] });
+  expect(p.children.flatMap((k) => ("value" in k ? [k.value] : [])).join("")).toContain("ranked (#12) in the league table");
+  expect(p.children.filter((k) => "tagName" in k && k.tagName === "cite-ref")).toHaveLength(2);
+  expect(indexCitations("A `art_9#1`, ranked (#12).", read).cited).toHaveLength(1);
+});
+
 it("falls back to the whole document when the passage named was never opened on its own", () => {
   const index = indexCitations("A `doc-w#7`.", [{ server: "docs", object_ref: "doc-w#1" }, { server: "docs", object_ref: "doc-w" }]);
   expect(index.resolve("doc-w#7")).toMatchObject({ n: 1, exact: false, source: { object_ref: "doc-w" } });

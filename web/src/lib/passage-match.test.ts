@@ -86,8 +86,8 @@ describe("the sentence a statement rests on", () => {
   it("marks one row of a table, and the number in it by its size", () => {
     const sheet = "Facility | Maturity | Drawn ($m)\nTerm Loan B | 2030-06-30 | 231.75\nRevolver | 2029-01-15 | 18.1";
     const m = matchPassage(sheet, "The revolver has $18.1M drawn.")!;
-    expect(sheet.slice(...m.best)).toBe("Revolver | 2029-01-15 | 18.1");
-    expect(claimCell("The revolver has $18.1M drawn.", sheet.slice(...m.best))).toBe(2);
+    expect(sheet.slice(...m.best!)).toBe("Revolver | 2029-01-15 | 18.1");
+    expect(claimCell("The revolver has $18.1M drawn.", sheet.slice(...m.best!))).toBe(2);
     expect(claimHasNumber("Exposure is $25M", 25_000_000)).toBe(true);
     expect(claimHasNumber("Exposure is $25M", 24_000_000)).toBe(false);
     expect(claimHasNumber("LTV of 65%", 0.65)).toBe(true);
@@ -101,9 +101,52 @@ describe("the sentence a statement rests on", () => {
     expect(row("Headcount was 21 in Q1")).toBe("");
   });
 
+  const best = (text: string, claim: string) => {
+    const b = matchPassage(text, claim)?.best;
+    return b ? text.slice(...b) : null;
+  };
+
+  it("tells similar rows apart by the small things, and marks none when it can't", () => {
+    const debt = "Facility | Drawn | Margin | Maturity\nTerm Loan A | 250.0 | S+275 | 2029\nTerm Loan B | 250.0 | S+325 | 2031";
+    expect(best(debt, "Term Loan B is $250.0 million")).toContain("Term Loan B");
+    expect(best(debt, "Term Loan A is $250.0 million")).toContain("Term Loan A");
+    expect(best(debt, "The term loan is $250.0 million")).toBeNull();
+    expect(matchPassage(debt, "The term loan is $250.0 million")!.ranges).toEqual([]);
+    const pnl = "Item | FY2025\nOperating income | 25.0\nNet income | (25.0)";
+    expect(best(pnl, "Net income was a loss of $(25.0) million")).toBe("Net income | (25.0)");
+    expect(best(pnl, "Operating income was $25.0 million")).toBe("Operating income | 25.0");
+    expect(best("Metric | FY25\nAdjusted EBITDA | 45.0\nEBITDA | 45.0", "EBITDA was $45.0 million")).toBe("EBITDA | 45.0");
+  });
+
+  it("marks one place, and a second only for a number the first doesn't have", () => {
+    const prose = "Revenue increased 12% in Q3 2024, driven by price. Revenue increased 12% in Q3 2025, driven by volume.";
+    const m = matchPassage(prose, "Revenue rose 12% in Q3 2025")!;
+    expect(m.ranges).toEqual([m.best]);
+    expect(prose.slice(...m.best!)).toContain("2025");
+    const regions = "Region | Revenue\nAmericas | 24.6\nAPAC | 25.1";
+    expect(matchPassage(regions, "APAC revenue was $25 million")!.ranges).toHaveLength(1);
+    expect(best(regions, "APAC revenue was $25 million")).toBe("APAC | 25.1");
+    const two = "Revenue for the period was $310 million. Capital spending for the period was $42 million.";
+    expect(matchPassage(two, "Revenue was $310 million against capital spending of $42 million")!.ranges).toHaveLength(2);
+  });
+
+  it("reads the headings of a table whose first column has none", () => {
+    const t = " | FY2024 | FY2025\nRevenue | 120 | 130\nEBITDA | 130 | 145";
+    const m = matchPassage(t, "FY2025 revenue was 130")!;
+    expect(m.ranges.map((r) => t.slice(...r))).toEqual(["Revenue | 120 | 130"]);
+    expect(claimCell("FY2025 revenue was 130", "Revenue | 130 | 130", ["", "FY2024", "FY2025"])).toBe(2);
+    expect(claimCell("Revenue was 130", "Revenue | 130 | 130", ["", "FY2024", "FY2025"])).toBe(-1);
+  });
+
+  it("stays quick on a long run of digits", () => {
+    const t0 = performance.now();
+    matchPassage("9".repeat(100_000), "Revenue rose 12% to $310 million");
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+
   it("finds the one line of a JSON file", () => {
     const json = '{\n  "issuer": "Northwind",\n  "covenant_headroom": 0.18,\n  "revolver_drawn": 0.533\n}';
     const m = matchPassage(json, "The revolver is 53.3% drawn, close to the covenant trigger.")!;
-    expect(json.slice(...m.best)).toBe('"revolver_drawn": 0.533');
+    expect(json.slice(...m.best!)).toBe('"revolver_drawn": 0.533');
   });
 });

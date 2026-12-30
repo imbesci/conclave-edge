@@ -21,13 +21,13 @@ const SERVER_PREFIX = /^(?:store1|docs|crm|room_files|memory|sandbox|artifacts|g
  * Reads the ids an agent wrote as full source ids. It remembers the document last cited, so a bare `#3` means passage 3 of
  * that one. Give it the ids in the order they stand in the answer.
  */
-function idReader(isSource: (id: string) => boolean): (written: string) => string[] | null {
+function idReader(isSource: (id: string) => boolean, isPassage = isSource): (written: string, prose?: boolean) => string[] | null {
   let doc = "";
   const one = (id: string): string | null => {
     for (const known of [id, id.replace(SERVER_PREFIX, "")]) if (known && isSource(known)) return known;
     return null;
   };
-  return (written) => {
+  return (written, prose = false) => {
     const m = PASSAGES.exec(written.trim());
     const ids: string[] = [];
     if (m) {
@@ -40,6 +40,8 @@ function idReader(isSource: (id: string) => boolean): (written: string) => strin
     } else {
       ids.push(written.trim());
     }
+    // "(#12)" in a sentence can be a rank or a ticket, so there it counts only for a passage that was read.
+    if (prose && m && !m[1] && !ids.every(isPassage)) return null;
     const known = ids.map(one).filter((id): id is string => id !== null);
     if (known.length === 0) return null;
     const base = known[known.length - 1]!.split("#")[0]!;
@@ -48,12 +50,12 @@ function idReader(isSource: (id: string) => boolean): (written: string) => strin
   };
 }
 
-function idsIn(inside: string, read: (written: string) => string[] | null): string[] | null {
+function idsIn(inside: string, read: (written: string, prose?: boolean) => string[] | null): string[] | null {
   const parts = inside.split(/\s*[,;]\s*|\s+and\s+/).map((s) => s.trim()).filter(Boolean);
   if (!parts.length || !parts.every((id) => /[-_#\d]/.test(id) && !/\s/.test(id))) return null;
   const out: string[] = [];
   for (const part of parts) {
-    const ids = read(part);
+    const ids = read(part, true);
     if (!ids) return null;
     out.push(...ids);
   }
@@ -64,7 +66,7 @@ function idsIn(inside: string, read: (written: string) => string[] | null): stri
 export function indexCitations(text: string, sources: SourceCitation[], files: Artifact[] = []): CitationIndex {
   const groups = groupCitations(sources, files);
   const cited: GroupedCitation[] = [];
-  const read = idReader((id) => findCitation(groups, id) >= 0);
+  const read = idReader((id) => findCitation(groups, id) >= 0, (id) => sources.some((s) => s.object_ref === id));
   // Code blocks are shown as they are, so nothing in them is a citation.
   const prose = text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm, (block) => block.replace(/[^\n]/g, " "));
   const named = [
@@ -104,6 +106,8 @@ const LIKE_ID = /^[a-z][a-z0-9_]*[-_:#][\w:#.,-]*$/;
 
 type CiteOptions = {
   isSource?: (id: string) => boolean;
+  /** Whether that very passage was read, not only its document. */
+  isPassage?: (id: string) => boolean;
   /** While an answer is written its sources aren't known yet: leave out what will become a number. */
   hideUnknown?: boolean;
 };
@@ -152,9 +156,9 @@ function aloneInBrackets(kids: Node[], i: number, isId: RegExp): boolean {
  * Turns cited ids into `<cite-ref>` markers and drops the brackets and commas that held them. Runs last, because the
  * other marks count characters in the text as written.
  */
-export function rehypeCitations({ isSource = () => false, hideUnknown = false }: CiteOptions) {
+export function rehypeCitations({ isSource = () => false, isPassage = isSource, hideUnknown = false }: CiteOptions) {
   return (tree: Node) => {
-    const read = idReader(isSource);
+    const read = idReader(isSource, isPassage);
     const walk = (node: Node) => {
       if (!node.children || node.tagName === "pre") return;
       const kids: Node[] = [];
@@ -209,7 +213,7 @@ export function rehypeCitations({ isSource = () => false, hideUnknown = false }:
 
 /** The answer as it can be pasted elsewhere: `[1]` in place of each cited id, and the sources by name at the end. */
 export function withSourceList(text: string, index: CitationIndex, showSources: boolean): string {
-  const read = idReader((id) => index.resolve(id) !== null);
+  const read = idReader((id) => index.resolve(id) !== null, (id) => index.resolve(id)?.exact === true);
   const numbers = (written: string[]): string | null => {
     const all: number[] = [];
     for (const w of written) {

@@ -69,3 +69,22 @@ it("names the cell of a sheet, or the row when no single cell has the number", (
   expect(cellAnchor("CSV Table · rows 1-3", text, best, "The revolver has $18.1M drawn")).toEqual({ kind: "cell", range: "C3" });
   expect(cellAnchor("Risk factors", text, best, "x")).toBeNull();
 });
+
+it("counts the empty cells at the start of a row", () => {
+  const text = " | FY2024 | FY2025\n | Revenue | 120.5 | 131.2";
+  const said = "Revenue was $131.2 million in FY2025";
+  const best: [number, number] = [text.indexOf("| Revenue"), text.length];
+  expect(cellAnchor("Sheet: P&L · rows 3-4", text, best, said)).toEqual({ kind: "cell", sheet: "P&L", range: "D4" });
+});
+
+it("opens the sheet without a cell when two rows fit equally well", async () => {
+  serve({ "art_1#0": { text: "Facility | Drawn\nTerm Loan A | 250.0\nTerm Loan B | 250.0", heading: "Sheet: Debt · rows 4-6" } });
+  const at = await locateCitation({ source: src("art_1#0"), allSources: [src("art_1#0")], claimContext: "The term loan is $250.0 million" });
+  expect(at).toMatchObject({ ranges: [], best: null, quote: null, anchor: { kind: "cell", sheet: "Debt", range: "" } });
+});
+
+it("reads every passage when the one the agent named was never opened", async () => {
+  serve({ ...PASSAGES, "art_1#1": { text: "Management discussed net leverage and covenant headroom at length.", page: 2 } });
+  const at = await locateCitation({ source: src("art_1#1"), allSources: [src("art_1#1"), src("art_1#3")], claimContext: claim, exact: false });
+  expect(at).toMatchObject({ ord: 3, page: 4 });
+});

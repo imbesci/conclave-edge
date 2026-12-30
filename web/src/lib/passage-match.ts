@@ -90,7 +90,7 @@ function extractNumericSignals(text: string): NumericSignals {
 
   // Ranges with a shared trailing unit/scale, e.g. "3.5–4.5%", "18.0 to 18.5%", "$9.5–15M"
   const rangeRe =
-    /\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:[-–—]|to)\s*\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
+    /\$?\s*(\d[\d,]{0,24}(?:\.\d+)?)\s*(?:[-–—]|to)\s*\$?\s*(\d[\d,]{0,24}(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
   for (const m of text.matchAll(rangeRe)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
@@ -101,7 +101,7 @@ function extractNumericSignals(text: string): NumericSignals {
 
   // Individual typed numbers: percentages, bps, multiples, scaled currency/amounts ("$1.2B", "$1,200 million")
   const typedRe =
-    /\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
+    /\$?\s*(\d[\d,]{0,24}(?:\.\d+)?)\s*(%|percent\b|pct\b|bps\b|bp\b|basis\s+points?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)/gi;
   for (const m of text.matchAll(typedRe)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
@@ -111,7 +111,7 @@ function extractNumericSignals(text: string): NumericSignals {
   }
 
   // Remaining numbers: classify bare calendar years separately from strong standalone figures
-  for (const m of text.matchAll(/(?:[$€£]\s*)?(\d[\d,]*(?:\.\d+)?)/g)) {
+  for (const m of text.matchAll(/(?:[$€£]\s*)?(\d[\d,]{0,24}(?:\.\d+)?)/g)) {
     const start = m.index ?? 0;
     const end = start + m[0].length;
     if (isConsumed(start, end)) continue;
@@ -216,6 +216,7 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
   let curStart = -1;
   let curEnd = -1;
   let prevTrimmed = "";
+  let prevIsRow = false;
   let lineStart = 0;
 
   while (lineStart <= limit) {
@@ -232,6 +233,7 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
         curEnd = -1;
       }
       prevTrimmed = "";
+      prevIsRow = false;
     } else {
       const leadWs = line.length - line.trimStart().length;
       const absStart = lineStart + leadWs;
@@ -242,8 +244,8 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
       const continuesWrapped = /^[a-z]/.test(trimmed);
       const startsNew =
         curStart < 0 ||
-        isTableRow(trimmed) ||
-        isTableRow(prevTrimmed) ||
+        isTableRow(line) ||
+        prevIsRow ||
         isBlockStarterLine(trimmed) ||
         isShortHeadingOrLabel(prevTrimmed) ||
         (!continuesWrapped && prevTrimmed.length < 52 && prevEndsSentence);
@@ -256,6 +258,7 @@ function collectLogicalBlocks(raw: string): Array<[number, number]> {
         curEnd = absEnd;
       }
       prevTrimmed = trimmed;
+      prevIsRow = isTableRow(line);
     }
 
     if (nl >= limit) break;
@@ -308,7 +311,7 @@ type ClaimNumber = { value: number; mult: number; pct: boolean; step: number };
 
 function claimNumbers(claim: string): ClaimNumber[] {
   const out: ClaimNumber[] = [];
-  const re = /(?<![\w.])[-−+]?([$€£]\s*)?(\d[\d,]*(?:\.\d+)?)\s*(%|bps?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)?/gi;
+  const re = /(?<![\w.])[-−+]?([$€£]\s*)?(\d[\d,]{0,24}(?:\.\d+)?)\s*(%|bps?\b|x\b|trillion\b|billion\b|million\b|thousand\b|bn\b|mm\b|mn\b|[tmbk]\b)?/gi;
   for (const m of claim.matchAll(re)) {
     const digits = m[2]!.replace(/,/g, "");
     const unit = (m[3] ?? "").toLowerCase();
@@ -321,7 +324,7 @@ function claimNumbers(claim: string): ClaimNumber[] {
 
 /** Whether a bare number, as a table cell or a record holds it, is the number the claim states, rounded as the claim has it. */
 function sameNumber(claim: ClaimNumber, raw: string): boolean {
-  const m = /^\(?[-−+]?\s*[$€£]?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|x|[a-z]{0,2})\)?$/i.exec(raw.trim());
+  const m = /^\(?[-−+]?\s*[$€£]?\s*(\d[\d,]{0,24}(?:\.\d+)?)\s*(%|x|[a-z]{0,2})\)?$/i.exec(raw.trim());
   if (!m) return false;
   const cell = Number(m[1]!.replace(/,/g, "")) * (SCALE_MULT[m[2]!.toLowerCase()] ?? 1);
   const near = (want: number, step: number) => Math.abs(cell - want) <= step / 2 + 1e-9 * Math.abs(want);
@@ -340,22 +343,81 @@ export function claimHasNumber(claim: string, value: unknown): boolean {
   return claimNumbers(claim).some((n) => sameNumber(n, raw));
 }
 
-/** The cells of a table row, with where each one's text starts. */
-export function rowCells(line: string): string[] {
-  return line.includes("\t") && !line.includes(" | ") ? line.split("\t") : line.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+/** The whole line around a place in a text. A row's first cells can be empty, so a trimmed line has too few of them. */
+function lineAt(raw: string, at: number): string {
+  const end = raw.indexOf("\n", at);
+  return raw.slice(raw.lastIndexOf("\n", at - 1) + 1, end < 0 ? raw.length : end);
 }
 
-/** Which cell of a row holds a number the claim states, or -1. */
-export function claimCell(claim: string, line: string): number {
+/** The cells of a table row. Give it the whole line, so that empty cells at the start are counted. */
+export function rowCells(line: string): string[] {
+  if (line.includes("\t") && !line.includes(" | ")) return line.split("\t").map((c) => c.trim());
+  // Markdown closes a row with a bar at both ends; a row of a sheet has bars only between its cells.
+  const inside = /^\|.*\|\s*$/.test(line) ? line.trim().slice(1, -1) : line;
+  return inside.split("|").map((c) => c.trim());
+}
+
+/** How much of a heading the claim says, such as `FY2025`. */
+function headingScore(claim: string, heading: string): number {
+  const said = tokenizeWords(claim).stemmed;
+  const when = extractNumericSignals(claim).years;
+  const own = extractNumericSignals(heading).years;
+  return [...tokenizeWords(heading).stemmed].filter((w) => said.has(w)).length + [...own].filter((y) => when.has(y)).length;
+}
+
+/** Which cell of a row holds the number the claim states, or -1 when none does or the headings can't tell which of several. */
+export function claimCell(claim: string, line: string, headings: string[] = []): number {
   const nums = claimNumbers(claim);
-  return rowCells(line).findIndex((c) => nums.some((n) => sameNumber(n, c)));
+  const hits = rowCells(line).flatMap((c, i) => (nums.some((n) => sameNumber(n, c)) ? [{ i, score: headingScore(claim, headings[i] ?? "") }] : []));
+  if (hits.length < 2) return hits[0]?.i ?? -1;
+  hits.sort((a, b) => b.score - a.score);
+  return hits[0]!.score > hits[1]!.score ? hits[0]!.i : -1;
+}
+
+/** The cell of the row at `at` that holds the claim's number, and how many cells the row has. */
+export function cellAt(raw: string, at: number, claim?: string | null): { col: number; cells: number } {
+  const line = lineAt(raw, at);
+  const above = raw.slice(0, raw.lastIndexOf("\n", at - 1) + 1).split("\n").slice(0, -1);
+  let headings: string[] = [];
+  for (let i = above.length - 1; i >= 0 && isTableRow(above[i]!); i--) headings = rowCells(above[i]!);
+  return { col: claim ? claimCell(claim, line, headings) : -1, cells: rowCells(line).length };
+}
+
+const GRAMMAR = new Set(["a", "an", "the", "of", "in", "on", "at", "to", "by", "is", "was", "are", "be", "as", "it", "its", "and", "or", "for", "has", "had", "our", "we", "up", "per"]);
+const NEGATIVE = /(?:^|[\s$€£(])[-−]\s?[$€£]?\d|[$€£]\s?\(\d|\(\s?(?!(?:19|20)\d\d\))[$€£]?\d[\d,.]*\)|\b(?:loss|negative|deficit|outflow)\b/i;
+
+/** The small words that tell similar rows apart, such as the `B` of "Term Loan B" or the `net` of "net income". */
+function smallWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/(?<![\w.,$€£])(?:[A-Za-z]\w*|\d)(?![\w%]|[.,]\d)/g)) {
+    const word = m[0].toLowerCase();
+    // "a loan" says nothing, "Loan A" does.
+    if (GRAMMAR.has(word) && !(m[0] === "A" && m.index > 0)) continue;
+    out.add(stemWord(word));
+  }
+  return out;
+}
+
+/** Tells apart lines that carry the same numbers and words: above zero for each small thing that agrees, below for what doesn't. */
+function finePoints(claim: string, line: string, cells: string[] | null): number {
+  const said = smallWords(claim);
+  const own = smallWords(line);
+  let points = [...said].filter((w) => own.has(w)).length;
+  if (cells) {
+    const label = cells.find((c) => /[A-Za-z]/.test(c)) ?? "";
+    points -= [...smallWords(label)].filter((w) => !said.has(w)).length;
+    const nums = claimNumbers(claim);
+    const cell = cells.find((c) => nums.some((n) => sameNumber(n, c)));
+    if (cell && NEGATIVE.test(claim) === /^(?:\(|[$€£]?\s*[-−])/.test(cell)) points += 1;
+  }
+  return points;
 }
 
 export type PassageMatch = {
   /** Where the words that carry the claim are, in order. */
   ranges: [number, number][];
-  /** The strongest of them, for opening the file at it. */
-  best: [number, number];
+  /** The strongest of them, for opening the file at it. Null when several rows fit equally well: no mark is better than a wrong one. */
+  best: [number, number] | null;
   score: number;
 };
 
@@ -370,13 +432,15 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
   const wordGroups = extractClaimWordGroups(claim);
   if (claimNums.strong.size === 0 && claimNums.years.size === 0 && wordGroups.length === 0) return null;
 
-  const spans: { start: number; end: number; score: number }[] = [];
+  const spans: { start: number; end: number; score: number; row: boolean; numbers: Set<string> }[] = [];
   let columns: string[] | null = null; // the headings of the table being read
   for (const [bStart, bEnd] of collectLogicalBlocks(raw)) {
     const field = JSON_FIELD.exec(raw.slice(bStart, bEnd));
-    const row = Boolean(field) || isTableRow(raw.slice(bStart, bEnd));
+    const line = lineAt(raw, bStart);
+    const row = Boolean(field) || isTableRow(line);
+    const cells = field ? [field[1]!] : row ? rowCells(line) : null;
     if (!row) columns = null;
-    else if (!field && !columns) columns = rowCells(raw.slice(bStart, bEnd));
+    else if (!field && !columns) columns = cells;
     for (const [s0, s1] of row ? [[bStart, bEnd] as [number, number]] : splitBlockSentences(raw, bStart, bEnd)) {
       let start = s0;
       let end = s1;
@@ -386,22 +450,20 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
 
       const slice = raw.slice(start, end);
       const spanNums = extractNumericSignals(slice);
-      let strongNumHits = 0;
-      for (const n of claimNums.strong) {
-        if (spanNums.strong.has(n)) strongNumHits++;
-      }
-      if (row) {
+      let found = new Set([...claimNums.strong].filter((n) => spanNums.strong.has(n)));
+      if (cells) {
         // A cell holds the bare number: its unit is in the heading above or in the sheet's format.
-        const cells = field ? [field[1]!] : rowCells(slice);
-        strongNumHits = Math.max(strongNumHits, numbers.filter((n) => cells.some((c) => sameNumber(n, c))).length);
+        const held = numbers.flatMap((n, i) => (cells.some((c) => sameNumber(n, c)) ? [`cell:${i}`] : []));
+        if (held.length >= found.size) found = new Set(held);
       }
+      const strongNumHits = found.size;
       let yearHits = 0;
       for (const y of claimNums.years) {
         if (spanNums.years.has(y)) yearHits++;
       }
 
       // In a table, the heading of the column says what the number is.
-      const column = row && columns && strongNumHits > 0 ? columns[claimCell(claim, slice)] : "";
+      const column = row && columns && strongNumHits > 0 ? columns[claimCell(claim, line, columns)] : "";
       const spanWords = tokenizeWords(column ? `${slice} ${column}` : slice);
       let wordHits = 0;
       for (const g of wordGroups) {
@@ -423,19 +485,20 @@ export function matchPassage(passage: string, claimContext?: string | null): Pas
 
       if (!meetsEvidenceGate) continue;
 
-      const score = strongNumHits * 4 + wordHits * 1.5 + Math.min(yearHits, 2) * 0.7;
-      spans.push({ start, end, score });
+      const score = strongNumHits * 4 + wordHits * 1.5 + Math.min(yearHits, 2) * 0.7 + finePoints(claim, slice, cells) * 0.01;
+      spans.push({ start, end, score, row, numbers: found });
     }
   }
 
   if (!spans.length) return null;
   const top = spans.reduce((a, b) => (b.score > a.score ? b : a));
-  const picked = spans
-    .filter((s) => s.score >= Math.max(3.5, top.score * 0.72))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 2)
-    .sort((a, b) => a.start - b.start);
-  if (!picked.length) return null;
+  if (top.score < 3.45) return null;
+  if (top.row && spans.some((s) => s !== top && s.row && top.score - s.score < 0.005)) return { ranges: [], best: null, score: top.score };
+  // A second place is marked only for a number of the statement that the first one doesn't have.
+  const second = spans
+    .filter((s) => s !== top && s.row === top.row && s.score >= top.score * 0.72 && [...s.numbers].some((n) => !top.numbers.has(n)))
+    .reduce<(typeof spans)[number] | null>((a, b) => (a && a.score >= b.score ? a : b), null);
+  const picked = (second ? [top, second] : [top]).sort((a, b) => a.start - b.start);
   return { ranges: picked.map((s) => [s.start, s.end]), best: [top.start, top.end], score: top.score };
 }
 

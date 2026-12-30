@@ -7,6 +7,7 @@ import { preloadOfficeViewer } from "@/lib/viewer-preload";
 import { useSpace } from "@/lib/space-context";
 import type { SelectionSum } from "@/lib/formula-refs";
 import { findQuote } from "@/lib/quote";
+import { rowTexts } from "@/lib/doc-blocks";
 import { goToWords, paintWords } from "@/lib/mark-in-page";
 import {
   formatAnchorLabel,
@@ -323,6 +324,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                       block: all[i]!.text,
                       words: String(anc.quote || all[i]!.text),
                       exact: before?.ref === anc.ref,
+                      row: rowTexts(all, all[i]!),
                     },
                     () => mine !== going,
                   );
@@ -520,6 +522,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                     ctrl.highlightRanges([sheetQualifiedRef(targetSheetName, cleanRange)], {
                       autoScroll: true,
                     });
+                    handleRef.current?.goTo?.(targetSheetName, cleanRange); // the bar above then names the cell and shows all of it
                   }
                 } catch {
                   /* ignore */

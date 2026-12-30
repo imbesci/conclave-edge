@@ -26,3 +26,16 @@ it("goes to a paragraph by its place in the file, and gives up when it isn't the
   expect(await goToWords(el, { ...at, node: 9 }, () => false)).toBe(false);
   expect(await goToWords(el, { ...at, node: 9 }, () => true)).toBe(false);
 });
+
+it("goes to the table row that holds all of the cells", async () => {
+  const cell = (n: number, text: string) => `<td><div data-docx-paragraph-host data-docx-paragraph-node-index="${n}">${text}</div></td>`;
+  const row = (...cells: string[]) => `<tr>${cells.map((c) => cell(5, c)).join("")}</tr>`;
+  const el = page(`<table>${row("Total", "900.0", "2.9x")}${row("Total", "1,250.0", "4.1x")}</table>`);
+  let marked = "";
+  const css = (globalThis as { CSS?: { highlights?: unknown } }).CSS ?? ((globalThis as { CSS?: object }).CSS = {}) as { highlights?: unknown };
+  css.highlights = { set: (_: string, h: { r: Range }) => { marked = h.r.toString(); }, delete: () => true };
+  (globalThis as { Highlight?: unknown }).Highlight = class { constructor(public r: Range) {} };
+  const at = { node: 5, share: 0.5, block: "Total", words: "Total 1,250.0 4.1x", exact: false, row: ["Total", "1,250.0", "4.1x"] };
+  expect(await goToWords(el, at, () => false)).toBe(true);
+  expect(marked).toBe("Total1,250.04.1x");
+});

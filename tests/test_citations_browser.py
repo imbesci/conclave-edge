@@ -41,8 +41,9 @@ FILES = {
     "agreement.docx": minimal_docx([*FILLER, "The Cure Amount may not exceed $25.0 million in any fiscal year.", *FILLER]),
     "model.xlsx": minimal_xlsx({
         "Cover": [["Northwind model"], ["Prepared for committee"]],
-        "Debt": [["Facility", "Drawn", "Margin"], ["Term loan B", 310, "L+450"], ["Revolver", 85, "L+375"]],
+        "Debt": [["Facility", "Drawn", "Margin"], ["Term loan A", 85, "L+350"], ["Term loan B", 310, "L+450"], ["Revolver", 85, "L+375"]],
     }),
+    "returns.xlsx": minimal_xlsx({"Returns": [[None, None, "FY2025", "FY2026"], [None, "Gross return", 12.7, 14.1], [None, "Net return", 11.4, 12.7]]}),
     "rates.csv": b"Quarter,Coverage,Capex\nQ1 2026,2.4,12\nQ2 2026,2.9,17\nQ3 2026,3.3,21\n",
     "deck.pptx": minimal_pptx(["Northwind lender update", "Customer churn fell to 6.2% in 2026", "Next steps"]),
     "call-notes.txt": "\n\n".join([*FILLER, "Management expects free cash flow of $48 million in 2027.", *FILLER]).encode(),
@@ -54,6 +55,7 @@ CLAIMS = [
     ("memo.pdf", "Net leverage stood", "Net leverage was 4.1x at the end of March 2026"),
     ("agreement.docx", "Cure Amount exceed", "The cure amount is capped at $25.0 million a year"),
     ("model.xlsx", "Revolver Drawn", "The revolver is drawn by 85"),
+    ("returns.xlsx", "Net return FY2026", "The net return was 12.7 in FY2026"),
     ("rates.csv", "Coverage Capex", "Coverage reached 2.9 in Q2 2026"),
     ("deck.pptx", "Customer churn", "Customer churn fell to 6.2%"),
     ("call-notes.txt", "free cash flow", "Management expects $48 million of free cash flow in 2027"),
@@ -150,7 +152,9 @@ LANDS = {
     "rates.csv": (marked("td.is-cited-cell"), "2.9"),
     "call-notes.txt": (marked("mark[data-cite-hit]"), "Management expects free cash flow of $48 million in 2027."),
     "thesis.md": (marked("mark[data-cite-hit]"), "We think synergies of $12 million are achievable by 2028."),
-    "model.xlsx": (f"{DRAWER}.innerText.includes('Debt') && 'Debt'", "Debt"),
+    # The cell picked, as the formula bar names it. Term loan A holds the same number, and column A of the returns is empty.
+    "model.xlsx": (f"{DRAWER}.querySelector('.formula-cell')?.title", "Debt, B4"),
+    "returns.xlsx": (f"{DRAWER}.querySelector('.formula-cell')?.title", "Returns, D3"),
     "deck.pptx": (f"({DRAWER}.innerText.match(/(\\d) \\/ 3/) || [])[1]", "2"),
 }
 

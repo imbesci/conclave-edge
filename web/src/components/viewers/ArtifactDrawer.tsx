@@ -46,7 +46,7 @@ import {
   type ReviewRole,
   type TrackedChange,
 } from "@/lib/review";
-import { findQuote } from "@/lib/quote";
+import { blockWithQuote, findable } from "@/lib/doc-blocks";
 import { SpaceContext, useSpace } from "@/lib/space-context";
 import { useFeature } from "@/lib/feature-flags";
 import { ifDiscardable } from "@/lib/unsaved-guard";
@@ -161,22 +161,6 @@ function effectiveRenderMode(artifact?: Artifact): string {
 
 /** Files whose own view marks quoted words. */
 const MARKS_QUOTES = new Set(["markdown", "text", "json"]);
-
-/** Quoted words as a page shows them. A file is read with a bar between the cells of a table and with Markdown's own marks. */
-function findable(quote: string): string {
-  return quote.replace(/(?:^|\s)(?:\||#{1,6}|[-*+>])(?=\s|$)/g, " ").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
-}
-
-/** The paragraph or table cell of a Word file that holds the quoted words. */
-function blockWithQuote(blocks: DocumentBlock[], quote: string): DocumentBlock | undefined {
-  const words = findable(quote);
-  const holds = blocks.find((b) => findQuote(b.text, words));
-  if (holds) return holds;
-  // The quote can run over several paragraphs, or along a table row: then the longest one inside it is the place.
-  return blocks
-    .filter((b) => b.text.trim().length >= 6 && findQuote(quote, b.text))
-    .sort((a, b) => b.text.length - a.text.length)[0];
-}
 
 function readInitialWidth(panel: boolean): number {
   try {

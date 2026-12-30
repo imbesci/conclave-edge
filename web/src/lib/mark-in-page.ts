@@ -56,7 +56,7 @@ const frame = () => new Promise((done) => setTimeout(done, 60));
  */
 export async function goToWords(
   view: HTMLElement,
-  at: { node: number; share: number; block: string; words: string; exact: boolean },
+  at: { node: number; share: number; block: string; words: string; exact: boolean; row?: string[] },
   stopped: () => boolean,
 ): Promise<boolean> {
   const paragraphs = () => [...view.querySelectorAll<HTMLElement>("[data-docx-paragraph-host]")];
@@ -65,7 +65,12 @@ export async function goToWords(
     const shown = paragraphs();
     if (at.exact) return shown.find((p) => nodeOf(p) === at.node && !p.closest("table"));
     const start = shown.findIndex((p) => nodeOf(p) >= at.node);
-    return start < 0 ? undefined : shown.slice(start).find((p) => findQuote(p.textContent ?? "", at.block.slice(0, 160)));
+    // The same words can be in several rows, so the row must hold all of its cells.
+    const inRow = (p: HTMLElement) => {
+      const text = p.closest("tr")?.textContent ?? "";
+      return !at.row?.length || at.row.every((c) => findQuote(text, c.slice(0, 160)) || c.trim().length < 2);
+    };
+    return start < 0 ? undefined : shown.slice(start).find((p) => findQuote(p.textContent ?? "", at.block.slice(0, 160)) && inRow(p));
   };
   let found = find();
   if (!found) view.scrollTop = at.share * view.scrollHeight - view.clientHeight / 2;

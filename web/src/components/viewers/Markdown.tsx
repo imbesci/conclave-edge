@@ -425,7 +425,7 @@ export function Markdown({
     const plugins: any[] = [];
     if (ranges.length > 0) plugins.push([rehypeClaimMarks, { source: claimSource, ranges }]);
     if (marks.length > 0) plugins.push([rehypeQuoteMarks, { marks }]);
-    if (refs || hideIds) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs?.(id), hideUnknown: hideIds }]);
+    if (refs || hideIds) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs?.(id), isPassage: (id: string) => refs?.(id)?.target?.().exact === true, hideUnknown: hideIds }]);
     return plugins;
   }, [claimSource, ranges, marks, refs, hideIds]);
   return (

@@ -1395,6 +1395,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     // Hydrate + load + subscribe to live WebSocket when spaceId changes
     useEffect(() => {
       lastSpaceIdRef.current = spaceId;
+      returnThreadRef.current = null;
+      citationSeqRef.current++;
       const initialFocus = focusMessageIdRef.current ?? null;
       handledFocusRef.current = initialFocus;
       manualUnreadRef.current = false;
@@ -1966,6 +1968,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       const urlParams = new URLSearchParams(window.location.search);
       const commentId = initialArtifactCommentId ?? urlParams.get("comment");
       const reviewId = initialArtifactReviewId ?? urlParams.get("review");
+      // Back closed the file, so nothing is left to return from.
+      if (!initialArtifactId && activeArtifactRef.current) returnThreadRef.current = null;
       setActiveArtifact((prev) => {
         if (!initialArtifactId) return null;
         if (
@@ -3009,6 +3013,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         return;
       }
       const show = () => {
+        citationSeqRef.current++; // whatever was still being looked up must not take this one's place
         closeEvidencePanel({ force: true });
         setCitationTarget(null);
         setProofTarget(null);
@@ -3063,6 +3068,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         if (cur instanceof HTMLElement && !cur.closest(".proof-drawer")) {
           proofReturnFocusRef.current = cur;
         }
+        citationSeqRef.current++;
+        returnThreadRef.current = null;
         closeEvidencePanel({ force: true });
         if (activeArtifactRef.current || initialArtifactIdRef.current) closeArtifactRef.current();
         setCitationTarget(null);
@@ -3150,6 +3157,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openShare = (m: Message) => {
       ifDiscardable(() => {
+        citationSeqRef.current++;
+        returnThreadRef.current = null;
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
         setCitationTarget(null);
@@ -3163,6 +3172,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     const openThread = (m: Message) => {
       ifDiscardable(() => {
+        citationSeqRef.current++;
+        returnThreadRef.current = null;
         closeEvidencePanel({ force: true });
         if (activeArtifact || initialArtifactId) closeArtifact();
         setCitationTarget(null);
