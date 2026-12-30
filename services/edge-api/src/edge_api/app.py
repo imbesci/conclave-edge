@@ -46,6 +46,7 @@ from .routes import (
     admin_runs,
     agent_ops,
     artifacts_files,
+    board,
     compliance,
     diagrams,
     features,
@@ -219,6 +220,7 @@ app.include_router(reviews.router, dependencies=[Depends(features.require_featur
 app.include_router(scenarios.router, dependencies=[Depends(features.require_feature("calculators"))])
 app.include_router(diagrams.router, dependencies=[Depends(features.require_feature("diagrams"))])
 app.include_router(pages.router)
+app.include_router(board.router)
 app.include_router(workflows_events.router, dependencies=[Depends(features.require_feature_by_path)])
 
 

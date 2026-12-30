@@ -59,6 +59,7 @@ import { SpaceContext } from "@/lib/space-context";
 import {
   DEFAULT_USER_PREFERENCES,
   preferencesBeforeLoad,
+  startsOnBoard,
   rememberChatChoices,
   UserPreferencesContext,
 } from "@/lib/preferences";
@@ -139,6 +140,7 @@ const DiagramsView = lazy(() =>
 const DiagramView = lazy(() =>
   import("./components/diagrams/DiagramView").then((m) => ({ default: m.DiagramView })),
 );
+const BoardView = lazy(() => import("./components/board/BoardView").then((m) => ({ default: m.BoardView })));
 const PagesView = lazy(() => import("./components/pages/PagesView").then((m) => ({ default: m.PagesView })));
 const PageView = lazy(() => import("./components/pages/PageView").then((m) => ({ default: m.PageView })));
 const SearchView = lazy(() =>
@@ -217,7 +219,7 @@ export function App() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill } | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill; send?: boolean } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
@@ -838,8 +840,9 @@ export function App() {
         if (curRoute.view === "root") {
           const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
           const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
-          if (firstAny) {
-            const nextRoute: AppRoute = { view: "space", spaceId: firstAny.space_id };
+          const home = person.features?.board !== false && startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
+          if (home || firstAny) {
+            const nextRoute: AppRoute = home ? { view: "board" } : { view: "space", spaceId: firstAny!.space_id };
             routeRef.current = nextRoute;
             setRoute(nextRoute);
             window.history.replaceState(
@@ -970,6 +973,19 @@ export function App() {
     },
     [route.view, spaces, navigate],
   );
+  /** Ask from the home page: always in a new chat of one's own, never in the room that was open last. */
+  const handleAskInNewChat = async (text: string): Promise<boolean> => {
+    try {
+      const created = await api.newPersonalSession("New session");
+      await refreshSpaces(showArchived);
+      setPendingPrompt({ id: Date.now(), text, send: true });
+      navigate({ view: "space", spaceId: created.space_id });
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start a new chat");
+      return false;
+    }
+  };
   const handleNewPersonalSession = async () => {
     if (!(await confirmDiscardUnsaved())) return;
     try {
@@ -1436,6 +1452,7 @@ export function App() {
             {route.view === "diagram" && (
               <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
             )}
+            {route.view === "board" && <BoardView me={me} spaces={spaces} navigate={navigate} onAsk={handleAskInNewChat} />}
             {route.view === "pages" && <PagesView navigate={navigate} />}
             {route.view === "page" && (
               <PageView

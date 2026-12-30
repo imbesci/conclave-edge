@@ -83,8 +83,21 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
         "schedules": {},
         "triggered_schedules": [],
         "progress": {},  # what a test wants the run's state to add
+        "widget_answer": lambda args: {"rows": []},  # what the data source answers a widget
     }
     headers = {"Authorization": f"Bearer {TOKEN}", "X-Conclave-Service": "agents"}
+
+    @app.post("/v1/widgets/refresh")
+    def refresh_widgets(body: dict) -> dict:
+        started = httpx.post(f"{session_url}/v1/widget-reads", json=body, headers=headers)
+        if started.status_code >= 300:
+            raise HTTPException(started.status_code, started.json()["detail"])
+        task, reads = started.json()["task_id"], started.json()["reads"]
+        results = [{"key": r["key"], **seen["widget_answer"](r["args"])} for r in reads]
+        if task:
+            httpx.post(f"{session_url}/v1/widget-reads/{task}/done", json={"results": results}, headers=headers).raise_for_status()
+        preview = next((r for r in results if r["key"] == "preview"), None)
+        return {"read": len(reads), **({"preview": preview} if preview else {})}
 
     @app.get("/v1/models")
     def list_models() -> dict:

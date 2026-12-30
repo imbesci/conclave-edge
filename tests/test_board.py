@@ -1,0 +1,136 @@
+"""The home page: widgets that read with the person's own access, and the page people land on."""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from .browser_driver import ChromeSession, require_chrome
+from .conftest import Served
+
+SECTORS = [("Energy", 82.5, 100), ("Healthcare", 61, 90), ("Software", 47.25, 50), ("Real estate", 30, 80), ("Retail", 12, 40)]
+SPEC = {"type": "data", "block": "bar", "value": "total",
+        "query": {"kind": "exposure", "measures": [{"name": "total", "op": "sum", "field": "exposure"}], "group_by": ["sector"]}}  # fmt: skip
+
+
+def as_(who: str) -> dict[str, str]:
+    return {"X-Conclave-User": who}
+
+
+def ok(res, status: int = 200):
+    assert res.status_code == status, res.text
+    return res.json()
+
+
+def warehouse(args: dict) -> dict:
+    """What store1 would answer, near enough to draw."""
+    names = [m["name"] for m in args["measures"]]
+    figure = {"total_exposure": 1, "total": 1, "total_limit": 2}
+
+    def row(source: tuple, scale: float = 1) -> dict:
+        r = {n: source[figure[n]] * scale if n in figure else round(source[1] / 7 * scale - 2, 2) for n in names}
+        if args.get("ratios"):
+            r["used"] = r["total_exposure"] / r["total_limit"]
+        return r
+
+    everything = ("All", sum(s[1] for s in SECTORS), sum(s[2] for s in SECTORS))
+    if args.get("series_by"):
+        return {"rows": [{"period": f"2026-{m:02d}-01", **row(everything, 0.7 + m / 40)} for m in range(1, 13)]}
+    if args.get("group_by"):
+        return {"rows": [{args["group_by"][0]: s[0], **row(s)} for s in SECTORS]}
+    return {"rows": [row(everything)]}
+
+
+@pytest.fixture
+def data(stack):
+    stack["agents_seen"]["widget_answer"] = warehouse
+    yield stack
+    stack["agents_seen"]["widget_answer"] = lambda _args: {"rows": []}
+
+
+def test_a_widget_is_added_read_changed_and_removed(client, data):
+    first = ok(client.get("/api/board", headers=as_("ben")))["widgets"]
+    assert [w["title"] for w in first][:2] == ["For you", "Recent chats"]
+    new = ok(client.post("/api/widgets", json={"title": "Sectors", "spec": SPEC}, headers=as_("ben")), 201)["widget_id"]
+    board = ok(client.post("/api/board/refresh", json={"widget_ids": [new], "force": True}, headers=as_("ben")))["widgets"]
+    mine = next(w for w in board if w["widget_id"] == new)
+    assert mine["rows"][0] == {"sector": "Energy", "total": 82.5} and not mine["due"]
+    ok(client.patch(f"/api/widgets/{new}", json={"size": "l"}, headers=as_("ben")))
+    ok(client.put("/api/board/order", json={"widget_ids": [new]}, headers=as_("ben")))
+    top = ok(client.get("/api/board", headers=as_("ben")))["widgets"][0]
+    assert (top["widget_id"], top["size"], top["rows"][0]["total"]) == (new, "l", 82.5)
+    assert client.patch(f"/api/widgets/{new}", json={"size": "s"}, headers=as_("chloe")).status_code == 404
+    assert client.delete("/api/widgets/not-one", headers=as_("ben")).status_code == 404
+    ok(client.delete(f"/api/widgets/{new}", headers=as_("ben")))
+    assert new not in [w["widget_id"] for w in ok(client.get("/api/board", headers=as_("ben")))["widgets"]]
+
+
+def test_a_preview_is_shown_and_not_kept_and_code_is_not_a_widget(client, data):
+    count = len(ok(client.get("/api/board", headers=as_("ben")))["widgets"])
+    assert len(ok(client.post("/api/board/preview", json={"spec": SPEC}, headers=as_("ben")))["rows"]) == len(SECTORS)
+    assert len(ok(client.get("/api/board", headers=as_("ben")))["widgets"]) == count
+    for bad in ({**SPEC, "html": "<script>"}, {**SPEC, "query": {**SPEC["query"], "sql": "select 1"}}):
+        assert client.post("/api/widgets", json={"title": "x", "spec": bad}, headers=as_("ben")).status_code == 422
+        assert client.post("/api/board/preview", json={"spec": bad}, headers=as_("ben")).status_code == 422
+
+
+def shot(chrome: ChromeSession, name: str) -> None:
+    if folder := os.environ.get("CONCLAVE_SHOTS"):
+        time.sleep(0.4)
+        chrome.screenshot(Path(folder) / f"{name}.png")
+
+
+def test_people_land_on_their_board_and_can_ask_and_add_from_it(client, data):
+    require_chrome()
+    from edge_api.app import app
+
+    with Served(app, "edge") as srv, ChromeSession(f"{srv.url}/healthz", width=1360, height=1000) as chrome:
+        chrome.wait_for("location.pathname === '/healthz'")
+        chrome.eval("localStorage.setItem('conclave.user', 'chloe')")
+        chrome.goto(f"{srv.url}/")
+        chrome.wait_for("location.pathname === '/board'")
+        chrome.wait_for("document.querySelectorAll('[data-testid=widget]').length === 8")
+        chrome.wait_for("document.querySelector('[data-testid=board]')?.dataset.loading === 'false'")
+        chrome.wait_for("document.querySelector('[aria-label=\"Total exposure\"]').innerText.includes('232.75')")
+        chrome.wait_for("document.querySelector('[aria-label=\"Limit used\"]').innerText.includes('64.7%')")
+        assert chrome.eval("document.querySelectorAll('.widget .recharts-bar-rectangle').length") >= len(SECTORS)
+        shot(chrome, "board")
+
+        chrome.click_text("button", "Add widget")
+        chrome.wait_for("document.querySelectorAll('.widget-gallery button').length > 5")
+        shot(chrome, "gallery")
+        chrome.click_text(".widget-gallery button", "Build your own")
+        chrome.wait_for("document.querySelectorAll('.widget-preview .recharts-bar-rectangle').length > 0")
+        shot(chrome, "builder")
+        chrome.set_value('input[placeholder^="Such as"]', "My sectors")
+        chrome.click_text("button", "Add to home")
+        chrome.wait_for("Boolean(document.querySelector('[aria-label=\"My sectors\"] .recharts-bar-rectangle'))")
+        fits = "[...document.querySelectorAll('.page-view, main')].filter(e => e.scrollWidth > e.clientWidth + 1).length === 0"
+        chrome.wait_for(fits)  # charts follow a new width a moment later
+
+        chrome.eval("document.documentElement.classList.add('dark')")
+        shot(chrome, "board-dark")
+        chrome.eval("document.documentElement.classList.remove('dark')")
+        chrome.set_viewport(390, 844, mobile=True)
+        shot(chrome, "board-phone")
+        chrome.wait_for(fits)  # charts follow a new width a moment later
+        chrome.set_viewport(1360, 1000)
+
+        chrome.set_value(".board-ask textarea", "What moved in energy today?")
+        chrome.click(".board-ask button")
+        chrome.wait_for("location.pathname.startsWith('/spaces/')")
+        chrome.wait_for("document.querySelector('.feed')?.innerText.includes('What moved in energy today?')")
+        deadline = time.monotonic() + 10
+        while not any(r.get("prompt") == "What moved in energy today?" for r in data["agents_seen"]["runs"]):
+            assert time.monotonic() < deadline, data["agents_seen"]["runs"][-2:]
+            time.sleep(0.1)
+        chrome.click('.whisper-btn[title="Home"]')
+        chrome.wait_for("location.pathname === '/board'")
+
+        # Somebody who would rather start in their chats can.
+        ok(client.patch("/api/preferences", json={"extras": {"start_page": "chat"}}, headers=as_("chloe")))
+        chrome.goto(f"{srv.url}/")
+        chrome.wait_for("location.pathname.startsWith('/spaces/')")

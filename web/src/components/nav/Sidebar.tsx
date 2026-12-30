@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Hash,
+  House,
   Inbox,
   Loader2,
   LogOut,
@@ -48,6 +49,7 @@ const PLACES: {
   flag?: string;
   anyFlags?: { flag: string; route: AppRoute }[];
 }[] = [
+  { label: "Home", icon: House, route: { view: "board" }, views: ["board"], flag: "board" },
   { label: "Inbox", icon: Inbox, route: { view: "inbox" }, views: ["inbox", "notifications", "digest"] },
   { label: "Memories", icon: Brain, route: { view: "memories" }, views: ["memories"] },
   { label: "Data rooms", icon: Table2, route: { view: "grids" }, views: ["grids", "grid"], flag: "data_rooms" },
@@ -160,8 +162,10 @@ export function Sidebar(p: SidebarProps) {
     const r = unreadOf(s);
     return Boolean(r && (r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread))));
   };
+  const homePlace = visiblePlaces.find((pl) => pl.label === "Home");
   const inboxPlace = visiblePlaces.find((pl) => pl.label === "Inbox");
-  const toolPlaces = visiblePlaces.filter((pl) => pl.label !== "Inbox");
+  const toolPlaces = visiblePlaces.filter((pl) => pl !== homePlace && pl !== inboxPlace);
+  const homeRoute: AppRoute = homePlace?.route ?? { view: "inbox" };
   const hasUnreadOtherChats = useMemo(
     () =>
       mine.some(
@@ -306,7 +310,7 @@ export function Sidebar(p: SidebarProps) {
               type="button"
               className="nav-brand"
               aria-label="Conclave home"
-              onClick={() => p.onNavigate({ view: "inbox" })}
+              onClick={() => p.onNavigate(homeRoute)}
             >
               <span className="brand-mark sm">
                 <Sparkles size={13} />
@@ -394,7 +398,7 @@ export function Sidebar(p: SidebarProps) {
             className="whisper-brand"
             title={rail ? "Expand chat list (⌘\\)" : "Conclave"}
             aria-label={rail ? "Expand sidebar" : "Conclave home"}
-            onClick={() => (rail ? p.onCollapse(false) : p.onNavigate({ view: "inbox" }))}
+            onClick={() => (rail ? p.onCollapse(false) : p.onNavigate(homeRoute))}
           >
             <Sparkles size={16} />
           </button>
@@ -410,6 +414,19 @@ export function Sidebar(p: SidebarProps) {
             <Search size={17} />
             <span className="sr-only">Search</span>
           </button>
+
+          {homePlace && (
+            <button
+              type="button"
+              className={cn("whisper-btn", route.view === "board" && "on")}
+              aria-current={route.view === "board" ? "page" : undefined}
+              title={homePlace.label}
+              onClick={() => p.onNavigate(homePlace.route)}
+            >
+              <House size={17} />
+              <span className="sr-only">{homePlace.label}</span>
+            </button>
+          )}
 
           {inboxPlace && (
             <button

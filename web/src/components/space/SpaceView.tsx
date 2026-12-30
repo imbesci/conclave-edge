@@ -249,7 +249,8 @@ type SpaceViewProps = {
   /** Open the right panel scrolled to this pinned note. */
   focusNoteId?: string;
   /** Optional prompt prefilled from the command palette or search page. */
-  pendingPrompt?: { id: number; text: string; skill?: Skill } | null;
+  /** With `send`, it is sent as soon as this chat is open instead of waiting in the message box. */
+  pendingPrompt?: { id: number; text: string; skill?: Skill; send?: boolean } | null;
   onConsumedPrompt?: () => void;
   me: string;
   allSpaces: Space[];
@@ -970,7 +971,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
     // Apply prompt prefill when navigating here from search / ⌘K "Ask the agent about ..."
     useEffect(() => {
-      if (!pendingPrompt?.text && !pendingPrompt?.skill) return;
+      if ((!pendingPrompt?.text && !pendingPrompt?.skill) || pendingPrompt.send) return;
       const timer = window.setTimeout(() => {
         if (pendingPrompt.skill) composerRef.current?.startSkill(pendingPrompt.skill);
         else composerRef.current?.setPromptAndFocus(pendingPrompt.text);
@@ -2413,6 +2414,19 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       void runOptimisticSend(entry);
       return true;
     };
+
+    // A question asked on the home page goes to the chat that was just made for it, once this page knows that chat.
+    const sentPromptRef = useRef<number | null>(null);
+    const chatIsOpen = space?.space_id === spaceId;
+    useEffect(() => {
+      if (!pendingPrompt?.send || !chatIsOpen || sentPromptRef.current === pendingPrompt.id) return;
+      sentPromptRef.current = pendingPrompt.id;
+      void handleSend({
+        text: pendingPrompt.text, to: "agent", asAgent: true, role: "lead", files: [], stagedArtifacts: [], existingArtifactIds: [],
+      });
+      callbacksRef.current.onConsumedPrompt?.();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pendingPrompt?.id, chatIsOpen]);
 
     const handleRunSkill = async (payload: {
       skill: Skill;

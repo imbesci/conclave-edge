@@ -1,4 +1,4 @@
-import { AppWindow, Bell, Calculator, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, Calculator, House, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
 
 import type { Person, Space } from "./api";
 import type { AppRoute } from "./router";
@@ -19,6 +19,7 @@ export const FEATURE_NAV: {
   ready: boolean;
   flag?: string;
 }[] = [
+  { route: { view: "board" }, views: ["board"], label: "Home", icon: House, ready: true, flag: "board" },
   { route: { view: "digest" }, views: ["digest"], label: "Digest", icon: Newspaper, ready: true, flag: "digest" },
   { route: { view: "workflows" }, views: ["workflows"], label: "Workflows", icon: Workflow, ready: true, flag: "automations.workflows" },
   { route: { view: "grids" }, views: ["grids", "grid"], label: "Data rooms", icon: Table2, ready: true, flag: "data_rooms" },

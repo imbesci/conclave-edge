@@ -35,6 +35,9 @@ export function useShowAgentSteps(): boolean {
 }
 
 /** Whether answers show source numbers and the list of sources. They do unless this person turned them off. */
+/** The page this person starts on, unless they opened a link. */
+export const startsOnBoard = (preferences: UserPreferences): boolean => preferences.extras?.start_page !== "chat";
+
 export function useShowCitations(): boolean {
   return useUserPreferences().preferences.extras?.show_citations !== false;
 }

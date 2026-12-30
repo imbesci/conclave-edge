@@ -232,6 +232,8 @@ export function featureForRoute(route: AppRoute): string | null {
       return "diagrams";
     case "digest":
       return "digest";
+    case "board":
+      return "board";
     case "notifications":
       return route.tab === "brief" ? "digest" : null;
     case "workflows":

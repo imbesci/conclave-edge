@@ -667,6 +667,9 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                 "77777777-7777-7777-7777-777777777777", "olivia@firm.example", "Olivia", exp_offset=-24
             )
             _submit_token(tok_olivia_short)
+            open_chat = "([...document.querySelectorAll('.nav .ri')].find(b => b.textContent.includes('My workspace')))"
+            chrome.wait_for(f"location.pathname === '/board' && Boolean({open_chat})", desc="Olivia's home page")
+            chrome.eval(f"{open_chat}.click()")
             chrome.wait_for(
                 "Boolean(document.querySelector('#msg') && document.querySelector('.me')?.innerText.includes('Olivia'))",
                 desc="Olivia workspace",
@@ -717,6 +720,11 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                 ' && !document.querySelector(\'[aria-label="Session expired — sign in again"]\')',
                 desc="switch to Nora on re-auth overlay",
             )
+            time.sleep(0.4)
+            assert "OLIVIA" not in (chrome.eval("document.body.innerText || ''") or "")
+            chrome.wait_for(f"Boolean({open_chat})")
+            chrome.eval(f"{open_chat}.click()")
+            chrome.wait_for("Boolean(document.querySelector('#msg'))", desc="Nora's own chat")
             time.sleep(0.4)
             body_txt = chrome.eval("document.body.innerText || ''") or ""
             draft_val = chrome.eval("document.querySelector('#msg')?.value || ''") or ""

@@ -16,7 +16,8 @@ import {
   type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/preferences";
+import { useFeature } from "@/lib/feature-flags";
+import { startsOnBoard, useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
@@ -59,6 +60,7 @@ export function PreferencesView({
   const { preferences, loaded, updatePreferences } = useUserPreferences();
   const showAgentSteps = useShowAgentSteps();
   const showCitations = useShowCitations();
+  const hasBoard = useFeature("board");
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
@@ -214,6 +216,23 @@ export function PreferencesView({
                 onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
               />
             </label>
+            {hasBoard && (
+              <div className="set-row">
+                <div className="set-text">
+                  <strong>Start page</strong>
+                  <span>What you see when you open Conclave</span>
+                </div>
+                <select
+                  aria-label="Start page"
+                  disabled={!loaded || savingKey === "start_page"}
+                  value={startsOnBoard(preferences) ? "board" : "chat"}
+                  onChange={(e) => void persist("start_page", { extras: { start_page: e.target.value === "chat" ? "chat" : null } })}
+                >
+                  <option value="board">Home, with your widgets</option>
+                  <option value="chat">Your chats</option>
+                </select>
+              </div>
+            )}
             <label className="set-row">
               <div className="set-text">
                 <strong>Show sources in answers</strong>

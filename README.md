@@ -71,6 +71,15 @@ permissions don't tell people apart.
 
 A file brought in is a copy. Changes and deletions at the source don't reach it.
 
+## Home
+
+People land on `/board`: an ask box and their widgets. A widget is a recipe (which question to ask of the warehouse, and
+which block shows the answer), never code, so there is nothing in it to run. Core checks it and keeps it (`widgets_api.py`
+there); the agents API reads the data with the person's own access and no model (`widgets.ts` there); the browser draws one
+of five blocks. A widget is read again while the page is open and its data is older than it should be. When a read fails the
+last figures stay, with their age and the reason. Under Preferences somebody can start in their chats instead, and an admin
+can turn the page off (`board` under Features).
+
 ## Pages
 
 A page is a web page somebody (or their agent) published from a session, at `/a/<id>`. Core decides who may open it; see the

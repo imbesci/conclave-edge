@@ -47,6 +47,8 @@ export type AppRoute =
   | { view: "calculator-builder"; calcId?: string; scenarioId?: string; fromCalcId?: string }
   | { view: "diagrams" }
   | { view: "diagram"; diagramId: string }
+  /** The page people start on: their widgets. */
+  | { view: "board" }
   | { view: "pages" }
   /** A published page. With `shareId`, somebody checks it before it is shared. */
   | { view: "page"; pageId: string; shareId?: string }
@@ -173,6 +175,7 @@ export function parseRoute(pathname: string, search = "", hash = ""): AppRoute {
     return { view: "scenarios" };
   }
   if (head === "diagrams") return segs[1] ? { view: "diagram", diagramId: segs[1] } : { view: "diagrams" };
+  if (head === "board") return { view: "board" };
   if (head === "pages") return { view: "pages" };
   if (head === "a" && segs[1]) {
     return { view: "page", pageId: segs[1], shareId: new URLSearchParams(search).get("check") || undefined };
@@ -262,6 +265,8 @@ export function routePath(route: AppRoute): string {
       return "/diagrams";
     case "diagram":
       return `/diagrams/${encodeURIComponent(route.diagramId)}`;
+    case "board":
+      return "/board";
     case "pages":
       return "/pages";
     case "page":
