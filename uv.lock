@@ -426,10 +426,14 @@ version = "0.1.0"
 source = { editable = "../conclave-core/packages/conclave-contracts" }
 dependencies = [
     { name = "pydantic" },
+    { name = "pypdf", extra = ["crypto"] },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.9" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pypdf", extras = ["crypto"], specifier = ">=5.0" },
+]
 
 [[package]]
 name = "conclave-db"

@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { api, type Person, type Space } from "@/lib/api";
 import * as confirm from "@/lib/confirm";
+import { notificationsApi, type NotificationItem } from "@/lib/notifications";
 import { widgetsApi, type Board, type Widget } from "@/lib/widgets";
 import { BoardView } from "./BoardView";
 
@@ -20,6 +21,8 @@ beforeEach(() => {
   vi.spyOn(widgetsApi, "board").mockImplementation(async () => board);
   vi.spyOn(widgetsApi, "refresh").mockImplementation(async () => board);
   vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
+  vi.spyOn(notificationsApi, "list").mockResolvedValue({ items: [], next: null });
+  vi.spyOn(notificationsApi, "mark").mockResolvedValue({ changed: 1 });
 });
 const show = (over: Partial<Parameters<typeof BoardView>[0]> = {}) =>
   render(<BoardView me={me} spaces={[]} navigate={vi.fn()} onAsk={vi.fn().mockResolvedValue(true)} {...over} />);
@@ -101,4 +104,43 @@ it("lists what waits and the chats that were busy last", async () => {
   expect(navigate).toHaveBeenCalledWith({ view: "inbox", approvalId: "ap1" });
   const listed = screen.getAllByRole("button").map((b) => b.textContent).filter((t) => /^(Older|Newer)/.test(t ?? ""));
   expect(listed[0]).toMatch(/^Newer/);
+});
+
+const note = (id: string, title: string, over: Partial<NotificationItem> = {}) =>
+  ({ notification_id: id, title, link: `/spaces/s/messages/${id}`, category: "finished", severity: "info", space_name: "Falcon", ...over }) as NotificationItem;
+
+it("lists the unread notifications the inbox number counts, each thing once and alerts first", async () => {
+  board.widgets = [widget("For you", { spec: { type: "inbox" }, rows: null })];
+  vi.spyOn(api, "inbox").mockResolvedValue({
+    approvals: [{ approval_id: "ap1", tool: "actions.send_email", space_name: "Falcon" }], alerts: [], finished: [], mentions: [],
+  } as never);
+  vi.spyOn(notificationsApi, "list").mockResolvedValue({
+    items: [
+      note("n1", "Your answer is ready in Falcon"),
+      note("n2", "Approve an email", { link: "/inbox?approval=ap1", category: "approvals" }),
+      note("n3", "Monitor alert: Leverage", { severity: "alert", category: "alerts", link: "/monitors/mon_1" }),
+    ],
+    next: null,
+  });
+  const navigate = vi.fn();
+  const onNotificationsRead = vi.fn();
+  show({ navigate, onNotificationsRead });
+  await screen.findByText("Monitor alert: Leverage");
+  const card = screen.getByRole("region", { name: "For you" });
+  const rows = [...card.querySelectorAll(".widget-list button")].map((b) => b.textContent);
+  expect(rows).toEqual(["Approve send emailFalcon", "Monitor alert: LeverageFalcon", "Your answer is ready in Falcon"]);
+  fireEvent.click(screen.getByText("Your answer is ready in Falcon"));
+  expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ view: "space", spaceId: "s", messageId: "n1" }));
+  expect(notificationsApi.mark).toHaveBeenCalledWith({ ids: ["n1"], action: "read" });
+  await waitFor(() => expect(onNotificationsRead).toHaveBeenCalled());
+});
+
+it("says when there is nothing, but not when it couldn't be loaded", async () => {
+  board.widgets = [widget("For you", { spec: { type: "inbox" }, rows: null })];
+  const { unmount } = show();
+  await screen.findByText("You're all caught up.");
+  unmount();
+  vi.spyOn(notificationsApi, "list").mockRejectedValue(new Error("down"));
+  show();
+  await screen.findByText(/Couldn't load your inbox/);
 });

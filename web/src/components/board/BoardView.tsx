@@ -28,11 +28,16 @@ export function BoardView({
   spaces,
   navigate,
   onAsk,
+  liveVersion,
+  onNotificationsRead,
 }: {
   me: Person;
   spaces: Space[];
   navigate: (route: AppRoute, replace?: boolean) => void;
   onAsk: (text: string) => Promise<boolean>;
+  /** Changes when something new has arrived for this person. */
+  liveVersion?: number;
+  onNotificationsRead?: () => void;
 }) {
   const [board, setBoard] = useState<Board | null>(null);
   const [problem, setProblem] = useState("");
@@ -222,7 +227,7 @@ export function BoardView({
                 </Menu>
               </header>
               <div className="widget-body">
-                {w.spec.type === "inbox" ? <InboxWidget navigate={navigate} />
+                {w.spec.type === "inbox" ? <InboxWidget navigate={navigate} liveVersion={liveVersion} onRead={onNotificationsRead} />
                   : w.spec.type === "recent" ? <RecentWidget spaces={spaces} navigate={navigate} />
                   : w.rows ? <WidgetBlock spec={w.spec} rows={w.rows} />
                   : <p className="widget-note">{reading.has(w.widget_id) ? "Loading…" : w.error || stale || "Not loaded yet."}</p>}

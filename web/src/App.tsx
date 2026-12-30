@@ -1473,7 +1473,16 @@ export function App() {
             {route.view === "diagram" && (
               <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
             )}
-            {route.view === "board" && <BoardView me={me} spaces={spaces} navigate={navigate} onAsk={handleAskInNewChat} />}
+            {route.view === "board" && (
+              <BoardView
+                me={me}
+                spaces={spaces}
+                navigate={navigate}
+                onAsk={handleAskInNewChat}
+                liveVersion={unread.liveVersion}
+                onNotificationsRead={handleNotificationsChanged}
+              />
+            )}
             {route.view === "pages" && <PagesView navigate={navigate} />}
             {route.view === "page" && (
               <PageView

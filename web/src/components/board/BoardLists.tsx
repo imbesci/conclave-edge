@@ -1,13 +1,14 @@
-import { AtSign, CircleHelp, ListChecks, ShieldCheck, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { AtSign, Bell, CheckCircle2, CircleHelp, ListChecks, MessageSquare, ShieldCheck, TriangleAlert, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, getCachedInbox, getCacheEpoch, setCachedInbox, type InboxData, type Space } from "@/lib/api";
+import { notificationsApi, parseNotificationLink, type NotificationItem } from "@/lib/notifications";
 import type { AppRoute } from "@/lib/router";
 import { preview } from "@/lib/utils";
 import { useVisibleInterval } from "@/lib/visibility-poll";
 import { ago } from "@/lib/widgets";
 
-type Item = { key: string; icon: LucideIcon; text: string; where?: string | null; route: AppRoute };
+type Item = { key: string; icon: LucideIcon; text: string; where?: string | null; route: AppRoute; notificationId?: string };
 
 const SHOWN = 5;
 
@@ -18,7 +19,7 @@ export function waitingFor(d: InboxData): Item[] {
     [d.page_shares, "page to check before it is shared", "pages to check before they are shared"],
     [d.feature_requests, "feature change to decide", "feature changes to decide"],
     [d.calculator_promotions, "calculator to review", "calculators to review"],
-    [[...(d.memory_change_requests ?? []), ...(d.memory_shares_pending ?? [])], "memory change to review", "memory changes to review"],
+    [[...(d.memory_change_requests ?? []), ...(d.memory_shares_pending ?? []), ...(d.memory_graduation_ready ?? [])], "memory change to review", "memory changes to review"],
   ];
   return [
     ...d.approvals.map((a): Item => ({
@@ -37,37 +38,75 @@ export function waitingFor(d: InboxData): Item[] {
   ];
 }
 
-export function InboxWidget({ navigate }: { navigate: (route: AppRoute) => void }) {
+const newsIcon = (n: NotificationItem) =>
+  n.severity === "alert" ? TriangleAlert : n.category === "replies" ? MessageSquare : n.category === "finished" ? CheckCircle2 : Bell;
+
+/** Unread notifications, alerts first, without those about something that is already listed as waiting. */
+export function newsFor(unread: NotificationItem[], waiting: Item[]): Item[] {
+  const listed = (n: NotificationItem) =>
+    waiting.some((w) => n.link.includes(w.key)) || (n.link === "/inbox" && waiting.some((w) => w.route.view === "inbox"));
+  return unread
+    .filter((n) => !listed(n))
+    .sort((a, b) => Number(b.severity === "alert") - Number(a.severity === "alert"))
+    .map((n): Item => ({
+      key: n.notification_id, icon: newsIcon(n), text: n.title, where: n.space_name && !n.title.includes(n.space_name) ? n.space_name : null,
+      route: parseNotificationLink(n.link), notificationId: n.notification_id,
+    }));
+}
+
+/** What the number on the inbox counts: what waits for this person, then what is new to them. */
+export function InboxWidget({ navigate, liveVersion, onRead }: {
+  navigate: (route: AppRoute) => void; liveVersion?: number; onRead?: () => void;
+}) {
   const [data, setData] = useState<InboxData | undefined>(() => getCachedInbox());
+  const [news, setNews] = useState<{ items: NotificationItem[]; more: boolean }>();
   const [failed, setFailed] = useState(false);
+  const asked = useRef(0);
   const load = useCallback(async () => {
     const epoch = getCacheEpoch();
+    const ask = ++asked.current;
     try {
-      const fresh = await api.inbox();
+      const [fresh, unread] = await Promise.all([api.inbox(), notificationsApi.list({ unread: true, limit: 40 })]);
+      if (ask !== asked.current) return;
       setCachedInbox(fresh, epoch);
       setData(fresh);
+      setNews({ items: unread.items, more: Boolean(unread.next) });
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (ask === asked.current) setFailed(true);
     }
   }, []);
-  useEffect(() => void load(), [load]);
+  useEffect(() => void load(), [load, liveVersion]);
   useVisibleInterval(load, 60_000);
-  if (!data) return <p className="widget-note">{failed ? "Couldn't load your inbox. It is tried again in a minute." : "Loading…"}</p>;
-  const items = waitingFor(data);
-  if (!items.length) return <p className="widget-note">Nothing is waiting for you.</p>;
+  const waiting = data ? waitingFor(data) : [];
+  const items = [...waiting, ...newsFor(news?.items ?? [], waiting)];
+  if (!items.length) {
+    if (failed) return <p className="widget-note">Couldn't load your inbox. It is tried again in a minute.</p>;
+    return <p className="widget-note">{data && news ? "You're all caught up." : "Loading…"}</p>;
+  }
+  const open = (item: Item) => {
+    if (item.notificationId) {
+      void notificationsApi.mark({ ids: [item.notificationId], action: "read" }).then(onRead).catch(() => undefined);
+    }
+    navigate(item.route);
+  };
+  const left = items.length - SHOWN;
   return (
     <div className="widget-list">
       {items.slice(0, SHOWN).map((item) => (
-        <button key={item.key} type="button" onClick={() => navigate(item.route)}>
+        <button key={item.key} type="button" title={item.text} onClick={() => open(item)}>
           <item.icon size={14} />
           <span>{item.text}</span>
           {item.where && <small>{item.where}</small>}
         </button>
       ))}
-      {items.length > SHOWN && (
-        <button type="button" className="is-more" onClick={() => navigate({ view: "inbox" })}>
-          {items.length - SHOWN} more in your inbox
+      {left > 0 && (
+        <button
+          type="button"
+          className="is-more"
+          onClick={() => navigate(waiting.length > SHOWN ? { view: "inbox" } : { view: "notifications", tab: "list" })}
+        >
+          {news?.more ? `More than ${left} others` : `${left} more`}
         </button>
       )}
     </div>
