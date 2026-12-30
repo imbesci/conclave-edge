@@ -160,6 +160,20 @@ export type ApprovalPolicy = {
   ttl_minutes?: number | null; enabled: boolean; version: number;
   created_by?: string; created_at?: string; updated_at?: string;
 };
+export type ToolApprovalEntry = {
+  tool: string;
+  server_id: string;
+  server_label: string;
+  label: string;
+  default_mode: "required" | "none";
+  effective_mode: "required" | "none";
+  overridden: boolean;
+  override_mode: "required" | "none" | null;
+  updated_by: string | null;
+  reason: string;
+  updated_at: string | null;
+  can_toggle: boolean;
+};
 export type Playbook = {
   playbook_id: string; division_id: string | null; space_id: string | null; slug: string; name: string;
   description: string; version: number; prompt_template: string; role: string;
@@ -952,6 +966,13 @@ export const api = {
     req<ApprovalPolicy>("PATCH", `/api/approval-policies/${id}`, { enabled }),
   deleteApprovalPolicy: (id: string) =>
     req<{ deleted: boolean; policy_id: string }>("DELETE", `/api/approval-policies/${enc(id)}`),
+  toolApprovals: () => req<ToolApprovalEntry[]>("GET", "/api/tool-approvals"),
+  setToolApproval: (tool: string, mode: "required" | "none", reason = "") =>
+    req<ToolApprovalEntry>("PUT", `/api/tool-approvals/${enc(tool)}`, { mode, reason }),
+  resetToolApproval: (tool: string) =>
+    req<ToolApprovalEntry>("DELETE", `/api/tool-approvals/${enc(tool)}`),
+  batchSetToolApprovals: (changes: { tool: string; mode: "required" | "none" | "default"; reason?: string }[]) =>
+    req<{ results: ToolApprovalEntry[]; count: number }>("POST", "/api/tool-approvals/batch", { changes }),
   simulateApproval: (body: Record<string, any>) =>
     req<{ required: boolean; matched_policies: { policy_id: string; name: string; owner_tier: string }[]; stages: { role: string; division_id?: string }[] }>(
       "POST", "/api/policies/simulate-approval", body,

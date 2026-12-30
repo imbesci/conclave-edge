@@ -1,8 +1,8 @@
-import { AlertTriangle, Copy, FlaskConical, Plus, ShieldCheck, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Copy, FlaskConical, Plus, RotateCcw, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type ApprovalPolicy, type ApprovalRole, type Division, type PlatformConfig, type Space } from "@/lib/api";
+import { api, type ApprovalPolicy, type ApprovalRole, type Division, type PlatformConfig, type Space, type ToolApprovalEntry } from "@/lib/api";
 import { toolInWords } from "@/lib/tool-choice";
 import { cn, humanToolName, stageWords } from "@/lib/utils";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -98,6 +98,91 @@ function duration(minutes: number): string {
 export function AdminApprovalsTab({
   policies, divisions, spaces, platform, isPlatform, isCompliance, adminDivisions, onChanged,
 }: AdminApprovalsTabProps) {
+  const [section, setSection] = useState<"rules" | "tools">("rules");
+  const [toolRows, setToolRows] = useState<ToolApprovalEntry[]>([]);
+  const [toolsLoading, setToolsLoading] = useState(false);
+  const [toolModeFilter, setToolModeFilter] = useState<"all" | "required" | "none" | "overridden">("all");
+  const [toolSearch, setToolSearch] = useState("");
+  const [busyTool, setBusyTool] = useState<string | null>(null);
+
+  const loadToolApprovals = useCallback(async () => {
+    setToolsLoading(true);
+    try {
+      const rows = await api.toolApprovals();
+      setToolRows(Array.isArray(rows) ? rows : []);
+    } catch {
+      // Non-fatal if older backend or viewer lacks access
+    } finally {
+      setToolsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadToolApprovals();
+  }, [loadToolApprovals]);
+
+  const toolCounts = useMemo(() => {
+    let required = 0, none = 0, overridden = 0;
+    for (const r of toolRows) {
+      if (r.effective_mode === "required") required++;
+      else none++;
+      if (r.overridden) overridden++;
+    }
+    return { all: toolRows.length, required, none, overridden };
+  }, [toolRows]);
+
+  const groupedTools = useMemo(() => {
+    const q = toolSearch.trim().toLowerCase();
+    const groups = new Map<string, { server_id: string; server_label: string; items: ToolApprovalEntry[] }>();
+    for (const r of toolRows) {
+      if (toolModeFilter === "required" && r.effective_mode !== "required") continue;
+      if (toolModeFilter === "none" && r.effective_mode !== "none") continue;
+      if (toolModeFilter === "overridden" && !r.overridden) continue;
+      if (q && ![r.tool, r.label, r.server_label, r.server_id].some((s) => s.toLowerCase().includes(q))) continue;
+      const g = groups.get(r.server_id) ?? { server_id: r.server_id, server_label: r.server_label, items: [] };
+      g.items.push(r);
+      groups.set(r.server_id, g);
+    }
+    return [...groups.values()];
+  }, [toolRows, toolModeFilter, toolSearch]);
+
+  const toggleToolApproval = async (row: ToolApprovalEntry) => {
+    const nextMode = row.effective_mode === "required" ? "none" : "required";
+    setBusyTool(row.tool);
+    try {
+      const updated = await api.setToolApproval(
+        row.tool,
+        nextMode,
+        nextMode === "required" ? "Promoted to require Temporal approval" : "Unpromoted to auto-run without confirmation",
+      );
+      setToolRows((prev) => prev.map((x) => (x.tool === row.tool ? { ...x, ...updated } : x)));
+      const msg = nextMode === "required"
+        ? `Promoted "${row.tool}" to require approval (Temporal)`
+        : `Unpromoted "${row.tool}" to run without confirmation`;
+      setNotice(msg);
+      toast.success(msg);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update tool approval mode");
+    } finally {
+      setBusyTool(null);
+    }
+  };
+
+  const resetToolApproval = async (row: ToolApprovalEntry) => {
+    setBusyTool(row.tool);
+    try {
+      const updated = await api.resetToolApproval(row.tool);
+      setToolRows((prev) => prev.map((x) => (x.tool === row.tool ? { ...x, ...updated } : x)));
+      const msg = `Reset "${row.tool}" back to default (${updated.default_mode === "required" ? "Approval needed" : "No approval"})`;
+      setNotice(msg);
+      toast.success(msg);
+    } catch (err) {
+      toast.error((err as Error).message || "Could not reset tool approval mode");
+    } finally {
+      setBusyTool(null);
+    }
+  };
+
   const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
   const [tierFilter, setTierFilter] = useState<"all" | "platform" | "compliance" | "division">("all");
   const [divFilter, setDivFilter] = useState("all");
@@ -326,6 +411,148 @@ export function AdminApprovalsTab({
     <div data-testid="conclave-admin-approvals-tab" className="flex flex-col gap-3">
       {notice && <AdminAlertBanner tone="success" onDismiss={() => setNotice(null)}>{notice}</AdminAlertBanner>}
 
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-0.5" role="tablist" aria-label="Approval configuration view">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === "rules"}
+            onClick={() => setSection("rules")}
+            className={cn(
+              "rounded px-3 py-1 text-xs font-medium transition-colors",
+              section === "rules" ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+            )}
+          >
+            Conditional rules ({counts.active})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-testid="tab-tool-approval-modes"
+            aria-selected={section === "tools"}
+            onClick={() => setSection("tools")}
+            className={cn(
+              "rounded px-3 py-1 text-xs font-medium transition-colors",
+              section === "tools" ? "bg-[var(--surface-1)] text-[var(--foreground)] shadow-sm" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+            )}
+          >
+            Tool approval modes ({toolCounts.required} gated · {toolCounts.overridden} overridden)
+          </button>
+        </div>
+        {section === "tools" && (
+          <span className="text-xs text-[var(--muted-foreground)]">
+            Promote any tool to pause for Temporal confirmation, or unpromote to auto-run (explicit Compliance rules always stay enforced).
+          </span>
+        )}
+      </div>
+
+      {section === "tools" ? (
+        <div data-testid="conclave-tool-approval-modes" className="flex flex-col gap-3">
+          <AdminFilterBar
+            status={toolModeFilter}
+            onStatusChange={setToolModeFilter}
+            statusLabel="Filter tools by approval mode"
+            statusTabs={[
+              { id: "all", label: "All tools", count: toolCounts.all },
+              { id: "required", label: "Approval needed (Temporal)", count: toolCounts.required },
+              { id: "none", label: "No approval", count: toolCounts.none },
+              { id: "overridden", label: "Overridden", count: toolCounts.overridden },
+            ]}
+            search={toolSearch}
+            onSearchChange={setToolSearch}
+            searchPlaceholder="Search tools (e.g. monitors, grids, email)"
+            searchAriaLabel="Search tool approval modes"
+          />
+
+          {toolsLoading && toolRows.length === 0 ? (
+            <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">Loading tool approval settings…</div>
+          ) : groupedTools.length === 0 ? (
+            <AdminEmptyState
+              icon={<ShieldCheck size={22} />}
+              title="No tools match these filters"
+              description="Try clearing the search query or switching to All tools."
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {groupedTools.map((group) => (
+                <AdminCard key={group.server_id}>
+                  <AdminCardHeader
+                    title={group.server_label}
+                    badges={<span className="lbl">{group.server_id} · {group.items.length} tool{group.items.length === 1 ? "" : "s"}</span>}
+                  />
+                  <div className="divide-y divide-[var(--border)]">
+                    {group.items.map((row) => {
+                      const isReq = row.effective_mode === "required";
+                      const isBusy = busyTool === row.tool;
+                      return (
+                        <div
+                          key={row.tool}
+                          data-testid={`tool-approval-row-${row.tool}`}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-medium text-[var(--foreground)]">{row.tool}</span>
+                              <span className="text-xs text-[var(--muted-foreground)]">— {row.label}</span>
+                              <Badge variant={isReq ? "default" : "secondary"}>
+                                {isReq ? "Approval needed (Temporal)" : "No approval"}
+                              </Badge>
+                              {row.overridden && (
+                                <Badge variant="outline">
+                                  Overridden (default: {row.default_mode === "required" ? "approval" : "none"})
+                                </Badge>
+                              )}
+                            </div>
+                            {row.overridden && row.updated_by && (
+                              <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                                Set by {row.updated_by}{row.reason ? ` · ${row.reason}` : ""}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {row.can_toggle && row.overridden && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={isBusy}
+                                title="Reset to built-in default"
+                                data-testid={`tool-approval-reset-${row.tool}`}
+                                onClick={() => void resetToolApproval(row)}
+                              >
+                                <RotateCcw size={13} /> Reset
+                              </Button>
+                            )}
+                            {row.can_toggle ? (
+                              <Button
+                                size="sm"
+                                variant={isReq ? "outline" : "accent"}
+                                disabled={isBusy}
+                                data-testid={`tool-approval-toggle-${row.tool}`}
+                                onClick={() => void toggleToolApproval(row)}
+                              >
+                                {isReq ? (
+                                  <><ArrowDownCircle size={13} /> Unpromote to auto-run</>
+                                ) : (
+                                  <><ArrowUpCircle size={13} /> Promote to approval</>
+                                )}
+                              </Button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
+                                <Zap size={12} /> Read-only
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </AdminCard>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       <AdminFilterBar
         status={statusFilter}
         onStatusChange={setStatusFilter}
@@ -445,6 +672,8 @@ export function AdminApprovalsTab({
           <li>Files leaving Conclave are checked for blocked content and written to the audit log.</li>
         </ol>
       </details>
+      </>
+      )}
 
       <Modal
         open={modalOpen}

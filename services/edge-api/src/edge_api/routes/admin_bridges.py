@@ -109,6 +109,10 @@ register_proxy_routes(
         ProxySpec("POST", "/api/approval-policies", status_code=201, body=dict, user_key="actor"),
         ProxySpec("PATCH", "/api/approval-policies/{policy_id}", body=dict, user_key="actor"),
         ProxySpec("DELETE", "/api/approval-policies/{policy_id}", user_key="actor"),
+        ProxySpec("GET", "/api/tool-approvals", guard="any_admin", user_key="viewer", response_model=list[dict]),
+        ProxySpec("PUT", "/api/tool-approvals/{tool}", body=dict, user_key="actor"),
+        ProxySpec("DELETE", "/api/tool-approvals/{tool}", user_key="actor"),
+        ProxySpec("POST", "/api/tool-approvals/batch", body=dict, user_key="actor"),
         ProxySpec("POST", "/api/policies/simulate-approval", guard="any_admin", body=dict, user_key="actor"),
         ProxySpec(
             "GET",
