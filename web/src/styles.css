@@ -1,5 +1,4 @@
 @import "tailwindcss" source("../src");
-@import "@xyflow/react/dist/style.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {

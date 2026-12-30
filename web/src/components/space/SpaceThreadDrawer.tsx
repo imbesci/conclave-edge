@@ -28,6 +28,7 @@ import {
   type ThreadModelPref,
 } from "@/lib/api";
 import { calculationsOf } from "@/lib/calculations";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import { onDraftSent, readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
 import { useShowAgentSteps } from "@/lib/preferences";
 import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/run-store";
@@ -364,10 +365,9 @@ export function SpaceThreadDrawer({
 
   useEffect(() => {
     const intervalMs = hasActiveRun ? 1500 : 8000;
-    const timer = window.setInterval(() => {
+    return startVisibleInterval(() => {
       void fetchReplies();
     }, intervalMs);
-    return () => window.clearInterval(timer);
   }, [fetchReplies, hasActiveRun]);
 
   const streamingIds = streams.map((s) => s.task_id).join(" ");

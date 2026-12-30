@@ -15,9 +15,10 @@ from ..auth import current_user
 from ..clients import (
     OutsideStorageError,
     Upstream,
-    artifact_file_path,
     delete_artifact,
+    local_upload_path,
     open_artifact,
+    stat_artifact,
     stream_upload_to_storage,
 )
 from ..deps import svc
@@ -81,10 +82,7 @@ async def _stored_blob_size(uri: str | None) -> int:
     if not uri:
         return 0
     try:
-        size, stream = await open_artifact(uri)
-        with contextlib.suppress(Exception):
-            await stream.aclose()
-        return max(0, int(size))
+        return max(0, int(await stat_artifact(uri)))
     except (FileNotFoundError, OutsideStorageError, OSError):
         return 0
 
@@ -111,7 +109,7 @@ async def _store_template(upload: UploadFile, stored_uris: list[str]) -> tuple[s
     if size_bytes <= 0 or head[:4] != b"PK\x03\x04":
         raise HTTPException(400, "slide pack template must be a valid OOXML .pptx or .potx file")
     try:
-        async with artifact_file_path(uri) as path:
+        async with local_upload_path(uri, upload) as path:
             catalog = await index_slide_pack_isolated(path, fname)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -136,7 +134,7 @@ async def _store_logo(upload: UploadFile, stored_uris: list[str], label: str) ->
     try:
         validate_logo_head(head)
         # H4: Full Pillow decode & 25 MP dimension check inside isolated doc_worker
-        async with artifact_file_path(uri) as path:
+        async with local_upload_path(uri, upload) as path:
             await validate_slide_pack_logo_isolated(path)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

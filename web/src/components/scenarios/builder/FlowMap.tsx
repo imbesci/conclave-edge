@@ -1,3 +1,4 @@
+import "@xyflow/react/dist/style.css";
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import { Plus, Star } from "lucide-react";
 import { useMemo } from "react";

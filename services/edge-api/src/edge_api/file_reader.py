@@ -161,6 +161,9 @@ async def drain_pending_files(limit: int = 100) -> int:
 
 
 async def _reader_loop(worker_idx: int, wake_ev: asyncio.Event, stop_ev: asyncio.Event) -> None:
+    base_wait = max(0.25, IDLE_POLL_SECONDS)
+    max_wait = max(5.0, base_wait)
+    idle_wait = base_wait
     while not stop_ev.is_set():
         did_work = False
         try:
@@ -170,12 +173,16 @@ async def _reader_loop(worker_idx: int, wake_ev: asyncio.Event, stop_ev: asyncio
         except Exception:
             log.exception("file reader worker %d crashed on iteration", worker_idx)
         if did_work:
+            idle_wait = base_wait
             continue
         wake_ev.clear()
         wake_task = asyncio.create_task(wake_ev.wait())
         stop_task = asyncio.create_task(stop_ev.wait())
         try:
-            await asyncio.wait({wake_task, stop_task}, timeout=IDLE_POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                {wake_task, stop_task}, timeout=idle_wait, return_when=asyncio.FIRST_COMPLETED
+            )
+            idle_wait = base_wait if wake_task in done else min(idle_wait * 1.5, max_wait)
         finally:
             for t in (wake_task, stop_task):
                 if not t.done():

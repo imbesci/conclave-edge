@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from fastapi.responses import JSONResponse
 
+from .deps import request_space_cache
 from .uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
 
 _UPLOAD_PATH_RE = re.compile(
@@ -132,9 +133,9 @@ class _SafeGZipMiddleware:
                     await send({"type": "http.response.body", "body": raw, "more_body": False})
                     return
                 compressed = (
-                    await asyncio.to_thread(gzip.compress, raw, 5)
+                    await asyncio.to_thread(gzip.compress, raw, 1)
                     if len(raw) >= 65_536
-                    else gzip.compress(raw, compresslevel=5)
+                    else gzip.compress(raw, compresslevel=1)
                 )
                 if len(compressed) >= len(raw):
                     await send(start_message)
@@ -270,6 +271,20 @@ class _SameSiteMiddleware:
         await self.app(scope, receive, send)
 
 
+class _RequestScopeMiddleware:
+    """Bind a fresh per-HTTP-request space memoization cache (never shared across requests or WebSockets)."""
+
+    def __init__(self, asgi_app) -> None:
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        with request_space_cache():
+            await self.app(scope, receive, send)
+
+
 class _PlainPathMiddleware:
     """Answer 404 to paths whose parts could change meaning when they are put into the address of an internal service."""
 
@@ -296,7 +311,7 @@ def _reject_json_constant(token: str) -> Any:
     raise ValueError(f"non-finite JSON constant not permitted: {token}")
 
 
-def _validate_json_tree(value: Any) -> str | None:
+def _validate_json_tree(value: Any, *, check_strings: bool = True) -> str | None:
     """Reject NUL bytes, lone UTF-16 surrogates, non-finite floats, extreme depth (>32), and huge trees (B3/MEDIUM-4/M13)."""
     stack: list[tuple[Any, int]] = [(value, 0)]
     steps = 0
@@ -308,24 +323,50 @@ def _validate_json_tree(value: Any) -> str | None:
         if steps > 100_000:
             return "JSON payload exceeds maximum complexity"
         if isinstance(cur, str):
-            if "\x00" in cur:
-                return "NUL bytes are not permitted in text fields"
-            try:
-                cur.encode("utf-8")
-            except UnicodeEncodeError:
-                return "invalid Unicode surrogate in text field"
+            if check_strings:
+                if "\x00" in cur:
+                    return "NUL bytes are not permitted in text fields"
+                if not cur.isascii():
+                    try:
+                        cur.encode("utf-8")
+                    except UnicodeEncodeError:
+                        return "invalid Unicode surrogate in text field"
         elif isinstance(cur, float):
             if not math.isfinite(cur):
                 return "non-finite float (NaN/Infinity) is not permitted in JSON"
         elif isinstance(cur, dict):
+            if cur:
+                nd = depth + 1
+                if nd > MAX_JSON_DEPTH:
+                    return f"JSON payload exceeds maximum nesting depth ({MAX_JSON_DEPTH})"
+                if check_strings:
+                    for k, v in cur.items():
+                        stack.append((k, nd))
+                        stack.append((v, nd))
+                else:
+                    for v in cur.values():
+                        steps += 1  # key
+                        if isinstance(v, (dict, list, float)):
+                            stack.append((v, nd))
+                        else:
+                            steps += 1
+                    if steps > 100_000:
+                        return "JSON payload exceeds maximum complexity"
+        elif isinstance(cur, list) and cur:
             nd = depth + 1
-            for k, v in cur.items():
-                stack.append((k, nd))
-                stack.append((v, nd))
-        elif isinstance(cur, list):
-            nd = depth + 1
-            for item in cur:
-                stack.append((item, nd))
+            if nd > MAX_JSON_DEPTH:
+                return f"JSON payload exceeds maximum nesting depth ({MAX_JSON_DEPTH})"
+            if check_strings:
+                for item in cur:
+                    stack.append((item, nd))
+            else:
+                for item in cur:
+                    if isinstance(item, (dict, list, float)):
+                        stack.append((item, nd))
+                    else:
+                        steps += 1
+                if steps > 100_000:
+                    return "JSON payload exceeds maximum complexity"
     return None
 
 
@@ -386,7 +427,10 @@ class _JsonSafetyMiddleware:
                     await resp(scope, receive, send)
                     return
             else:
-                err = _validate_json_tree(parsed)
+                # Include b"\xed" because json.loads(bytes) uses surrogatepass (raw UTF-8 surrogates start with 0xED),
+                # and b"\x00" also covers UTF-16/UTF-32 JSON payloads.
+                needs_str_check = (b"\x00" in raw) or (b"\\u" in raw) or (b"\xed" in raw)
+                err = _validate_json_tree(parsed, check_strings=needs_str_check)
                 if err:
                     resp = JSONResponse({"detail": err}, status_code=400)
                     await resp(scope, receive, send)

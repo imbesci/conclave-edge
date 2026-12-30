@@ -17,11 +17,14 @@ from ..proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
-_CACHE_TTL_SECONDS = 2.0
+_CACHE_TTL_SECONDS = 5.0
 _CACHE: dict[tuple[str, str], tuple[float, dict[str, bool]]] = {}
+_CACHE_GEN = 0
 
 
 def invalidate_feature_cache() -> None:
+    global _CACHE_GEN
+    _CACHE_GEN += 1
     _CACHE.clear()
 
 
@@ -31,14 +34,16 @@ async def effective_features_for(user: str, space_id: str | None = None) -> dict
     hit = _CACHE.get(key)
     if hit and hit[0] > now:
         return hit[1]
+    gen = _CACHE_GEN
     params: dict[str, str] = {"principal_id": user}
     if space_id:
         params["space_id"] = space_id
     res = await svc.core("GET", "/v1/features/effective", params=params)
     feats = dict(res.get("features") or {})
-    if len(_CACHE) > 2048:
-        _CACHE.clear()
-    _CACHE[key] = (now + _CACHE_TTL_SECONDS, feats)
+    if gen == _CACHE_GEN:
+        if len(_CACHE) > 2048:
+            _CACHE.clear()
+        _CACHE[key] = (time.monotonic() + _CACHE_TTL_SECONDS, feats)
     return feats
 
 

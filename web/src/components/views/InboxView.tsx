@@ -15,6 +15,7 @@ import { calculatorLibraryApi, type CalculatorPromotion } from "@/lib/scenarios"
 import { CalculatorPromotionReviewModal } from "../scenarios/CalculatorPromotionReviewModal";
 import { notificationsApi } from "@/lib/notifications";
 import { cn, dateTime, preview } from "@/lib/utils";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import type { AgentQuestion } from "@/lib/questions";
 import { ApprovalCard } from "../space/Feed";
 import { QuestionCard } from "../space/QuestionCard";
@@ -146,12 +147,12 @@ export function InboxView({
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => {
+    const stopPoll = startVisibleInterval(() => {
       if (!busyRef.current) void load();
     }, 4000);
     return () => {
       loadSeqRef.current += 1;
-      window.clearInterval(timer);
+      stopPoll();
       window.clearTimeout(settleTimerRef.current);
     };
   }, [load]);

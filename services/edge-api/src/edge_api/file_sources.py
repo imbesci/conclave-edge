@@ -13,12 +13,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import http.cookiejar
 import json
 import os
 import re
 import secrets
 import stat
 import time
+import weakref
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import IO, Any
@@ -99,8 +101,30 @@ async def fetch_with_meta(source_id: str, user: str, at: str, into: IO[bytes]) -
 # ---------------------------------------------------------------- Microsoft 365
 
 
+_MS_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = weakref.WeakKeyDictionary()
+
+
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), follow_redirects=False)
+    """Return a pooled per-event-loop HTTP client for Microsoft Graph & Entra OAuth2 requests (cookies disabled)."""
+    loop = asyncio.get_running_loop()
+    client = _MS_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        no_cookies = http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(30, connect=10),
+            follow_redirects=False,
+            cookies=no_cookies,
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30),
+        )
+        _MS_CLIENTS[loop] = client
+    return client
+
+
+async def close_file_sources_clients() -> None:
+    loop = asyncio.get_running_loop()
+    client = _MS_CLIENTS.pop(loop, None)
+    if client is not None and not client.is_closed:
+        await client.aclose()
 
 
 def _token_url(source: dict) -> str:
@@ -116,8 +140,7 @@ async def _ask_for_token(source: dict, **form: str) -> dict | None:
         **form,
     }
     try:
-        async with _client() as c:
-            r = await c.post(_token_url(source), data=data)
+        r = await _client().post(_token_url(source), data=data)
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Microsoft can't be reached right now. Try again in a moment.") from exc
     try:
@@ -204,10 +227,10 @@ class Microsoft:
 
     async def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
         try:
-            async with _client() as c:
-                r = await c.request(method, f"{GRAPH}{path}", headers=await self._bearer(), **kw)
-                if r.status_code == 401:
-                    r = await c.request(method, f"{GRAPH}{path}", headers=await self._bearer(renew=True), **kw)
+            c = _client()
+            r = await c.request(method, f"{GRAPH}{path}", headers=await self._bearer(), **kw)
+            if r.status_code == 401:
+                r = await c.request(method, f"{GRAPH}{path}", headers=await self._bearer(renew=True), **kw)
         except httpx.HTTPError as exc:
             raise HTTPException(502, "Microsoft can't be reached right now. Try again in a moment.") from exc
         if r.status_code == 401:
@@ -380,7 +403,7 @@ class Microsoft:
     @staticmethod
     async def _blocks(url: str) -> AsyncIterator[bytes]:
         try:
-            async with _client() as c, c.stream("GET", url) as r:
+            async with _client().stream("GET", url) as r:
                 if r.status_code != 200:
                     raise HTTPException(502, "Microsoft didn't send this file. Try again in a moment.")
                 async for block in r.aiter_bytes(262_144):

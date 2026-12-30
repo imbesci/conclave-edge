@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 
 import {
   api,
@@ -653,11 +654,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         : 0;
     useEffect(() => {
       if (!pollMs) return;
-      const timer = window.setInterval(() => {
+      return startVisibleInterval(() => {
         void refreshReviews();
         void refreshComments();
       }, pollMs);
-      return () => window.clearInterval(timer);
     }, [pollMs, refreshReviews, refreshComments]);
 
     const artifact = detail?.artifact;

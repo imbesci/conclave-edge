@@ -777,9 +777,10 @@ export function App() {
         setAuthChecked(true);
         setRecentSpaceIds(loadRecentSpaceIds(person.principal_id));
 
+        spacesAskedAtRef.current = Date.now();
         const [spList, models, prefs] = await Promise.all([
           api.spaces(showArchived),
-          api.models(true).catch(() => undefined),
+          api.models().catch(() => undefined),
           api.preferences().catch(() => null),
         ]);
         if (!current()) return;
@@ -867,13 +868,16 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch spaces when showArchived toggles
+  // Re-fetch spaces only when showArchived actually toggles (initial load already fetched spaces in bootstrapSession)
+  const prevShowArchivedRef = useRef(showArchived);
   useEffect(() => {
+    if (prevShowArchivedRef.current === showArchived) return;
+    prevShowArchivedRef.current = showArchived;
     if (me) void refreshSpaces(showArchived);
   }, [me, showArchived, refreshSpaces]);
 
   // An admin may change the provider or its models while this page is open. A model that is off by then is refused, so ask
-  // again when a room opens, when the page is looked at again, and now and then.
+  // again when the page is looked at again and now and then (not on every room switch).
   const refreshModels = useCallback(() => {
     const session = sessionRef.current;
     void api
@@ -884,9 +888,6 @@ export function App() {
       })
       .catch(() => undefined);
   }, []);
-  useEffect(() => {
-    if (me && activeSpaceId) refreshModels();
-  }, [me?.principal_id, activeSpaceId, refreshModels]);
 
   // Background polling, only while somebody can see the page, and seldom while the live connection tells what changes.
   const { liveConnectedRef, refreshUnread } = unread;

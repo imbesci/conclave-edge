@@ -183,17 +183,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) return undefined;
-          if (id.includes("recharts") || id.includes("d3-") || id.includes("victory-vendor")) {
-            return "vendor-charts";
-          }
-          if (id.includes("@xyflow")) {
-            return "vendor-flow";
-          }
-          if (id.includes("@excalidraw")) {
-            return "vendor-excalidraw";
-          }
-          if (id.includes("lucide-react")) {
+          const nmIdx = id.lastIndexOf("node_modules/");
+          if (nmIdx === -1) return undefined;
+          const pkgPath = id.slice(nmIdx + "node_modules/".length);
+          // Only pin genuinely entry-loaded vendor chunks here; forcing lazy-only libraries
+          // (@excalidraw, recharts, @xyflow) into manualChunks causes Rollup to absorb shared
+          // UI/React helpers into them and preload all 5+ MB in index.html on initial load.
+          if (pkgPath.startsWith("lucide-react/")) {
             return "vendor-icons";
           }
           return undefined;

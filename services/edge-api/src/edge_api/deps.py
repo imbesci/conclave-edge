@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import re
+from contextlib import contextmanager
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -17,6 +19,20 @@ from .clients import Services, Upstream
 log = logging.getLogger("conclave.edge.deps")
 
 svc = Services()
+
+# Per-HTTP-request memoization cache for `_space_for(space_id, viewer)`; bound & cleared by `_RequestScopeMiddleware`.
+_REQUEST_SPACE_CACHE: contextvars.ContextVar[dict[tuple[str, str], dict] | None] = contextvars.ContextVar(
+    "conclave_edge_request_space_cache", default=None
+)
+
+
+@contextmanager
+def request_space_cache():
+    token = _REQUEST_SPACE_CACHE.set({})
+    try:
+        yield
+    finally:
+        _REQUEST_SPACE_CACHE.reset(token)
 
 ArtifactId = Annotated[str, Field(pattern=r"^art_[a-z0-9]+$")]
 ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
@@ -47,6 +63,12 @@ _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,80}$")
 
 
 async def _space_for(space_id: str, me: str) -> dict:
+    cache = _REQUEST_SPACE_CACHE.get()
+    key = (space_id, me)
+    if cache is not None:
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
     try:
         space = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}", params={"viewer": me})
     except Upstream as exc:
@@ -57,6 +79,8 @@ async def _space_for(space_id: str, me: str) -> dict:
         raise
     if me not in space["members"]:
         raise HTTPException(404, "no such space")
+    if cache is not None:
+        cache[key] = space
     return space
 
 
@@ -117,10 +141,15 @@ async def _launch_room_run(
     check_answer: bool = False,
     can_ask: bool = False,
     extra_msg_body: dict | None = None,
+    space: dict | None = None,
 ) -> dict:
     """Shared launcher for ad-hoc runs and slash-command skill runs (validates thread + attachments once)."""
-    await _space_for(space_id, user)
-    if thread_root_id:
+    if space is None:
+        await _space_for(space_id, user)
+
+    async def _validate_thread() -> None:
+        if not thread_root_id:
+            return
         try:
             root_msg = await svc.core(
                 "GET",
@@ -133,9 +162,12 @@ async def _launch_room_run(
             raise
         if root_msg.get("thread_root_id") is not None:
             raise HTTPException(404, "unknown thread")
+
     unique_aids = list(dict.fromkeys(artifact_ids or []))
-    attached: list[dict] = []
-    if unique_aids:
+
+    async def _load_all_attached() -> list[dict]:
+        if not unique_aids:
+            return []
         sem = asyncio.Semaphore(10)
 
         async def _load_attached(aid: str) -> dict:
@@ -154,7 +186,15 @@ async def _launch_room_run(
                     "page_count": art.get("page_count"),
                 }
 
-        attached = list(await asyncio.gather(*(_load_attached(aid) for aid in unique_aids)))
+        return list(await asyncio.gather(*(_load_attached(aid) for aid in unique_aids)))
+
+    if thread_root_id and unique_aids:
+        _, attached = await asyncio.gather(_validate_thread(), _load_all_attached())
+    elif thread_root_id:
+        await _validate_thread()
+        attached = []
+    else:
+        attached = await _load_all_attached()
     effective_prompt = prompt
     if attached:
         desc = ", ".join(

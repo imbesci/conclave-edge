@@ -10,6 +10,7 @@ import { ToolCallCard } from "@/components/affectui/tool-call-card";
 import { api, type TaskDetails } from "@/lib/api";
 import { fromTaskStep, nestSteps, type RunStep } from "@/lib/run-steps";
 import { groupedCitationToSource } from "@/lib/thinking-adapter";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import {
   cn,
   dateTime,
@@ -84,10 +85,9 @@ export function TaskDetailView({ taskId, onBack, onApprovalsChanged }: TaskDetai
   const finished = details !== null && FINISHED.includes(details.task.status);
   useEffect(() => {
     if (finished) return;
-    const timer = window.setInterval(() => {
+    return startVisibleInterval(() => {
       if (!busyRef.current) void load();
     }, 3000);
-    return () => window.clearInterval(timer);
   }, [load, finished]);
 
   const groupedSources = useMemo(

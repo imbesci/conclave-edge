@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
 import type { FeatureViewProps } from "@/lib/features";
 import {
@@ -85,8 +86,7 @@ function MonitorDetailPage({
   useEffect(() => { void load(false); }, [load]);
   useEffect(() => {
     if (!detail?.checking) return;
-    const t = window.setInterval(() => void load(true), 3000);
-    return () => window.clearInterval(t);
+    return startVisibleInterval(() => void load(true), 3000);
   }, [detail?.checking, load]);
   useEffect(() => { if (editOpen || confirmDelete) closeEvidencePanel(); }, [editOpen, confirmDelete]);
 

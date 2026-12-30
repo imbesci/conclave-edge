@@ -1142,7 +1142,10 @@ export type LiveUpdate = {
   event?: string; space_event?: { kind: string; epoch?: number }; reconnected?: boolean; closedCode?: number;
 };
 export type LiveHandle = {
-  close: () => void; reconnect: () => void; sendTyping: (typing: boolean, threadRootId?: string | null) => void;
+  close: () => void;
+  reconnect: () => void;
+  sendTyping: (typing: boolean, threadRootId?: string | null) => void;
+  isConnected?: () => boolean;
 };
 
 /** New messages, files, pinned memories, approvals, presence, typing, and live token/activity stream frames. */
@@ -1162,6 +1165,7 @@ export function live(spaceId: string, onUpdate: (u: LiveUpdate) => void): LiveHa
   return {
     close: stream.close,
     reconnect: stream.reconnect,
+    isConnected: stream.isConnected,
     sendTyping: (typing, threadRootId) => {
       stream.send({ type: "typing", typing, ...(threadRootId ? { thread_root_id: threadRootId } : {}) });
     },

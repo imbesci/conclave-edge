@@ -352,6 +352,13 @@ export type RunThinkingTraceProps = {
   onDetails?: () => void;
   onCancel?: () => void;
   extraActions?: ReactNode;
+  /** Keep a collapsed toggle rendered even before steps have been fetched lazily on expand. */
+  lazyExpandable?: boolean;
+  /** True while steps are being fetched on demand after the user expanded a historical run. */
+  loadingSteps?: boolean;
+  /** True when the on-demand fetch returned 401/403/404 and steps cannot be loaded. */
+  stepsUnavailable?: boolean;
+  onOpenChange?: (open: boolean) => void;
 };
 
 /**
@@ -373,6 +380,10 @@ export function RunThinkingTrace({
   onDetails,
   onCancel,
   extraActions,
+  lazyExpandable = false,
+  loadingSteps = false,
+  stepsUnavailable = false,
+  onOpenChange,
 }: RunThinkingTraceProps) {
   const [showToolDetails, setShowToolDetails] = useState(false);
   const [openSubagentSteps, setOpenSubagentSteps] = useState<Record<string, boolean>>({});
@@ -450,7 +461,7 @@ export function RunThinkingTrace({
   const isStopped = Boolean(stoppedLabel) || effectiveOutcome === "failed" || effectiveOutcome === "cancelled";
   const status = isActive ? "thinking" : isStopped ? "error" : "done";
 
-  if (!isActive && !isStopped && thinkingSteps.length === 0 && !hasSubagents && !hasThinkingText) {
+  if (!isActive && !isStopped && !lazyExpandable && thinkingSteps.length === 0 && !hasSubagents && !hasThinkingText) {
     return null;
   }
 
@@ -469,7 +480,9 @@ export function RunThinkingTrace({
     ) : undefined;
 
   const inspectableSteps = hasSubagents ? leadStepsOnly : steps;
-  const hasExtraBody = Boolean(hasSubagents || writingPreview || hasThinkingText || inspectableSteps.length > 0);
+  const hasExtraBody = Boolean(
+    hasSubagents || writingPreview || hasThinkingText || inspectableSteps.length > 0 || lazyExpandable,
+  );
 
   return (
     <div className="working-line-wrap">
@@ -486,10 +499,20 @@ export function RunThinkingTrace({
         variant="minimal"
         defaultOpen={isActive}
         collapseOnDone
+        onOpenChange={onOpenChange}
         actions={runActions(onDetails, isActive ? onCancel : undefined, extraActions)}
       >
         {hasExtraBody && (
           <div className="flex flex-col gap-2">
+            {loadingSteps && !hasSubagents && inspectableSteps.length === 0 && (
+              <div className="text-[12px] text-muted-foreground">Loading steps…</div>
+            )}
+            {!loadingSteps && stepsUnavailable && !hasSubagents && !writingPreview && !hasThinkingText && inspectableSteps.length === 0 && (
+              <div className="text-[12px] text-muted-foreground">Steps unavailable for this run.</div>
+            )}
+            {!loadingSteps && !stepsUnavailable && lazyExpandable && !hasSubagents && !writingPreview && !hasThinkingText && inspectableSteps.length === 0 && (
+              <div className="text-[12px] text-muted-foreground">No recorded tool steps for this run.</div>
+            )}
             {hasSubagents && (
               <div className="run-trace" data-testid="conclave-run-trace">
                 {subagentRuns.map((run) => (

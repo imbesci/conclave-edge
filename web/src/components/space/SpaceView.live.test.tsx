@@ -817,3 +817,38 @@ it("closes a question for everybody as soon as one person has answered it", asyn
   expect(await screen.findByText(/Ben Okafor answered/, { selector: "p" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
 });
+
+it("ignores unchanged WS approvals/files snapshots and refreshes spaces only on actual approval changes", async () => {
+  tasks = [];
+  const onRefreshSpaces = vi.fn();
+  render(
+    <SpaceContext value={{ spaceId: "s1", me: "ana" }}>
+      <SpaceView
+        spaceId="s1"
+        me="ana"
+        allSpaces={[]}
+        onSelectSpace={() => {}}
+        onRefreshSpaces={onRefreshSpaces}
+        onOpenTask={() => {}}
+        onLeftSpace={() => {}}
+        onAuthExpired={() => {}}
+      />
+    </SpaceContext>,
+  );
+  await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(0));
+
+  // Unchanged empty approvals [] or identical files must NOT trigger onRefreshSpaces
+  await act(async () => FakeSocket.last().receive({ approvals: [], files: [], memories: [] }));
+  expect(onRefreshSpaces).not.toHaveBeenCalled();
+
+  // New approval triggers onRefreshSpaces once; repeating the same approval does NOT re-trigger
+  const apr = { approval_id: "apr_1", task_id: "t1", space_id: "s1", approver: "ana", tool: "actions.email_send", status: "pending", summary: {} };
+  await act(async () => FakeSocket.last().receive({ approvals: [apr] }));
+  expect(onRefreshSpaces).toHaveBeenCalledTimes(1);
+  await act(async () => FakeSocket.last().receive({ approvals: [apr] }));
+  expect(onRefreshSpaces).toHaveBeenCalledTimes(1);
+
+  // Status transition triggers onRefreshSpaces again
+  await act(async () => FakeSocket.last().receive({ approvals: [{ ...apr, status: "approved" }] }));
+  expect(onRefreshSpaces).toHaveBeenCalledTimes(2);
+});

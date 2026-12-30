@@ -373,6 +373,25 @@ async def upload_zip_archive(
                     for pos, err_msg in batch_errs.items():
                         ooxml_errors[ooxml_checks[pos][0]] = err_msg
 
+                known_by_sha: dict[str, dict[str, Any]] = {}
+                if skip_known:
+                    batch_shas = list(
+                        dict.fromkeys(
+                            sha
+                            for idx, (_, _, _, sha, _, _) in enumerate(extracted)
+                            if idx not in ooxml_errors
+                        )
+                    )
+                    if batch_shas:
+                        known_res = await svc.core(
+                            "POST",
+                            f"/v1/spaces/{space_id}/files/known",
+                            json={"viewer": user, "sha256s": batch_shas},
+                        )
+                        for item in (known_res or {}).get("known") or []:
+                            if isinstance(item, dict) and item.get("sha256"):
+                                known_by_sha[str(item["sha256"])] = item
+
                 for idx, (leaf, entry_tmp, entry_size, sha, clean_name, kind) in enumerate(extracted):
                     if idx in ooxml_errors:
                         entry_tmp.unlink(missing_ok=True)
@@ -380,21 +399,17 @@ async def upload_zip_archive(
                         continue
                     uri = ""
                     try:
-                        if skip_known:
-                            known_res = await svc.core(
-                                "POST", f"/v1/spaces/{space_id}/files/known", json={"viewer": user, "sha256s": [sha]}
+                        if skip_known and sha in known_by_sha:
+                            known_hit = known_by_sha[sha]
+                            entry_tmp.unlink(missing_ok=True)
+                            already_here.append(
+                                {
+                                    "artifact_id": known_hit["artifact_id"],
+                                    "name": known_hit["name"],
+                                    "already_here": True,
+                                }
                             )
-                            known_list = (known_res or {}).get("known") or []
-                            if known_list:
-                                entry_tmp.unlink(missing_ok=True)
-                                already_here.append(
-                                    {
-                                        "artifact_id": known_list[0]["artifact_id"],
-                                        "name": known_list[0]["name"],
-                                        "already_here": True,
-                                    }
-                                )
-                                continue
+                            continue
                         uri = await write_artifact_from_path(space_id, epoch, clean_name, entry_tmp)
                         reg = await svc.core(
                             "POST",
@@ -415,8 +430,12 @@ async def upload_zip_archive(
                         if isinstance(reg, dict) and reg.get("already_here"):
                             await delete_artifact(uri)
                             already_here.append(reg)
+                            if skip_known and reg.get("artifact_id"):
+                                known_by_sha[sha] = {"artifact_id": reg["artifact_id"], "name": reg.get("name", clean_name)}
                         else:
                             uploaded.append(reg)
+                            if skip_known and isinstance(reg, dict) and reg.get("artifact_id"):
+                                known_by_sha[sha] = {"artifact_id": reg["artifact_id"], "name": reg.get("name", clean_name)}
                     except ValueError as exc:
                         entry_tmp.unlink(missing_ok=True)
                         if uri:

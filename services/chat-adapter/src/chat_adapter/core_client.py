@@ -6,19 +6,40 @@ cannot read room messages, list principals, or act as a named user.
 
 from __future__ import annotations
 
+import asyncio
 import os
+import time
+import weakref
 from pathlib import Path
 from typing import Any
 
 import httpx
 from conclave_edge_obs import inject_trace_headers
 
+_TOKEN_CACHE: tuple[str, float, int, int, str] | None = None
+_TOKEN_CACHE_TTL = 5.0
+
+
+def _read_k8s_token(path_str: str) -> str:
+    global _TOKEN_CACHE
+    now = time.monotonic()
+    cached = _TOKEN_CACHE
+    if cached is not None and cached[0] == path_str and (now - cached[1]) < _TOKEN_CACHE_TTL:
+        return cached[4]
+    st = os.stat(path_str)
+    if cached is not None and cached[0] == path_str and cached[2] == st.st_mtime_ns and cached[3] == st.st_size:
+        _TOKEN_CACHE = (path_str, now, st.st_mtime_ns, st.st_size, cached[4])
+        return cached[4]
+    token = Path(path_str).read_text(encoding="utf-8").strip()
+    _TOKEN_CACHE = (path_str, now, st.st_mtime_ns, st.st_size, token)
+    return token
+
 
 def _service_headers() -> dict[str, str]:
     if os.environ.get("CONCLAVE_SERVICE_AUTH", "static") == "k8s":
-        token = Path(
+        token = _read_k8s_token(
             os.environ.get("CONCLAVE_PROJECTED_TOKEN", "/var/run/secrets/conclave/token")
-        ).read_text().strip()
+        )
     else:
         token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
     return inject_trace_headers({"Authorization": f"Bearer {token}", "X-Conclave-Service": "conclave-chat-adapter"})
@@ -42,12 +63,35 @@ class CoreChatClient:
             session_url or os.environ.get("CONCLAVE_SESSION_URL", "http://localhost:8101")
         ).rstrip("/")
         self.transport = transport
+        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def _client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None or client.is_closed:
+            # Idle connections go before the other side drops them (5 s in uvicorn and Node).
+            client = httpx.AsyncClient(
+                timeout=15.0,
+                transport=self.transport,
+                limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=4.0),
+            )
+            self._clients[loop] = client
+        return client
+
+    async def aclose(self) -> None:
+        loop = asyncio.get_running_loop()
+        client = self._clients.pop(loop, None)
+        if client is not None and not client.is_closed:
+            await client.aclose()
 
     async def _post(self, path: str, body: dict[str, Any]) -> Any:
-        async with httpx.AsyncClient(
-            headers=_service_headers(), timeout=15.0, transport=self.transport
-        ) as client:
-            resp = await client.post(f"{self.session_url}{path}", json=body)
+        resp = await self._client().post(
+            f"{self.session_url}{path}",
+            json=body,
+            headers=_service_headers(),
+        )
         if resp.status_code >= 300:
             try:
                 detail = str(resp.json().get("detail") or resp.text)

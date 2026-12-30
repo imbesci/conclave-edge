@@ -233,13 +233,22 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
             return True
         return await relay.send_safe(ev)
 
+    last_auth_recheck = time.monotonic()
+    auth_recheck_min_interval = (
+        min(2.0, float(auth().entra_sync_cache_ttl))
+        if auth().mode == "entra" and auth().entra_sync_cache_ttl < 2.0
+        else 2.0
+    )
+
     async def heartbeat() -> None:
+        nonlocal last_auth_recheck
         recheck_every = max(0.5, min(float(auth().entra_sync_cache_ttl or 15.0), 15.0))
         try:
             while not relay.stop_flag.is_set():
                 await asyncio.sleep(recheck_every)
                 if relay.stop_flag.is_set() or not await relay.recheck_auth():
                     return
+                last_auth_recheck = time.monotonic()
                 await _post_op({"op": "cursor"})
         except asyncio.CancelledError:
             return
@@ -247,7 +256,7 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
     last_cursor_ts = 0.0
 
     async def on_client_msg(msg: dict[str, Any]) -> bool:
-        nonlocal active_diagram_id, last_cursor_ts
+        nonlocal active_diagram_id, last_cursor_ts, last_auth_recheck
         raw_text = msg.get("text")
         if not raw_text:
             return True
@@ -292,8 +301,11 @@ async def diagram_live(ws: WebSocket, diagram_id: str) -> None:
             last_cursor_ts = now
             await _post_op(op_body)
         elif mtype == "elements" and isinstance(data.get("elements"), list):
-            if not await relay.recheck_auth():
-                return False
+            now_recheck = time.monotonic()
+            if now_recheck - last_auth_recheck >= auth_recheck_min_interval:
+                if not await relay.recheck_auth():
+                    return False
+                last_auth_recheck = now_recheck
             batch_id = str(data.get("batch_id") or "")[:64] or None
             if not (ops_bucket.allow(1.0) and bytes_bucket.allow(float(raw_size))):
                 if batch_id:

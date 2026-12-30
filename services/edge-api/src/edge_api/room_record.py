@@ -176,28 +176,60 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
     from .routes.artifacts_files import _authorized_artifact
 
     space_id = space["space_id"]
+    quoted_space = quote(space_id, safe="")
     contents: list[tuple[str, str, str, str]] = []
-    top = await _all_messages(space_id, user)
+
+    async def _load_notes() -> list[dict]:
+        try:
+            return await svc.core("GET", f"/v1/spaces/{quoted_space}/memories", params={"viewer": user, "limit": 200})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("left the notes out of the record of %s: %s", space_id, exc)
+            contents.append(("Notes", "", "", _LEFT_OUT))
+            return []
+
+    top, files, notes = await asyncio.gather(
+        _all_messages(space_id, user),
+        svc.core("GET", f"/v1/spaces/{quoted_space}/artifacts", params={"viewer": user}),
+        _load_notes(),
+    )
+
+    threaded_roots = [m["message_id"] for m in top if _replies(m)]
+    replies_by_root: dict[str, list[dict]] = {}
+    if threaded_roots:
+        thread_sem = asyncio.Semaphore(8)
+
+        async def _load_thread(root_id: str) -> tuple[str, list[dict]]:
+            async with thread_sem:
+                rows = await _all_messages(space_id, user, root_id)
+                return root_id, [r for r in rows if r["message_id"] != root_id]
+
+        for root_id, thread_msgs in await asyncio.gather(*(_load_thread(rid) for rid in threaded_roots)):
+            replies_by_root[root_id] = thread_msgs
+
     messages: list[dict] = []
     for m in top:
         messages.append(m)
-        if _replies(m):
-            messages += [r for r in await _all_messages(space_id, user, m["message_id"]) if r["message_id"] != m["message_id"]]
-    files = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/artifacts", params={"viewer": user})
-    try:
-        notes = await svc.core("GET", f"/v1/spaces/{quote(space_id, safe='')}/memories", params={"viewer": user, "limit": 200})
-    except Exception as exc:  # noqa: BLE001
-        log.warning("left the notes out of the record of %s: %s", space_id, exc)
-        notes = []
-        contents.append(("Notes", "", "", _LEFT_OUT))
+        if m["message_id"] in replies_by_root:
+            messages.extend(replies_by_root[m["message_id"]])
 
     names = dict(space.get("member_names") or {})
-    for pid in dict.fromkeys([*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))]):
-        if pid not in names:
+    missing_pids = [
+        pid
+        for pid in dict.fromkeys([*space["members"], user, *(m["author"] for m in messages if m["kind"] in ("chat", "task"))])
+        if pid not in names
+    ]
+    if missing_pids:
+        for i in range(0, len(missing_pids), 200):
+            batch = missing_pids[i : i + 200]
             try:
-                names[pid] = (await svc.core("GET", f"/v1/principals/{quote(pid, safe='')}"))["display_name"]
-            except Exception:  # noqa: BLE001 - the id will do
-                names[pid] = pid
+                rows = await svc.core("GET", "/v1/principals", params={"ids": ",".join(batch)})
+                for row in rows or []:
+                    if isinstance(row, dict) and row.get("principal_id"):
+                        names[row["principal_id"]] = row.get("display_name") or row["principal_id"]
+            except Exception as exc:  # noqa: BLE001 - fall back to principal IDs if batch lookup fails
+                log.debug("batch principal lookup skipped in room record %s: %s", space_id, exc)
+        for pid in missing_pids:
+            names.setdefault(pid, pid)
 
     taken: set[str] = set()
 
@@ -236,34 +268,43 @@ async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
         write("Record.json", json.dumps(data, ensure_ascii=False, indent=1, default=str).encode())
         yield pipe.take()
 
-        for a in reversed(files):
-            path = paths[a["artifact_id"]]
-            info = zipfile.ZipInfo(path, datetime.now(UTC).timetuple()[:6])
-            info.compress_type = zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            digest, size, note = hashlib.sha256(), 0, ""
-            try:
-                art, inline, _, _ = await _authorized_artifact(a["artifact_id"], user)
-                if inline is not None:
-                    write(path, inline)
-                    yield pipe.take()
-                    continue
-                _, blocks = await open_artifact(art["uri"])
-            except Exception as exc:  # noqa: BLE001 - one lost file must not cost the record
-                log.warning("left %s out of a room record: %s", a["artifact_id"], exc)
-                contents.append((path, "", "", _LEFT_OUT))
-                continue
-            with zf.open(info, "w", force_zip64=True) as out:
+        ordered_files = list(reversed(files))
+        for batch_start in range(0, len(ordered_files), 8):
+            file_batch = ordered_files[batch_start : batch_start + 8]
+            auth_results = await asyncio.gather(
+                *(_authorized_artifact(a["artifact_id"], user) for a in file_batch),
+                return_exceptions=True,
+            )
+            for a, auth_res in zip(file_batch, auth_results, strict=True):
+                path = paths[a["artifact_id"]]
+                info = zipfile.ZipInfo(path, datetime.now(UTC).timetuple()[:6])
+                info.compress_type = zipfile.ZIP_STORED if Path(path).suffix.lower() in _PACKED else zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                digest, size, note = hashlib.sha256(), 0, ""
                 try:
-                    async for block in blocks:
-                        digest.update(block)
-                        size += len(block)
-                        await asyncio.to_thread(out.write, block)
+                    if isinstance(auth_res, BaseException):
+                        raise auth_res
+                    art, inline, _, _ = auth_res
+                    if inline is not None:
+                        write(path, inline)
                         yield pipe.take()
-                except Exception as exc:  # noqa: BLE001
-                    log.warning("only part of %s is in a room record: %s", a["artifact_id"], exc)
-                    note = "Incomplete: storage stopped part-way"
-            contents.append((path, str(size), digest.hexdigest(), note))
+                        continue
+                    _, blocks = await open_artifact(art["uri"])
+                except Exception as exc:  # noqa: BLE001 - one lost file must not cost the record
+                    log.warning("left %s out of a room record: %s", a["artifact_id"], exc)
+                    contents.append((path, "", "", _LEFT_OUT))
+                    continue
+                with zf.open(info, "w", force_zip64=True) as out:
+                    try:
+                        async for block in blocks:
+                            digest.update(block)
+                            size += len(block)
+                            await asyncio.to_thread(out.write, block)
+                            yield pipe.take()
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("only part of %s is in a room record: %s", a["artifact_id"], exc)
+                        note = "Incomplete: storage stopped part-way"
+                contents.append((path, str(size), digest.hexdigest(), note))
 
         try:
             grids = await svc.core("GET", "/v1/grids", params={"viewer": user, "space_id": space_id, "limit": 200})

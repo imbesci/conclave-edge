@@ -15,8 +15,8 @@ from ..auth import current_user
 from ..clients import (
     OutsideStorageError,
     Upstream,
-    artifact_file_path,
     delete_artifact,
+    local_upload_path,
     open_artifact,
     open_artifact_range,
     read_artifact,
@@ -28,7 +28,7 @@ from ..doc_worker import (
     DocWorkerError,
     extract_sensitivity_labels_isolated,
     parse_upload_path_isolated,
-    validate_ooxml_header_isolated,
+    validate_ooxml_header_and_labels_isolated,
 )
 from ..file_reader import wake_reader
 from ..proxy import ProxySpec, register_proxy_routes
@@ -64,17 +64,25 @@ register_proxy_routes(
 
 
 async def _parse_or_defer_stored(
-    uri: str, clean_name: str, kind: str, size_bytes: int, raw_sha256: str, *, defer: bool
+    uri: str,
+    clean_name: str,
+    kind: str,
+    size_bytes: int,
+    raw_sha256: str,
+    *,
+    defer: bool,
+    upload: UploadFile | None = None,
 ) -> tuple[int | None, dict, list[dict], str, bool]:
     """Validate/parse a stored file inline or mark pending for the background reader; deletes `uri` on error."""
     meta: dict = {"raw_sha256": raw_sha256}
     if defer:
         if kind in ("docx", "xlsx", "pptx", "pdf"):
             try:
-                async with artifact_file_path(uri) as path:
+                async with local_upload_path(uri, upload) as path:
                     if kind in ("docx", "xlsx", "pptx"):
-                        await validate_ooxml_header_isolated(path, kind)
-                    mips = await extract_sensitivity_labels_isolated(path, kind)
+                        mips = await validate_ooxml_header_and_labels_isolated(path, kind)
+                    else:
+                        mips = await extract_sensitivity_labels_isolated(path, kind)
                     if mips:
                         meta["sensitivity_labels"] = mips
             except ValueError as exc:
@@ -85,7 +93,7 @@ async def _parse_or_defer_stored(
                 raise HTTPException(503, "This file couldn't be processed right now. Please try again.") from exc
         return None, meta, [], "", True
     try:
-        async with artifact_file_path(uri) as path:
+        async with local_upload_path(uri, upload) as path:
             parsed, overflowed = await parse_upload_path_isolated(
                 path, clean_name, raw_sha256=raw_sha256, max_sections=MAX_INLINE_SECTIONS
             )
@@ -174,7 +182,13 @@ async def store_room_file(
             }
 
     page_count, meta, chunks, notice, text_pending = await _parse_or_defer_stored(
-        uri, clean_name, kind, size_bytes, raw_sha256, defer=background or size_bytes > INLINE_PARSE_BYTES
+        uri,
+        clean_name,
+        kind,
+        size_bytes,
+        raw_sha256,
+        defer=background or size_bytes > INLINE_PARSE_BYTES,
+        upload=file,
     )
     payload: dict = {
         "uploaded_by": user,
@@ -236,11 +250,16 @@ async def _authorized_artifact(artifact_id: str, user: str) -> tuple[dict, bytes
     try:
         art = await svc.core("GET", f"/v1/artifacts/{artifact_id}", params={"viewer": user})
         await _space_for(art["space_id"], user)
+        label_ids = art.get("label_ids") or []
         allowed = (
-            await svc.policy_call(
-                "POST", "/v1/flow-check", json={"label_ids": art["label_ids"], "readers": [user]}
-            )
-        )["allowed"]
+            True
+            if not label_ids
+            else (
+                await svc.policy_call(
+                    "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
+                )
+            )["allowed"]
+        )
     except (Upstream, HTTPException) as exc:
         raise HTTPException(404, "no such file") from exc
     if not allowed:
@@ -304,6 +323,19 @@ def _parse_byte_range(
     return start, end
 
 
+def _is_s3_invalid_range(exc: BaseException) -> bool:
+    try:
+        from botocore.exceptions import ClientError
+    except ImportError:
+        return False
+    if not isinstance(exc, ClientError):
+        return False
+    resp = exc.response if isinstance(exc.response, dict) else {}
+    code = str((resp.get("Error") or {}).get("Code") or "")
+    status = (resp.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+    return code == "InvalidRange" or status == 416
+
+
 async def _send_artifact(
     art: dict,
     data: bytes | None,
@@ -359,7 +391,13 @@ async def _send_artifact(
 
     try:
         if head_only or eff_range:
-            total_size = await stat_artifact(art["uri"])
+            known_size = art.get("size_bytes")
+            used_known_size = False
+            if not head_only and isinstance(known_size, int) and known_size > 0:
+                total_size = known_size
+                used_known_size = True
+            else:
+                total_size = await stat_artifact(art["uri"])
             if head_only:
                 return Response(
                     b"",
@@ -368,6 +406,9 @@ async def _send_artifact(
                     headers={**base_headers, "Content-Length": str(total_size)},
                 )
             parsed_range = _parse_byte_range(eff_range, total_size)
+            if parsed_range == "unsatisfiable" and used_known_size:
+                total_size = await stat_artifact(art["uri"])
+                parsed_range = _parse_byte_range(eff_range, total_size)
             if parsed_range == "unsatisfiable":
                 return Response(
                     b"",
@@ -380,7 +421,32 @@ async def _send_artifact(
                 )
             if parsed_range is not None:
                 start, end = parsed_range
-                blocks = await open_artifact_range(art["uri"], start, end)
+                try:
+                    blocks = await open_artifact_range(art["uri"], start, end)
+                except Exception as exc:
+                    if not (used_known_size and _is_s3_invalid_range(exc)):
+                        raise
+                    total_size = await stat_artifact(art["uri"])
+                    parsed_range = _parse_byte_range(eff_range, total_size)
+                    if parsed_range == "unsatisfiable":
+                        return Response(
+                            b"",
+                            status_code=416,
+                            headers={
+                                "Content-Range": f"bytes */{total_size}",
+                                "Accept-Ranges": "bytes",
+                                "Cache-Control": "private, no-store",
+                            },
+                        )
+                    if parsed_range is None:
+                        size, blocks = await open_artifact(art["uri"])
+                        return StreamingResponse(
+                            blocks,
+                            media_type=media,
+                            headers={**base_headers, "Content-Length": str(size)},
+                        )
+                    start, end = parsed_range
+                    blocks = await open_artifact_range(art["uri"], start, end)
                 return StreamingResponse(
                     blocks,
                     status_code=206,
@@ -478,11 +544,16 @@ async def artifact_detail(space_id: str, artifact_id: str, user: str = Depends(c
         "GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user}
     )
     art = detail.get("artifact") or {}
+    label_ids = art.get("label_ids") or []
     allowed = (
-        await svc.policy_call(
-            "POST", "/v1/flow-check", json={"label_ids": art.get("label_ids") or [], "readers": [user]}
-        )
-    )["allowed"]
+        True
+        if not label_ids
+        else (
+            await svc.policy_call(
+                "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
+            )
+        )["allowed"]
+    )
     if not allowed:
         raise HTTPException(404, "no such artifact")
     return detail
@@ -523,7 +594,7 @@ async def save_artifact_version(
         raise HTTPException(400, str(exc)) from exc
 
     page_count, meta, chunks, notice, text_pending = await _parse_or_defer_stored(
-        uri, clean_name, kind, size_bytes, raw_sha256, defer=size_bytes > INLINE_PARSE_BYTES
+        uri, clean_name, kind, size_bytes, raw_sha256, defer=size_bytes > INLINE_PARSE_BYTES, upload=file
     )
     try:
         res = await svc.core(

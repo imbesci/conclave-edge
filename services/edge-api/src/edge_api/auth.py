@@ -17,12 +17,16 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import http.cookiejar
 import json
 import logging
 import os
 import re
 import time
+import weakref
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -30,6 +34,39 @@ from urllib.parse import quote, urlparse
 import httpx
 import jwt
 from fastapi import HTTPException, Request, WebSocket
+
+_ORIG_ASYNC_CLIENT = httpx.AsyncClient
+_POOLED_AUTH_CLIENTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+@asynccontextmanager
+async def _auth_http_client(timeout: float):
+    """Yield a shared pooled HTTP client for JWKS / Graph / ALB requests (respecting test monkeypatches)."""
+    if httpx.AsyncClient is not _ORIG_ASYNC_CLIENT:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as c:
+            yield c
+        return
+    loop = asyncio.get_running_loop()
+    client = _POOLED_AUTH_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        no_cookies = http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+        client = httpx.AsyncClient(
+            timeout=10.0,
+            follow_redirects=False,
+            cookies=no_cookies,
+            limits=httpx.Limits(max_connections=64, max_keepalive_connections=20, keepalive_expiry=30),
+        )
+        _POOLED_AUTH_CLIENTS[loop] = client
+    yield client
+
+
+async def close_auth_http_clients() -> None:
+    loop = asyncio.get_running_loop()
+    client = _POOLED_AUTH_CLIENTS.pop(loop, None)
+    if client is not None and not client.is_closed:
+        await client.aclose()
 
 log = logging.getLogger("conclave.edge.auth")
 _KID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
@@ -222,6 +259,7 @@ class _L1Entry:
     negative_detail: str
     expires_at: float
     l2_expires_at: float
+    entry_allowed: bool = True
 
 
 CoreSyncFn = Callable[[str, str], Awaitable[Any]]
@@ -314,12 +352,14 @@ class Auth:
         # Runtime caches, eviction generations, live WS callbacks & single-flight state
         self._jwks_lock = asyncio.Lock()
         self._jwks_keys: dict[str, Any] = {}
+        self._jwks_fingerprint: tuple[tuple[str, str], ...] | None = None
         self._jwks_fetched_at = 0.0
         self._jwks_last_forced_refresh = 0.0
         self._app_token_lock = asyncio.Lock()
         self._app_token = ""
         self._app_token_expires_at = 0.0
         self._l1_cache: dict[str, _L1Entry] = {}
+        self._jwt_cache: OrderedDict[str, tuple[float, _VerifiedJwt]] = OrderedDict()
         self._failure_cache: dict[str, tuple[int, str, float]] = {}
         self._global_evict_gen = 0
         self._oid_evict_gen: dict[str, int] = {}
@@ -332,6 +372,7 @@ class Auth:
         self._eviction_stream_connected = False
         self._eviction_stream_reconnects = 0
         self._stats: dict[str, int] = {
+            "jwt_cache_hits": 0,
             "l1_hits": 0,
             "l1_negative_hits": 0,
             "l2_fresh_hits": 0,
@@ -438,16 +479,17 @@ class Auth:
                     log.debug("live session eviction callback failed", exc_info=True)
 
     def evict_all(self) -> None:
-        """Flush L1 cache (called on SSE eviction stream reconnect so missed events never linger — M-2)."""
+        """Flush L1 and verified JWT caches (called on SSE eviction stream reconnect so missed events never linger — M-2)."""
         self._global_evict_gen += 1
         self._l1_cache.clear()
+        self._jwt_cache.clear()
         self._failure_cache.clear()
         self._stats["evictions"] += 1
 
     def evict_oid(
         self, external_oid: str | None = None, principal_id: str | None = None, *, close_sockets: bool = True
     ) -> None:
-        """Immediately evict a user from L1 cache, bump eviction gen (M-2), and optionally close live sockets (H-1)."""
+        """Immediately evict a user from L1 & JWT caches, bump eviction gen (M-2), and optionally close live sockets (H-1)."""
         oid_key = external_oid.strip().lower() if external_oid else None
         pid = principal_id.strip() if principal_id else None
         removed = False
@@ -460,6 +502,14 @@ class Auth:
                 self._oid_evict_gen[k] = self._oid_evict_gen.get(k, 0) + 1
                 self._l1_cache.pop(k, None)
                 self._failure_cache.pop(k, None)
+                removed = True
+        if oid_key or pid:
+            for tok_hash in [
+                th
+                for th, (_, vj) in list(self._jwt_cache.items())
+                if (oid_key and vj.external_oid.lower() == oid_key) or (pid and vj.principal_id == pid)
+            ]:
+                self._jwt_cache.pop(tok_hash, None)
                 removed = True
         if removed or oid_key or pid:
             self._stats["evictions"] += 1
@@ -533,6 +583,7 @@ class Auth:
                 negative_detail=_ENTRY_DENIED_MSG,
                 expires_at=now + l1_ttl,
                 l2_expires_at=now + l2_ttl,
+                entry_allowed=False,
             ),
             expected_global_gen=gens[0] if gens else None,
             expected_oid_gen=gens[1] if gens else None,
@@ -574,6 +625,7 @@ class Auth:
                 negative_detail="",
                 expires_at=now + l1_ttl,
                 l2_expires_at=now + l2_ttl,
+                entry_allowed=True,
             ),
             expected_global_gen=gens[0] if gens else None,
             expected_oid_gen=gens[1] if gens else None,
@@ -622,7 +674,7 @@ class Auth:
             if self._app_token and now < self._app_token_expires_at:
                 return self._app_token
             try:
-                async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as c:
+                async with _auth_http_client(8.0) as c:
                     r = await c.post(
                         self.entra_graph_token_url,
                         data={
@@ -632,6 +684,7 @@ class Auth:
                             "scope": "https://graph.microsoft.com/.default",
                         },
                         headers={"Accept": "application/json"},
+                        timeout=8.0,
                     )
                     if r.status_code != 200:
                         self._stats["graph_errors"] += 1
@@ -690,8 +743,8 @@ class Auth:
             if force:
                 self._jwks_last_forced_refresh = now
             try:
-                async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as c:
-                    r = await c.get(self.entra_jwks_url)
+                async with _auth_http_client(8.0) as c:
+                    r = await c.get(self.entra_jwks_url, timeout=8.0)
                     r.raise_for_status()
                     payload = r.json()
             except (httpx.HTTPError, ValueError) as exc:
@@ -703,6 +756,7 @@ class Auth:
             if not isinstance(keys_raw, list):
                 raise HTTPException(503, "invalid Entra ID JWKS response")
             parsed: dict[str, Any] = {}
+            fingerprint_items: dict[str, str] = {}
             for jwk in keys_raw:
                 if not isinstance(jwk, dict) or jwk.get("kty") != "RSA":
                     continue
@@ -713,11 +767,16 @@ class Auth:
                     continue
                 try:
                     parsed[kid] = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk))
+                    fingerprint_items[kid] = json.dumps(jwk, sort_keys=True, separators=(",", ":"))
                 except (jwt.PyJWTError, ValueError, KeyError, TypeError) as exc:
                     log.debug("skipping unusable Entra JWK %s: %s", kid, exc)
             if not parsed:
                 raise HTTPException(503, "no usable RSA signing keys in Entra ID JWKS")
+            new_fingerprint = tuple(sorted(fingerprint_items.items()))
+            if self._jwks_keys and new_fingerprint != self._jwks_fingerprint:
+                self._jwt_cache.clear()
             self._jwks_keys = parsed
+            self._jwks_fingerprint = new_fingerprint
             self._jwks_fetched_at = time.monotonic()
             return self._jwks_keys
 
@@ -797,9 +856,9 @@ class Auth:
         out: list[str] = []
 
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as c:
+            async with _auth_http_client(10.0) as c:
                 if not app_only and now >= self._graph_me_verified.get(me_cache_key, 0.0):
-                    me_resp = await c.get(self.entra_graph_me_url, headers=auth_hdrs)
+                    me_resp = await c.get(self.entra_graph_me_url, headers=auth_hdrs, timeout=10.0)
                     if me_resp.status_code != 200:
                         self._handle_graph_error_response(me_resp, context="Microsoft Graph /me verification")
                     me_body = me_resp.json()
@@ -894,6 +953,17 @@ class Auth:
     async def _verify_entra_jwt(self, token: str) -> _VerifiedJwt:
         if not token or len(token) > _MAX_TOKEN_BYTES:
             raise HTTPException(401, "invalid sign-in")
+        tok_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now_mono = time.monotonic()
+        cached_jwt = self._jwt_cache.get(tok_hash)
+        if cached_jwt is not None:
+            exp_mono, verified_hit = cached_jwt
+            if now_mono < exp_mono and time.time() < float(verified_hit.token_exp) + float(self.entra_clock_skew):
+                self._jwt_cache.move_to_end(tok_hash)
+                self._stats["jwt_cache_hits"] += 1
+                return verified_hit
+            self._jwt_cache.pop(tok_hash, None)
+
         try:
             head = jwt.get_unverified_header(token)
         except jwt.PyJWTError as exc:
@@ -998,7 +1068,7 @@ class Auth:
             sort_keys=True,
             separators=(",", ":"),
         )
-        return _VerifiedJwt(
+        verified = _VerifiedJwt(
             principal_id=principal_id,
             display_name=display_name,
             external_oid=ext_oid,
@@ -1011,6 +1081,15 @@ class Auth:
             roles=tuple(roles_out),
             base_claims_digest=hashlib.sha256(digest_src.encode("utf-8")).hexdigest(),
         )
+        if self.entra_sync_cache_ttl > 0:
+            jwt_ttl = min(self.entra_sync_cache_ttl, max(0.0, float(token_exp) - time.time()))
+            if jwt_ttl > 0:
+                if tok_hash not in self._jwt_cache:
+                    while len(self._jwt_cache) >= _MAX_CACHE_ENTRIES:
+                        self._jwt_cache.popitem(last=False)
+                self._jwt_cache[tok_hash] = (time.monotonic() + jwt_ttl, verified)
+                self._jwt_cache.move_to_end(tok_hash)
+        return verified
 
     async def verify_entra(self, token: str, headers) -> EntraIdentity:
         """Direct token + group verification helper (resolves groups immediately without L2 cache)."""
@@ -1250,8 +1329,7 @@ class Auth:
             if cached.negative:
                 self._stats["l1_negative_hits"] += 1
                 raise HTTPException(403, cached.negative_detail)
-            _, _, _, entry_ok = self._map_and_validate_groups(cached.raw_groups, from_graph=(cached.source == "graph"))
-            if not entry_ok:
+            if not cached.entry_allowed:
                 self._stats["entry_denied"] += 1
                 raise HTTPException(403, _ENTRY_DENIED_MSG)
             self._stats["l1_hits"] += 1
@@ -1629,8 +1707,8 @@ async def _alb_key(region: str, kid: str) -> str:
     if time.monotonic() < _alb_misses.get(at, 0.0):
         raise HTTPException(401, "unknown sign-in key id")
     try:
-        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as c:
-            resp = await c.get(f"https://public-keys.auth.elb.{region}.amazonaws.com/{kid}")
+        async with _auth_http_client(5.0) as c:
+            resp = await c.get(f"https://public-keys.auth.elb.{region}.amazonaws.com/{kid}", timeout=5.0)
             resp.raise_for_status()
     except httpx.HTTPError as exc:
         if len(_alb_misses) >= 256:

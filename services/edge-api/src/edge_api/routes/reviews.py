@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import math
 import re
+import time
+from collections import OrderedDict
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..auth import current_user
-from ..clients import Upstream, delete_artifact
+from ..clients import OutsideStorageError, Upstream, delete_artifact, read_artifact
 from ..deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
@@ -34,9 +36,86 @@ from ..generated import store_file_payload
 from ..office_xml import CannotEdit
 from ..proxy import ProxySpec, register_proxy_routes
 from ..review_worker import parse_review_file, wake_review_worker
-from .artifacts_files import _load_authorized_artifact_bytes
+from .artifacts_files import _authorized_artifact, _load_authorized_artifact_bytes
 
 router = APIRouter()
+
+# Bounded LRU + byte-budget + TTL cache for parsed blocks / tracked-changes of immutable artifacts.
+# Always checked strictly AFTER authentication, space membership, and policy flow-check succeed.
+_REVIEW_PARSE_CACHE_MAX = 256
+_REVIEW_PARSE_CACHE_MAX_BYTES = 32 * 1024 * 1024
+_REVIEW_PARSE_CACHE_MAX_ENTRY_BYTES = 2 * 1024 * 1024
+_REVIEW_PARSE_CACHE_TTL_SECONDS = 15 * 60.0
+_REVIEW_PARSE_CACHE: OrderedDict[tuple[Any, ...], tuple[float, int, Any]] = OrderedDict()
+_REVIEW_PARSE_CACHE_BYTES = 0
+
+
+def _estimate_review_cache_bytes(value: Any) -> int:
+    """Fast bounded estimate of in-memory footprint for parsed review payloads."""
+    total = 0
+    stack: list[Any] = [value]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            total += 48 + len(cur) * 2
+        elif isinstance(cur, bytes):
+            total += 33 + len(cur)
+        elif isinstance(cur, dict):
+            total += 240 + 48 * len(cur)
+            for k, v in cur.items():
+                stack.append(k)
+                stack.append(v)
+        elif isinstance(cur, (list, tuple)):
+            total += 64 + 8 * len(cur)
+            stack.extend(cur)
+        else:
+            total += 32
+        if total > _REVIEW_PARSE_CACHE_MAX_ENTRY_BYTES:
+            return total
+    return total
+
+
+def _review_cache_get(key: tuple[Any, ...]) -> Any | None:
+    global _REVIEW_PARSE_CACHE_BYTES
+    hit = _REVIEW_PARSE_CACHE.get(key)
+    if hit is None:
+        return None
+    expires_at, size_bytes, value = hit
+    if time.monotonic() >= expires_at:
+        _REVIEW_PARSE_CACHE.pop(key, None)
+        _REVIEW_PARSE_CACHE_BYTES = max(0, _REVIEW_PARSE_CACHE_BYTES - size_bytes)
+        return None
+    _REVIEW_PARSE_CACHE.move_to_end(key)
+    return value
+
+
+def _review_cache_put(key: tuple[Any, ...], value: Any) -> None:
+    global _REVIEW_PARSE_CACHE_BYTES
+    size_bytes = _estimate_review_cache_bytes(value)
+    if size_bytes > _REVIEW_PARSE_CACHE_MAX_ENTRY_BYTES:
+        return
+    now = time.monotonic()
+    for expired_key in [k for k, (exp, _, _) in _REVIEW_PARSE_CACHE.items() if now >= exp]:
+        _, old_sz, _ = _REVIEW_PARSE_CACHE.pop(expired_key)
+        _REVIEW_PARSE_CACHE_BYTES = max(0, _REVIEW_PARSE_CACHE_BYTES - old_sz)
+    prev = _REVIEW_PARSE_CACHE.pop(key, None)
+    if prev is not None:
+        _REVIEW_PARSE_CACHE_BYTES = max(0, _REVIEW_PARSE_CACHE_BYTES - prev[1])
+    _REVIEW_PARSE_CACHE[key] = (now + _REVIEW_PARSE_CACHE_TTL_SECONDS, size_bytes, value)
+    _REVIEW_PARSE_CACHE_BYTES += size_bytes
+    _REVIEW_PARSE_CACHE.move_to_end(key)
+    while (
+        len(_REVIEW_PARSE_CACHE) > _REVIEW_PARSE_CACHE_MAX
+        or _REVIEW_PARSE_CACHE_BYTES > _REVIEW_PARSE_CACHE_MAX_BYTES
+    ) and _REVIEW_PARSE_CACHE:
+        _, (_, evicted_sz, _) = _REVIEW_PARSE_CACHE.popitem(last=False)
+        _REVIEW_PARSE_CACHE_BYTES = max(0, _REVIEW_PARSE_CACHE_BYTES - evicted_sz)
+
+
+def clear_review_parse_cache() -> None:
+    global _REVIEW_PARSE_CACHE_BYTES
+    _REVIEW_PARSE_CACHE.clear()
+    _REVIEW_PARSE_CACHE_BYTES = 0
 
 _RVW_ID_RE = re.compile(r"^rvw_[a-z0-9]+$")
 _MSG_ID_RE = re.compile(r"^msg_[a-z0-9]+$")
@@ -245,18 +324,29 @@ async def artifact_blocks(space_id: str, artifact_id: str, user: str = Depends(c
     if not _ART_ID_RE.fullmatch(artifact_id):
         raise HTTPException(400, "invalid artifact id")
     await _space_for(space_id, user)
-    art, data, _fname, _media = await _load_authorized_artifact_bytes(artifact_id, user)
+    art, inline_data, _fname, _media = await _authorized_artifact(artifact_id, user)
     if art["space_id"] != space_id:
         raise HTTPException(404, "no such artifact")
     mode = _infer_mode(art)
     if mode not in _OFFICE_MODES:
         return {"blocks": [], "partial": False}
+    cache_key = (artifact_id, "blocks", (mode, art.get("uri") or ""))
+    cached = _review_cache_get(cache_key)
+    if cached is not None:
+        return {"blocks": cached[0], "partial": cached[1]}
+    data = inline_data
+    if data is None:
+        try:
+            data = await read_artifact(art["uri"])
+        except OutsideStorageError as exc:
+            raise HTTPException(404, "artifact content unavailable") from exc
     try:
         blocks, partial = await review_list_blocks_isolated(mode, data)
     except CannotEdit as exc:
         raise HTTPException(400, str(exc)) from exc
     except DocWorkerError as exc:
         raise HTTPException(503, "This file couldn't be read right now. Please try again.") from exc
+    _review_cache_put(cache_key, (blocks, partial))
     return {"blocks": blocks, "partial": partial}
 
 
@@ -265,17 +355,28 @@ async def list_tracked_changes(space_id: str, artifact_id: str, user: str = Depe
     if not _ART_ID_RE.fullmatch(artifact_id):
         raise HTTPException(400, "invalid artifact id")
     await _space_for(space_id, user)
-    art, data, _fname, _media = await _load_authorized_artifact_bytes(artifact_id, user)
+    art, inline_data, _fname, _media = await _authorized_artifact(artifact_id, user)
     if art["space_id"] != space_id:
         raise HTTPException(404, "no such artifact")
     if _infer_mode(art) != "docx":
         return {"changes": [], "unsupported": 0}
+    cache_key = (artifact_id, "tracked_changes", art.get("uri") or "")
+    cached = _review_cache_get(cache_key)
+    if cached is not None:
+        return {"changes": cached[0], "unsupported": cached[1]}
+    data = inline_data
+    if data is None:
+        try:
+            data = await read_artifact(art["uri"])
+        except OutsideStorageError as exc:
+            raise HTTPException(404, "artifact content unavailable") from exc
     try:
         changes, unsupported = await docx_read_changes_isolated(data)
     except CannotEdit as exc:
         raise HTTPException(400, str(exc)) from exc
     except DocWorkerError as exc:
         raise HTTPException(503, "This document couldn't be read right now. Please try again.") from exc
+    _review_cache_put(cache_key, (changes, unsupported))
     return {"changes": changes, "unsupported": unsupported}
 
 
@@ -361,11 +462,16 @@ async def settle_tracked_changes(
 async def _detail_with_flow_check(space_id: str, artifact_id: str, user: str) -> tuple[dict, dict]:
     detail = await svc.core("GET", f"/v1/spaces/{space_id}/artifacts/{artifact_id}/detail", params={"viewer": user})
     art = detail.get("artifact") or {}
+    label_ids = art.get("label_ids") or []
     allowed = (
-        await svc.policy_call(
-            "POST", "/v1/flow-check", json={"label_ids": art.get("label_ids") or [], "readers": [user]}
-        )
-    )["allowed"]
+        True
+        if not label_ids
+        else (
+            await svc.policy_call(
+                "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
+            )
+        )["allowed"]
+    )
     if not allowed:
         raise HTTPException(404, "no such artifact")
     return detail, art
@@ -500,7 +606,7 @@ async def address_message(space_id: str, body: AddressIn, user: str = Depends(cu
 @router.post("/api/spaces/{space_id}/send", status_code=201)
 async def send_message(space_id: str, body: SendIn, user: str = Depends(current_user)) -> dict:
     """Send a message to people or ask the agent — core decides, so a message to people never starts a run."""
-    await _space_for(space_id, user)
+    sp = await _space_for(space_id, user)
     decision = await svc.core("POST", f"/v1/spaces/{space_id}/address", json=_address_payload(user, body))
 
     if decision["to"] == "agent":
@@ -516,6 +622,7 @@ async def send_message(space_id: str, body: SendIn, user: str = Depends(current_
             thinking_level=body.thinking_level,
             check_answer=body.check_answer,
             can_ask=body.can_ask,
+            space=sp,
         )
         return {"to": "agent", "role": decision.get("role") or "lead", "mentions": decision.get("mentions") or [], "run": run}
 

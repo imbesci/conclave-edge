@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { MatrixLoader, ThinkingState } from "@/components/affectui/thinking-state";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import { api, ApiError, live } from "@/lib/api";
 import { confirmDialog } from "@/lib/confirm";
 import type { FeatureViewProps } from "@/lib/features";
@@ -481,8 +482,7 @@ export function GridView({
   const isActive = progress.open > 0 || rows.some((r) => r.text_state === "waiting" || r.text_state === "reading");
   useEffect(() => {
     if (!grid || !isActive || accessLost) return;
-    const t = window.setInterval(() => void refreshChanges(), 4000);
-    return () => window.clearInterval(t);
+    return startVisibleInterval(() => void refreshChanges(), 4000);
   }, [grid, isActive, accessLost, refreshChanges]);
 
   useEffect(() => {

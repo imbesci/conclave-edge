@@ -101,11 +101,11 @@ it("says that a run waits for a person, and nothing about what for", async () =>
   expect(run).not.toMatch(/working|email|approval/i);
 });
 
-it("leaves nothing of a finished run, not even an empty wrapper", async () => {
+it("leaves nothing of a finished run, not even an empty wrapper, and skips fetching it", async () => {
   saved = "done";
   await show(page(<>{row(prompt, "done")}{row(answer, "done")}</>));
-  await vi.waitFor(() => expect(api.run).toHaveBeenCalled()); // it is still fetched
   await act(async () => {});
+  expect(api.run).not.toHaveBeenCalled();
   expect(document.querySelector(".task-run")).toBeNull();
   expect(document.querySelector(".task-turn")!.children).toHaveLength(1);
   expect(screen.getByText("All is well.")).toBeTruthy();
@@ -140,23 +140,52 @@ it("still shows approvals, questions and errors", async () => {
   expect(screen.getByText("Spend cap reached")).toBeTruthy();
 });
 
-it("follows the setting at once in an open chat, and brings back the steps of old runs", async () => {
+it("follows the setting at once in an open chat, and brings back the steps of old runs on expand", async () => {
   saved = "done";
   const chat = <>{row(prompt, "done")}{row(answer, "done")}</>;
   const view = await show(page(chat));
-  await vi.waitFor(() => expect(api.run).toHaveBeenCalled());
   await act(async () => {});
+  expect(api.run).not.toHaveBeenCalled();
   expect(screen.queryByTestId("thinking-state")).toBeNull();
 
   view.rerender(page(chat, { show_agent_steps: true }));
   expect(document.querySelector(".task-run")!.textContent).toContain("Thought");
   expect(screen.getByTestId("conclave-thinking-line")).toBeTruthy();
-  expect(screen.getByTestId("conclave-reset-python")).toBeTruthy();
+  expect(api.run).not.toHaveBeenCalled();
   fireEvent.click(document.querySelector<HTMLElement>(".task-run [aria-expanded]")!);
-  expect(document.querySelector(".task-run")!.textContent).toContain("Ran Python");
+  await vi.waitFor(() => expect(api.run).toHaveBeenCalled());
+  await vi.waitFor(() => expect(document.querySelector(".task-run")!.textContent).toContain("Ran Python"));
+  expect(screen.getByTestId("conclave-reset-python")).toBeTruthy();
 
   view.rerender(page(chat));
   expect(screen.queryByTestId("thinking-state")).toBeNull();
+});
+
+it("keeps an expanded historical run visible when it has 0 steps and stops loading on 404", async () => {
+  saved = "done";
+  vi.spyOn(api, "run").mockResolvedValueOnce({
+    task_id: "t1", status: "done", requested_by: "ana", role: "lead",
+    workflow: { phase: "done", activations: 0, pendingApprovals: 0, steps: [] },
+  } as RunState);
+
+  const view = await show(page(<>{row(prompt, "done")}{row(answer, "done")}</>, { show_agent_steps: true }));
+  fireEvent.click(document.querySelector<HTMLElement>(".task-run [aria-expanded]")!);
+  await vi.waitFor(() => expect(document.querySelector(".task-run")!.textContent).toContain("No recorded tool steps"));
+  view.unmount();
+
+  // Virtualised remount with cached 0-step run still keeps the toggle and message visible.
+  const remounted = await show(page(<>{row(prompt, "done")}{row(answer, "done")}</>, { show_agent_steps: true }));
+  expect(document.querySelector(".task-run [aria-expanded]")).toBeTruthy();
+  fireEvent.click(document.querySelector<HTMLElement>(".task-run [aria-expanded]")!);
+  expect(document.querySelector(".task-run")!.textContent).toContain("No recorded tool steps");
+  remounted.unmount();
+
+  clearClientCaches();
+  vi.spyOn(api, "run").mockRejectedValueOnce(new ApiError(404, "not found"));
+  await show(page(<>{row(prompt, "done")}{row(answer, "done")}</>, { show_agent_steps: true }));
+  fireEvent.click(document.querySelector<HTMLElement>(".task-run [aria-expanded]")!);
+  await vi.waitFor(() => expect(document.querySelector(".task-run")!.textContent).toContain("Steps unavailable"));
+  expect(document.querySelector(".task-run")!.textContent).not.toContain("Loading steps");
 });
 
 it("shows the steps to someone who never chose", async () => {

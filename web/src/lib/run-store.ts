@@ -45,6 +45,9 @@ type Entry = {
 
 /** Least recently used first. */
 const entries = new Map<string, Entry>();
+/** Historical terminal runs whose steps were explicitly expanded (persists across virtualised remounts). */
+const requestedHistoricalRuns = new Set<string>();
+const MAX_REQUESTED_HISTORICAL = 512;
 let watchingTab = false;
 
 const isHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -158,6 +161,19 @@ function watchTab() {
   else document.removeEventListener("visibilitychange", onTabChange);
 }
 
+/** Remember that a user explicitly expanded a historical run's steps so virtualised remounts keep it visible. */
+export function markRunStepsRequested(taskId: string): void {
+  if (requestedHistoricalRuns.has(taskId)) return;
+  if (requestedHistoricalRuns.size >= MAX_REQUESTED_HISTORICAL) {
+    const oldest = requestedHistoricalRuns.values().next().value;
+    if (oldest !== undefined) requestedHistoricalRuns.delete(oldest);
+  }
+  requestedHistoricalRuns.add(taskId);
+}
+
+/** Whether the user already expanded this historical run's steps in the current session. */
+export const wereRunStepsRequested = (taskId: string): boolean => requestedHistoricalRuns.has(taskId);
+
 /** What was last heard of a run. Asks nothing. */
 export const getRunSnapshot = (taskId: string): RunState | undefined => entries.get(taskId)?.state;
 
@@ -190,6 +206,7 @@ export function subscribeRunState(taskId: string, interest: RunInterest, onChang
 
 /** Forget every run, e.g. because someone else signed in. Those on screen are asked for again. */
 export function clearRunStore(): void {
+  requestedHistoricalRuns.clear();
   for (const entry of [...entries.values()]) {
     unschedule(entry);
     entry.state = entry.request = undefined;
@@ -204,6 +221,21 @@ export function clearRunStore(): void {
   watchTab();
 }
 onClearClientCaches(clearRunStore);
+
+/** Whether a run failed permanently (401/403/404), updating reactively when observed by the store. */
+export function useRunUnavailable(taskId: string | undefined): boolean {
+  const listen = useCallback(
+    (onChange: () => void) => {
+      if (!taskId) return () => {};
+      const entry = entryOf(taskId);
+      const reader: Subscriber = { notify: onChange, interest: {}, tries: 0 };
+      entry.subscribers.add(reader);
+      return () => leave(entry, reader);
+    },
+    [taskId],
+  );
+  return useSyncExternalStore(listen, () => (taskId ? isRunUnavailable(taskId) : false));
+}
 
 /** The saved run, kept up to date while this is on screen. Undefined until it is there. */
 export function useRunState(taskId: string | undefined, interest: RunInterest): RunState | undefined {

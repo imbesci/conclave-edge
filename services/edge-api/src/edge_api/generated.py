@@ -56,12 +56,22 @@ async def store_file_payload(
             if len(data) > INLINE_PARSE_BYTES:
                 text_pending = True
             else:
-                async with artifact_file_path(uri) as path:
+                if uri.startswith("file://"):
+                    async with artifact_file_path(uri) as path:
+                        parsed, overflowed = await parse_upload_path_isolated(
+                            path,
+                            clean_name,
+                            raw_sha256=raw_sha256,
+                            max_sections=MAX_INLINE_SECTIONS,
+                        )
+                else:
+                    # Pass already-local bytes directly instead of downloading them back from S3.
                     parsed, overflowed = await parse_upload_path_isolated(
-                        path,
+                        None,
                         clean_name,
                         raw_sha256=raw_sha256,
                         max_sections=MAX_INLINE_SECTIONS,
+                        data=data,
                     )
                 if overflowed:
                     text_pending = True

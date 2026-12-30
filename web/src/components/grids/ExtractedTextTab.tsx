@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { gridsApi, type FileTextChunk, type FileTextWindow } from "@/lib/grids";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import { findQuote, WithQuote } from "@/lib/quote";
 import type { ReviewAnchor } from "@/lib/review";
 import { cn } from "@/lib/utils";
@@ -111,7 +112,7 @@ export function ExtractedTextTab({
     if (!stillReading) return;
     let live = true;
     let busy = false;
-    const timer = window.setInterval(() => {
+    const stopPoll = startVisibleInterval(() => {
       if (busy) return;
       busy = true;
       const seq = reqSeqRef.current;
@@ -137,7 +138,7 @@ export function ExtractedTextTab({
         .catch(() => undefined)
         .finally(() => { busy = false; });
     }, 2500);
-    return () => { live = false; window.clearInterval(timer); };
+    return () => { live = false; stopPoll(); };
   }, [stillReading, spaceId, artifactId, initialWindowOpts, initialOrd, loadWindow]);
 
   const activeHighlight = activeFind || highlight || null;

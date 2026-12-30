@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from "react";
+import { createContext, lazy, Suspense, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -8,10 +8,11 @@ import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/
 import { parseChartSpec } from "@/lib/chart-spec";
 import { isFigure, rehypeCitations } from "@/lib/citations";
 import { cn } from "@/lib/utils";
-import { InlineChart } from "./InlineChart";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { RenderErrorBoundary } from "../ui/ErrorBoundary";
 import { ClaimMark, VerifiedClaimSpan, useClaimRanges } from "../verification/ClaimHighlightContext";
+
+const InlineChart = lazy(() => import("./InlineChart").then((m) => ({ default: m.InlineChart })));
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const canInlineVisuals = useFeature("inline_visuals");
@@ -22,7 +23,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       return (
         <div style={{ margin: "10px 0" }}>
           <RenderErrorBoundary resetKey={code} fallback={<pre className="sandbox-source"><code>{code}</code></pre>}>
-            <InlineChart spec={parsed} compact />
+            <Suspense fallback={<div className="lbl" style={{ padding: 12 }}>Loading chart…</div>}>
+              <InlineChart spec={parsed} compact />
+            </Suspense>
           </RenderErrorBoundary>
         </div>
       );
@@ -358,6 +361,7 @@ const MD_COMPONENTS = {
 } as Components;
 
 const REMARK_PLUGINS = [remarkGfm];
+const NO_REHYPE_PLUGINS: any[] = [];
 
 export function Markdown({
   content,
@@ -371,20 +375,23 @@ export function Markdown({
   refs?: (id: string) => SourceRef | null;
 }) {
   const ranges = useClaimRanges(content);
-  const rehypePlugins = useMemo(
-    () => [
-      [rehypeClaimMarks, { source: content, ranges }],
-      [rehypeQuoteMarks, { marks }],
-      [rehypeCitations, { isSource: refs && ((id: string) => !!refs(id)) }],
-    ],
-    [content, ranges, marks, refs],
-  );
+  // Only bind `content` into rehype plugins when there are actual verified/flagged claim ranges,
+  // avoiding unified/rehype pipeline reconstruction on every single streaming token.
+  const claimSource = ranges.length > 0 ? content : "";
+  const rehypePlugins = useMemo(() => {
+    if (ranges.length === 0 && marks.length === 0 && !refs) return NO_REHYPE_PLUGINS;
+    const plugins: any[] = [];
+    if (ranges.length > 0) plugins.push([rehypeClaimMarks, { source: claimSource, ranges }]);
+    if (marks.length > 0) plugins.push([rehypeQuoteMarks, { marks }]);
+    if (refs) plugins.push([rehypeCitations, { isSource: (id: string) => !!refs(id) }]);
+    return plugins;
+  }, [claimSource, ranges, marks, refs]);
   return (
     <RefsContext.Provider value={refs}>
       <div className={cn("md-root", streaming && "md-streaming")}>
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
-          rehypePlugins={rehypePlugins as any}
+          rehypePlugins={rehypePlugins}
           components={MD_COMPONENTS}
         >
           {content || ""}

@@ -192,6 +192,9 @@ def start_review_worker() -> Callable[[], Awaitable[None]]:
     _wake_by_loop[loop_obj] = wake
 
     async def loop() -> None:
+        base_wait = max(0.25, interval)
+        max_wait = max(5.0, base_wait)
+        idle_wait = base_wait
         while not stop.is_set():
             processed = 0
             try:
@@ -202,13 +205,19 @@ def start_review_worker() -> Callable[[], Awaitable[None]]:
                 return
             except Exception as exc:  # noqa: BLE001 - worker must stay alive
                 log.warning("review worker tick error: %s", exc)
+            if processed > 0:
+                idle_wait = base_wait
             if processed >= 4:
                 continue
             wake.clear()
             wake_task = asyncio.create_task(wake.wait())
             stop_task = asyncio.create_task(stop.wait())
             try:
-                await asyncio.wait({wake_task, stop_task}, timeout=max(0.25, interval), return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(
+                    {wake_task, stop_task}, timeout=idle_wait, return_when=asyncio.FIRST_COMPLETED
+                )
+                if processed == 0:
+                    idle_wait = base_wait if wake_task in done else min(idle_wait * 1.5, max_wait)
             finally:
                 wake_task.cancel()
                 stop_task.cancel()

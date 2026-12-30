@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import {
   forwardRef,
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -99,11 +101,40 @@ import { searchApi } from "@/lib/search";
 import { cn, nameOf, typingInField } from "@/lib/utils";
 import "../search/search.css";
 import { Badge, Button } from "../ui/primitives";
-import { ArtifactDrawer, type ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
+import type { ArtifactDrawerHandle } from "../viewers/ArtifactDrawer";
 import { CitationDrawer, type CitationTarget } from "../viewers/CitationDrawer";
 import { DiffDrawer, type DiffRequest } from "../viewers/DiffDrawer";
 import { closeEvidencePanel } from "../viewers/EvidenceViewer";
-import { LineageModal } from "../viewers/LineageModal";
+
+const ArtifactDrawer = lazy(() =>
+  import("../viewers/ArtifactDrawer").then((m) => ({ default: m.ArtifactDrawer })),
+);
+const LineageModal = lazy(() =>
+  import("../viewers/LineageModal").then((m) => ({ default: m.LineageModal })),
+);
+
+function stableStringify(val: unknown): string {
+  if (val === null || typeof val !== "object") return JSON.stringify(val);
+  if (Array.isArray(val)) return `[${val.map(stableStringify).join(",")}]`;
+  const entries = Object.entries(val as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
+}
+
+function approvalsSignature(list: Approval[]): string {
+  return stableStringify(list);
+}
+
+function filesSignature(list: Artifact[]): string {
+  return stableStringify(
+    list.map(({ inline_content: _ignored, ...rest }) => rest),
+  );
+}
+
+function memoriesSignature(list: RoomMemory[]): string {
+  return stableStringify(list);
+}
 import { ChatRunSwimlane } from "./ChatRunSwimlane";
 import { ChatTurnRail } from "./ChatTurnRail";
 import { LiveStreamCard, MessageFeedList, OptimisticMessageRow, type MessageFeedHandle } from "./Feed";
@@ -784,8 +815,24 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
     const filesRef = useRef<Artifact[]>(files);
     filesRef.current = files;
     const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
+    const memoriesRef = useRef<RoomMemory[]>(memories);
+    memoriesRef.current = memories;
     const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
     const [approvals, setApprovals] = useState<Approval[]>([]);
+    const approvalsRef = useRef<Approval[]>(approvals);
+    approvalsRef.current = approvals;
+    const sendFallbackTimersRef = useRef<Map<string, number>>(new Map());
+    const cancelPendingSendRefresh = useCallback((taskId: string) => {
+      const t = sendFallbackTimersRef.current.get(taskId);
+      if (t !== undefined) {
+        window.clearTimeout(t);
+        sendFallbackTimersRef.current.delete(taskId);
+      }
+    }, []);
+    const clearAllPendingSendRefreshes = useCallback(() => {
+      for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
+      sendFallbackTimersRef.current.clear();
+    }, []);
     const [presence, setPresence] = useState<PresenceViewer[]>(initialCache?.presence ?? []);
     const [typing, setTyping] = useState<PresenceViewer[]>([]);
     const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
@@ -944,28 +991,26 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       feedListRef.current?.scrollToBottom(force);
     }, []);
 
-    const loadSecondaryData = useCallback((sid: string, ep: number) => {
-      void Promise.allSettled([
+    const loadSecondaryData = useCallback((sid: string, ep: number, opts?: { skipTasks?: boolean }) => {
+      const calls: Promise<unknown>[] = [
         api.artifacts(sid).then((f) => {
           if (lastSpaceIdRef.current !== sid) return;
+          filesRef.current = f;
           setFiles(f);
           setCachedSpace(sid, { files: f }, ep);
         }),
         api.memories(sid).then((m) => {
           if (lastSpaceIdRef.current !== sid) return;
+          memoriesRef.current = m;
           setMemories(m);
           setMemoriesLoaded(true);
           setCachedSpace(sid, { memories: m }, ep);
         }),
-        api.spaceTasks(sid).then((t) => {
-          if (lastSpaceIdRef.current !== sid) return;
-          setTasks(t);
-          setFreshTasksOf(sid);
-          setCachedSpace(sid, { tasks: t }, ep);
-        }),
         api.approvals().then((a) => {
           if (lastSpaceIdRef.current !== sid) return;
-          setApprovals(a.filter((x) => !x.space_id || x.space_id === sid));
+          const scoped = a.filter((x) => !x.space_id || x.space_id === sid);
+          approvalsRef.current = scoped;
+          setApprovals(scoped);
         }),
         api.channelBindings(sid).then((b) => {
           if (lastSpaceIdRef.current !== sid) return;
@@ -977,7 +1022,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setSkills(sk);
           setCachedSpace(sid, { skills: sk }, ep);
         }),
-      ]);
+      ];
+      if (!opts?.skipTasks) {
+        calls.push(
+          api.spaceTasks(sid).then((t) => {
+            if (lastSpaceIdRef.current !== sid) return;
+            setTasks(t);
+            setFreshTasksOf(sid);
+            setCachedSpace(sid, { tasks: t }, ep);
+          }),
+        );
+      }
+      void Promise.allSettled(calls);
     }, []);
 
     const refreshTasks = useCallback((sid: string) => {
@@ -1001,20 +1057,37 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         setLoadingPage(true);
         setPagingError(null);
         setFocusNotice(null);
+        // Fetch spaceTasks in parallel with space + messages so TaskRun immediately knows terminal statuses.
+        const tasksPromise = api.spaceTasks(sid).then(
+          (t) => {
+            if (lastSpaceIdRef.current === sid) {
+              setTasks(t);
+              setFreshTasksOf(sid);
+              setCachedSpace(sid, { tasks: t }, ep);
+            }
+            return t;
+          },
+          () => null,
+        );
         try {
-          const sp = await api.space(sid);
-          if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-          if (spaceFetchSeqRef.current === spaceSeq) {
-            setSpace(sp);
-            setCachedSpace(sid, { space: sp }, ep);
-          }
-          setLoadingSpace(false);
-          setLoadError(undefined);
-
+          const spPromise = api.space(sid);
           if (aroundId) {
-            try {
-              const page = await searchApi.messagesPage(sid, { around: aroundId, limit: 60 });
-              if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+            const [sp, aroundRes] = await Promise.all([
+              spPromise,
+              searchApi
+                .messagesPage(sid, { around: aroundId, limit: 60 })
+                .then((page) => ({ ok: true as const, page }))
+                .catch((err) => ({ ok: false as const, err })),
+            ]);
+            if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+            if (spaceFetchSeqRef.current === spaceSeq) {
+              setSpace(sp);
+              setCachedSpace(sid, { space: sp }, ep);
+            }
+            setLoadingSpace(false);
+            setLoadError(undefined);
+            if (aroundRes.ok) {
+              const page = aroundRes.page;
               setMessages(page.messages);
               setOlderCursor(page.older);
               setNewerCursor(page.newer);
@@ -1047,24 +1120,44 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   setFocusThreadReplyId(null);
                 }
               }
-              loadSecondaryData(sid, ep);
+              loadSecondaryData(sid, ep, { skipTasks: true });
               return;
-            } catch (aroundErr: any) {
-              if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-              if (aroundErr?.status === 401) {
-                callbacksRef.current.onAuthExpired();
-                return;
-              }
-              if (aroundErr?.status === 404) {
-                setFocusNotice("That message is not available.");
-              } else {
-                setPagingError((aroundErr as Error).message || "Could not jump to that message.");
-              }
             }
+            const aroundErr: any = aroundRes.err;
+            if (aroundErr?.status === 401) {
+              callbacksRef.current.onAuthExpired();
+              return;
+            }
+            if (aroundErr?.status === 404) {
+              setFocusNotice("That message is not available.");
+            } else {
+              setPagingError((aroundErr as Error).message || "Could not jump to that message.");
+            }
+            const latest = await searchApi.messagesPage(sid, { limit: 60 });
+            if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+            setMessages(latest.messages);
+            setOlderCursor(latest.older);
+            setNewerCursor(null);
+            setPendingLiveCount(0);
+            setLoadingPage(false);
+            setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
+            feedListRef.current?.scrollToBottom(true);
+            loadSecondaryData(sid, ep, { skipTasks: true });
+            return;
           }
 
-          const latest = await searchApi.messagesPage(sid, { limit: 60 });
+          const [sp, latest] = await Promise.all([
+            spPromise,
+            searchApi.messagesPage(sid, { limit: 60 }),
+          ]);
+          void tasksPromise;
           if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+          if (spaceFetchSeqRef.current === spaceSeq) {
+            setSpace(sp);
+            setCachedSpace(sid, { space: sp }, ep);
+          }
+          setLoadingSpace(false);
+          setLoadError(undefined);
           setMessages(latest.messages);
           setOlderCursor(latest.older);
           setNewerCursor(null);
@@ -1072,7 +1165,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setLoadingPage(false);
           setCachedSpace(sid, { messages: latest.messages, olderCursor: latest.older }, ep);
           feedListRef.current?.scrollToBottom(true);
-          loadSecondaryData(sid, ep);
+          loadSecondaryData(sid, ep, { skipTasks: true });
         } catch (err: any) {
           if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
           setLoadingSpace(false);
@@ -1162,6 +1255,18 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         }
       },
       [loadSecondaryData],
+    );
+
+    const scheduleSendFallbackRefresh = useCallback(
+      (sid: string, taskId: string) => {
+        cancelPendingSendRefresh(taskId);
+        const timer = window.setTimeout(() => {
+          sendFallbackTimersRef.current.delete(taskId);
+          if (lastSpaceIdRef.current === sid) void refreshSpaceData(sid);
+        }, 1200);
+        sendFallbackTimersRef.current.set(taskId, timer);
+      },
+      [cancelPendingSendRefresh, refreshSpaceData],
     );
 
     const loadOlder = useCallback(async () => {
@@ -1313,8 +1418,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       setFocusThreadReplyId(null);
       setPendingLiveCount(0);
       setMemoriesLoaded(Boolean(cached?.memories));
-      setFiles(cached?.files ?? []);
-      setMemories(cached?.memories ?? []);
+      const initialFiles = cached?.files ?? [];
+      const initialMemories = cached?.memories ?? [];
+      filesRef.current = initialFiles;
+      memoriesRef.current = initialMemories;
+      approvalsRef.current = [];
+      setFiles(initialFiles);
+      setMemories(initialMemories);
+      setApprovals([]);
       setTasks(cached?.tasks ?? []);
       setFreshTasksOf(undefined);
       setPresence(cached?.presence ?? []);
@@ -1358,6 +1469,47 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       let sawLiveDuringReconnect = false;
       const heardOf = new Set<string>(); // runs the present connection has told about
       let forgetEnded: number | undefined;
+      let streamRaf: number | undefined;
+      let streamTimer: number | undefined;
+      let pendingStreamEvents: StreamEvent[] = [];
+      let lastStreamFlushAt = 0;
+      let lastStreamKind: string | null = null;
+      const seenStreamTasks = new Set<string>();
+
+      const cancelPendingStreams = () => {
+        if (streamRaf !== undefined) {
+          window.cancelAnimationFrame(streamRaf);
+          streamRaf = undefined;
+        }
+        if (streamTimer !== undefined) {
+          window.clearTimeout(streamTimer);
+          streamTimer = undefined;
+        }
+        pendingStreamEvents = [];
+        lastStreamKind = null;
+        seenStreamTasks.clear();
+      };
+
+      const flushPendingStreams = () => {
+        if (streamRaf !== undefined) {
+          window.cancelAnimationFrame(streamRaf);
+          streamRaf = undefined;
+        }
+        if (streamTimer !== undefined) {
+          window.clearTimeout(streamTimer);
+          streamTimer = undefined;
+        }
+        if (pendingStreamEvents.length === 0) return;
+        const batch = pendingStreamEvents;
+        pendingStreamEvents = [];
+        lastStreamFlushAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+        setStreams((prev) => {
+          let next = prev;
+          for (const ev of batch) next = reduceStreamEvent(next, ev);
+          return next;
+        });
+        if (newerCursorRef.current === null) scrollToBottom();
+      };
 
       const handle = live(spaceId, (u: LiveUpdate) => {
         if (lastSpaceIdRef.current !== spaceId) return;
@@ -1380,9 +1532,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         const clearRevokedSpace = () => {
+          cancelPendingStreams();
+          window.clearTimeout(forgetEnded);
           invalidateSpaceCache(spaceId);
           clearArtifactBytesCache();
           invalidateArtifactDetail();
+          filesRef.current = [];
+          memoriesRef.current = [];
+          approvalsRef.current = [];
           setSpace(undefined);
           setMessages([]);
           setFiles([]);
@@ -1406,6 +1563,8 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.reconnected) {
+          // Drop any pre-reconnect buffered deltas so stale frames cannot resurrect ended streams after reconnect.
+          cancelPendingStreams();
           // A run may have ended while the connection was down. The ones still going are sent again, first of all.
           heardOf.clear();
           window.clearTimeout(forgetEnded);
@@ -1428,6 +1587,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           return;
         }
         if (u.messages && u.messages.length > 0) {
+          flushPendingStreams();
+          for (const m of u.messages) {
+            if (m.task_id) cancelPendingSendRefresh(m.task_id);
+          }
           setLiveMessageTick((n) => n + 1);
           // The first batch is what the room already held. Later ones also repeat messages that only got a reply.
           const arrived = firstBatchSeen ? u.messages.filter((m) => !liveIds.has(m.message_id)) : [];
@@ -1503,31 +1666,40 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           }
         }
         if (u.approvals) {
-          setApprovals(u.approvals);
-          callbacksRef.current.onRefreshSpaces();
+          if (approvalsSignature(u.approvals) !== approvalsSignature(approvalsRef.current)) {
+            approvalsRef.current = u.approvals;
+            setApprovals(u.approvals);
+            callbacksRef.current.onRefreshSpaces();
+          }
         }
         if (u.files) {
-          invalidateArtifactDetail();
           const prevFiles = filesRef.current;
-          const nextIds = new Set(u.files.map((f) => f.artifact_id));
-          const vanishedById = new Map<string, Partial<Artifact>>();
-          for (const f of prevFiles) {
-            if (!nextIds.has(f.artifact_id)) vanishedById.set(f.artifact_id, f);
-          }
-          if (vanishedById.size > 0) {
-            if (activeArtifactRef.current && vanishedById.has(activeArtifactRef.current.id)) {
-              closeArtifactRef.current();
-              toast.info("This item was removed from the room");
+          if (filesSignature(u.files) !== filesSignature(prevFiles)) {
+            filesRef.current = u.files;
+            invalidateArtifactDetail();
+            const nextIds = new Set(u.files.map((f) => f.artifact_id));
+            const vanishedById = new Map<string, Partial<Artifact>>();
+            for (const f of prevFiles) {
+              if (!nextIds.has(f.artifact_id)) vanishedById.set(f.artifact_id, f);
             }
-            setMessages((prev) => markRemovedArtifactsInMessages(prev, vanishedById));
+            if (vanishedById.size > 0) {
+              if (activeArtifactRef.current && vanishedById.has(activeArtifactRef.current.id)) {
+                closeArtifactRef.current();
+                toast.info("This item was removed from the room");
+              }
+              setMessages((prev) => markRemovedArtifactsInMessages(prev, vanishedById));
+            }
+            setFiles(u.files);
+            setCachedSpace(spaceId, { files: u.files }, ep);
           }
-          setFiles(u.files);
-          setCachedSpace(spaceId, { files: u.files }, ep);
         }
         if (u.memories) {
-          setMemories(u.memories);
           setMemoriesLoaded(true);
-          setCachedSpace(spaceId, { memories: u.memories }, ep);
+          if (memoriesSignature(u.memories) !== memoriesSignature(memoriesRef.current)) {
+            memoriesRef.current = u.memories;
+            setMemories(u.memories);
+            setCachedSpace(spaceId, { memories: u.memories }, ep);
+          }
         }
         if (u.presence) {
           setPresence(u.presence);
@@ -1536,15 +1708,35 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
           setTyping(u.typing.filter((p) => p.principal_id !== me));
         }
         if (u.stream) {
-          heardOf.add(u.stream.task_id);
-          setStreams((prev) => reduceStreamEvent(prev, u.stream!));
+          const ev = u.stream;
+          heardOf.add(ev.task_id);
+          cancelPendingSendRefresh(ev.task_id);
+          const isThrottleableDelta =
+            ev.kind === "token" || ev.kind === "thinking" || ev.kind === "writing";
+          const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const isFirstForTask = !seenStreamTasks.has(ev.task_id);
+          seenStreamTasks.add(ev.task_id);
+          const phaseChanged = ev.kind !== lastStreamKind;
+          lastStreamKind = ev.kind ?? null;
+          pendingStreamEvents.push(ev);
+          if (!isThrottleableDelta || isFirstForTask || phaseChanged || nowMs - lastStreamFlushAt >= 16) {
+            flushPendingStreams();
+          } else {
+            if (streamRaf === undefined) {
+              streamRaf = window.requestAnimationFrame(flushPendingStreams);
+            }
+            // Fallback timer so background/hidden tabs (where rAF is paused) still flush deltas promptly.
+            if (streamTimer === undefined) {
+              streamTimer = window.setTimeout(flushPendingStreams, 100);
+            }
+          }
           // A run that is stopped posts no answer: this is the only word of its end.
-          if (u.stream.kind === "clear") {
+          if (ev.kind === "clear") {
+            seenStreamTasks.delete(ev.task_id);
             setLiveMessageTick((n) => n + 1);
-            clearRecentRoomTask(me, spaceId, u.stream.task_id);
+            clearRecentRoomTask(me, spaceId, ev.task_id);
             refreshTasks(spaceId);
           }
-          if (newerCursorRef.current === null) scrollToBottom();
         }
         if (u.event === "comment" || u.event === "review") {
           invalidateArtifactDetail();
@@ -1601,7 +1793,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
       liveRef.current = handle;
       return () => {
+        cancelPendingStreams();
         window.clearTimeout(forgetEnded);
+        clearAllPendingSendRefreshes();
         handle.close();
         if (liveRef.current === handle) liveRef.current = null;
       };
@@ -1874,6 +2068,20 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
       return map;
     }, [tasks]);
 
+    const taskDurations = useMemo(() => {
+      const map: Record<string, number> = {};
+      for (const t of tasks) {
+        const ms =
+          typeof t.usage?.latency_ms === "number" && Number.isFinite(t.usage.latency_ms)
+            ? t.usage.latency_ms
+            : t.created_at && t.ended_at
+              ? Math.max(0, Date.parse(t.ended_at) - Date.parse(t.created_at))
+              : undefined;
+        if (ms !== undefined && Number.isFinite(ms)) map[t.task_id] = ms;
+      }
+      return map;
+    }, [tasks]);
+
     const startOf = (taskId: string) => tasks.find((t) => t.task_id === taskId)?.created_at;
     const activeStreams = useMemo(() => Object.values(streams), [streams]);
     const mainStreams = useMemo(
@@ -2048,6 +2256,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
 
             const allArtifactIds = [...entry.existingArtifactIds, ...uploadedIds];
 
+            const wsLive = Boolean(liveRef.current?.isConnected?.());
             if (entry.text) {
               const res = await reviewApi.sendMessage(targetSpaceId, {
                 text: entry.text,
@@ -2071,6 +2280,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   scrollToBottom(true);
                 }
                 removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+                if (!wsLive) onRefreshSpaces();
               } else if (res.to === "agent" && res.run?.task_id) {
                 const taskId = res.run.task_id;
                 recordRecentRoomTask(entry.me, targetSpaceId, taskId);
@@ -2083,6 +2293,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                   });
                   if (newerCursorRef.current !== null) {
                     await jumpToLatest();
+                  } else if (wsLive) {
+                    // Live WS delivers the task card and stream within ~30ms; only fallback-refresh if it doesn't arrive.
+                    scheduleSendFallbackRefresh(targetSpaceId, taskId);
+                    scrollToBottom(true);
                   } else {
                     void refreshSpaceData(targetSpaceId);
                     scrollToBottom(true);
@@ -2090,11 +2304,13 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 } else {
                   removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
                 }
+                if (!wsLive) onRefreshSpaces();
               } else {
                 removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
                 if (lastSpaceIdRef.current === targetSpaceId) {
                   void refreshSpaceData(targetSpaceId);
                 }
+                onRefreshSpaces();
               }
             } else {
               if (lastSpaceIdRef.current === targetSpaceId) {
@@ -2106,9 +2322,9 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 }
               }
               removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+              onRefreshSpaces();
             }
 
-            onRefreshSpaces();
             for (const f of entry.files) sentFilesCache.delete(f);
           } catch (err) {
             const msg = (err as Error).message || "Could not send message";
@@ -2125,6 +2341,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         modelPref.thinkingLevel,
         onRefreshSpaces,
         refreshSpaceData,
+        scheduleSendFallbackRefresh,
         scrollToBottom,
       ],
     );
@@ -3436,6 +3653,7 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
                 files={files}
                 approvals={approvals}
                 taskStatuses={taskStatusMap}
+                taskDurations={taskDurations}
                 drafts={streams}
                 modelsCatalog={modelsCatalog}
                 pinnedByMessageId={pinnedByMessageId}
@@ -3646,47 +3864,52 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
             }}
           />
         ) : activeArtifact ? (
-          <ArtifactDrawer
-            ref={artifactDrawerRef}
-            spaceId={spaceId}
-            artifactId={activeArtifact.id}
-            initialPage={activeArtifact.page}
-            initialOrd={activeArtifact.ord}
-            highlight={activeArtifact.highlight}
-            initialCommentId={activeArtifact.commentId}
-            initialReviewId={activeArtifact.reviewId}
-            people={space?.people ?? []}
-            modelPref={modelPref}
-            liveRefreshTick={liveReviewTick}
-            escapeDisabled={Boolean(
-              diffReq ||
-                lineageReq ||
-                inviteOpen ||
-                divergeMessage ||
-                proofTarget ||
-                citationTarget ||
-                shareMessage ||
-                liveThreadRoot,
-            )}
-            onClose={closeArtifact}
-            onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true })}
-            onCompareVersions={({ leftId, rightId }) =>
-              setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
-            }
-            onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
-            onRevised={() => {
-              void refreshSpaceData(spaceId);
-              onRefreshSpaces();
-            }}
-            onVersionSaved={() => {
-              const sid = spaceId;
-              void api.artifacts(sid).then((arts) => {
-                if (lastSpaceIdRef.current === sid) setFiles(arts);
-              });
-            }}
-            onLineage={(id) => setLineageReq({ artifactId: id })}
-            onFullChange={setArtifactFull}
-          />
+          <Suspense fallback={null}>
+            <ArtifactDrawer
+              ref={artifactDrawerRef}
+              spaceId={spaceId}
+              artifactId={activeArtifact.id}
+              initialPage={activeArtifact.page}
+              initialOrd={activeArtifact.ord}
+              highlight={activeArtifact.highlight}
+              initialCommentId={activeArtifact.commentId}
+              initialReviewId={activeArtifact.reviewId}
+              people={space?.people ?? []}
+              modelPref={modelPref}
+              liveRefreshTick={liveReviewTick}
+              escapeDisabled={Boolean(
+                diffReq ||
+                  lineageReq ||
+                  inviteOpen ||
+                  divergeMessage ||
+                  proofTarget ||
+                  citationTarget ||
+                  shareMessage ||
+                  liveThreadRoot,
+              )}
+              onClose={closeArtifact}
+              onSelectArtifact={(id) => openArtifact(id, undefined, undefined, undefined, { confirmed: true })}
+              onCompareVersions={({ leftId, rightId }) =>
+                setDiffReq({ kind: "artifacts", spaceId, leftId, rightId })
+              }
+              onShowDiffResult={(result) => setDiffReq({ kind: "inline", result })}
+              onRevised={() => {
+                void refreshSpaceData(spaceId);
+                onRefreshSpaces();
+              }}
+              onVersionSaved={() => {
+                const sid = spaceId;
+                void api.artifacts(sid).then((arts) => {
+                  if (lastSpaceIdRef.current === sid) {
+                    filesRef.current = arts;
+                    setFiles(arts);
+                  }
+                });
+              }}
+              onLineage={(id) => setLineageReq({ artifactId: id })}
+              onFullChange={setArtifactFull}
+            />
+          </Suspense>
         ) : shareMessage ? (
           <SpaceShareDrawer
             message={shareMessage}
@@ -3966,12 +4189,14 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(
         )}
 
         {lineageReq && (
-          <LineageModal
-            messageId={lineageReq.messageId}
-            artifactId={lineageReq.artifactId}
-            taskId={lineageReq.taskId}
-            onClose={() => setLineageReq(null)}
-          />
+          <Suspense fallback={null}>
+            <LineageModal
+              messageId={lineageReq.messageId}
+              artifactId={lineageReq.artifactId}
+              taskId={lineageReq.taskId}
+              onClose={() => setLineageReq(null)}
+            />
+          </Suspense>
         )}
       </div>
       </ProofActiveContext>

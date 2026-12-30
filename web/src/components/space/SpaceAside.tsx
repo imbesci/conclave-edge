@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 
 
 import { modeLabel } from "@/lib/agent-modes";
@@ -260,8 +261,7 @@ export function SpaceAside({
 
   useEffect(() => {
     if (!anyFileReading) return;
-    const timer = window.setInterval(() => void loadFileStates(), 3000);
-    return () => window.clearInterval(timer);
+    return startVisibleInterval(() => void loadFileStates(), 3000);
   }, [anyFileReading, loadFileStates]);
 
   const persistWidth = useCallback((w: number) => {

@@ -1,6 +1,7 @@
 import { FileText, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import { gridsApi, type RoomFileItem } from "@/lib/grids";
 import { cn, formatBytes } from "@/lib/utils";
 import { Badge, Button } from "../ui/primitives";
@@ -97,8 +98,7 @@ export function RoomFilePicker({
   const stillReading = files.some((f) => f.text_state === "waiting" || f.text_state === "reading");
   useEffect(() => {
     if (!stillReading) return;
-    const t = window.setInterval(() => void load(trimmed, Math.max(PAGE, filesRef.current.length), true), 2500);
-    return () => window.clearInterval(t);
+    return startVisibleInterval(() => void load(trimmed, Math.max(PAGE, filesRef.current.length), true), 2500);
   }, [stillReading, load, trimmed]);
 
   const offered = useMemo(() => files.filter((f) => !exclude.has(f.artifact_id)), [files, exclude]);

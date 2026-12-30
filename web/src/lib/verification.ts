@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { enc, getCacheEpoch, qs, req, type EvidenceRef } from "./api";
+import { startVisibleInterval } from "./visibility-poll";
 
 export type VerificationMode = "off" | "on" | "required";
 export type ClaimVerdict = "supported" | "calculated" | "partial" | "unsupported" | "unchecked";
@@ -105,7 +106,7 @@ let storeEpoch = -1;
 const answerStore = new Map<string, AnswerVerification>();
 const answerListeners = new Map<string, Set<() => void>>();
 const pendingBatches = new Map<string, { ids: Set<string>; timer?: number }>();
-const activePollers = new Map<string, { refs: number; timer: number }>();
+const activePollers = new Map<string, { refs: number; stop: () => void }>();
 const settingStore = new Map<string, RoomVerificationSetting>();
 const settingListeners = new Map<string, Set<() => void>>();
 const inflightSettings = new Map<string, Promise<RoomVerificationSetting | undefined>>();
@@ -119,7 +120,7 @@ function ensureEpoch(): void {
   inflightSettings.clear();
   for (const b of pendingBatches.values()) if (b.timer) window.clearTimeout(b.timer);
   pendingBatches.clear();
-  for (const p of activePollers.values()) window.clearInterval(p.timer);
+  for (const p of activePollers.values()) p.stop();
   activePollers.clear();
 }
 
@@ -201,19 +202,19 @@ export function useAnswerVerification(spaceId: string, messageId: string, conten
     const ep = getCacheEpoch();
     let entry = activePollers.get(messageId);
     if (!entry) {
-      const timer = window.setInterval(() => {
+      const stop = startVisibleInterval(() => {
         void verificationApi.messageState(messageId)
           .then((res) => { if (ep === getCacheEpoch()) publishAnswerVerification(messageId, res); })
           .catch(() => undefined);
       }, 2500);
-      entry = { refs: 0, timer };
+      entry = { refs: 0, stop };
       activePollers.set(messageId, entry);
     }
     entry.refs += 1;
     return () => {
       const cur = activePollers.get(messageId);
       if (!cur) return;
-      if (--cur.refs <= 0) { window.clearInterval(cur.timer); activePollers.delete(messageId); }
+      if (--cur.refs <= 0) { cur.stop(); activePollers.delete(messageId); }
     };
   }, [messageId, state?.status]);
 

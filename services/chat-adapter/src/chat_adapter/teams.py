@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import http.cookiejar
 import ipaddress
 import json
 import logging
@@ -15,6 +16,7 @@ import os
 import re
 import socket
 import time
+import weakref
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -204,6 +206,30 @@ class TeamsAdapter:
         self._jwks_fetched_at: float = 0.0
         self._access_token: str = ""
         self._token_expires_at: float = 0.0
+        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def _http_client(self) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None or client.is_closed:
+            no_cookies = http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+            client = httpx.AsyncClient(
+                timeout=10.0,
+                follow_redirects=False,
+                cookies=no_cookies,
+                transport=self.transport,
+                limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=30),
+            )
+            self._clients[loop] = client
+        return client
+
+    async def aclose(self) -> None:
+        loop = asyncio.get_running_loop()
+        client = self._clients.pop(loop, None)
+        if client is not None and not client.is_closed:
+            await client.aclose()
 
     @property
     def app_id(self) -> str:
@@ -257,16 +283,16 @@ class TeamsAdapter:
             return self._jwks_keys
         if force and self._jwks_fetched_at and now - self._jwks_fetched_at < 10:
             return self._jwks_keys
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, transport=self.transport) as client:
-            meta_resp = await client.get(self.openid_url)
-            meta_resp.raise_for_status()
-            meta = meta_resp.json()
-            jwks_uri = str(meta.get("jwks_uri") or "")
-            if not jwks_uri:
-                raise HTTPException(401, "Bot Framework OpenID metadata missing jwks_uri")
-            jwks_resp = await client.get(jwks_uri)
-            jwks_resp.raise_for_status()
-            jwks = jwks_resp.json()
+        client = self._http_client()
+        meta_resp = await client.get(self.openid_url)
+        meta_resp.raise_for_status()
+        meta = meta_resp.json()
+        jwks_uri = str(meta.get("jwks_uri") or "")
+        if not jwks_uri:
+            raise HTTPException(401, "Bot Framework OpenID metadata missing jwks_uri")
+        jwks_resp = await client.get(jwks_uri)
+        jwks_resp.raise_for_status()
+        jwks = jwks_resp.json()
         keys: dict[str, Any] = {}
         for jwk in jwks.get("keys") or []:
             kid = jwk.get("kid")
@@ -327,16 +353,15 @@ class TeamsAdapter:
         now = time.monotonic()
         if not force and self._access_token and now < self._token_expires_at - 120:
             return self._access_token
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, transport=self.transport) as client:
-            resp = await client.post(
-                self.token_url,
-                data={
-                    "grant_type": "client_credentials",
-                    "client_id": self.app_id,
-                    "client_secret": self.app_password,
-                    "scope": "https://api.botframework.com/.default",
-                },
-            )
+        resp = await self._http_client().post(
+            self.token_url,
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.app_id,
+                "client_secret": self.app_password,
+                "scope": "https://api.botframework.com/.default",
+            },
+        )
         if resp.status_code >= 300:
             raise RuntimeError(f"oauth_http_{resp.status_code}")
         data = resp.json()
@@ -410,22 +435,18 @@ class TeamsAdapter:
             if activity_id:
                 url = f"{url}/{quote(activity_id, safe='')}"
 
-        async with httpx.AsyncClient(
-            timeout=10.0,
-            follow_redirects=False,
-            transport=self.transport,
-        ) as client:
-            for renew in (False, True):  # a token that was withdrawn early is replaced once
-                headers["Authorization"] = f"Bearer {await self._connector_token(force=renew)}"
-                resp = await client.request(
-                    method,
-                    url,
-                    json=payload,
-                    headers=headers,
-                    extensions=extensions or None,
-                )
-                if resp.status_code != 401:
-                    break
+        client = self._http_client()
+        for renew in (False, True):  # a token that was withdrawn early is replaced once
+            headers["Authorization"] = f"Bearer {await self._connector_token(force=renew)}"
+            resp = await client.request(
+                method,
+                url,
+                json=payload,
+                headers=headers,
+                extensions=extensions or None,
+            )
+            if resp.status_code != 401:
+                break
         if resp.status_code == 429:
             retry = float(resp.headers.get("retry-after", "5") or "5")
             return False, "", retry, False, "ratelimited"
@@ -633,8 +654,45 @@ class TeamsAdapter:
         except (httpx.HTTPError, CoreError) as exc:
             log.debug("teams outbox claim skipped: %s", type(exc).__name__)
             return 0
-        for item in items:
-            await self._deliver_item(item)
+        if not items:
+            return 0
+        # Preserve per-(conversation, thread) FIFO ordering while delivering distinct conversations concurrently.
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for idx, item in enumerate(items):
+            to = item.get("to") or {}
+            conv_id = str(to.get("conversation_id") or item.get("conversation_id") or "")
+            thread_key = str(
+                to.get("thread_ref")
+                or to.get("thread_id")
+                or to.get("reply_to")
+                or item.get("thread_ref")
+                or item.get("thread_id")
+                or item.get("reply_to")
+                or ""
+            )
+            key = (conv_id, thread_key) if conv_id else (f"__invalid_{idx}", str(item.get("delivery_id") or idx))
+            groups.setdefault(key, []).append(item)
+
+        sem = asyncio.Semaphore(5)
+
+        async def _run_group(group: list[dict[str, Any]]) -> None:
+            async with sem:
+                for item in group:
+                    try:
+                        await self._deliver_item(item)
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning(
+                            "teams delivery %s raised unexpectedly: %s",
+                            item.get("delivery_id", "?"),
+                            type(exc).__name__,
+                        )
+
+        results = await asyncio.gather(*(_run_group(group) for group in groups.values()), return_exceptions=True)
+        for res in results:
+            if isinstance(res, BaseException) and not isinstance(res, Exception):
+                raise res
+            if isinstance(res, Exception):
+                log.warning("teams outbox group failed: %s", type(res).__name__)
         return len(items)
 
     async def _deliver_item(self, item: dict[str, Any]) -> None:

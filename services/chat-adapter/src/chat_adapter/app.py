@@ -95,6 +95,8 @@ def create_app(
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await teams.aclose()
+            await core.aclose()
 
     app = FastAPI(
         title="conclave-chat-adapter",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -99,14 +100,33 @@ async def start_run(space_id: str, body: RunIn, user: str = Depends(current_user
     )
 
 
+_TERMINAL_STATUSES = frozenset({"done", "completed", "failed", "cancelled", "canceled"})
+
+
+async def _fetch_run_workflow(task_id: str, *, terminal: bool = False) -> dict | None:
+    try:
+        return await svc.agents_call(
+            "GET", f"/v1/runs/{task_id}", params={"workflow": "0"} if terminal else None
+        )
+    except Upstream:
+        return None
+
+
 async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | None:
-    """The agents' account of a run, visible only to people who may read all of its recorded sources."""
+    """The agents' account of a run, visible only to people who may read all of its recorded sources.
+
+    IFC invariant: ``label-set`` MUST always be fetched strictly AFTER ``state`` returns so every source
+    reflected in ``state`` is covered by the policy flow-check.
+    """
     if not isinstance(state, dict):
         return None
     try:
         read = await svc.core("GET", f"/v1/tasks/{task_id}/label-set")
+        label_ids = read["label_ids"]
+        if not label_ids:
+            return state
         check = await svc.policy_call(
-            "POST", "/v1/flow-check", json={"label_ids": read["label_ids"], "readers": [user]}
+            "POST", "/v1/flow-check", json={"label_ids": label_ids, "readers": [user]}
         )
         if check["allowed"] is True:
             return state
@@ -119,13 +139,8 @@ async def _progress_for(task_id: str, user: str, state: dict | None) -> dict | N
 @router.get("/api/runs/{task_id}")
 async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
     task = await _task_for(task_id, user)
-    terminal = task["status"] in ("done", "failed", "cancelled")
-    try:
-        state = await svc.agents_call(
-            "GET", f"/v1/runs/{task_id}", params={"workflow": "0"} if terminal else None
-        )
-    except Upstream:
-        state = None
+    terminal = task["status"] in _TERMINAL_STATUSES
+    state = await _fetch_run_workflow(task_id, terminal=terminal)
     return {
         "task_id": task_id,
         "status": task["status"],
@@ -143,11 +158,11 @@ async def run_state(task_id: str, user: str = Depends(current_user)) -> dict:
 @router.get("/api/runs/{task_id}/details")
 async def run_details(task_id: str, user: str = Depends(current_user)) -> dict:
     await _task_for(task_id, user)
-    details = await svc.core("GET", f"/v1/tasks/{task_id}/details", params={"viewer": user})
-    try:
-        wf = await svc.agents_call("GET", f"/v1/runs/{task_id}")
-    except Upstream:
-        wf = None
+    # Parallelize only `details` with `state`; fetch `label-set` strictly AFTER `state` returns inside `_progress_for`.
+    details, wf = await asyncio.gather(
+        svc.core("GET", f"/v1/tasks/{task_id}/details", params={"viewer": user}),
+        _fetch_run_workflow(task_id, terminal=False),
+    )
     return {**details, "workflow": await _progress_for(task_id, user, wf)}
 
 

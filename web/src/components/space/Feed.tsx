@@ -6,7 +6,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
 import {
-  forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle,
+  forwardRef, Fragment, lazy, memo, Suspense, useCallback, useEffect, useImperativeHandle,
   useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject,
 } from "react";
 import { toast } from "sonner";
@@ -28,7 +28,9 @@ import { useShowAgentSteps } from "@/lib/preferences";
 import type { AgentQuestion } from "@/lib/questions";
 import { isDiagramArtifact } from "@/lib/diagrams";
 import { fromActivity, fromTaskStep, mergeSteps } from "@/lib/run-steps";
-import { useRunState } from "@/lib/run-store";
+import {
+  getRunSnapshot, isRunUnavailable, markRunStepsRequested, useRunState, useRunUnavailable, wereRunStepsRequested,
+} from "@/lib/run-store";
 import { isScenarioArtifact } from "@/lib/scenarios";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime, formatApprovalAction, formatBytes, nameOf, stageWords, time, type GroupedCitation } from "@/lib/utils";
@@ -41,8 +43,9 @@ import { MessageVerificationScope } from "../verification/ClaimHighlightContext"
 import { computeOutdatedSources, useProofActions, type OutdatedSourceNotice } from "../verification/ProofContext";
 import { SendCheckPanel } from "../verification/SendCheckPanel";
 import type { CitationTarget } from "../viewers/CitationDrawer";
-import { InlineChart } from "../viewers/InlineChart";
 import { Markdown, type SourceRef } from "../viewers/Markdown";
+
+const InlineChart = lazy(() => import("../viewers/InlineChart").then((m) => ({ default: m.InlineChart })));
 import { CalculationDialog, CalculationStrip, HouseFigureNotes } from "./CalculationProof";
 import { CiteStrip } from "./CiteStrip";
 import { QuestionCard } from "./QuestionCard";
@@ -156,9 +159,9 @@ export function LiveStreamCard({
 
 /* ---------- What the agent did for a prompt ---------- */
 export function TaskRun({
-  taskId, startedAt, knownStatus, draft, files, inThread = false, threadRootId, onOpenTask, onCancel,
+  taskId, startedAt, knownStatus, knownDurationMs, draft, files, inThread = false, threadRootId, onOpenTask, onCancel,
 }: {
-  taskId: string; startedAt?: string; knownStatus?: string; draft?: StreamDraft; files?: Artifact[];
+  taskId: string; startedAt?: string; knownStatus?: string; knownDurationMs?: number; draft?: StreamDraft; files?: Artifact[];
   inThread?: boolean; threadRootId?: string | null;
   onOpenTask?: (taskId: string) => void; onCancel?: (taskId: string) => void;
 }) {
@@ -166,15 +169,27 @@ export function TaskRun({
   const quiet = !useShowAgentSteps();
   const [lastDraft, setLastDraft] = useState(draft);
   if (draft && draft !== lastDraft) setLastDraft(draft);
+  const [requestedTaskId, setRequestedTaskId] = useState<string | null>(
+    () => (wereRunStepsRequested(taskId) ? taskId : null),
+  );
+  const stepsRequested = requestedTaskId === taskId || wereRunStepsRequested(taskId);
 
   const isKnownFinished = Boolean(knownStatus && TERMINAL.includes(knownStatus));
+  const needsLiveSettle = Boolean(draft || lastDraft);
+  const hasCachedSnapshot = Boolean(getRunSnapshot(taskId));
+  // Avoid firing /api/runs/{id} for historical terminal tasks in quiet mode or before steps are expanded.
+  const shouldFetchRun =
+    !isKnownFinished ||
+    (!quiet && (needsLiveSettle || inThread || hasCachedSnapshot || stepsRequested));
 
-  const run = useRunState(taskId, {
+  const run = useRunState(shouldFetchRun ? taskId : undefined, {
     active: !isKnownFinished,
     streaming: Boolean(draft),
-    settle: isKnownFinished,
-    initialDelayMs: isKnownFinished && !inThread ? 180 : undefined,
+    settle: isKnownFinished && (needsLiveSettle || stepsRequested),
+    initialDelayMs: isKnownFinished && !inThread && !stepsRequested ? 180 : undefined,
   });
+  const runUnavailable =
+    useRunUnavailable(shouldFetchRun ? taskId : undefined) || (shouldFetchRun && isRunUnavailable(taskId));
 
   // Only treat a run as active when status is actually known or a live draft exists (H1)
   const resolvedStatus =
@@ -199,6 +214,8 @@ export function TaskRun({
       : resolvedStatus.startsWith("cancel")
         ? "cancelled"
         : "done";
+  // Reset Python is shown once sandbox steps are known (live, cached, in threads, or on expand);
+  // historical room runs stay lazy to avoid N /api/runs/{id} fetches on room open.
   const resetPython = !isActive && steps.some((s) => s.tool.startsWith("sandbox."))
     ? <ResetPythonButton spaceId={spaceId} threadRootId={threadRootId} compact />
     : undefined;
@@ -206,11 +223,14 @@ export function TaskRun({
   const shared = {
     steps,
     startedAt: isActive ? (startedAt ?? lastDraft?.started_at) : undefined,
-    durationMs: !isActive ? run?.usage?.latency_ms : undefined,
+    durationMs: !isActive ? (run?.usage?.latency_ms ?? knownDurationMs) : undefined,
     stoppedLabel: stopped,
     onDetails: onOpenTask ? () => onOpenTask(taskId) : undefined,
     onCancel: onCancel ? () => onCancel(taskId) : undefined,
   };
+  // Keep expanded historical runs visible even if the loaded workflow has 0 recorded steps.
+  const lazyExpandable = isKnownFinished && !quiet && (!run || stepsRequested) && !needsLiveSettle;
+  const loadingSteps = stepsRequested && !run && !runUnavailable;
 
   return (
     <div className={cn("ai-turn task-run", isActive && "stream-live-shell")}>
@@ -226,6 +246,15 @@ export function TaskRun({
           isActive={isActive}
           runOutcome={runOutcome}
           extraActions={resetPython}
+          lazyExpandable={lazyExpandable}
+          loadingSteps={loadingSteps}
+          stepsUnavailable={stepsRequested && runUnavailable}
+          onOpenChange={(open) => {
+            if (open && !stepsRequested) {
+              markRunStepsRequested(taskId);
+              setRequestedTaskId(taskId);
+            }
+          }}
         />
       )}
     </div>
@@ -732,7 +761,13 @@ export function AgentCard({
             <Markdown content={text} refs={sourceRef} />
           </div>
           <HouseFigureNotes figures={calculations.figures} />
-          {inlineCharts.map((c) => <div key={c.id} style={{ marginTop: 10 }}><InlineChart spec={c.spec} /></div>)}
+          {inlineCharts.map((c) => (
+            <div key={c.id} style={{ marginTop: 10 }}>
+              <Suspense fallback={<div className="lbl" style={{ padding: 12 }}>Loading chart…</div>}>
+                <InlineChart spec={c.spec} />
+              </Suspense>
+            </div>
+          ))}
           {inlineImages.length > 0 && (
             <div className="inline-img-grid">
               {inlineImages.map((img) => (
@@ -929,13 +964,13 @@ export function OptimisticMessageRow({
 
 /* ---------- Unified Message Row ---------- */
 export function MessageRow({
-  message, me, people, files, approvals = [], taskStatuses = {}, draft, modelsCatalog,
+  message, me, people, files, approvals = [], taskStatuses = {}, taskDurations, draft, modelsCatalog,
   pinnedMemory, focused, threadUnread, inThread = false,
   onInspectCitation, onOpenArtifact, onOpenThread, onOpenTask, onCancelTask,
   onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onQuestionAnswered, onRerun,
 }: {
   message: Message; me: string; people: Person[]; files: Artifact[]; approvals?: Approval[];
-  taskStatuses?: Record<string, string>; draft?: StreamDraft; modelsCatalog?: ModelsCatalog;
+  taskStatuses?: Record<string, string>; taskDurations?: Record<string, number>; draft?: StreamDraft; modelsCatalog?: ModelsCatalog;
   pinnedMemory?: RoomMemory; focused?: boolean; threadUnread?: boolean; inThread?: boolean;
   onInspectCitation?: (target: CitationTarget) => void; onOpenArtifact?: (artifactId: string) => void;
   onOpenThread?: (message: Message) => void; onOpenTask?: (taskId: string) => void;
@@ -1024,6 +1059,7 @@ export function MessageRow({
           taskId={message.task_id}
           startedAt={message.created_at}
           knownStatus={taskStatuses[message.task_id]}
+          knownDurationMs={taskDurations?.[message.task_id]}
           draft={draft}
           files={files}
           inThread={inThread}
@@ -1111,6 +1147,7 @@ type MessageFeedListProps = {
   files: Artifact[];
   approvals: Approval[];
   taskStatuses: Record<string, string>;
+  taskDurations?: Record<string, number>;
   drafts: Record<string, StreamDraft>;
   modelsCatalog?: ModelsCatalog;
   pinnedByMessageId: Map<string, RoomMemory>;
@@ -1140,7 +1177,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
   function MessageFeedList(
     {
       spaceId, feedRef, messages, highlightedMessageId, firstUnreadMessageId, isThreadUnread,
-      me, people, files, approvals, taskStatuses, drafts, modelsCatalog, pinnedByMessageId,
+      me, people, files, approvals, taskStatuses, taskDurations, drafts, modelsCatalog, pinnedByMessageId,
       onNearTop, onNearBottom, onFollowChange, onInspectCitation, onOpenArtifact, onOpenThread,
       onOpenTask, onCancelTask, onPin, onUnpin, onShare, onDiverge, onLineage, onApprovalDecided, onQuestionAnswered, onRerun,
     },
@@ -1545,6 +1582,7 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
                   files={files}
                   approvals={approvals}
                   taskStatuses={taskStatuses}
+                  taskDurations={taskDurations}
                   draft={m.kind === "task" && m.task_id ? drafts[m.task_id] : undefined}
                   modelsCatalog={modelsCatalog}
                   pinnedMemory={pinnedByMessageId.get(m.message_id)}

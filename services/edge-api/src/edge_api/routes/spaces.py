@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Literal
 
 import httpx
@@ -12,6 +13,7 @@ from ..auth import auth, current_user
 from ..clients import Upstream
 from ..deps import _require_active_user, _space_for, svc
 from ..proxy import ProxySpec, register_proxy_routes
+from .features import effective_features_for
 
 router = APIRouter()
 
@@ -105,13 +107,13 @@ register_proxy_routes(
 
 @router.get("/api/me")
 async def me(user: str = Depends(current_user)) -> dict:
-    p = await _require_active_user(user)
-    features: dict[str, bool] = {}
-    try:
-        eff = await svc.core("GET", "/v1/features/effective", params={"principal_id": user})
-        features = dict(eff.get("features") or {})
-    except (Upstream, httpx.HTTPError, OSError):
-        features = {}
+    async def _load_features() -> dict[str, bool]:
+        try:
+            return await effective_features_for(user)
+        except (Upstream, httpx.HTTPError, OSError):
+            return {}
+
+    p, features = await asyncio.gather(_require_active_user(user), _load_features())
     return {
         "principal_id": p["principal_id"],
         "display_name": p["display_name"],

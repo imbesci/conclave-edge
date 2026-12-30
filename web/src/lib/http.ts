@@ -211,6 +211,7 @@ export type WsStreamHandle = {
   close: () => void;
   reconnect: () => void;
   send: (payload: unknown) => boolean;
+  isConnected?: () => boolean;
 };
 
 /** Shared reconnecting WebSocket engine with auth subprotocols / dev `?as=`, backoff, and resume ping-pong. */
@@ -290,6 +291,7 @@ export function openWsStream(pathOrGetter: string | (() => string), h: WsStreamH
 
   return {
     send,
+    isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
     close() {
       stopped = true;
       if (h.pingOnResume) {

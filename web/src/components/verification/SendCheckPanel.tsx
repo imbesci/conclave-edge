@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
+import { startVisibleInterval } from "@/lib/visibility-poll";
 import {
   verificationApi,
   VERDICT_LABELS,
@@ -109,8 +110,7 @@ export function SendCheckPanel({
 
   useEffect(() => {
     if (!applicable || !isPending || data?.state !== "waiting") return;
-    const timer = window.setInterval(() => void load(), 2500);
-    return () => window.clearInterval(timer);
+    return startVisibleInterval(() => void load(), 2500);
   }, [applicable, isPending, data?.state, load]);
 
   if (!applicable) return null;

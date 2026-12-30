@@ -12,6 +12,7 @@ import logging
 import mimetypes
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from email.utils import formatdate
 from pathlib import Path
@@ -21,15 +22,17 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
-from .auth import auth, bind_core_call
+from .auth import auth, bind_core_call, close_auth_http_clients
 from .clients import Upstream
 from .deps import svc
-from .doc_worker import disable_process_dumpable
+from .doc_worker import disable_process_dumpable, shutdown_doc_worker_pool, warm_doc_worker_pool
 from .file_reader import start_file_reader, stop_file_reader
+from .file_sources import close_file_sources_clients
 from .middleware import (
     _JsonSafetyMiddleware,
     _PlainPathMiddleware,
     _redact_validation_errors,
+    _RequestScopeMiddleware,
     _SafeGZipMiddleware,
     _SameSiteMiddleware,
     _scrub_surrogates,
@@ -113,6 +116,7 @@ async def _lifespan(_app: FastAPI):
     async with svc.connected():
         stop_worker = start_review_worker()
         start_file_reader()
+        warm_task = asyncio.create_task(warm_doc_worker_pool(1))
         evict_task = (
             asyncio.create_task(_auth_eviction_loop())
             if os.environ.get("CONCLAVE_AUTH_EVICT_STREAM", "1") != "0"
@@ -121,6 +125,12 @@ async def _lifespan(_app: FastAPI):
         try:
             yield
         finally:
+            if not warm_task.done():
+                warm_task.cancel()
+                try:
+                    await warm_task
+                except asyncio.CancelledError:
+                    pass
             if evict_task is not None:
                 evict_task.cancel()
                 try:
@@ -130,6 +140,9 @@ async def _lifespan(_app: FastAPI):
             auth().close()
             await stop_file_reader()
             await stop_worker()
+            await shutdown_doc_worker_pool()
+            await close_file_sources_clients()
+            await close_auth_http_clients()
 
 
 from conclave_edge_obs import instrument_asgi_app, setup_telemetry
@@ -144,6 +157,7 @@ app = FastAPI(
     lifespan=_lifespan,
     telemetry={"tracing": False, "operation_spans": False, "logs": False, "metrics": False},
 )
+app.add_middleware(_RequestScopeMiddleware)
 app.add_middleware(_SafeGZipMiddleware)
 app.add_middleware(_UploadSizeLimitMiddleware)
 app.add_middleware(_JsonSafetyMiddleware)
@@ -258,16 +272,33 @@ _VERSION_QUERY_RE = re.compile(r"^[a-f0-9]{8,32}$")
 _STATIC_CACHEABLE_EXTS = frozenset({".wasm", ".woff", ".woff2", ".ttf", ".bcmap", ".icc", ".pfb", ".js", ".mjs", ".css", ".svg", ".png", ".webp"})
 
 
+_BUILD_ID_CACHE: tuple[Path, float, int | None, str | None] | None = None
+_BUILD_ID_CACHE_TTL = 30.0
+
+
 def _web_build_id() -> str | None:
+    global _BUILD_ID_CACHE
     bid_file = WEB / ".build-id"
+    now = time.monotonic()
+    cached = _BUILD_ID_CACHE
+    if cached is not None and cached[0] == bid_file and (now - cached[1]) < _BUILD_ID_CACHE_TTL:
+        return cached[3]
     try:
-        if bid_file.is_file():
-            val = bid_file.read_text(encoding="utf-8").strip()
-            if _VERSION_QUERY_RE.fullmatch(val):
-                return val
+        st = bid_file.stat()
+        mtime_ns = st.st_mtime_ns
     except OSError:
+        _BUILD_ID_CACHE = (bid_file, now, None, None)
         return None
-    return None
+    if cached is not None and cached[0] == bid_file and cached[2] == mtime_ns:
+        _BUILD_ID_CACHE = (bid_file, now, mtime_ns, cached[3])
+        return cached[3]
+    try:
+        val = bid_file.read_text(encoding="utf-8").strip()
+        parsed = val if _VERSION_QUERY_RE.fullmatch(val) else None
+    except OSError:
+        parsed = None
+    _BUILD_ID_CACHE = (bid_file, now, mtime_ns, parsed)
+    return parsed
 
 
 def _static_cache_control(rel_path: str, query_v: str | None, *, build_id: str | None = None) -> str:
