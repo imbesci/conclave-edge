@@ -1,0 +1,235 @@
+import { enc, req } from "./api";
+import { exactNumber, fieldLabel } from "./utils";
+
+/** A widget is a recipe: which question to ask of a data source, and which block shows the answer. It holds no code. */
+export type Block = "number" | "table" | "bar" | "line" | "donut";
+export type MeasureOp = "sum" | "avg" | "weighted_avg" | "min" | "max" | "count" | "count_distinct" | "median";
+export type WidgetFilter = { field: string; op: string; value: unknown };
+export type WidgetQuery = {
+  kind: string;
+  measures: { name: string; op: MeasureOp; field?: string; weight_field?: string }[];
+  filters?: WidgetFilter[];
+  group_by?: string[];
+  ratios?: { name: string; numerator: string; denominator: string }[];
+  share_of_total?: string[];
+  sort_by?: { field: string; direction?: "asc" | "desc" }[];
+  limit?: number;
+  series_by?: "day" | "month" | "quarter";
+  last_days?: number;
+  compare_days?: number;
+};
+export type WidgetSpec = {
+  type: "data" | "inbox" | "recent";
+  block?: Block;
+  query?: WidgetQuery;
+  value?: string;
+  labels?: Record<string, string>;
+  percent?: string[];
+};
+export type WidgetSize = "s" | "m" | "l";
+export type Row = Record<string, string | number | boolean | null>;
+export type Widget = {
+  widget_id: string;
+  title: string;
+  spec: WidgetSpec;
+  size: WidgetSize;
+  refresh_minutes: number;
+  rows: Row[] | null;
+  fetched_at: string | null;
+  error: string | null;
+  /** Its data is older than it should be, so it is worth reading again. */
+  due: boolean;
+};
+export type Board = { widgets: Widget[]; max_widgets: number };
+export type SourceField = { field: string; label: string; type: "number" | "text"; kinds: string[] };
+export type Preset = { key: string; title: string; description: string; size: WidgetSize; spec: WidgetSpec };
+export type WidgetSources = { kinds: { kind: string; label: string }[]; fields: SourceField[]; presets: Preset[] };
+export type WidgetDraft = { title: string; spec: WidgetSpec; size: WidgetSize; refresh_minutes: number };
+
+export const widgetsApi = {
+  board: () => req<Board>("GET", "/api/board"),
+  refresh: (what: { widget_ids?: string[]; force?: boolean } = {}) => req<Board>("POST", "/api/board/refresh", what),
+  preview: (spec: WidgetSpec) => req<{ rows: Row[] | null; error: string | null }>("POST", "/api/board/preview", { spec }),
+  sources: () => req<WidgetSources>("GET", "/api/widget-sources"),
+  add: (draft: WidgetDraft) => req<{ widget_id: string }>("POST", "/api/widgets", draft),
+  change: (id: string, patch: Partial<WidgetDraft>) => req<{ widget_id: string }>("PATCH", `/api/widgets/${enc(id)}`, patch),
+  remove: (id: string) => req<{ ok: boolean }>("DELETE", `/api/widgets/${enc(id)}`),
+  order: (widget_ids: string[]) => req<{ ok: boolean }>("PUT", "/api/board/order", { widget_ids }),
+};
+
+// ------------------------------------------------------------------ showing an answer
+export type Column = { key: string; label: string; kind: "text" | "number" | "percent" };
+
+export function columnsOf(spec: WidgetSpec): Column[] {
+  const q = spec.query;
+  if (!q) return [];
+  const label = (key: string) => spec.labels?.[key] ?? fieldLabel(key);
+  const amount = (key: string): Column => ({ key, label: label(key), kind: spec.percent?.includes(key) ? "percent" : "number" });
+  return [
+    ...(q.series_by ? [{ key: "period", label: { day: "Day", month: "Month", quarter: "Quarter" }[q.series_by], kind: "text" as const }] : []),
+    ...(q.group_by ?? []).map((key): Column => ({ key, label: label(key), kind: "text" })),
+    ...q.measures.map((m) => amount(m.name)),
+    ...(q.ratios ?? []).map((r) => amount(r.name)),
+    ...(q.share_of_total ?? []).map((m): Column => ({ key: `${m}_share`, label: `${label(m)}, share`, kind: "percent" })),
+  ];
+}
+
+const round = (v: number, digits: number) => Number(v.toFixed(digits));
+
+export function formatAmount(value: unknown, kind: Column["kind"] = "number"): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  if (kind === "percent") return `${exactNumber(round(value * 100, 1))}%`;
+  const abs = Math.abs(value);
+  return exactNumber(round(value, abs >= 1000 ? 0 : 2)).replace("-", "−");
+}
+
+/** The large number of a card: long ones are cut short, as the exact one is a hover away. */
+export function formatBig(value: unknown, kind: Column["kind"]): string {
+  if (typeof value !== "number" || kind === "percent" || Math.abs(value) < 1e6) return formatAmount(value, kind);
+  const [size, letter] = Math.abs(value) >= 1e9 ? [1e9, "B"] : [1e6, "M"];
+  return `${formatAmount(round(value / size, 2))}${letter}`;
+}
+
+/** What the start of a day, month or quarter is called. */
+export function periodLabel(period: unknown, by: WidgetQuery["series_by"]): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(period ?? ""));
+  if (!m) return String(period ?? "");
+  const [, year, month, day] = m;
+  if (by === "quarter") return `Q${Math.ceil(Number(month) / 3)} ${year}`;
+  const at = new Date(Number(year), Number(month) - 1, Number(day));
+  // Browsers differ on a two-digit year ("Apr 26" would read as a day), so the year is put on here.
+  if (by === "month") return `${at.toLocaleDateString("en-US", { month: "short" })} ’${String(at.getFullYear()).slice(2)}`;
+  return at.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** A line split by a group: one row for each period, one column for each of the groups that are largest at the end. */
+export function pivot(rows: Row[], group: string, value: string, most = 6): { data: Row[]; names: string[] } {
+  const last = new Map<string, number>();
+  for (const r of rows) last.set(String(r[group] ?? "None"), Math.abs(Number(r[value] ?? 0)));
+  const names = [...last].sort((a, b) => b[1] - a[1]).slice(0, most).map(([n]) => n);
+  const byPeriod = new Map<string, Row>();
+  for (const r of rows) {
+    const period = String(r.period ?? "");
+    const at = names.indexOf(String(r[group] ?? "None"));
+    if (at < 0) continue;
+    const row = byPeriod.get(period) ?? { period };
+    row[`g${at}`] = r[value] ?? null;
+    byPeriod.set(period, row);
+  }
+  return { data: [...byPeriod.values()].sort((a, b) => String(a.period).localeCompare(String(b.period))), names };
+}
+
+export function ago(iso: string, now = Date.now()): string {
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+// ------------------------------------------------------------------ the form that makes a widget
+/** `used` is exposure as a share of the limit. */
+export type Metric = { op: "sum" | "avg" | "max" | "min" | "count" | "used"; field: string };
+export type FormFilter = { field: string; op: "eq" | "neq" | "contains" | "gt" | "lt"; value: string };
+export type WidgetForm = {
+  block: Block;
+  kind: string;
+  metrics: Metric[];
+  /** The metric rows are sorted by. The first one when it isn't among them. */
+  main: string;
+  split: string;
+  every: "day" | "month" | "quarter";
+  lastDays: number;
+  compareDays: number;
+  filters: FormFilter[];
+  limit: number;
+};
+
+export const EMPTY_FORM: WidgetForm = {
+  block: "bar", kind: "exposure", metrics: [{ op: "sum", field: "exposure" }], main: "", split: "sector",
+  every: "month", lastDays: 365, compareDays: 0, filters: [], limit: 10,
+};
+
+export const OPS: { op: Metric["op"]; label: string; prefix: string }[] = [
+  { op: "sum", label: "Total", prefix: "total" },
+  { op: "avg", label: "Average", prefix: "average" },
+  { op: "max", label: "Highest", prefix: "highest" },
+  { op: "min", label: "Lowest", prefix: "lowest" },
+  { op: "count", label: "Number of records", prefix: "" },
+  { op: "used", label: "Share of the limit used", prefix: "" },
+];
+
+export const metricKey = (m: Metric): string =>
+  m.op === "count" ? "records" : m.op === "used" ? "used" : `${OPS.find((o) => o.op === m.op)!.prefix}_${m.field}`;
+
+export function metricLabel(m: Metric, fields: SourceField[]): string {
+  if (m.op === "count") return "Records";
+  if (m.op === "used") return "Limit used";
+  const name = fields.find((f) => f.field === m.field)?.label ?? fieldLabel(m.field);
+  return m.op === "sum" ? name : `${OPS.find((o) => o.op === m.op)!.label} ${/^P&L/.test(name) ? name : name.toLowerCase()}`;
+}
+
+export function specFromForm(form: WidgetForm, fields: SourceField[]): WidgetSpec {
+  const metrics = form.block === "table" ? form.metrics : form.metrics.slice(0, 1);
+  // The share of a limit is worked out from both totals, so those are asked for too.
+  const wanted = metrics.flatMap((m): Metric[] => (m.op === "used" ? [{ op: "sum", field: "exposure" }, { op: "sum", field: "limit" }] : [m]));
+  const seen = new Map(wanted.map((m) => [metricKey(m), m]));
+  const used = metrics.some((m) => m.op === "used");
+  const keys = metrics.map(metricKey);
+  const main = keys.includes(form.main) ? form.main : keys[0]!;
+  const labels: Record<string, string> = Object.fromEntries([...seen].map(([key, m]) => [key, metricLabel(m, fields)]));
+  if (used) labels.used = "Limit used";
+  const split = form.block === "number" ? "" : form.split;
+  const filters = form.filters
+    .filter((f) => f.value.trim())
+    .map((f): WidgetFilter => {
+      const number = fields.find((x) => x.field === f.field)?.type === "number";
+      return { field: f.field, op: f.op, value: number ? Number(f.value) : f.value.trim() };
+    });
+  const query: WidgetQuery = {
+    kind: form.kind,
+    measures: [...seen].map(([name, m]) => ({ name, op: m.op as MeasureOp, ...(m.op === "count" ? {} : { field: m.field }) })),
+    ...(filters.length ? { filters } : {}),
+    ...(split ? { group_by: [split] } : {}),
+    ...(used ? { ratios: [{ name: "used", numerator: "total_exposure", denominator: "total_limit" }] } : {}),
+    ...(form.block === "line" ? { series_by: form.every, last_days: form.lastDays, limit: 100 }
+      : split ? { sort_by: [{ field: main }], ...(form.limit === 10 ? {} : { limit: form.limit }) } : {}),
+    ...(form.block === "number" && form.compareDays ? { compare_days: form.compareDays } : {}),
+  };
+  return { type: "data", block: form.block, query, value: main, labels, ...(used ? { percent: ["used"] } : {}) };
+}
+
+/** The form that makes this widget, or null when it says something the form has no place for. */
+export function formFromSpec(spec: WidgetSpec, fields: SourceField[]): WidgetForm | null {
+  const q = spec.query;
+  if (spec.type !== "data" || !spec.block || !q) return null;
+  const used = Boolean(q.ratios?.length);
+  const metrics: Metric[] = q.measures.map((m) => ({ op: m.op as Metric["op"], field: m.field ?? "" }));
+  const form: WidgetForm = {
+    block: spec.block,
+    kind: q.kind,
+    metrics: used ? [...(spec.block === "table" ? metrics : []), { op: "used", field: "" }] : metrics,
+    main: spec.value ?? "",
+    split: q.group_by?.[0] ?? "",
+    every: q.series_by ?? "month",
+    lastDays: q.last_days ?? 365,
+    compareDays: q.compare_days ?? 0,
+    filters: (q.filters ?? []).map((f) => ({ field: f.field, op: f.op as FormFilter["op"], value: String(f.value) })),
+    limit: q.limit ?? 10,
+  };
+  if (metrics.some((m) => !OPS.some((o) => o.op === m.op))) return null;
+  return same(specFromForm(form, fields), spec) ? form : null;
+}
+
+function same(a: WidgetSpec, b: WidgetSpec): boolean {
+  const plain = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(plain);
+    if (!v || typeof v !== "object") return v;
+    return Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))
+      .filter(([k, x]) => !(Array.isArray(x) && !x.length) && !(k === "direction" && x === "desc") && !(k === "limit" && x === 10) && k !== "labels")
+      .map(([k, x]) => [k, plain(x)]));
+  };
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}

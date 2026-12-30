@@ -17,7 +17,7 @@ import {
   type UserPreferencesPatch,
 } from "@/lib/api";
 import { useFeature } from "@/lib/feature-flags";
-import { useShowAgentSteps, useUserPreferences } from "@/lib/preferences";
+import { startsOnBoard, useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Button, Input } from "../ui/primitives";
@@ -61,6 +61,8 @@ export function PreferencesView({
   const canModelPicker = useFeature("model_picker");
   const canCustomConnectors = useFeature("custom_connectors");
   const showAgentSteps = useShowAgentSteps();
+  const showCitations = useShowCitations();
+  const hasBoard = useFeature("board");
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
   const [connections, setConnections] = useState<UserConnectorConnection[]>([]);
@@ -218,6 +220,40 @@ export function PreferencesView({
                 disabled={!loaded || savingKey === "enter_to_send"}
                 checked={preferences.enter_to_send}
                 onChange={(e) => void persist("enter_to_send", { enter_to_send: e.target.checked })}
+              />
+            </label>
+            {hasBoard && (
+              <div className="set-row">
+                <div className="set-text">
+                  <strong>Start page</strong>
+                  <span>What you see when you open Conclave</span>
+                </div>
+                <select
+                  aria-label="Start page"
+                  disabled={!loaded || savingKey === "start_page"}
+                  value={startsOnBoard(preferences) ? "board" : "chat"}
+                  onChange={(e) => void persist("start_page", { extras: { start_page: e.target.value === "chat" ? "chat" : null } })}
+                >
+                  <option value="board">Home, with your widgets</option>
+                  <option value="chat">Your chats</option>
+                </select>
+              </div>
+            )}
+            <label className="set-row">
+              <div className="set-text">
+                <strong>Show sources in answers</strong>
+                <span>
+                  {showCitations
+                    ? "Numbers in an answer open the exact place each statement came from"
+                    : "Answers show without source numbers or a list of sources"}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                className="switch"
+                disabled={!loaded || savingKey === "show_citations"}
+                checked={showCitations}
+                onChange={(e) => void persist("show_citations", { extras: { show_citations: e.target.checked } })}
               />
             </label>
             <label className="set-row">

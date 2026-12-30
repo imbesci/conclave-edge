@@ -5,6 +5,7 @@ import { App } from "@/App";
 import { api, clearClientCaches, signedInAs, signInAs, type Space } from "@/lib/api";
 import { featureFlagsApi } from "@/lib/feature-flags";
 import { getSpaceMonitorsCached, monitorsApi } from "@/lib/monitors";
+import { pagesApi } from "@/lib/pages";
 import { calculatorLibraryApi } from "@/lib/scenarios";
 import * as notifications from "@/lib/notifications";
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(api, "approvals").mockResolvedValue([]);
   vi.spyOn(featureFlagsApi, "pendingCount").mockResolvedValue({ count: 0 } as never);
   vi.spyOn(calculatorLibraryApi, "pendingPromotionCount").mockResolvedValue({ count: 0 } as never);
+  vi.spyOn(pagesApi, "toCheck").mockResolvedValue([]);
   vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
   vi.spyOn(notifications, "liveMe").mockReturnValue({ close: vi.fn(), reconnect: vi.fn() });
   vi.spyOn(notifications.notificationsApi, "unread").mockResolvedValue({ rooms: [], notifications: 0, cap: 100 });

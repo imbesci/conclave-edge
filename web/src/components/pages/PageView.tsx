@@ -1,0 +1,201 @@
+import { ArrowLeft, Loader2, Share2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+
+import { ApiError } from "@/lib/api";
+import { pagesApi, type PageInfo } from "@/lib/pages";
+import type { AppRoute } from "@/lib/router";
+import { dateTime } from "@/lib/utils";
+import { Button, Input } from "../ui/primitives";
+import { PageShareDialog } from "./PageShareDialog";
+
+const words = (err: unknown, otherwise: string) => (err as Error).message || otherwise;
+
+/** A published page across the whole window, under one slim bar. The page itself runs sealed in a frame of its own. */
+export function PageView({
+  pageId,
+  shareId,
+  navigate,
+  onApprovalsChanged,
+}: {
+  pageId: string;
+  shareId?: string;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  onApprovalsChanged?: () => void;
+}) {
+  const [page, setPage] = useState<PageInfo | null>(null);
+  const [version, setVersion] = useState<number | null>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [shown, setShown] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await pagesApi.get(pageId, shareId);
+      setPage(next);
+      setVersion((v) => v ?? next.version);
+      setProblem(null);
+    } catch (err) {
+      setProblem(
+        err instanceof ApiError && err.status === 404
+          ? shareId
+            ? "This request was already decided, or it isn't yours to decide."
+            : "This page doesn't exist, or it hasn't been shared with you."
+          : words(err, "Could not open this page."),
+      );
+    }
+  }, [pageId, shareId]);
+
+  useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    if (version === null) return;
+    let alive = true;
+    setSrc(null);
+    setShown(false);
+    pagesApi
+      .open(pageId, shareId ? { share_id: shareId } : { version })
+      .then((address) => alive && setSrc(address))
+      .catch((err) => alive && setProblem(words(err, "Could not open this page.")));
+    return () => {
+      alive = false;
+    };
+  }, [pageId, shareId, version]);
+
+  const title = page?.versions?.find((v) => v.version === version)?.title ?? page?.title ?? "";
+  const checking = page?.review;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col" data-testid="page-view">
+      <header className="flex flex-none items-center gap-2 border-b border-[var(--line)] bg-[var(--bg)] px-2.5 py-1.5">
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label={shareId ? "Back to your inbox" : "All pages"}
+          onClick={() => navigate({ view: shareId ? "inbox" : "pages" })}
+        >
+          <ArrowLeft size={16} />
+        </Button>
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <h1 className="truncate text-[14px] font-semibold text-[var(--text)]">{title}</h1>
+          {page && <span className="lbl shrink-0 max-sm:hidden">by {page.is_owner ? "you" : page.owner_name}</span>}
+        </div>
+        {page && (page.versions?.length ?? 0) > 1 && (
+          <select
+            aria-label="Version"
+            className="version-select max-w-[190px] shrink-0 max-sm:w-[74px]"
+            value={version ?? page.version}
+            onChange={(e) => setVersion(Number(e.target.value))}
+          >
+            {page.versions!.map((v) => (
+              <option key={v.version} value={v.version}>
+                v{v.version} · {dateTime(v.created_at)}
+              </option>
+            ))}
+          </select>
+        )}
+        {page?.is_owner && (
+          <Button size="sm" variant="accent" onClick={() => setSharing(true)}>
+            <Share2 size={13} />
+            Share
+          </Button>
+        )}
+      </header>
+
+      {checking && !problem && (
+        <CheckBar
+          page={page}
+          seen={shown}
+          onDecided={() => {
+            onApprovalsChanged?.();
+            navigate({ view: "inbox" }, true);
+          }}
+        />
+      )}
+      {page?.archived && <div className="safe-note !m-2.5">This page is taken down. Only you can see it.</div>}
+
+      {problem ? (
+        <div className="page-empty m-auto" role="alert">
+          <h2>Can&apos;t open this page</h2>
+          <p>{problem}</p>
+        </div>
+      ) : (
+        <div className="relative min-h-0 flex-1 bg-white">
+          {src && (
+            <iframe
+              key={src}
+              src={src}
+              title={title}
+              data-testid="page-frame"
+              sandbox="allow-scripts allow-forms"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 h-full w-full border-0"
+              onLoad={() => setShown(true)}
+            />
+          )}
+          {!shown && (
+            <div className="lbl absolute inset-0 flex items-center justify-center gap-2 bg-[var(--bg)]">
+              <Loader2 size={14} className="animate-spin" /> Opening page…
+            </div>
+          )}
+        </div>
+      )}
+
+      {page?.is_owner && version !== null && (
+        <PageShareDialog open={sharing} onOpenChange={setSharing} page={page} version={version} onChanged={load} />
+      )}
+    </div>
+  );
+}
+
+/** What somebody who checks a page needs to know, and their answer. */
+function CheckBar({ page, seen, onDecided }: { page: PageInfo; seen: boolean; onDecided: () => void }) {
+  const share = page.review!;
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const decide = async (allow: boolean) => {
+    setBusy(true);
+    try {
+      await pagesApi.decide(share.share_id, { allow, reviewed_sha256: page.content_sha256, reason: note.trim() });
+      toast.success(allow ? `“${page.title}” is shared` : `“${page.title}” was not shared`);
+      onDecided();
+    } catch (err) {
+      toast.error(words(err, "Could not record your decision."));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Check this page"
+      data-testid="page-check"
+      className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-[var(--line)] bg-[var(--surface-subtle)] px-4 py-3"
+    >
+      <div className="min-w-[min(260px,100%)] flex-1 text-[13px] leading-[1.5]">
+        <strong>{share.requested_by_name}</strong> wants to share this page with{" "}
+        <strong>{share.targets.map((t) => t.name).join(", ")}</strong>.
+        {share.reason && <div className="text-[var(--soft)]">“{share.reason}”</div>}
+        <div className="lbl">They will see everything on it, even if they can&apos;t open the data behind it.</div>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Input
+          className="!w-[220px] max-sm:!w-full"
+          aria-label="Note for the person who asked"
+          placeholder="Add a note (optional)"
+          maxLength={500}
+          value={note}
+          disabled={busy}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
+          Decline
+        </Button>
+        <Button variant="accent" disabled={busy || !seen} onClick={() => void decide(true)}>
+          Approve
+        </Button>
+      </div>
+    </section>
+  );
+}

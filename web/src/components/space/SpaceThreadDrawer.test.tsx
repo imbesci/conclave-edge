@@ -183,3 +183,19 @@ it("names no steps while a reply's run has not begun to stream", async () => {
   await waitFor(() => expect(document.querySelector(".task-run")).toBeTruthy());
   expect(screen.getAllByTestId("thinking-state")).toHaveLength(1);
 });
+
+it("shows the answer it hangs from with its sources, numbered as in the room", async () => {
+  const sources = [{ server: "docs", object_ref: "art_aaaaaaaa1111#1" }, { server: "docs", object_ref: "art_bbbbbbbb2222#4" }];
+  const answer = message("root", {
+    kind: "agent", thread_root_id: null,
+    body: { sources, text: `Net leverage was 4.1x \`art_aaaaaaaa1111#1\`. ${"It has some room under its covenants. ".repeat(4)}The loan matures in June 2031, a year after the notes do \`art_bbbbbbbb2222#4\`. More.` },
+  });
+  const onInspectCitation = vi.fn();
+  const card = () => document.querySelector(".thread-anchor-card")!;
+  await open({ rootMessage: answer, onInspectCitation });
+  expect(card().textContent).not.toMatch(/art_|`/);
+  fireEvent.click(card().querySelector(".md-ref")!);
+  expect(onInspectCitation).toHaveBeenCalledWith(expect.objectContaining({ source: sources[0], messageId: "root" }));
+  fireEvent.click(screen.getByText("Full"));
+  expect([...card().querySelectorAll(".md-ref")].map((n) => n.textContent)).toEqual(["1", "2"]);
+});

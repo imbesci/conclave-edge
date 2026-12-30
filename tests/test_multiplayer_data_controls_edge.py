@@ -171,9 +171,8 @@ def test_edge_deal_room_mip_enforcement_folder_labels_and_promote(stack, client,
 
 def test_audit_regressions_ooxml_label_info_pdf_xmp_and_fail_closed_sentinels(tmp_path):
     """Covers P2-H8 (docMetadata/LabelInfo.xml + removed='1'), P2-M2 (linear XMP), and P2-M9 (fail-closed PDF/XMP)."""
-    from pypdf.generic import DecodedStreamObject, NameObject
-
     from edge_api.uploads import UNREADABLE_MIP_SENTINEL, extract_sensitivity_labels, parse_upload
+    from pypdf.generic import DecodedStreamObject, NameObject
 
     guid_old = "11111111-2222-3333-4444-555555555555"
     guid_new = "66666666-7777-8888-9999-aaaaaaaaaaaa"
@@ -234,7 +233,7 @@ def test_audit_regressions_ooxml_label_info_pdf_xmp_and_fail_closed_sentinels(tm
         f'<rdf:Description xmlns:pdfx="http://ns.adobe.com/pdfx/1.3/" '
         f'pdfx:MSIP_Label_{guid_new}_Enabled="true" pdfx:MSIP_Label_{guid_new}_Name="Confidential - Titan"/>'
         f"</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>"
-    ).encode("utf-8")
+    ).encode()
     stream = DecodedStreamObject()
     stream.set_data(xmp)
     stream[NameObject("/Type")] = NameObject("/Metadata")
@@ -274,9 +273,11 @@ def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypat
     import asyncio
     import json
     import time
+
+    from edge_api import file_sources
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import JSONResponse, RedirectResponse
-    from edge_api import file_sources
+
     from .conftest import Served
 
     mode = {"status": 200, "labels": [{"sensitivityLabelId": "guid-ms-1", "displayName": "Confidential - Titan"}]}
@@ -333,11 +334,13 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
     import asyncio
     import json
     import time
+
+    from edge_api import file_sources
+    from edge_api.uploads import extract_sensitivity_labels, parse_upload
     from fastapi import FastAPI
     from fastapi.responses import RedirectResponse
     from pypdf.generic import DecodedStreamObject, NameObject
-    from edge_api import file_sources
-    from edge_api.uploads import extract_sensitivity_labels, parse_upload
+
     from .conftest import Served
 
     # 1. P2-N6: Image-only / empty DOCX sets meta['no_text'] = True!
@@ -447,7 +450,6 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
 
 def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, monkeypatch):
     """Covers R3-2 (CSV cell truncation, PDF leave_scans & OCR-unavailable), R3-7 (UTF-16BE/UTF-32/corrupt XMP), R3-10 (DOCX headers/comments & XLSX comments)."""
-    from pypdf.generic import DecodedStreamObject, NameObject
     from edge_api import scanned_pages
     from edge_api.uploads import (
         UNREADABLE_MIP_SENTINEL,
@@ -455,6 +457,7 @@ def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, mo
         extract_sensitivity_labels,
         parse_upload,
     )
+    from pypdf.generic import DecodedStreamObject, NameObject
 
     # 1. R3-2 / R4-N9 / R5 CSV row-limit notice: cell > 4,000 chars AND row > 8,000 chars set truncated + notice!
     csv_bytes = ("col1,col2\nshort," + ("A" * 4200) + "Project TITAN\n").encode("utf-8")

@@ -5,8 +5,9 @@ import { SourceBadge } from "@/components/affectui/source-badge";
 import type { CitationIndex } from "@/lib/citations";
 import { sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
 import { cn, type GroupedCitation } from "@/lib/utils";
+import type { OutdatedSourceNotice } from "../verification/ProofContext";
 
-const MAX_INLINE_SOURCES = 3;
+const SHOWN = 4;
 
 /** Point at a source to light up the statements that rest on it. */
 function highlight(from: HTMLElement, n: number, on: boolean) {
@@ -16,89 +17,70 @@ function highlight(from: HTMLElement, n: number, on: boolean) {
   });
 }
 
+/** The sources an answer points to, by the numbers in its text. */
 export function CiteStrip({
   index,
+  outdated = [],
   onOpen,
-  onOpenAll,
-  onOpenUncited,
+  onOpenFile,
 }: {
   index: CitationIndex;
+  /** Cited files that have a newer version in the room. */
+  outdated?: OutdatedSourceNotice[];
   onOpen: (group: GroupedCitation) => void;
-  onOpenAll?: () => void;
-  onOpenUncited?: () => void;
+  onOpenFile?: (artifactId: string) => void;
 }) {
   const { cited, others } = index;
-  const [expandedFallback, setExpandedFallback] = useState(false);
-  const total = cited.length + others.length;
-  if (total === 0) return null;
+  const [open, setOpen] = useState(false);
+  if (cited.length + others.length === 0) return null;
 
-  // Show up to 3 compact cited pills inline; if nothing was formally cited, show up to 3 read-file pills
-  // so single/small-file answers remain scannable, collapsing excess into one calm trigger for ProofDrawer.
-  const onlyUncited = cited.length === 0;
-  const shownCited = expandedFallback ? cited : cited.slice(0, MAX_INLINE_SOURCES);
-  const shownOthers = onlyUncited ? (expandedFallback ? others : others.slice(0, MAX_INLINE_SOURCES)) : [];
-  const hiddenCited = Math.max(0, cited.length - shownCited.length);
-  const hiddenOthers = onlyUncited ? Math.max(0, others.length - shownOthers.length) : others.length;
-  const hiddenTotal = hiddenCited + hiddenOthers;
+  // With nothing cited there is no number to explain, so what was read is one quiet line until somebody asks.
+  const shown = open ? cited : cited.slice(0, SHOWN);
+  const hidden = cited.length - shown.length;
+  const canOpen = hidden > 0 || (cited.length === 0 && !open) || (open && cited.length > SHOWN);
+
+  const chip = (g: GroupedCitation, n?: number) => {
+    const light = (on: boolean) => (e: { currentTarget: HTMLElement }) => n && highlight(e.currentTarget, n, on);
+    return (
+      <button
+        key={g.key}
+        type="button"
+        className={cn("cite-src is-minimal", !n && "is-other")}
+        title={`Open ${g.label}`}
+        onMouseEnter={light(true)}
+        onMouseLeave={light(false)}
+        onFocus={light(true)}
+        onBlur={light(false)}
+        onClick={() => onOpen(g)}
+      >
+        {n && <span className="cite-src-num">{n}</span>}
+        <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
+        <span className="truncate">{g.label}</span>
+      </button>
+    );
+  };
 
   return (
     <div className="cite-strip answer-chips is-minimal" data-testid="conclave-sources">
-      {shownCited.map((g, i) => (
-        <button
-          key={g.key}
-          type="button"
-          className="cite-src is-minimal"
-          title={`${g.label}: inspect source`}
-          onMouseEnter={(e) => highlight(e.currentTarget, i + 1, true)}
-          onMouseLeave={(e) => highlight(e.currentTarget, i + 1, false)}
-          onFocus={(e) => highlight(e.currentTarget, i + 1, true)}
-          onBlur={(e) => highlight(e.currentTarget, i + 1, false)}
-          onClick={() => onOpen(g)}
-        >
-          <span className="cite-src-num">{i + 1}</span>
-          <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
-          <span className="truncate">{g.label}</span>
-          {g.items.length > 1 && <span className="cite-src-sec">{g.badge}</span>}
-        </button>
-      ))}
-
-      {shownOthers.map((g) => (
-        <button
-          key={g.key}
-          type="button"
-          className="cite-src is-minimal is-other"
-          title={`${g.label}: inspect source`}
-          onClick={() => onOpen(g)}
-        >
-          <SourceBadge {...sourceBadgePropsForCitation(g)} size="xs" />
-          <span className="truncate">{g.label}</span>
-          {g.items.length > 1 && <span className="cite-src-sec">{g.badge}</span>}
-        </button>
-      ))}
-
-      {hiddenTotal > 0 && (
-        <button
-          type="button"
-          className={cn("cite-more-pill", onlyUncited && "is-only-uncited")}
-          title={
-            onlyUncited
-              ? `${others.length} source${others.length === 1 ? "" : "s"} read for this answer`
-              : `Inspect all ${total} sources`
-          }
-          onClick={() => {
-            if (hiddenCited === 0 && onOpenUncited) onOpenUncited();
-            else if (onOpenAll) onOpenAll();
-            else setExpandedFallback((v) => !v);
-          }}
-        >
-          <BookOpen size={11} className="shrink-0 opacity-75" />
-          <span>
-            {hiddenCited > 0
-              ? `+${hiddenTotal} sources`
-              : `+${hiddenOthers} read`}
-          </span>
+      {shown.map((g, i) => chip(g, i + 1))}
+      {cited.length === 0 && open && others.map((g) => chip(g))}
+      {(canOpen || (cited.length === 0 && open)) && (
+        <button type="button" className="cite-more-pill" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {cited.length === 0 && !open && <BookOpen size={11} className="shrink-0 opacity-75" />}
+          <span>{open ? "Show less" : hidden > 0 ? `+${hidden} more` : `Read for this answer · ${others.length}`}</span>
         </button>
       )}
+      {outdated.map((o) => (
+        <button
+          key={o.artifactId}
+          type="button"
+          className="cite-newer"
+          title={`This answer used v${o.citedVersion} of ${o.name}`}
+          onClick={() => onOpenFile?.(o.latestArtifactId)}
+        >
+          {o.name} has a newer version (v{o.latestVersion})
+        </button>
+      ))}
     </div>
   );
 }

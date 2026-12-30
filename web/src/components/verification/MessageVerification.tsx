@@ -15,7 +15,7 @@ import { toast } from "sonner";
 
 import { MatrixLoader, ShimmerText } from "@/components/affectui/thinking-state";
 import type { Message } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
+import { useAnswerChecks, useFeature } from "@/lib/feature-flags";
 import { useSpace } from "@/lib/space-context";
 import { cn, dateTime } from "@/lib/utils";
 import { useAnswerVerification, VERDICT_LABELS, type VerifiedClaim } from "@/lib/verification";
@@ -49,7 +49,10 @@ export function MessageVerification({ message }: { message: Message }) {
   const canVerification = useFeature("verification");
   const canDeskSignoff = useFeature("desk_signoff");
   const scope = useMessageVerificationScope();
-  const inspector = useProofInspector();
+  const checks = useAnswerChecks();
+  const proof = useProofInspector();
+  // Without claims to go through there is no use for a panel: a sign-off or a report opens right here.
+  const inspector = checks ? proof : null;
   const fallback = useAnswerVerification(
     scope || (!canVerification && !canDeskSignoff) ? "" : spaceId,
     scope || (!canVerification && !canDeskSignoff) ? "" : message.message_id,
@@ -102,14 +105,13 @@ export function MessageVerification({ message }: { message: Message }) {
   const myApproval = approvals.find((a) => a.mine);
   const canSignOff = canDeskSignoff && state.can_approve && !myApproval;
   const nothingToCheck = canVerification && askedToCheck && state.status === "done" && state.total === 0;
-  const outdatedFiles = scope?.outdatedFiles ?? [];
   const hasSources = Boolean(scope?.citations && (scope.citations.cited.length > 0 || scope.citations.others.length > 0));
   const pendingCount = state.pending ?? 0;
 
   if (
     !(
       hasCheckedClaims || isWorking || isFailed || isStale || canManualCheck ||
-      nothingToCheck || approvals.length > 0 || reports.length > 0 || outdatedFiles.length > 0 || canSignOff
+      nothingToCheck || approvals.length > 0 || reports.length > 0 || canSignOff
     )
   ) {
     return null;
@@ -119,7 +121,6 @@ export function MessageVerification({ message }: { message: Message }) {
     if (inspector) {
       if (
         inspector.activeProof?.message.message_id === message.message_id &&
-        inspector.activeProof.tab === "proof" &&
         focusClaimN === null
       ) {
         inspector.closeProof();
@@ -127,7 +128,6 @@ export function MessageVerification({ message }: { message: Message }) {
       }
       inspector.openProof({
         message,
-        tab: "proof",
         focusedClaim: focusClaimN,
         citations: scope?.citations,
         outdatedFiles: scope?.outdatedFiles,
@@ -153,7 +153,7 @@ export function MessageVerification({ message }: { message: Message }) {
 
   const allPassed = hasCheckedClaims && state.passed === state.total;
   const inspectorOpenForThis = Boolean(
-    inspector?.activeProof?.message.message_id === message.message_id && inspector.activeProof.tab === "proof",
+    inspector?.activeProof?.message.message_id === message.message_id,
   );
 
   const renderInlineClaim = (c: VerifiedClaim, allowReport: boolean) => (
@@ -306,17 +306,6 @@ export function MessageVerification({ message }: { message: Message }) {
               </MenuItem>
             </InMenu>
           </>
-        )}
-
-        {outdatedFiles.length > 0 && (
-          <button
-            type="button"
-            className={cn(VERIF_TRIGGER_BASE, TRIGGER_WARN)}
-            title={`${outdatedFiles[0]!.name} has a newer version (v${outdatedFiles[0]!.latestVersion}) in this room`}
-            onClick={() => void openInspectorOrToggle()}
-          >
-            <span>Based on v{outdatedFiles[0]!.citedVersion}</span>
-          </button>
         )}
 
         {approvals.length > 0 && (

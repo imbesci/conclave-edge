@@ -27,7 +27,7 @@ import { cn, exactNumber } from "@/lib/utils";
 
 export { parseChartSpec };
 
-const PALETTE = [
+export const PALETTE = [
   "#2563eb",
   "#059669",
   "#d97706",
@@ -62,6 +62,8 @@ type InlineChartProps = {
   activeCommentId?: string | null;
   onRequestComment?: (anchor: ChartAnchor) => void;
   onClickCommentMark?: (commentId: string) => void;
+  /** Only the drawing, this high: whatever it stands in has the title and the buttons. */
+  bare?: number;
 };
 
 export function InlineChart({
@@ -73,6 +75,7 @@ export function InlineChart({
   activeCommentId,
   onRequestComment,
   onClickCommentMark,
+  bare,
 }: InlineChartProps) {
   const chart = useMemo(() => parseChartSpec(spec), [spec]);
   const [viewMode, setViewMode] = useState<"chart" | "table">("chart");
@@ -153,7 +156,7 @@ export function InlineChart({
 
   const prefix = chart.valuePrefix ?? "";
   const suffix = chart.valueSuffix ?? "";
-  const height = compact ? 235 : 310;
+  const height = bare ?? (compact ? 235 : 310);
 
   const toggleSeries = (key: string) => {
     setHiddenKeys((prev) => {
@@ -228,8 +231,8 @@ export function InlineChart({
               nameKey="name"
               cx="50%"
               cy="50%"
-              innerRadius={compact ? 50 : 68}
-              outerRadius={compact ? 84 : 112}
+              innerRadius={bare ? bare * 0.28 : compact ? 50 : 68}
+              outerRadius={bare ? bare * 0.46 : compact ? 84 : 112}
               paddingAngle={2}
               onClick={(entry: any) => pickPoint(seriesWithColors[0]?.label, entry?.name)}
               style={onRequestComment ? { cursor: "pointer" } : undefined}
@@ -436,6 +439,8 @@ export function InlineChart({
       </ResponsiveContainer>
     );
   };
+
+  if (bare) return <div style={{ width: "100%", height }}>{renderChartBody()}</div>;
 
   return (
     <div className={cn("chart-card", compact && "compact")} data-testid="conclave-chart" ref={containerRef}>

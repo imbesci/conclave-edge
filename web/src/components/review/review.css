@@ -8,6 +8,8 @@
   .review-anchor-pill.is-clickable:hover { border-color: var(--brand-accent); color: var(--brand-accent); }
   .review-mark { background: var(--highlight-bg, rgba(250, 204, 21, 0.28)); border-bottom: 2px solid var(--brand-accent); border-radius: 2px; padding: 0 2px; cursor: pointer; color: inherit; }
   .review-mark.is-active { background: var(--accent-bg); outline: 2px solid var(--brand-accent); }
+  .review-mark[data-cite-hit] { background: var(--highlight-bg); outline: 0; border-bottom: 0; cursor: auto; }
+  td.is-cited-cell { background: var(--highlight-bg); }
   .review-commented-cell { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--brand-accent); cursor: pointer; }
   .review-commented-row { background: var(--accent-bg); }
   .review-textarea { width: 100%; border-radius: 6px; border: 1px solid var(--input); background: var(--card); color: var(--text); padding: 7px 10px; font-size: 13px; font-family: inherit; resize: vertical; box-sizing: border-box; }

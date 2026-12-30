@@ -761,13 +761,13 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
     async def _run():
         await inst._load_jwks(force=False)
         inst._jwt_cache["tokhash"] = (time.monotonic() + 300.0, object())  # type: ignore[assignment]
-        # Same key set -> cache preserved
-        inst._jwks_fetched_at = 0.0
+        # Same key set -> cache preserved. The clock counts from when the machine started, so 0 is not always long ago.
+        inst._jwks_fetched_at = float("-inf")
         await inst._load_jwks(force=False)
         assert "tokhash" in inst._jwt_cache
         # Rotated key set -> _jwt_cache cleared immediately
         active_jwks["keys"] = [jwk2]
-        inst._jwks_fetched_at = 0.0
+        inst._jwks_fetched_at = float("-inf")
         await inst._load_jwks(force=False)
         assert len(inst._jwt_cache) == 0
 

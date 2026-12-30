@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 def as_user(who: str) -> dict[str, str]:
     return {"X-Conclave-User": who, "origin": "http://testserver"}
 

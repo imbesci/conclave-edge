@@ -459,9 +459,8 @@ def _parse_xmp_msip_linear(
             cur_is_sens = False
 
     def _char(data: str) -> None:
-        if cur_tag_match is not None or cur_is_sens:
-            if sum(len(p) for p in cur_text) < 512:
-                cur_text.append(data)
+        if (cur_tag_match is not None or cur_is_sens) and sum(len(p) for p in cur_text) < 512:
+            cur_text.append(data)
 
     def _end(_name: str) -> None:
         nonlocal cur_tag_match, cur_is_sens
@@ -520,9 +519,12 @@ def _extract_pdf_sensitivity_labels(reader: Any) -> list[str]:
             if xmp_ref is not None:
                 xmp_obj = xmp_ref.get_object() if hasattr(xmp_ref, "get_object") else xmp_ref
                 raw_xmp = xmp_obj.get_data() if hasattr(xmp_obj, "get_data") else b""
-                if isinstance(raw_xmp, (bytes, bytearray)) and raw_xmp:
-                    if not _parse_xmp_msip_linear(bytes(raw_xmp), enabled_map, name_map, extras):
-                        return [UNREADABLE_MIP_SENTINEL]
+                if (
+                    isinstance(raw_xmp, (bytes, bytearray))
+                    and raw_xmp
+                    and not _parse_xmp_msip_linear(bytes(raw_xmp), enabled_map, name_map, extras)
+                ):
+                    return [UNREADABLE_MIP_SENTINEL]
     except Exception:  # noqa: BLE001
         return [UNREADABLE_MIP_SENTINEL]
     return _combine_msip_pairs(enabled_map, name_map, extras)
@@ -1242,7 +1244,7 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                 n
                 for n in names
                 if (
-                    (n.startswith("word/header") or n.startswith("word/footer") or n == "word/comments.xml")
+                    (n.startswith(("word/header", "word/footer")) or n == "word/comments.xml")
                     and n.endswith(".xml")
                 )
             )

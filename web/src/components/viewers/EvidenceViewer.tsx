@@ -35,7 +35,7 @@ export function closeEvidencePanel(opts?: { force?: boolean }): boolean {
 /** Where the reader is when they open a source: the room decides access, the message or run narrows the search. */
 export type EvidenceContext = { spaceId: string; messageId?: string | null };
 
-type Opened = { evidence: EvidenceRef; context: EvidenceContext; seq: number; overDialog: boolean };
+type Opened = { evidence: EvidenceRef; context: EvidenceContext; anchor?: ReviewAnchor | null; seq: number; overDialog: boolean };
 
 const OpenEvidence = createContext<(evidence: EvidenceRef, context: EvidenceContext) => void>(() => {});
 
@@ -109,7 +109,7 @@ export function EvidenceProvider({
     return () => setEvidencePanelOpen(false);
   }, [opened]);
 
-  const open = useCallback((evidence: EvidenceRef, context: EvidenceContext) => {
+  const open = useCallback((evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
     const show = () => {
       setDiffReq(null);
       setLineageReq(null);
@@ -117,6 +117,7 @@ export function EvidenceProvider({
       setOpened((prev) => ({
         evidence,
         context,
+        anchor,
         seq: ++seqRef.current,
         overDialog: prev ? prev.overDialog : hasOpenRadixDialog(),
       }));
@@ -192,7 +193,7 @@ export function EvidenceProvider({
 
   const isTargetFile = shown === file || !shown;
   const initialFocusAnchor = useMemo(
-    () => (opened && isTargetFile ? cellAnchorOf(opened.evidence) : null),
+    () => (opened && isTargetFile ? (opened.anchor ?? cellAnchorOf(opened.evidence)) : null),
     [opened, isTargetFile],
   );
   const initialOrd = useMemo(
@@ -236,6 +237,7 @@ export function EvidenceProvider({
                   ...(opts?.highlight ? { quote: opts.highlight } : {}),
                 },
                 opened.context,
+                opts?.anchor,
               )
             }
           />

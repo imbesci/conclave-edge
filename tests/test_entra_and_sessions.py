@@ -667,6 +667,9 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                 "77777777-7777-7777-7777-777777777777", "olivia@firm.example", "Olivia", exp_offset=-24
             )
             _submit_token(tok_olivia_short)
+            open_chat = "([...document.querySelectorAll('.nav .ri')].find(b => b.textContent.includes('My workspace')))"
+            chrome.wait_for(f"location.pathname === '/board' && Boolean({open_chat})", desc="Olivia's home page")
+            chrome.eval(f"{open_chat}.click()")
             chrome.wait_for(
                 "Boolean(document.querySelector('#msg') && document.querySelector('.me')?.innerText.includes('Olivia'))",
                 desc="Olivia workspace",
@@ -717,6 +720,11 @@ def test_entra_reauth_overlay_preserves_draft_prevents_storm_and_isolates_user_s
                 ' && !document.querySelector(\'[aria-label="Session expired — sign in again"]\')',
                 desc="switch to Nora on re-auth overlay",
             )
+            time.sleep(0.4)
+            assert "OLIVIA" not in (chrome.eval("document.body.innerText || ''") or "")
+            chrome.wait_for(f"Boolean({open_chat})")
+            chrome.eval(f"{open_chat}.click()")
+            chrome.wait_for("Boolean(document.querySelector('#msg'))", desc="Nora's own chat")
             time.sleep(0.4)
             body_txt = chrome.eval("document.body.innerText || ''") or ""
             draft_val = chrome.eval("document.querySelector('#msg')?.value || ''") or ""
@@ -1350,6 +1358,9 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
 
             # 2, 3, 6. Switch to My workspace (clears blue dot!), check grouped 1-chip citation, human approval wording, and artifact width slider!
             chrome.click_text(".session-item button.ri", "My workspace")
+            # The answer names no source, so what the agent read is one step away.
+            chrome.wait_for("document.querySelector('.answer-chips .cite-more-pill')?.textContent.startsWith('Read for this answer')")
+            chrome.click(".answer-chips .cite-more-pill")
             chrome.wait_for(
                 "Array.from(document.querySelectorAll('.answer-chips button.cite-src')).some(b => b.textContent.includes('Portfolio_Tracker.csv'))"
             )
@@ -1358,7 +1369,7 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
                 "Array.from(document.querySelectorAll('.answer-chips button.cite-src')).map(b => b.textContent.trim())"
             )
             tracker_chips = [c for c in chips if "Portfolio_Tracker.csv" in c]
-            assert len(tracker_chips) == 1 and "4 sections" in tracker_chips[0], (
+            assert tracker_chips == ["Portfolio_Tracker.csv"], (
                 f"Expected 1 grouped chip, got: {chips}"
             )
             assert not any(art_id in c for c in chips), f"Raw artifact ID leaked into citation chips: {chips}"
@@ -1370,12 +1381,8 @@ def test_chrome_steering_stacked_steps_grouped_citations_slider_and_idle_order(s
             assert 'Run tool "Email Send"' in appr_text, f"Expected humanized approval title, got: {appr_text!r}"
             assert "actions.email_send" not in appr_text, f"Raw tool id leaked on approval card: {appr_text!r}"
 
-            # Open grouped citation -> click "Open file" -> resize the artifact drawer with the keyboard!
+            # Open the source, which is a file of this room -> resize the artifact drawer with the keyboard!
             chrome.click_text(".answer-chips button.cite-src", "Portfolio_Tracker.csv")
-            chrome.wait_for(
-                'document.querySelectorAll(\'[data-testid="conclave-citation-drawer"] [role="tab"]\').length === 4'
-            )
-            chrome.click_text('[data-testid="conclave-citation-drawer"] button', "Open file")
             chrome.wait_for('Boolean(document.querySelector(\'[data-testid="conclave-artifact-drawer"] .aside-resizer\'))')
             w0 = chrome.eval("Math.round(document.querySelector('aside.artifact-drawer').getBoundingClientRect().width)")
             chrome.eval(

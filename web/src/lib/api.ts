@@ -447,6 +447,7 @@ export type InboxData = {
   questions?: AgentQuestion[];
   feature_requests?: import("./feature-flags").FeatureChangeRequest[];
   calculator_promotions?: import("./scenarios").CalculatorPromotion[];
+  page_shares?: import("./pages").PageShare[];
   memory_change_requests?: import("./memories").MemoryChangeRequest[];
   memory_shares_pending?: import("./memories").MemoryShare[];
   memory_graduation_ready?: import("./memories").MemoryGraduationReady[];

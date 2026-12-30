@@ -41,6 +41,7 @@ import {
   FeaturesProvider,
   type FeatureFlagMap,
 } from "@/lib/feature-flags";
+import { pagesApi } from "@/lib/pages";
 import { calculatorLibraryApi } from "@/lib/scenarios";
 import {
   disableBrowserPush,
@@ -58,7 +59,8 @@ import { SpaceContext } from "@/lib/space-context";
 import {
   DEFAULT_USER_PREFERENCES,
   preferencesBeforeLoad,
-  rememberShowAgentSteps,
+  startsOnBoard,
+  rememberChatChoices,
   UserPreferencesContext,
 } from "@/lib/preferences";
 import { useTheme } from "@/lib/theme";
@@ -138,6 +140,9 @@ const DiagramsView = lazy(() =>
 const DiagramView = lazy(() =>
   import("./components/diagrams/DiagramView").then((m) => ({ default: m.DiagramView })),
 );
+const BoardView = lazy(() => import("./components/board/BoardView").then((m) => ({ default: m.BoardView })));
+const PagesView = lazy(() => import("./components/pages/PagesView").then((m) => ({ default: m.PagesView })));
+const PageView = lazy(() => import("./components/pages/PageView").then((m) => ({ default: m.PageView })));
 const SearchView = lazy(() =>
   import("./components/search/SearchView").then((m) => ({ default: m.SearchView })),
 );
@@ -214,7 +219,7 @@ export function App() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
   const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill } | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<{ id: number; text: string; skill?: Skill; send?: boolean } | null>(null);
   const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
@@ -223,11 +228,14 @@ export function App() {
   const lastToolApprovalsRef = useRef(0);
   const lastFeatRequestsRef = useRef(0);
   const lastCalcPromoRef = useRef(0);
+  const lastPageSharesRef = useRef(0);
   const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
   const [scopedPilots, setScopedPilots] = useState<string[]>([]);
   const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
   const calculatorsEnabledRef = useRef(true);
   calculatorsEnabledRef.current = userFeatures.calculators !== false;
+  const pagesEnabledRef = useRef(true);
+  pagesEnabledRef.current = userFeatures.pages !== false;
   const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
   const [featuresVersion, setFeaturesVersion] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
@@ -455,23 +463,25 @@ export function App() {
     const session = sessionRef.current;
     pendingAskedAtRef.current = Date.now();
     const ask = ++pendingAskRef.current.asked;
-    const [apprList, featCount, calcPromoCount] = await Promise.all([
+    const [apprList, featCount, calcPromoCount, pageShares] = await Promise.all([
       api.approvals().catch(() => null),
       featureFlagsApi.pendingCount().catch(() => null),
       calculatorsEnabledRef.current
         ? calculatorLibraryApi.pendingPromotionCount().catch(() => null)
         : Promise.resolve({ count: 0 }),
+      pagesEnabledRef.current ? pagesApi.toCheck().catch(() => null) : Promise.resolve([]),
     ]);
     if (sessionRef.current !== session || ask < pendingAskRef.current.shown) return;
     pendingAskRef.current.shown = ask;
-    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount;
+    pendingFailedRef.current = !apprList || !featCount || !calcPromoCount || !pageShares;
     // Preserve the last known count for whichever list failed to load.
     if (apprList) lastToolApprovalsRef.current = apprList.filter((a) => a.status === "pending").length;
     if (featCount) lastFeatRequestsRef.current = featCount.count;
     if (calcPromoCount) lastCalcPromoRef.current = calcPromoCount.count;
-    if (apprList || featCount || calcPromoCount) {
+    if (pageShares) lastPageSharesRef.current = pageShares.length;
+    if (apprList || featCount || calcPromoCount || pageShares) {
       setPendingApprovals(
-        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current,
+        lastToolApprovalsRef.current + lastFeatRequestsRef.current + lastCalcPromoRef.current + lastPageSharesRef.current,
       );
     }
   }, []);
@@ -602,7 +612,7 @@ export function App() {
 
   // Only what the server has stored: updated_at is empty when it couldn't be read.
   useEffect(() => {
-    if (me && userPrefsLoaded && userPrefs.updated_at) rememberShowAgentSteps(me.principal_id, userPrefs.extras);
+    if (me && userPrefsLoaded && userPrefs.updated_at) rememberChatChoices(me.principal_id, userPrefs.extras);
   }, [me, userPrefsLoaded, userPrefs.updated_at, userPrefs.extras]);
 
   // Persist theme toggles to the server whenever a user is signed in.
@@ -851,8 +861,9 @@ export function App() {
         if (curRoute.view === "root") {
           const firstPersonal = spList.find((s) => s.member && s.kind === "personal" && !s.archived_at);
           const firstAny = firstPersonal ?? spList.find((s) => s.member && !s.archived_at);
-          if (firstAny) {
-            const nextRoute: AppRoute = { view: "space", spaceId: firstAny.space_id };
+          const home = person.features?.board !== false && startsOnBoard(prefs ?? preferencesBeforeLoad(person.principal_id));
+          if (home || firstAny) {
+            const nextRoute: AppRoute = home ? { view: "board" } : { view: "space", spaceId: firstAny!.space_id };
             routeRef.current = nextRoute;
             setRoute(nextRoute);
             window.history.replaceState(
@@ -983,6 +994,19 @@ export function App() {
     },
     [route.view, spaces, navigate],
   );
+  /** Ask from the home page: always in a new chat of one's own, never in the room that was open last. */
+  const handleAskInNewChat = async (text: string): Promise<boolean> => {
+    try {
+      const created = await api.newPersonalSession("New session");
+      await refreshSpaces(showArchived);
+      setPendingPrompt({ id: Date.now(), text, send: true });
+      navigate({ view: "space", spaceId: created.space_id });
+      return true;
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start a new chat");
+      return false;
+    }
+  };
   const handleNewPersonalSession = async () => {
     if (!(await confirmDiscardUnsaved())) return;
     try {
@@ -1136,7 +1160,7 @@ export function App() {
     <EvidenceProvider key={me.principal_id} me={me.principal_id} routeKey={routePath(route)} escapeDisabled={cmdOpen}>
     <div className="app">
       {/* Mobile top bar (non-space views; SpaceView integrates its own single-row mobile header) */}
-      {route.view !== "space" && (
+      {route.view !== "space" && route.view !== "page" && (
         <div className="mobile-bar" inert={mobileNavOpen || undefined}>
           <Button
             size="icon"
@@ -1189,6 +1213,7 @@ export function App() {
         />
       )}
 
+      {route.view !== "page" && (
       <Sidebar
         me={me}
         route={route}
@@ -1234,6 +1259,7 @@ export function App() {
         }}
         onHoverEnd={cancelHoverPrefetch}
       />
+      )}
 
       {/* Main Content Stage */}
       <main className="main-stage" inert={mobileNavOpen || undefined}>
@@ -1446,6 +1472,17 @@ export function App() {
             )}
             {route.view === "diagram" && (
               <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
+            )}
+            {route.view === "board" && <BoardView me={me} spaces={spaces} navigate={navigate} onAsk={handleAskInNewChat} />}
+            {route.view === "pages" && <PagesView navigate={navigate} />}
+            {route.view === "page" && (
+              <PageView
+                key={`${route.pageId}:${route.shareId ?? ""}`}
+                pageId={route.pageId}
+                shareId={route.shareId}
+                navigate={navigate}
+                onApprovalsChanged={handleInboxApprovalsChanged}
+              />
             )}
             {route.view === "digest" && (
               <DigestView

@@ -43,7 +43,7 @@ filtered exactly as their own reads are.
 | `GET /api/approvals`, `POST /api/approvals/{id}` | Your pending approvals; decide (requester only), which also wakes the agent |
 | `POST /api/questions/{id}/answer` | Answer an agent's question, which also wakes the agent; 409 says who was first |
 | `GET /api/spaces/{id}/artifacts`, `GET /api/artifacts/{id}` | Files; download after a flow check for you |
-| `GET /api/citations` | Click-to-Verify Citation Drawer (passage, SQL row/aggregate, CRM note, or sandbox cell re-checked live) |
+| `GET /api/citations` | What a source said when an answer read it (passage, SQL row/aggregate, CRM note, or sandbox cell), for the reader who points at or opens its number |
 | `GET/POST/PATCH/DELETE /api/channel-bindings`, `/confirm-link`, `/rotate-secret` | Teams channel bridges & self-confirmed external identity links |
 | `POST /api/bridges/{provider}/webhook` | HMAC-SHA256 + replay-protected interactive Adaptive Card callbacks |
 
@@ -70,6 +70,24 @@ offers one, or a folder inside it, and must say which groups may use it: the edg
 permissions don't tell people apart.
 
 A file brought in is a copy. Changes and deletions at the source don't reach it.
+
+## Home
+
+People land on `/board`: an ask box and their widgets. A widget is a recipe (which question to ask of the warehouse, and
+which block shows the answer), never code, so there is nothing in it to run. Core checks it and keeps it (`widgets_api.py`
+there); the agents API reads the data with the person's own access and no model (`widgets.ts` there); the browser draws one
+of five blocks. A widget is read again while the page is open and its data is older than it should be. When a read fails the
+last figures stay, with their age and the reason. Under Preferences somebody can start in their chats instead, and an admin
+can turn the page off (`board` under Features).
+
+## Pages
+
+A page is a web page somebody (or their agent) published from a session, at `/a/<id>`. Core decides who may open it; see the
+head of `pages_api.py` there. Its HTML is code nobody reviewed, so it never runs as part of the app: `/page-content/<ticket>`
+serves it to a sandboxed frame, with headers that give it no origin, cookies, storage or network (`routes/pages.py`).
+`tests/test_shared_pages.py` tries every known way out in Chrome. Two limits: Safari ignores `Connection-Allowlist`, so there
+a page can still make the browser connect to another host (`<link rel=preconnect>`), though not read from it. And pages share
+the app's address; before Conclave is open to the internet, give `/page-content/` a domain of its own as a second wall.
 
 ## Sign-in
 

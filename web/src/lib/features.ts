@@ -1,4 +1,4 @@
-import { Bell, Brain, Calculator, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, Brain, Calculator, House, Newspaper, Radar, Shapes, Table2, Workflow, type LucideIcon } from "lucide-react";
 
 import type { Person, Space } from "./api";
 import type { AppRoute } from "./router";
@@ -19,6 +19,7 @@ export const FEATURE_NAV: {
   ready: boolean;
   flag?: string;
 }[] = [
+  { route: { view: "board" }, views: ["board"], label: "Home", icon: House, ready: true, flag: "board" },
   { route: { view: "memories" }, views: ["memories"], label: "Memories", icon: Brain, ready: true, flag: "memory" },
   { route: { view: "digest" }, views: ["digest"], label: "Digest", icon: Newspaper, ready: true, flag: "digest" },
   { route: { view: "workflows" }, views: ["workflows"], label: "Workflows", icon: Workflow, ready: true, flag: "workflows" },
@@ -27,4 +28,5 @@ export const FEATURE_NAV: {
   { route: { view: "notifications" }, views: ["notifications"], label: "Notifications", icon: Bell, ready: true },
   { route: { view: "scenarios" }, views: ["scenarios", "scenario"], label: "Calculators", icon: Calculator, ready: true, flag: "calculators" },
   { route: { view: "diagrams" }, views: ["diagrams", "diagram"], label: "Diagrams", icon: Shapes, ready: true, flag: "diagrams" },
+  { route: { view: "pages" }, views: ["pages", "page"], label: "Pages", icon: AppWindow, ready: true, flag: "pages" },
 ];

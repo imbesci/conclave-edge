@@ -8,6 +8,8 @@ import { preloadOfficeViewer } from "@/lib/viewer-preload";
 import { useSpace } from "@/lib/space-context";
 import type { SelectionSum } from "@/lib/formula-refs";
 import { findQuote } from "@/lib/quote";
+import { rowTexts } from "@/lib/doc-blocks";
+import { goToWords, paintWords } from "@/lib/mark-in-page";
 import {
   formatAnchorLabel,
   type DocumentBlock,
@@ -209,17 +211,31 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               fileName,
               mode: "read-only",
               height: "100%",
+              defaultZoom: "automatic", // no wider than the panel
               loadingState: "",
               showTrackedChanges: true,
               showComments: true,
             });
             let baseHistRev: number | null = null;
             let markedReady = false;
+            let going = 0;
+            let editing = false;
+            // The column for edits and comments takes a third of the page's width, so it is only there when it has a use.
+            let margin = true;
+            const fitMargin = () => {
+              const ctrl = viewer.getController();
+              if (!ctrl || ctrl.isLoading) return;
+              const use = editing || ctrl.trackedChanges.length > 0 || ctrl.comments.length > 0;
+              if (use === margin) return;
+              margin = use;
+              viewer.setOptions({ showTrackedChanges: use, showComments: use });
+            };
             unsubRef.current = viewer.subscribe(() => {
               if (mountSeqRef.current !== seq) return;
               const ctrl = viewer.getController();
               if (ctrl?.error) setInitError(ctrl.error.message);
               if (!ctrl || ctrl.isLoading) return;
+              fitMargin();
               if (!markedReady) {
                 markedReady = true;
                 setViewerReady(true);
@@ -276,8 +292,17 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
             });
             handleRef.current = {
               kind,
-              destroy: () => viewer.destroy(),
-              setEditable: (ed) => viewer.setOptions({ mode: ed ? "edit" : "read-only" }),
+              destroy: () => {
+                going++;
+                paintWords(null);
+                viewer.destroy();
+              },
+              setEditable: (ed) => {
+                editing = ed;
+                if (ed) paintWords(null);
+                fitMargin();
+                viewer.setOptions({ mode: ed ? "edit" : "read-only" });
+              },
               exportBytes: async () => {
                 const ctrl = viewer.getController();
                 if (!ctrl) return null;
@@ -289,6 +314,24 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
               focusAnchor: (anc) => {
                 const ctrl = viewer.getController();
                 if (!ctrl || anc.kind !== "paragraph" || !anc.ref) return;
+                const all = blocksRef.current;
+                const i = all.findIndex((b) => b.ref === anc.ref);
+                if (i >= 0) {
+                  const before = all.slice(0, i + 1).findLast((b) => /^p\d+$/.test(b.ref));
+                  const mine = ++going;
+                  void goToWords(
+                    el,
+                    {
+                      node: before ? Number(before.ref.slice(1)) : 0,
+                      share: i / all.length,
+                      block: all[i]!.text,
+                      words: String(anc.quote || all[i]!.text),
+                      exact: before?.ref === anc.ref,
+                      row: rowTexts(all, all[i]!),
+                    },
+                    () => mine !== going,
+                  );
+                }
                 const pMatch = /^p(\d+)$/.exec(String(anc.ref));
                 if (pMatch) {
                   try {
@@ -482,6 +525,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                     ctrl.highlightRanges([sheetQualifiedRef(targetSheetName, cleanRange)], {
                       autoScroll: true,
                     });
+                    handleRef.current?.goTo?.(targetSheetName, cleanRange); // the bar above then names the cell and shows all of it
                   }
                 } catch {
                   /* ignore */
@@ -511,7 +555,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                   if (anc.quote) {
                     try {
                       const hits = ctrl.search(String(anc.quote));
-                      if (hits[0]) void ctrl.highlightSearchResult(hits[0]);
+                      const hit = hits.find((h) => h.slideIndex === anc.slide! - 1) ?? hits[0];
+                      if (hit) void ctrl.highlightSearchResult(hit, { backgroundColor: "rgba(250, 204, 21, 0.45)", borderColor: "transparent", boxShadow: "none", padding: 2, scrollIntoView: { block: "center" } });
                     } catch {
                       /* ignore */
                     }
@@ -519,7 +564,12 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(
                 });
               },
             };
-            setViewerReady(true);
+            const ready = () => {
+              const ctrl = viewer.getController();
+              if (mountSeqRef.current === seq && ctrl && !ctrl.isLoading && ctrl.hasPresentation) setViewerReady(true);
+            };
+            unsubRef.current = viewer.subscribe(ready);
+            ready();
           }
           if (mountSeqRef.current === seq) setLoading(false);
         } catch (err) {

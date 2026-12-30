@@ -40,9 +40,9 @@ export function ReportCitationAction({
       refreshAnswerVerification(messageId);
       setReason("");
       setOpen(false);
-      toast.success("Bad citation reported");
+      toast.success("Thanks. The wrong source was reported");
     } catch (err) {
-      toast.error((err as Error).message || "Could not report citation");
+      toast.error((err as Error).message || "Could not send the report");
     } finally {
       setBusy(false);
     }
@@ -52,11 +52,11 @@ export function ReportCitationAction({
     return (
       <button
         type="button"
-        className="btn small"
+        className="verif-quiet-btn"
         onClick={() => setOpen(true)}
       >
         <Flag size={12} />
-        Report bad citation
+        Report a wrong source
       </button>
     );
   }
@@ -64,7 +64,7 @@ export function ReportCitationAction({
   return (
     <form className={`${VERIF_INLINE_FORM_CLS} w-full`} onSubmit={(e) => void submit(e)}>
       <label className="lbl" htmlFor="cite-report-reason">
-        What is wrong with this citation?
+        What is wrong with this source?
       </label>
       <input
         id="cite-report-reason"

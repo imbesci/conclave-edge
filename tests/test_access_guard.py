@@ -22,6 +22,7 @@ PUBLIC_ROUTES = frozenset(
         ("POST", "/api/events/ingest/{source_id}"),
         ("GET", "/api/notifications/unsubscribe"),
         ("POST", "/api/notifications/unsubscribe"),
+        ("GET", "/page-content/{ticket}"),  # a two-minute ticket from core is the key
         ("GET", "/{path:path}"),
         ("HEAD", "/{path:path}"),
     }

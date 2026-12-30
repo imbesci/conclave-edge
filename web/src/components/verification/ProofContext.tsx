@@ -2,9 +2,6 @@ import { createContext, useContext } from "react";
 
 import type { Artifact, Message } from "@/lib/api";
 import type { CitationIndex } from "@/lib/citations";
-import type { CitationTarget } from "../viewers/CitationDrawer";
-
-export type ProofTab = "proof" | "sources";
 
 export type OutdatedSourceNotice = {
   artifactId: string;
@@ -17,20 +14,15 @@ export type OutdatedSourceNotice = {
 
 export type ProofTarget = {
   message: Message;
-  tab: ProofTab;
   focusedClaim?: number | null;
-  citation?: CitationTarget | null;
   citations?: CitationIndex;
   outdatedFiles?: OutdatedSourceNotice[];
-  expandUncited?: boolean;
 };
 
 export type ProofActionsApi = {
   openProof: (target: ProofTarget) => void;
   closeProof: () => void;
-  setProofTab: (tab: ProofTab) => void;
   selectProofClaim: (n: number | null) => void;
-  selectProofCitation: (citation: CitationTarget | null) => void;
 };
 
 export type ProofInspectorApi = ProofActionsApi & {

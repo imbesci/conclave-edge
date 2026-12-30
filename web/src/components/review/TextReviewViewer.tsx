@@ -85,6 +85,8 @@ type TextReviewViewerProps = {
   selectedCommentId: string | null;
   focusAnchor: ReviewAnchor | null;
   highlight?: string | null;
+  /** The highlighted words are not in the file as it is shown here. */
+  onQuoteMissing?: () => void;
   onRequestComment?: (anchor: TextAnchor | CellAnchor) => void;
   onClickCommentMark: (commentId: string) => void;
 };
@@ -96,6 +98,7 @@ export function TextReviewViewer({
   selectedCommentId,
   focusAnchor,
   highlight = null,
+  onQuoteMissing,
   onRequestComment,
   onClickCommentMark,
 }: TextReviewViewerProps) {
@@ -128,6 +131,9 @@ export function TextReviewViewer({
     return out;
   }, [mode, openComments, selectedCommentId, highlight]);
 
+  const missingRef = useRef(onQuoteMissing);
+  missingRef.current = onQuoteMissing;
+
   // Scroll to focused comment mark, CSV cell, or cited passage
   useEffect(() => {
     if (!containerRef.current) return;
@@ -148,7 +154,8 @@ export function TextReviewViewer({
     }
     if (highlight && mode !== "csv") {
       const el = containerRef.current.querySelector('[data-cite-hit="true"]');
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el) el.scrollIntoView({ block: "center" }); // at once: a smooth scroll is lost when the page redraws on the way
+      else if (content) missingRef.current?.();
     }
   }, [focusAnchor, selectedCommentId, highlight, mode, content]);
 
@@ -374,7 +381,7 @@ export function TextReviewViewer({
                           key={ci}
                           data-csv-cell={ref}
                           data-review-cmt={cmt?.comment_id}
-                          className={cn((cmt || isFocusedCell) && "review-commented-cell")}
+                          className={cn((cmt || isFocusedCell) && "review-commented-cell", isFocusedCell && Boolean(highlight) && "is-cited-cell")}
                           style={{
                             cursor: "pointer",
                             ...(isFocusedCell ? { outline: "2px solid var(--brand-accent)", outlineOffset: -2 } : {}),
