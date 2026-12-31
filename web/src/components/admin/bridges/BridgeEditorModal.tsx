@@ -1,3 +1,4 @@
+import type { ChannelBindingForm } from "./bridge-types";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import type { Space, ChannelBinding } from "@/lib/api";
@@ -23,26 +24,8 @@ type BridgeEditorModalProps = {
   modalOpen: boolean;
   setModalOpen: Dispatch<SetStateAction<boolean>>;
   editing: ChannelBinding | null;
-  form: {
-    space_id: string;
-    external_channel_id: string;
-    external_channel_name: string;
-    webhook_url: string;
-    users: { key: number; account: string; person: string }[];
-    post_agent_answers: boolean;
-    post_approvals: boolean;
-  };
-  setForm: Dispatch<
-    SetStateAction<{
-      space_id: string;
-      external_channel_id: string;
-      external_channel_name: string;
-      webhook_url: string;
-      users: { key: number; account: string; person: string }[];
-      post_agent_answers: boolean;
-      post_approvals: boolean;
-    }>
-  >;
+  form: ChannelBindingForm;
+  setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
   bridgeActions: ReturnType<typeof useBridgeActions>;
 };
 export function BridgeEditorModal({

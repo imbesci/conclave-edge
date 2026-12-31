@@ -1,17 +1,9 @@
+import type { ParsedFlowchart } from "./mermaid-diagram-types";
 import type { RefObject } from "react";
-import type { FlowGroup, FlowNode, FlowEdge } from "./mermaid-diagram-types";
 
 type FlowchartStageProps = {
   title: string | undefined;
-  parsed: {
-    kind: "flow";
-    dir: "LR" | "TD";
-    width: number;
-    height: number;
-    groups: FlowGroup[];
-    nodes: FlowNode[];
-    edges: FlowEdge[];
-  };
+  parsed: ParsedFlowchart;
   svgRef: RefObject<SVGSVGElement | null>;
 };
 export function FlowchartStage({ title, parsed, svgRef }: FlowchartStageProps) {

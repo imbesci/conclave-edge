@@ -1,6 +1,7 @@
-import type { DiagramCollaboratorWire, DiagramLiveHandle } from "@/lib/diagrams/live-diagram";
+import type { CanvasRefs } from "./useCanvasRefs";
+import type { DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
 import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
-import type { SocketId, Collaborator, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { SocketId, Collaborator } from "@excalidraw/excalidraw/types";
 import { type RefObject, useCallback } from "react";
 import { elementSig } from "./diagram-canvas-helpers";
 import type { CanvasCallbacks } from "./diagram-canvas-types";
@@ -30,37 +31,16 @@ export function toCollaboratorMap(
   return map;
 }
 type UseCanvasSyncOptions = {
-  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
-  waitingRef: RefObject<(() => void)[]>;
-  liveRef: RefObject<DiagramLiveHandle | null>;
-  selfClientIdRef: RefObject<string | null>;
-  collabListRef: RefObject<Map<string, DiagramCollaboratorWire>>;
-  ackedSigRef: RefObject<Map<string, string>>;
-  ackedSeqRef: RefObject<Map<string, number>>;
-  inFlightRef: RefObject<Map<string, Map<string, string>>>;
-  rejectedSigRef: RefObject<Map<string, string>>;
-  batchSeqRef: RefObject<number>;
-  livePausedRef: RefObject<boolean>;
+  refs: CanvasRefs;
   readOnlyRef: RefObject<boolean>;
   cbRef: RefObject<CanvasCallbacks>;
   setDirty: (next: boolean) => void;
 };
-export function useCanvasSync({
-  apiRef,
-  waitingRef,
-  liveRef,
-  selfClientIdRef,
-  collabListRef,
-  ackedSigRef,
-  ackedSeqRef,
-  inFlightRef,
-  rejectedSigRef,
-  batchSeqRef,
-  livePausedRef,
-  readOnlyRef,
-  cbRef,
-  setDirty,
-}: UseCanvasSyncOptions) {
+
+export function useCanvasSync({ refs, readOnlyRef, cbRef, setDirty }: UseCanvasSyncOptions) {
+  const { apiRef, waitingRef, liveRef, selfClientIdRef, collabListRef, livePausedRef } = refs;
+  const { ackedSigRef, ackedSeqRef, inFlightRef, rejectedSigRef, batchSeqRef } = refs;
+
   const whenLoaded = useCallback((apply: () => void) => {
     if (apiRef.current) apply();
     else waitingRef.current.push(apply);

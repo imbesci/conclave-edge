@@ -1,3 +1,4 @@
+import type { AdmissionPreview } from "@/lib/api/types/people";
 import { enc, req } from "@/lib/http/request";
 import type { Division, DivisionChoices } from "../types/people";
 import type { Space } from "../types/spaces";
@@ -11,13 +12,7 @@ export const divisionsCalls = {
   createDivisionSpace: (divisionId: string, body: Record<string, any>) =>
     req<{ space_id: string; epoch: number }>("POST", `/api/divisions/${divisionId}/spaces`, body),
   previewAdmission: (spaceId: string, body: Record<string, any>) =>
-    req<{
-      current_members: number;
-      would_remove_count: number;
-      running_tasks_to_cancel: number;
-      permitted_labels_before: number;
-      permitted_labels_after: number;
-    }>("POST", `/api/spaces/${spaceId}/admission/preview`, body),
+    req<AdmissionPreview>("POST", `/api/spaces/${spaceId}/admission/preview`, body),
   updateAdmission: (spaceId: string, body: Record<string, any>) =>
     req<{ space_id: string; epoch: number; removed_count: number }>(
       "PATCH",

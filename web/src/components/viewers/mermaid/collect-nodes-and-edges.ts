@@ -1,6 +1,12 @@
+import type {
+  ParsedFlowNode,
+  ParsedFlowEdge,
+  NodeStyle,
+  FlowNode,
+  ParsedMermaid,
+} from "./mermaid-diagram-types";
 import { parseFlowChain } from "./parse-flow-chain";
 import { MAX_LINE_CHARS } from "./mermaid-diagram-constants";
-import type { NodeStyle, FlowNode, ParsedMermaid } from "./mermaid-diagram-types";
 
 export const MAX_MERMAID_NODES = 200;
 export const MAX_MERMAID_EDGES = 400;
@@ -91,10 +97,7 @@ export function splitAmpOperands(segment: string): string[] {
 type CollectNodesAndEdgesOptions = {
   source: string;
   lines: string[];
-  nodeMap: Map<
-    string,
-    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
-  >;
+  nodeMap: Map<string, ParsedFlowNode>;
   classDefs: Map<string, NodeStyle>;
   nodeClassAssignments: Map<string, string>;
   directNodeStyles: Map<string, NodeStyle>;
@@ -112,7 +115,7 @@ export function collectNodesAndEdges({
   groupOrder,
 }: CollectNodesAndEdgesOptions) {
   const groupStack: string[] = [];
-  const rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[] = [];
+  const rawEdges: ParsedFlowEdge[] = [];
 
   const upsert = (tok: { id: string; label: string; shape: FlowNode["shape"]; className?: string }) => {
     const activeGroup = groupStack.at(-1);

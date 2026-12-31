@@ -21,14 +21,7 @@ export type SpaceComposerHandle = {
   stageArtifactForSandbox: (artifact: Artifact) => void;
   setPromptAndFocus: (prompt: string, role?: AgentRole) => void;
   startSkill: (skill: Skill) => void;
-  restoreDraft: (draft: {
-    text?: string;
-    files?: File[];
-    artifacts?: Artifact[];
-    to?: AudienceMode;
-    role?: AgentRole;
-    checkAnswer?: boolean;
-  }) => void;
+  restoreDraft: (draft: ComposerDraftToRestore) => void;
   dismissEscape: () => boolean;
 };
 export type SuggestKind = "mention" | "skill" | "file";
@@ -71,4 +64,32 @@ export type ComposerFilePickerProps = {
   reloadSources: () => Promise<void>;
   stageArtifactForSandbox: (artifact: Artifact) => void;
   setPicking: Dispatch<SetStateAction<boolean>>;
+};
+
+export type MessageToSend = {
+  text: string;
+  to: AudienceMode;
+  asAgent: boolean;
+  role: AgentRole;
+  files: File[];
+  stagedArtifacts: Artifact[];
+  existingArtifactIds: string[];
+  checkAnswer?: boolean;
+};
+
+export type SkillRunToSend = {
+  skill: Skill;
+  values: Record<string, string>;
+  extraNote: string;
+  files: File[];
+  existingArtifactIds: string[];
+};
+
+export type ComposerDraftToRestore = {
+  text?: string;
+  files?: File[];
+  artifacts?: Artifact[];
+  to?: AudienceMode;
+  role?: AgentRole;
+  checkAnswer?: boolean;
 };

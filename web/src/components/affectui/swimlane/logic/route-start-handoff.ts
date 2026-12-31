@@ -28,16 +28,14 @@ export function routeStartHandoff({
   if (!from || !to)
     return {
       done: true as const,
-      outcome: undefined satisfies
-        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      outcome: undefined satisfies StartHandoffRoute | undefined,
     };
   const fromY = taskCenterY.get(from.id);
   const toY = taskCenterY.get(to.id);
   if (fromY === undefined || toY === undefined)
     return {
       done: true as const,
-      outcome: undefined satisfies
-        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      outcome: undefined satisfies StartHandoffRoute | undefined,
     };
 
   const fromStartX = timeToX(from.start);
@@ -79,8 +77,7 @@ export function routeStartHandoff({
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
       return {
         done: true as const,
-        outcome: undefined satisfies
-          { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+        outcome: undefined satisfies StartHandoffRoute | undefined,
       };
     }
 
@@ -96,8 +93,7 @@ export function routeStartHandoff({
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
       return {
         done: true as const,
-        outcome: undefined satisfies
-          { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+        outcome: undefined satisfies StartHandoffRoute | undefined,
       };
     }
 
@@ -116,8 +112,7 @@ export function routeStartHandoff({
     out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
     return {
       done: true as const,
-      outcome: undefined satisfies
-        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      outcome: undefined satisfies StartHandoffRoute | undefined,
     };
   }
 
@@ -150,11 +145,18 @@ export function routeStartHandoff({
     }
     return {
       done: true as const,
-      outcome: undefined satisfies
-        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      outcome: undefined satisfies StartHandoffRoute | undefined,
     };
   }
 
   const anchorX = fromEndX;
   return { done: false as const, fromY, toY, toStartX, key, anchorX };
 }
+
+export type StartHandoffRoute = {
+  toY: number;
+  toStartX: number;
+  key: string;
+  anchorX: number;
+  anchorY: number;
+};

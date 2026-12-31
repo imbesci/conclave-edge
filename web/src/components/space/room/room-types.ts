@@ -49,13 +49,7 @@ export type MergeIncomingMessagesOptions = {
 export type ClearAnsweredStreamsOptions = {
   spaceId: string;
   me: string;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
   refreshTasks: (sid: string) => void;
   u: LiveUpdate;
@@ -85,4 +79,12 @@ export type RoomDiffDrawerProps = {
   setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
   openArtifact: OpenArtifact;
   openCitation: (target: CitationTarget, opts?: { fromThread?: Message | null }) => void;
+};
+
+export type SpaceViewCallbacks = {
+  onRefreshSpaces: () => void;
+  onAuthExpired: () => void;
+  onSpaceMissing: (() => void) | undefined;
+  onClearFocusMessage: (() => void) | undefined;
+  onConsumedPrompt: (() => void) | undefined;
 };

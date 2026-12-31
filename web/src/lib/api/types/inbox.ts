@@ -39,13 +39,15 @@ export type InboxData = {
     note?: string;
     created_at: string;
   }[];
-  mentions: {
-    message_id: string;
-    space_id: string;
-    space_name: string;
-    author: string;
-    author_name: string;
-    text: string;
-    created_at: string;
-  }[];
+  mentions: InboxMention[];
+};
+
+export type InboxMention = {
+  message_id: string;
+  space_id: string;
+  space_name: string;
+  author: string;
+  author_name: string;
+  text: string;
+  created_at: string;
 };

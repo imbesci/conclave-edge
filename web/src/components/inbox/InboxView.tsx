@@ -1,3 +1,4 @@
+import type { InboxMention } from "@/lib/api/types/inbox";
 import { ExternalLink, Inbox } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
@@ -163,15 +164,7 @@ function InboxTruncatedNote({ settledNotice, setSettledNotice }: InboxTruncatedN
 
 type MentionsSectionProps = {
   onOpenSpace: (spaceId: string) => void;
-  mentions: {
-    message_id: string;
-    space_id: string;
-    space_name: string;
-    author: string;
-    author_name: string;
-    text: string;
-    created_at: string;
-  }[];
+  mentions: InboxMention[];
   filter: "all" | "mentions";
 };
 

@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import { type Message, api, setCachedSpace } from "@/lib/api";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { searchApi } from "@/lib/search/search-api";
@@ -10,13 +10,7 @@ import { usePagingState } from "./usePagingState";
 import { useRoomState } from "./useRoomState";
 
 type UseInitialLoadOptions = {
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   paging: ReturnType<typeof usePagingState>;
   flashHighlight: (messageId: string) => void;

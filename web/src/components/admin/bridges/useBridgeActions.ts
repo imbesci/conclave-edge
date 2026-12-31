@@ -1,3 +1,4 @@
+import type { ChannelBindingForm } from "./bridge-types";
 import { type Space, type ChannelBinding, api, type ChannelDelivery } from "@/lib/api";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
@@ -9,26 +10,8 @@ type UseBridgeActionsOptions = {
   setModalOpen: Dispatch<SetStateAction<boolean>>;
   editing: ChannelBinding | null;
   setEditing: Dispatch<SetStateAction<ChannelBinding | null>>;
-  form: {
-    space_id: string;
-    external_channel_id: string;
-    external_channel_name: string;
-    webhook_url: string;
-    users: { key: number; account: string; person: string }[];
-    post_agent_answers: boolean;
-    post_approvals: boolean;
-  };
-  setForm: Dispatch<
-    SetStateAction<{
-      space_id: string;
-      external_channel_id: string;
-      external_channel_name: string;
-      webhook_url: string;
-      users: { key: number; account: string; person: string }[];
-      post_agent_answers: boolean;
-      post_approvals: boolean;
-    }>
-  >;
+  form: ChannelBindingForm;
+  setForm: Dispatch<SetStateAction<ChannelBindingForm>>;
 };
 
 export function useBridgeActions({

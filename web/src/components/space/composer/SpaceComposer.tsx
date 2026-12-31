@@ -1,3 +1,10 @@
+import type {
+  MessageToSend,
+  SkillRunToSend,
+  AgentRole,
+  SteerFallbackPayload,
+  SpaceComposerHandle,
+} from "./composer-types";
 import { AlertTriangle, Brain, Plus } from "lucide-react";
 import { forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
@@ -15,7 +22,6 @@ import { NavigateContext } from "@/lib/navigation/navigate-context";
 import { MemoryPreflightDrawer } from "../memory-preflight/MemoryPreflightDrawer";
 import { ModelPickerPopover } from "../model-picker/ModelPickerPopover";
 import { useIsCompactComposer } from "./hooks/useIsCompactComposer";
-import type { AgentRole, SteerFallbackPayload, SpaceComposerHandle } from "./composer-types";
 import { MODE_ICONS } from "./composer-constants";
 import { useLeadingSkill } from "./hooks/useLeadingSkill";
 import { useComposerKeyDown } from "./hooks/useComposerKeyDown";
@@ -45,16 +51,7 @@ type SpaceComposerProps = {
   modelPref: ThreadModelPref;
   onModelPrefChange: (next: ThreadModelPref) => void;
   onTypingChange?: (typing: boolean) => void;
-  onSend: (payload: {
-    text: string;
-    to: AudienceMode;
-    asAgent: boolean;
-    role: AgentRole;
-    files: File[];
-    stagedArtifacts: Artifact[];
-    existingArtifactIds: string[];
-    checkAnswer?: boolean;
-  }) => Promise<boolean>;
+  onSend: (payload: MessageToSend) => Promise<boolean>;
   onSteer: (
     text: string,
     mode: "steer" | "follow_up",
@@ -62,13 +59,7 @@ type SpaceComposerProps = {
   ) => Promise<boolean | "ended">;
   onCancelActive?: () => void;
   onFilesBrought?: () => void;
-  onRunSkill: (payload: {
-    skill: Skill;
-    values: Record<string, string>;
-    extraNote: string;
-    files: File[];
-    existingArtifactIds: string[];
-  }) => Promise<boolean>;
+  onRunSkill: (payload: SkillRunToSend) => Promise<boolean>;
 };
 
 export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(

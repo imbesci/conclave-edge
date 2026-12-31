@@ -1,3 +1,4 @@
+import type { MessageToSend, SkillRunToSend } from "@/components/space/composer/composer-types";
 import type { SpaceDetail, Artifact, Skill } from "@/lib/api";
 import { type Draft, removeSent } from "@/lib/rooms/drafts";
 import type { AudienceMode } from "@/lib/review/review-types";
@@ -11,28 +12,13 @@ type UseComposerSubmitOptions = {
   activeTaskId: string | null | undefined;
   sending: boolean;
   uploading: boolean;
-  onSend: (payload: {
-    text: string;
-    to: AudienceMode;
-    asAgent: boolean;
-    role: AgentRole;
-    files: File[];
-    stagedArtifacts: Artifact[];
-    existingArtifactIds: string[];
-    checkAnswer?: boolean;
-  }) => Promise<boolean>;
+  onSend: (payload: MessageToSend) => Promise<boolean>;
   onSteer: (
     text: string,
     mode: "steer" | "follow_up",
     fallback: SteerFallbackPayload,
   ) => Promise<boolean | "ended">;
-  onRunSkill: (payload: {
-    skill: Skill;
-    values: Record<string, string>;
-    extraNote: string;
-    files: File[];
-    existingArtifactIds: string[];
-  }) => Promise<boolean>;
+  onRunSkill: (payload: SkillRunToSend) => Promise<boolean>;
   isPersonal: boolean;
   audience: AudienceMode;
   draftKeyRef: RefObject<string>;

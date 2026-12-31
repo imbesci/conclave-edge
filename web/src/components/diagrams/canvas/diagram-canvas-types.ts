@@ -60,3 +60,13 @@ export type ApplyAcknowledgedBatchOptions = {
   runRemote: <T>(fn: () => T) => T;
   msg: { type: "ack"; batch_id: string; seq: number; sync_elements?: ExcalidrawElementLike[] };
 };
+
+export type ElementMergeOptions = {
+  seq: number;
+  replace: boolean;
+  isSelf: boolean;
+  preserveHigherSeq: boolean;
+  clearRejected: boolean;
+  forceDirty?: boolean;
+  keepDirtyIfClean?: boolean;
+};

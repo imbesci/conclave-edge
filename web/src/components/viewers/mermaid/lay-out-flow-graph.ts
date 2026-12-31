@@ -1,18 +1,15 @@
-import type { FlowNode, NodeStyle, ParsedMermaid } from "./mermaid-diagram-types";
+import type { ParsedFlowNode, ParsedFlowEdge, NodeStyle, ParsedMermaid } from "./mermaid-diagram-types";
 import { placeFlowNodes } from "./place-flow-nodes";
 
 export type LayOutFlowGraphOptions = {
   dir: "LR" | "TD";
-  nodeMap: Map<
-    string,
-    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
-  >;
+  nodeMap: Map<string, ParsedFlowNode>;
   classDefs: Map<string, NodeStyle>;
   nodeClassAssignments: Map<string, string>;
   directNodeStyles: Map<string, NodeStyle>;
   groupTitles: Map<string, string>;
   groupOrder: string[];
-  rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[];
+  rawEdges: ParsedFlowEdge[];
   membersByGroup: Map<string, string[]>;
 };
 export function layOutFlowGraph({

@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
 import { searchApi } from "@/lib/search/search-api";
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
@@ -41,13 +41,7 @@ export function useActiveArtifact({
   return { activeArtifact, setActiveArtifact };
 }
 type UseOlderMessagesOptions = {
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
   paging: ReturnType<typeof usePagingState>;
   feedListRef: RefObject<MessageFeedHandle | null>;
@@ -99,13 +93,7 @@ type UseRoomLoadingOptions = {
   initialArtifactHighlight: string | undefined;
   initialArtifactCommentId: string | undefined;
   initialArtifactReviewId: string | undefined;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   paging: ReturnType<typeof usePagingState>;
   loading: ReturnType<typeof useLoadingState>;

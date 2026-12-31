@@ -51,13 +51,23 @@ export type Division = {
 };
 
 export type DivisionChoices = {
-  groups: {
-    group_id: string;
-    display_name: string;
-    people: number;
-    also_in: string[];
-    known: boolean;
-    rooms: string[];
-  }[];
+  groups: DivisionGroup[];
   barriers: string[];
+};
+
+export type DivisionGroup = {
+  group_id: string;
+  display_name: string;
+  people: number;
+  also_in: string[];
+  known: boolean;
+  rooms: string[];
+};
+
+export type AdmissionPreview = {
+  current_members: number;
+  would_remove_count: number;
+  running_tasks_to_cancel: number;
+  permitted_labels_before: number;
+  permitted_labels_after: number;
 };

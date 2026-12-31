@@ -1,4 +1,4 @@
-import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
+import type { ExcalidrawElementLike } from "./diagram-types";
 
 import { openWsStream } from "../http/web-socket";
 import { enc } from "../http/request";
@@ -19,19 +19,7 @@ export type DiagramLiveMessage =
   | { type: "ack"; batch_id: string; seq: number; sync_elements?: ExcalidrawElementLike[] }
   | { type: "nack"; batch_id: string; retryable: boolean; detail: string }
   | { type: "live_paused"; series_id: string; reason?: string }
-  | {
-      type: "diagram_snapshot";
-      series_id: string;
-      artifact_id: string;
-      version: number;
-      seq?: number;
-      live?: boolean;
-      paused_reason?: string;
-      elements: ExcalidrawElementLike[];
-      dirty: boolean;
-      dirty_by?: string;
-      collaborators: DiagramCollaboratorWire[];
-    }
+  | DiagramSnapshotMessage
   | { type: "diagram_collaborators"; series_id: string; collaborators: DiagramCollaboratorWire[] }
   | {
       type: "diagram_cursor";
@@ -39,16 +27,7 @@ export type DiagramLiveMessage =
       sender_client_id?: string;
       collaborator: DiagramCollaboratorWire;
     }
-  | {
-      type: "diagram_elements";
-      series_id: string;
-      seq?: number;
-      sender_client_id?: string;
-      actor?: string;
-      actor_name?: string;
-      elements: ExcalidrawElementLike[];
-      dirty?: boolean;
-    }
+  | DiagramElementsMessage
   | {
       type: "diagram_version";
       series_id: string;
@@ -130,3 +109,28 @@ export function liveDiagram(
     close: stream.close,
   };
 }
+
+export type DiagramSnapshotMessage = {
+  type: "diagram_snapshot";
+  series_id: string;
+  artifact_id: string;
+  version: number;
+  seq?: number;
+  live?: boolean;
+  paused_reason?: string;
+  elements: ExcalidrawElementLike[];
+  dirty: boolean;
+  dirty_by?: string;
+  collaborators: DiagramCollaboratorWire[];
+};
+
+export type DiagramElementsMessage = {
+  type: "diagram_elements";
+  series_id: string;
+  seq?: number;
+  sender_client_id?: string;
+  actor?: string;
+  actor_name?: string;
+  elements: ExcalidrawElementLike[];
+  dirty?: boolean;
+};

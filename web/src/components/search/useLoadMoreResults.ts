@@ -1,3 +1,4 @@
+import type { SearchRequest } from "./search-types";
 import { searchApi } from "@/lib/search/search-api";
 import { type SearchGroup, type SearchFilterApplied } from "@/lib/search/search-types";
 import { type Dispatch, type SetStateAction, type RefObject, useEffect, useCallback } from "react";
@@ -12,17 +13,7 @@ type UseLoadMoreResultsOptions = {
   setGroups: Dispatch<SetStateAction<SearchGroup[]>>;
   trimmed: string;
   hasAnyCriteria: boolean;
-  buildPayload: (overrides: { kinds?: string[]; limit: number; cursor?: string }) => {
-    kinds?: string[];
-    limit: number;
-    cursor?: string;
-    q: string;
-    space_id: string | null;
-    person_id: string | null;
-    after: string | null;
-    before: string | null;
-    sort: "best" | "newest";
-  };
+  buildPayload: (overrides: { kinds?: string[]; limit: number; cursor?: string }) => SearchRequest;
   seqRef: RefObject<number>;
   setAppliedFilters: Dispatch<SetStateAction<SearchFilterApplied[]>>;
   setProblems: Dispatch<SetStateAction<string[]>>;

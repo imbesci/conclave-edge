@@ -1,3 +1,4 @@
+import type { AdmissionPreview } from "@/lib/api/types/people";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Space, Division } from "@/lib/api";
@@ -28,15 +29,7 @@ type DivisionListProps = {
     SetStateAction<{ name: string; admission: string[][]; barriers: string[]; label_mode: Mode }>
   >;
   setAdm: Dispatch<SetStateAction<{ rule: string[][]; mode: Mode }>>;
-  setAdmPreview: Dispatch<
-    SetStateAction<{
-      current_members: number;
-      would_remove_count: number;
-      running_tasks_to_cancel: number;
-      permitted_labels_before: number;
-      permitted_labels_after: number;
-    } | null>
-  >;
+  setAdmPreview: Dispatch<SetStateAction<AdmissionPreview | null>>;
 };
 export function DivisionList({
   divisionSpaces,

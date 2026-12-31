@@ -38,14 +38,37 @@ export type FlowEdge = {
 export type SeqActor = { id: string; label: string; x: number };
 export type SeqMsg = { fromX: number; toX: number; y: number; label: string; dashed: boolean };
 export type ParsedMermaid =
-  | {
-      kind: "flow";
-      dir: "LR" | "TD";
-      width: number;
-      height: number;
-      groups: FlowGroup[];
-      nodes: FlowNode[];
-      edges: FlowEdge[];
-    }
-  | { kind: "sequence"; width: number; height: number; actors: SeqActor[]; messages: SeqMsg[] }
-  | { kind: "raw"; source: string; reason?: string };
+  ParsedFlowchart | ParsedSequence | { kind: "raw"; source: string; reason?: string };
+
+export type ParsedFlowchart = {
+  kind: "flow";
+  dir: "LR" | "TD";
+  width: number;
+  height: number;
+  groups: FlowGroup[];
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+};
+
+export type ParsedFlowNode = {
+  id: string;
+  label: string;
+  shape: FlowNode["shape"];
+  groupId?: string;
+  className?: string;
+};
+
+export type ParsedSequence = {
+  kind: "sequence";
+  width: number;
+  height: number;
+  actors: SeqActor[];
+  messages: SeqMsg[];
+};
+export type ParsedFlowEdge = {
+  from: string;
+  to: string;
+  label: string;
+  dashed: boolean;
+  undirected: boolean;
+};

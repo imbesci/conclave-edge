@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
 import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect, useState } from "react";
@@ -10,13 +10,7 @@ type UseRoomFocusOptions = {
   spaceId: string;
   focusMessageId: string | undefined;
   focusNoteId: string | undefined;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
   messagesRef: RefObject<Message[]>;
   paging: ReturnType<typeof usePagingState>;

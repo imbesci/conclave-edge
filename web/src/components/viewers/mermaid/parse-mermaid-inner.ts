@@ -1,7 +1,7 @@
+import type { ParsedFlowNode, ParsedMermaid, SeqActor, SeqMsg, NodeStyle } from "./mermaid-diagram-types";
 import { layOutFlowGraph } from "./lay-out-flow-graph";
 import { collectNodesAndEdges } from "./collect-nodes-and-edges";
 import { MAX_LINE_CHARS } from "./mermaid-diagram-constants";
-import type { ParsedMermaid, SeqActor, SeqMsg, FlowNode, NodeStyle } from "./mermaid-diagram-types";
 
 export function stripFrontmatterAndDirectives(raw: string): string {
   let s = raw.replace(/\r\n/g, "\n").trim();
@@ -72,10 +72,7 @@ export function parseMermaidInner(source: string): ParsedMermaid {
   if (!flowHead) return { kind: "raw", source };
   const dir: "LR" | "TD" = /^(LR|RL)$/i.test(flowHead[1]!) ? "LR" : "TD";
 
-  const nodeMap = new Map<
-    string,
-    { id: string; label: string; shape: FlowNode["shape"]; groupId?: string; className?: string }
-  >();
+  const nodeMap = new Map<string, ParsedFlowNode>();
   const classDefs = new Map<string, NodeStyle>();
   const nodeClassAssignments = new Map<string, string>();
   const directNodeStyles = new Map<string, NodeStyle>();

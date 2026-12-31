@@ -1,3 +1,4 @@
+import type { DivisionGroup } from "@/lib/api/types/people";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import type { Space } from "@/lib/api";
@@ -12,17 +13,7 @@ import { ReadingRule } from "./ReadingRule";
 type DivisionJoinersModalProps = {
   admSpace: Space | null;
   setAdmSpace: Dispatch<SetStateAction<Space | null>>;
-  roomGroups: (
-    | {
-        group_id: string;
-        display_name: string;
-        people: number;
-        also_in: string[];
-        known: boolean;
-        rooms: string[];
-      }
-    | { group_id: string; display_name: string }
-  )[];
+  roomGroups: (DivisionGroup | { group_id: string; display_name: string })[];
   roomStrictOnly: boolean;
   adm: { rule: string[][]; mode: Mode };
   setAdm: Dispatch<SetStateAction<{ rule: string[][]; mode: Mode }>>;

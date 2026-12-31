@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import {
   invalidateArtifactDetail,
   setCachedSpace,
@@ -32,13 +32,7 @@ export function memoriesSignature(list: RoomMemory[]): string {
 type ApplyRoomUpdateOptions = {
   spaceId: string;
   me: string;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   activeArtifactRef: RefObject<ActiveArtifact | null>;
   closeArtifactRef: RefObject<() => void>;
   room: ReturnType<typeof useRoomState>;

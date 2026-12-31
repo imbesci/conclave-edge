@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import {
   type Skill,
   type ModelsCatalog,
@@ -26,13 +27,7 @@ type UseModelPreferenceOptions = {
   me: string;
   modelsCatalog: ModelsCatalog | undefined;
   ref: ForwardedRef<SpaceViewHandle>;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
 };
 export function useModelPreference({
   spaceId,

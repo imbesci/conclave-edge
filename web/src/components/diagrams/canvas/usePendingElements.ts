@@ -1,35 +1,28 @@
+import type { CanvasRefs } from "./useCanvasRefs";
+import type { ElementMergeOptions } from "./diagram-canvas-types";
 import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { reconcileElements, CaptureUpdateAction } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { type RefObject, useCallback } from "react";
 import { readAllElements, elementSig } from "./diagram-canvas-helpers";
 
 type UsePendingElementsOptions = {
-  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
-  ackedSigRef: RefObject<Map<string, string>>;
-  ackedSeqRef: RefObject<Map<string, number>>;
-  inFlightRef: RefObject<Map<string, Map<string, string>>>;
-  rejectedSigRef: RefObject<Map<string, string>>;
-  pendingSendRef: RefObject<ExcalidrawElementLike[] | null>;
-  sendTimerRef: RefObject<number | undefined>;
+  refs: CanvasRefs;
   readOnlyRef: RefObject<boolean>;
   setDirty: (next: boolean) => void;
   runRemote: <T>(fn: () => T) => T;
   transmitElements: (els: readonly ExcalidrawElementLike[], resendUnacked?: boolean) => void;
 };
+
 export function usePendingElements({
-  apiRef,
-  ackedSigRef,
-  ackedSeqRef,
-  inFlightRef,
-  rejectedSigRef,
-  pendingSendRef,
-  sendTimerRef,
+  refs,
   readOnlyRef,
   setDirty,
   runRemote,
   transmitElements,
 }: UsePendingElementsOptions) {
+  const { apiRef, ackedSigRef, ackedSeqRef, inFlightRef, rejectedSigRef, pendingSendRef, sendTimerRef } =
+    refs;
+
   const flushPendingElements = useCallback(() => {
     if (sendTimerRef.current !== undefined) {
       window.clearTimeout(sendTimerRef.current);
@@ -41,18 +34,7 @@ export function usePendingElements({
   }, [transmitElements]);
 
   const reconcileBase = useCallback(
-    (
-      serverElements: ExcalidrawElementLike[],
-      opts: {
-        seq: number;
-        replace: boolean;
-        isSelf: boolean;
-        preserveHigherSeq: boolean;
-        clearRejected: boolean;
-        forceDirty?: boolean;
-        keepDirtyIfClean?: boolean;
-      },
-    ) => {
+    (serverElements: ExcalidrawElementLike[], opts: ElementMergeOptions) => {
       const api = apiRef.current;
       if (!api) return;
       let unsent: ExcalidrawElementLike[] = [];

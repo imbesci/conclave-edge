@@ -1,4 +1,5 @@
-import { type ThreadModelPref, type Skill, api } from "@/lib/api";
+import type { SkillRunToSend } from "@/components/space/composer/composer-types";
+import { type ThreadModelPref, api } from "@/lib/api";
 import { sentFilesCache } from "@/lib/rooms/pending-sends/pending-store";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
@@ -25,13 +26,7 @@ export function useSkillRun({
   jumpToLatest,
   setSending,
 }: UseSkillRunOptions) {
-  const handleRunSkill = async (payload: {
-    skill: Skill;
-    values: Record<string, string>;
-    extraNote: string;
-    files: File[];
-    existingArtifactIds: string[];
-  }): Promise<boolean> => {
+  const handleRunSkill = async (payload: SkillRunToSend): Promise<boolean> => {
     setSending(true);
     try {
       const artifactIds = [...payload.existingArtifactIds];

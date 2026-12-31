@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import type { Message } from "@/lib/api";
 import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useRef } from "react";
@@ -6,13 +7,7 @@ import { usePagingState } from "./usePagingState";
 import { mergeIncrementalMessages } from "../room-helpers";
 
 type UseNewerMessagesOptions = {
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   setMessages: Dispatch<SetStateAction<Message[]>>;
   paging: ReturnType<typeof usePagingState>;
   feedListRef: RefObject<MessageFeedHandle | null>;

@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import {
   api,
   getCacheEpoch,
@@ -34,13 +34,7 @@ export type UseRoomSessionOptions = {
   me: string;
   focusMessageIdRef: RefObject<string | undefined>;
   marks: ReturnType<typeof useUnreadMarks>;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   paging: ReturnType<typeof usePagingState>;
   loading: ReturnType<typeof useLoadingState>;

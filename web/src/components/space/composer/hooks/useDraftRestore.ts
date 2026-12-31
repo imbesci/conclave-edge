@@ -1,3 +1,4 @@
+import type { ComposerDraftToRestore } from "@/components/space/composer/composer-types";
 import type { Artifact, Skill } from "@/lib/api";
 import type { AudienceMode } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useCallback, useState } from "react";
@@ -32,14 +33,7 @@ export function useDraftRestore({
   setRole,
 }: UseDraftRestoreOptions) {
   const restoreDraft = useCallback(
-    (incoming: {
-      text?: string;
-      files?: File[];
-      artifacts?: Artifact[];
-      to?: AudienceMode;
-      role?: AgentRole;
-      checkAnswer?: boolean;
-    }) => {
+    (incoming: ComposerDraftToRestore) => {
       if (!isPersonal && incoming.to) chooseAudience(incoming.to);
       if (incoming.role) setRole(incoming.role);
       if (incoming.checkAnswer !== undefined) setCheckAnswer(Boolean(incoming.checkAnswer));

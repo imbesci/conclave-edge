@@ -1,3 +1,4 @@
+import type { DivisionGroup } from "@/lib/api/types/people";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import type { Division, DivisionChoices } from "@/lib/api";
@@ -11,17 +12,7 @@ type NewSpaceModalProps = {
   createSpaceDiv: Division | null;
   setCreateSpaceDiv: Dispatch<SetStateAction<Division | null>>;
   pick: DivisionChoices | null;
-  roomGroups: (
-    | {
-        group_id: string;
-        display_name: string;
-        people: number;
-        also_in: string[];
-        known: boolean;
-        rooms: string[];
-      }
-    | { group_id: string; display_name: string }
-  )[];
+  roomGroups: (DivisionGroup | { group_id: string; display_name: string })[];
   roomStrictOnly: boolean;
   divisionActions: ReturnType<typeof useDivisionActions>;
 };

@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import type { Skill, ThreadModelPref, LiveHandle, RoomMemory } from "@/lib/api";
 import { useRoomPendingSends, mountRoomOwner } from "@/lib/rooms/pending-sends/room-sends";
 import { type RefObject, useEffect, useState } from "react";
@@ -17,13 +18,7 @@ type UseRoomMessagingOptions = {
   canModelPicker: boolean;
   canSandboxPython: boolean;
   canVerification: boolean;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
   lastSpaceIdRef: RefObject<string>;

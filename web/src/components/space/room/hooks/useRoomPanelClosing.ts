@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import type { LiveHandle } from "@/lib/api";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useRef } from "react";
 import { useUnreadMarks } from "./useUnreadMarks";
@@ -26,13 +27,7 @@ type UseRoomPanelClosingOptions = {
     | undefined;
   focusMessageIdRef: RefObject<string | undefined>;
   marks: ReturnType<typeof useUnreadMarks>;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   paging: ReturnType<typeof usePagingState>;
   loading: ReturnType<typeof useLoadingState>;

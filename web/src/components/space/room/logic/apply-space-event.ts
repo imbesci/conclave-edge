@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import {
   type SpaceDetail,
   type LiveUpdate,
@@ -11,13 +12,7 @@ import type { RefObject, Dispatch, SetStateAction } from "react";
 
 type ApplySpaceEventOptions = {
   spaceId: string;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   spaceEpochRef: RefObject<number | null>;
   setSpace: Dispatch<SetStateAction<SpaceDetail | undefined>>;
   lastSpaceIdRef: RefObject<string>;

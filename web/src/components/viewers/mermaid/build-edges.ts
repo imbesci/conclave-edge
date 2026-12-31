@@ -1,8 +1,8 @@
-import type { FlowNode, FlowGroup, FlowEdge } from "./mermaid-diagram-types";
+import type { ParsedFlowEdge, FlowNode, FlowGroup, FlowEdge } from "./mermaid-diagram-types";
 
 export function buildEdges(
   dir: "LR" | "TD",
-  rawEdges: { from: string; to: string; label: string; dashed: boolean; undirected: boolean }[],
+  rawEdges: ParsedFlowEdge[],
   nodeById: Map<string, FlowNode>,
   groupById: Map<string, FlowGroup>,
 ) {

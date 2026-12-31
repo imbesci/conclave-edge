@@ -1,3 +1,4 @@
+import type { AdmissionPreview } from "@/lib/api/types/people";
 import { type Space, api } from "@/lib/api";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
@@ -15,13 +16,7 @@ export function useAdmissionPreview(
     label_mode: adm.mode,
   });
   const [admBusy, setAdmBusy] = useState(false);
-  const [admPreview, setAdmPreview] = useState<{
-    current_members: number;
-    would_remove_count: number;
-    running_tasks_to_cancel: number;
-    permitted_labels_before: number;
-    permitted_labels_after: number;
-  } | null>(null);
+  const [admPreview, setAdmPreview] = useState<AdmissionPreview | null>(null);
   const runAdmission = async (apply: boolean) => {
     if (!admSpace || admBusy) return;
     if (admissionPayload().admission.length === 0) return void toast.error("Choose who can join.");

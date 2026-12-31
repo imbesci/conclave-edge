@@ -1,4 +1,4 @@
-import type { ActiveArtifact } from "@/components/space/room/room-types";
+import type { SpaceViewCallbacks, ActiveArtifact } from "@/components/space/room/room-types";
 import type {
   StreamDraft,
   SpaceTaskSummary,
@@ -44,13 +44,7 @@ type UseRoomActionsOptions = {
   canModelPicker: boolean;
   canSandboxPython: boolean;
   canVerification: boolean;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
   lastSpaceIdRef: RefObject<string>;

@@ -1,3 +1,4 @@
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
 import { api, setCachedSpace } from "@/lib/api";
 import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { searchApi } from "@/lib/search/search-api";
@@ -8,13 +9,7 @@ import { useRoomState } from "./useRoomState";
 import { compareMessages, mergeIncrementalMessages } from "../room-helpers";
 
 type UseSpaceRefreshOptions = {
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   paging: ReturnType<typeof usePagingState>;
   loading: ReturnType<typeof useLoadingState>;

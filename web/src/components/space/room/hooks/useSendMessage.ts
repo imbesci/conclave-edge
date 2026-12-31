@@ -1,24 +1,18 @@
-import type { Skill, Artifact } from "@/lib/api";
+import type { SpaceViewCallbacks } from "@/components/space/room/room-types";
+import type { MessageToSend } from "@/components/space/composer/composer-types";
+import type { Skill } from "@/lib/api";
 import { hasMatchingCanonicalMessage } from "@/lib/rooms/pending-sends/matching-message";
 import { pruneRoomPendingSends, addRoomPendingSend } from "@/lib/rooms/pending-sends/room-sends";
 import { nextClientId } from "@/lib/rooms/pending-sends/pending-store";
 import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
-import type { AudienceMode } from "@/lib/review/review-types";
 import { type RefObject, useEffect, useRef } from "react";
-import type { AgentRole } from "../../composer/composer-types";
 import { useRoomState } from "./useRoomState";
 
 type UseSendMessageOptions = {
   spaceId: string;
   pendingPrompt: { id: number; text: string; skill?: Skill; send?: boolean } | null | undefined;
   me: string;
-  callbacksRef: RefObject<{
-    onRefreshSpaces: () => void;
-    onAuthExpired: () => void;
-    onSpaceMissing: (() => void) | undefined;
-    onClearFocusMessage: (() => void) | undefined;
-    onConsumedPrompt: (() => void) | undefined;
-  }>;
+  callbacksRef: RefObject<SpaceViewCallbacks>;
   room: ReturnType<typeof useRoomState>;
   newerCursorRef: RefObject<string | null>;
   scrollToBottom: (force?: boolean) => void;
@@ -53,16 +47,7 @@ export function useSendMessage({
       return false;
     });
   }, [me, spaceId, messages, tasks]);
-  const handleSend = async (payload: {
-    text: string;
-    to: AudienceMode;
-    asAgent: boolean;
-    role: AgentRole;
-    files: File[];
-    stagedArtifacts: Artifact[];
-    existingArtifactIds: string[];
-    checkAnswer?: boolean;
-  }): Promise<boolean> => {
+  const handleSend = async (payload: MessageToSend): Promise<boolean> => {
     const fileById = new Map(files.map((f) => [f.artifact_id, f.title || f.name]));
     const stagedById = new Map(payload.stagedArtifacts.map((a) => [a.artifact_id, a.title || a.name]));
     const attachmentLabels = [

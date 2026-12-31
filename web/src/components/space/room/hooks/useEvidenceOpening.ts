@@ -1,65 +1,15 @@
+import { useRoomProof } from "./useRoomProof";
 import type { ActiveArtifact, OpenArtifact } from "@/components/space/room/room-types";
-import { type ProofTarget, computeOutdatedSources } from "@/components/verification/proof/ProofContext";
+import { type ProofTarget } from "@/components/verification/proof/ProofContext";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
-import { type Message, type Artifact, api } from "@/lib/api";
-import { indexCitations } from "@/lib/citations/citation-index";
+import { type Message, api } from "@/lib/api";
 import { type CitationTarget, type Located, locateCitation } from "@/lib/citations/cite-locate";
 import { ifDiscardable } from "@/lib/interface/unsaved-guard";
-import {
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import { useRoomMessaging } from "./useRoomMessaging";
 import { usePanelState } from "./usePanelState";
 import { useRoomState } from "./useRoomState";
 
-type UseProofActionsOptions = {
-  messages: Message[];
-  files: Artifact[];
-  proofTarget: ProofTarget | null;
-  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
-  closeProof: () => void;
-  openProof: (next: ProofTarget) => void;
-};
-export function useProofActions({
-  messages,
-  files,
-  proofTarget,
-  setProofTarget,
-  closeProof,
-  openProof,
-}: UseProofActionsOptions) {
-  const proofActionsApi = useMemo(
-    () => ({
-      openProof,
-      closeProof,
-      selectProofClaim: (n: number | null) =>
-        setProofTarget((prev) => (prev ? { ...prev, focusedClaim: n } : null)),
-    }),
-    [openProof, closeProof],
-  );
-  const liveProofTarget = useMemo<ProofTarget | null>(() => {
-    if (!proofTarget) return null;
-    const liveMsg =
-      messages.find((m) => m.message_id === proofTarget.message.message_id) ?? proofTarget.message;
-    const liveText = String(liveMsg.body?.text ?? "");
-    const liveSources = Array.isArray(liveMsg.body?.sources) ? liveMsg.body.sources : [];
-    const liveCitations = indexCitations(liveText, liveSources, files);
-    const liveOutdated = computeOutdatedSources(liveCitations, files, liveMsg.created_at);
-    return {
-      ...proofTarget,
-      message: liveMsg,
-      citations: liveCitations,
-      outdatedFiles: liveOutdated,
-    };
-  }, [proofTarget, messages, files]);
-  return { proofActionsApi, liveProofTarget };
-}
 type UseEvidenceOpeningOptions = {
   spaceId: string;
   initialArtifactId: string | undefined;
@@ -123,6 +73,14 @@ export function useEvidenceOpening({
   } = panels;
   const { handleRerun, handleCancelTask, handlePinMessage, handleUnpinMemory } = roomMessaging;
 
+  const clearSidePanels = () => {
+    setCitationTarget(null);
+    setProofTarget(null);
+    setShareMessage(null);
+    setThreadRoot(null);
+    setFocusThreadReplyId(null);
+    setMobileAsideOpen(false);
+  };
   const openProof = useCallback((next: ProofTarget) => {
     ifDiscardable(() => {
       const cur = document.activeElement;
@@ -133,15 +91,11 @@ export function useEvidenceOpening({
       returnThreadRef.current = null;
       closeEvidencePanel({ force: true });
       if (activeArtifactRef.current || initialArtifactIdRef.current) closeArtifactRef.current();
-      setCitationTarget(null);
-      setShareMessage(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
+      clearSidePanels();
       setProofTarget(next);
     });
   }, []);
-  const { proofActionsApi, liveProofTarget } = useProofActions({
+  const { proofActionsApi, liveProofTarget } = useRoomProof({
     messages,
     files,
     proofTarget,
@@ -149,16 +103,15 @@ export function useEvidenceOpening({
     closeProof,
     openProof,
   });
+  const closeOpenDocument = () => {
+    closeEvidencePanel({ force: true });
+    if (activeArtifact || initialArtifactId) closeArtifact();
+  };
   const showCitationPanel = (target: CitationTarget, fromThread: Message | null) => {
     ifDiscardable(() => {
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setProofTarget(null);
-      setShareMessage(null);
+      closeOpenDocument();
+      clearSidePanels();
       returnThreadRef.current = fromThread;
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
       setCitationTarget(target);
     });
   };
@@ -192,56 +145,27 @@ export function useEvidenceOpening({
       openFile();
     }, showPanel);
   };
-  const openShare = (m: Message) => {
+  const leaveForPanel = (openPanel: () => void) => {
     ifDiscardable(() => {
       citationSeqRef.current++;
       returnThreadRef.current = null;
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setCitationTarget(null);
-      setProofTarget(null);
-      setThreadRoot(null);
-      setFocusThreadReplyId(null);
-      setMobileAsideOpen(false);
-      setShareMessage(m);
+      closeOpenDocument();
+      clearSidePanels();
+      openPanel();
     });
   };
-  const openThread = (m: Message) => {
-    ifDiscardable(() => {
-      citationSeqRef.current++;
-      returnThreadRef.current = null;
-      closeEvidencePanel({ force: true });
-      if (activeArtifact || initialArtifactId) closeArtifact();
-      setCitationTarget(null);
-      setProofTarget(null);
-      setShareMessage(null);
-      setMobileAsideOpen(false);
-      setFocusThreadReplyId(null);
+  const openShare = (m: Message) => leaveForPanel(() => setShareMessage(m));
+  const openThread = (m: Message) =>
+    leaveForPanel(() => {
       setThreadRoot(m);
       markThreadSeen(m.message_id, m.last_reply_at);
     });
-  };
   useEffect(() => {
     if (divergeMessage || inviteOpen || diffReq || lineageReq) {
       closeEvidencePanel();
     }
   }, [divergeMessage, inviteOpen, diffReq, lineageReq]);
-  const rowActionRef = useRef({
-    openCitation,
-    openArtifact,
-    openThread,
-    onOpenTask,
-    handleCancelTask,
-    handlePinMessage,
-    handleUnpinMemory,
-    openShare,
-    openDiverge,
-    handleRerun,
-    onRefreshSpaces,
-    onApprovalsChanged,
-    spaceId,
-  });
-  rowActionRef.current = {
+  const rowActions = {
     openCitation,
     openArtifact,
     openThread,
@@ -256,5 +180,7 @@ export function useEvidenceOpening({
     onApprovalsChanged,
     spaceId,
   };
+  const rowActionRef = useRef(rowActions);
+  rowActionRef.current = rowActions;
   return { setLineageReq, proofActionsApi, liveProofTarget, openCitation, rowActionRef };
 }

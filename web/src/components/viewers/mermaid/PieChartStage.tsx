@@ -1,9 +1,9 @@
+import type { ParsedSequence } from "./mermaid-diagram-types";
 import type { RefObject } from "react";
-import type { SeqActor, SeqMsg } from "./mermaid-diagram-types";
 
 type PieChartStageProps = {
   title: string | undefined;
-  parsed: { kind: "sequence"; width: number; height: number; actors: SeqActor[]; messages: SeqMsg[] };
+  parsed: ParsedSequence;
   svgRef: RefObject<SVGSVGElement | null>;
 };
 export function PieChartStage({ title, parsed, svgRef }: PieChartStageProps) {
