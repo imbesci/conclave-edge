@@ -237,7 +237,7 @@ def test_edge_and_sandbox_harvester_golden_parity(tmp_path: Path):
         pytest.skip("sibling conclave-sandbox checkout not present")
     if str(sbx_src) not in sys.path:
         sys.path.append(str(sbx_src))
-    from sandbox_mcp.pptx_templates import inspect_pptx_template
+    from sandbox_mcp.pptx_templates.inspecting import inspect_pptx_template
 
     p = _make_icon_pack_potx(tmp_path / "Golden_Parity.potx", include_tricky_edge_cases=True)
     edge_cat = index_slide_pack_path(p, "Golden_Parity.potx")
