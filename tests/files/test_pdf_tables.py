@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 
 import pytest
-from edge_api.uploads import csv_text, extracting, pdf_tables, pdf_text, sections, xlsx_text
+from edge_api.uploads import csv_text, extracting, pdf_tables, pdf_text, sections
+from edge_api.uploads.xlsx import row_chunks, sheet_rows
 
 from tests.helpers import minimal_pdf
 
@@ -169,7 +170,8 @@ def test_a_table_that_cannot_be_lined_up_keeps_its_text_and_says_so(monkeypatch,
         monkeypatch.setattr(csv_text, "MAX_SECTION_CHARS", 200)
         monkeypatch.setattr(pdf_text, "MAX_SECTION_CHARS", 200)
         monkeypatch.setattr(sections, "MAX_SECTION_CHARS", 200)
-        monkeypatch.setattr(xlsx_text, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(row_chunks, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(sheet_rows, "MAX_SECTION_CHARS", 200)
     text, notice = _read(data)
     assert text == _plain(data)
     assert "page 1" in notice and "which column" in notice

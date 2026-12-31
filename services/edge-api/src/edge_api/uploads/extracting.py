@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from edge_api.uploads.csv_text import _stream_csv
-from edge_api.uploads.docx_text import _stream_docx
+from edge_api.uploads.docx.reading import _stream_docx
 from edge_api.uploads.limits import ALLOWED_EXTENSIONS, MAX_INLINE_SECTIONS, MAX_SECTIONS
 from edge_api.uploads.models import BatchCallback, ExtractSummary, ParsedUpload
 from edge_api.uploads.names import check_upload_head, sanitize_filename
@@ -15,7 +15,7 @@ from edge_api.uploads.pdf_text import _stream_pdf
 from edge_api.uploads.plain_text import _stream_text
 from edge_api.uploads.pptx_text import _stream_pptx
 from edge_api.uploads.sections import _SectionSink
-from edge_api.uploads.xlsx_text import _stream_xlsx
+from edge_api.uploads.xlsx.reading import _stream_xlsx
 
 _PARSE_UPLOAD_SEM = threading.Semaphore(2)
 

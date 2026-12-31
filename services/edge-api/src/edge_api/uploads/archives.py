@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import io
 import zipfile
+import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from edge_api.uploads.limits import MAX_OOXML_ENTRIES, MAX_OOXML_UNCOMPRESSED
@@ -58,3 +61,16 @@ def _open_ooxml_zip(source: Path | io.BytesIO | bytes | bytearray, label: str) -
             zf.close()
             raise ValueError(f"{label} uncompressed content exceeds safety limit")
     return zf
+
+
+@contextmanager
+def opened_ooxml(source: Path | io.BytesIO, label: str) -> Iterator[zipfile.ZipFile]:
+    """An Office file open for reading. Damage found at any point while it is read is reported as a ``ValueError``."""
+    zf = _open_ooxml_zip(source, label)
+    try:
+        with zf:
+            yield zf
+    except ValueError:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, EOFError, KeyError, RuntimeError) as exc:
+        raise ValueError(f"corrupt or unsupported {label} archive: {exc}") from exc
