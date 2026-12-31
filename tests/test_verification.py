@@ -618,6 +618,7 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
         [{"n": 2, "verdict": "not_supported", "reason": "No cash figure found."}],
         require_one=True,
     )
+    _run_core_jobs("launch-outcomes")
 
     # Approver sees failing claim via edge send-check endpoint; outsider gets 404
     assert client.get(f"/api/send-checks/approval/{apr_id}", headers=as_user("chloe")).status_code == 404
