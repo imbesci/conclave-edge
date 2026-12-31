@@ -221,16 +221,16 @@ def test_workbook_check_rejects_zip_bomb_and_xxe():
 def test_workbook_check_clean_on_conclave_exported_workbooks():
     """Every workbook Conclave builds (all 4 calculator templates, LBO sensitivity export, grid export, tool fixture) has zero findings."""
     from edge_api.office import grid_excel, scenario_workbook
-    from session_svc.calculators.templates import catalog as scenario_templates
     from session_svc.calculators.model import normalising
-    from session_svc.calculators.workbook import layout
+    from session_svc.calculators.templates import catalog as scenario_templates
+    from session_svc.calculators.workbook.layout import workbook
 
     templates = scenario_templates.list_templates()
     assert len(templates) == 4
     for tmpl in templates:
         doc = scenario_templates.get_template(tmpl["template_id"])["document"]
         model = normalising.load(doc)
-        xlsx_bytes = scenario_workbook.render(layout.workbook(model))
+        xlsx_bytes = scenario_workbook.render(workbook.workbook(model))
         report = analyze_workbook(xlsx_bytes)
         assert report.findings == [], (
             f"Template {tmpl['template_id']!r} produced false alarms: {report.findings}"
@@ -366,7 +366,7 @@ def test_workbook_check_clean_on_conclave_exported_workbooks():
             {"name": "De-lever", "values": {"sweep": 80.0}},
         ],
     }
-    lbo_bytes = scenario_workbook.render(layout.workbook(normalising.load(lbo_doc)))
+    lbo_bytes = scenario_workbook.render(workbook.workbook(normalising.load(lbo_doc)))
     lbo_report = analyze_workbook(lbo_bytes)
     assert lbo_report.findings == [], f"LBO scenario export flagged: {lbo_report.findings}"
 
