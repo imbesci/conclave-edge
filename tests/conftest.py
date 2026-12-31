@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import re
 import socket
@@ -16,6 +17,8 @@ import psycopg
 import pytest
 import uvicorn
 from fastapi import FastAPI, HTTPException
+
+from tests.clean_database import CleanDatabase
 
 BASE = os.environ.get("CONCLAVE_TEST_PG", "postgresql://postgres@localhost:5432")
 DB = os.environ.get("CONCLAVE_TEST_DB", "conclave_edge_test_core")
@@ -281,7 +284,7 @@ def fake_agents(session_url: str) -> tuple[FastAPI, dict]:
 
 
 @pytest.fixture(scope="session")
-def stack(tmp_path_factory):
+def _services(tmp_path_factory):
     with psycopg.connect(f"{BASE}/postgres", autocommit=True) as conn:
         conn.execute(f"drop database if exists {DB} with (force)")
         conn.execute(f"create database {DB}")
@@ -416,7 +419,8 @@ def stack(tmp_path_factory):
         },
     ).raise_for_status()
     try:
-        yield {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
+        running = {"session": session.url, "policy": policy.url, "core": core, "agents_seen": seen}
+        yield running, CleanDatabase(f"{BASE}/{DB}"), copy.deepcopy(seen)
     finally:
         core.close()
         for srv in (agents, policy, session):
@@ -426,7 +430,17 @@ def stack(tmp_path_factory):
         hub.stop()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
+def stack(_services):
+    """The running services. Every test file starts with only the people, rooms and roles set up above."""
+    running, database, nothing_seen = _services
+    database.restore()
+    running["agents_seen"].clear()
+    running["agents_seen"].update(copy.deepcopy(nothing_seen))
+    return running
+
+
+@pytest.fixture(scope="module")
 def client(stack):
     from edge_api.app import app
     from fastapi.testclient import TestClient
