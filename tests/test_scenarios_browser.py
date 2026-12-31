@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from session_svc.calculators import templates as scenario_templates
+from session_svc.calculators.templates import catalog as scenario_templates
 
 from .browser_driver import ChromeSession, require_chrome
 from .conftest import Served

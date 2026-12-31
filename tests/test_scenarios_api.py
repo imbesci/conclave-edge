@@ -10,7 +10,7 @@ import duke_sheets
 import psycopg
 import pytest
 from openpyxl import load_workbook
-from session_svc.calculators import templates as scenario_templates
+from session_svc.calculators.templates import catalog as scenario_templates
 from session_svc.calculators.model.normalising import load
 
 
