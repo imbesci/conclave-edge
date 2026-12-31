@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 from lxml import etree
 
-from .office_xml import SAME, CannotEdit, Package, applied, clean_text, edit_str, pick_spans, refuse
+from edge_api.office_xml import SAME, CannotEdit, Package, applied, clean_text, edit_str, pick_spans, refuse
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"

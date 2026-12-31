@@ -16,11 +16,11 @@ import httpx
 from fastapi import APIRouter, Depends, Query, WebSocket
 from pydantic import BaseModel, Field
 
-from ..auth import auth, current_user
-from ..clients import Upstream
-from ..deps import _space_for, svc
-from ..proxy import ProxySpec, register_proxy_routes
-from ..ws_relay import open_ws_relay, ws_origin_ok
+from edge_api.auth import auth, current_user
+from edge_api.clients import Upstream
+from edge_api.deps import _space_for, svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.ws_relay import open_ws_relay, ws_origin_ok
 
 router = APIRouter()
 _ws_origin_ok = ws_origin_ok

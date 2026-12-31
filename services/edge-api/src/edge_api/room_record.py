@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from .clients import open_artifact
-from .deps import svc
-from .grid_excel import build_grid_workbook
-from .uploads import sanitize_filename
+from edge_api.clients import open_artifact
+from edge_api.deps import svc
+from edge_api.grid_excel import build_grid_workbook
+from edge_api.uploads import sanitize_filename
 
 log = logging.getLogger("conclave.edge.room_record")
 
@@ -205,7 +205,7 @@ def _page(
 
 async def room_record(space: dict, user: str) -> AsyncIterator[bytes]:
     """The zip, a block at a time."""
-    from .routes.artifacts_files import _authorized_artifact
+    from edge_api.routes.artifacts_files import _authorized_artifact
 
     space_id = space["space_id"]
     quoted_space = quote(space_id, safe="")

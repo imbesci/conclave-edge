@@ -40,8 +40,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .uploads import ExtractSummary, ParsedUpload
-    from .workbook_check import WorkbookReport
+    from edge_api.uploads import ExtractSummary, ParsedUpload
+    from edge_api.workbook_check import WorkbookReport
 
 log = logging.getLogger("conclave.edge.doc_worker")
 
@@ -110,7 +110,7 @@ def _default_stream_timeout() -> float:
     env_override = os.environ.get("CONCLAVE_DOC_WORKER_STREAM_TIMEOUT")
     if env_override:
         return max(1.0, float(env_override))
-    from . import scanned_pages
+    from edge_api import scanned_pages
 
     return float(max(scanned_pages.FILE_SECONDS + 900, 3000))
 
@@ -229,7 +229,7 @@ async def _read_stream_capped(
 
 def _rethrow_worker_error(err_kind: str, msg: str) -> None:
     if err_kind == "CannotEdit":
-        from .office_xml import CannotEdit
+        from edge_api.office_xml import CannotEdit
 
         raise CannotEdit(msg)
     if err_kind == "ValueError":
@@ -856,8 +856,8 @@ async def parse_upload_path_isolated(
     max_sections: int,
     data: bytes | None = None,
 ) -> tuple[ParsedUpload, bool]:
-    from . import uploads as _uploads
-    from .uploads import ParsedUpload
+    from edge_api import uploads as _uploads
+    from edge_api.uploads import ParsedUpload
 
     args: dict[str, Any] = {
         "filename": filename,
@@ -881,7 +881,7 @@ async def parse_upload_path_isolated(
 
 
 async def analyze_workbook_isolated(data: bytes) -> WorkbookReport:
-    from .workbook_check import WorkbookReport
+    from edge_api.workbook_check import WorkbookReport
 
     res, _ = await _run_worker("analyze_workbook", {}, input_bytes=data)
     return WorkbookReport(
@@ -988,8 +988,8 @@ async def extract_file_streaming_isolated(
     Time spent inside ``on_batch`` (posting batches to core) is NOT charged to the worker deadline, and any error
     raised by ``on_batch`` (including ``TimeoutError``) propagates unchanged so transient core faults never delete files.
     """
-    from . import uploads as _uploads
-    from .uploads import ExtractSummary
+    from edge_api import uploads as _uploads
+    from edge_api.uploads import ExtractSummary
 
     worker_budget = _default_stream_timeout() if timeout is None else float(timeout)
     cpu_budget = max(int(worker_budget) * 2, 120)
@@ -1123,18 +1123,18 @@ def _input_path(args: dict[str, Any]) -> Path:
 
 def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
     if op == "validate_ooxml_header":
-        from .uploads import validate_ooxml_header
+        from edge_api.uploads import validate_ooxml_header
 
         validate_ooxml_header(_input_path(args), str(args["kind"]))
         return {"ok": True}
 
     if op == "extract_sensitivity_labels":
-        from .uploads import extract_sensitivity_labels
+        from edge_api.uploads import extract_sensitivity_labels
 
         return {"labels": extract_sensitivity_labels(_input_path(args), str(args["kind"]))}
 
     if op == "validate_ooxml_header_and_labels":
-        from .uploads import extract_sensitivity_labels, validate_ooxml_header
+        from edge_api.uploads import extract_sensitivity_labels, validate_ooxml_header
 
         p = _input_path(args)
         kind = str(args["kind"])
@@ -1142,7 +1142,7 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"labels": extract_sensitivity_labels(p, kind)}
 
     if op == "validate_ooxml_headers_batch":
-        from .uploads import validate_ooxml_header
+        from edge_api.uploads import validate_ooxml_header
 
         errors: dict[str, str] = {}
         for idx, pair in enumerate(args.get("items") or []):
@@ -1153,7 +1153,7 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"errors": errors}
 
     if op == "parse_upload_path":
-        from . import uploads
+        from edge_api import uploads
 
         prev_max_csv = uploads.MAX_CSV_ROWS
         if args.get("max_csv_rows"):
@@ -1180,7 +1180,7 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         }
 
     if op == "analyze_workbook":
-        from .workbook_check import analyze_workbook
+        from edge_api.workbook_check import analyze_workbook
 
         rep = analyze_workbook(Path(args["in_path"]).read_bytes())
         return {
@@ -1194,29 +1194,29 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         data = Path(args["in_path"]).read_bytes()
         mode = str(args["mode"])
         if mode == "docx":
-            from . import docx_review
+            from edge_api import docx_review
 
             return {"blocks": docx_review.list_blocks(data), "partial": False}
         if mode == "xlsx":
-            from . import xlsx_review
+            from edge_api import xlsx_review
 
             near = [(str(a), str(b)) for a, b in (args.get("near") or [])]
             blocks, partial = xlsx_review.list_blocks(data, near)
             return {"blocks": blocks, "partial": partial}
         if mode == "pptx":
-            from . import pptx_review
+            from edge_api import pptx_review
 
             return {"blocks": pptx_review.list_blocks(data), "partial": False}
         return {"blocks": [], "partial": False}
 
     if op == "docx_read_changes":
-        from . import docx_review
+        from edge_api import docx_review
 
         changes, unsupported = docx_review.read_changes(Path(args["in_path"]).read_bytes())
         return {"changes": changes, "unsupported": unsupported}
 
     if op == "docx_settle_changes":
-        from . import docx_review
+        from edge_api import docx_review
 
         all_choice = args.get("all_choice")
         decisions: dict[str, str] = dict(args.get("decisions") or {})
@@ -1236,13 +1236,13 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"counts": counts}
 
     if op == "index_slide_pack":
-        from . import pptx_catalog
+        from edge_api import pptx_catalog
 
         cat = pptx_catalog.index_slide_pack_path(_input_path(args), str(args.get("filename") or "pack.potx"))
         return {"catalog": cat}
 
     if op == "validate_slide_pack_logo":
-        from . import pptx_catalog
+        from edge_api import pptx_catalog
 
         pptx_catalog.validate_logo_path(_input_path(args))
         return {"ok": True}
@@ -1253,21 +1253,21 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         edits = list(args.get("edits") or [])
         comments = list(args.get("comments") or [])
         if mode == "docx":
-            from . import docx_review
+            from edge_api import docx_review
 
             new_bytes, outcomes = docx_review.apply_edits(
                 data, edits, comments, asked_by=str(args.get("asked_by") or "Someone")
             )
         elif mode == "xlsx":
-            from . import xlsx_review
+            from edge_api import xlsx_review
 
             new_bytes, outcomes = xlsx_review.apply_edits(data, edits, comments)
         elif mode == "pptx":
-            from . import pptx_review
+            from edge_api import pptx_review
 
             new_bytes, outcomes = pptx_review.apply_edits(data, edits, comments)
         else:
-            from .office_xml import CannotEdit
+            from edge_api.office_xml import CannotEdit
 
             raise CannotEdit(f"unsupported Office review mode: {mode}")
         Path(args["out_path"]).write_bytes(new_bytes)
@@ -1349,7 +1349,7 @@ def _main() -> int:
     _harden_child(int(req.get("cpu") or 60), clamp_as=bool(req.get("clamp_as", True)))
 
     if op == "extract_file_streaming":
-        from . import uploads
+        from edge_api import uploads
 
         if args.get("max_csv_rows"):
             uploads.MAX_CSV_ROWS = int(args["max_csv_rows"])

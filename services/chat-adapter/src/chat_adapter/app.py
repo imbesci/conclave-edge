@@ -15,8 +15,8 @@ import httpx
 from conclave_edge_obs import instrument_asgi_app, setup_telemetry, suppress_tracing
 from fastapi import FastAPI, Header, HTTPException, Request
 
-from .core_client import CoreChatClient
-from .teams import TeamsAdapter
+from chat_adapter.core_client import CoreChatClient
+from chat_adapter.teams import TeamsAdapter
 
 log = logging.getLogger("conclave.chat")
 

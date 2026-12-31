@@ -9,10 +9,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from ..auth import current_user
-from ..clients import Upstream
-from ..deps import ThinkingLevel, _require_any_admin, _space_for, holds, post_run_card, svc
-from ..proxy import ProxySpec, register_proxy_routes
+from edge_api.auth import current_user
+from edge_api.clients import Upstream
+from edge_api.deps import ThinkingLevel, _require_any_admin, _space_for, holds, post_run_card, svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 

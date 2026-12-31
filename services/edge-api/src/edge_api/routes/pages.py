@@ -20,9 +20,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from ..deps import _ART_ID_RE, svc
-from ..proxy import ProxySpec, register_proxy_routes
-from .features import require_feature
+from edge_api.deps import _ART_ID_RE, svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.routes.features import require_feature
 
 router = APIRouter()
 gated = APIRouter(dependencies=[Depends(require_feature("pages"))])

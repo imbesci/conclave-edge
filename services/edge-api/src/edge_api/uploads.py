@@ -34,7 +34,7 @@ from typing import Any
 from urllib.parse import quote
 from xml.parsers import expat
 
-from . import pdf_tables, scanned_pages
+from edge_api import pdf_tables, scanned_pages
 
 MAX_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
 MAX_ZIP_UPLOAD_BYTES = int(os.environ.get("CONCLAVE_MAX_ZIP_UPLOAD_BYTES", str(250 * 1024 * 1024)))

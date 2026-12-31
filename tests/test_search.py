@@ -10,10 +10,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
-
-from .browser_driver import ChromeSession
-from .conftest import BASE, DB, Served
-from .helpers import as_user, create_room
+from browser_driver import ChromeSession
+from conftest import BASE, DB, Served
+from helpers import as_user, create_room
 
 
 def _db_url() -> str:

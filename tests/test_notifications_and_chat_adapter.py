@@ -13,13 +13,12 @@ import httpx
 import jwt
 import pytest
 from chat_adapter.app import create_app as create_chat_app
+from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from edge_api.auth import reset_auth
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
-
-from .conftest import Served
 
 
 def as_(who: str) -> dict[str, str]:
@@ -28,7 +27,7 @@ def as_(who: str) -> dict[str, str]:
 
 def _run_job_until_drained(name: str) -> None:
     from session_svc.app import db
-    from session_svc.jobs import run_job
+    from session_svc.automation.jobs import run_job
 
     for _ in range(25):
         res = run_job(db, name)
@@ -246,7 +245,7 @@ def test_notification_actions_brief_settings_push_unsubscribe_and_admin(client, 
     assert waiting["read"] is True and "Approved" in waiting["settled"]
 
     from session_svc.app import db
-    from session_svc.notify_delivery import unsubscribe_link
+    from session_svc.notifications.delivery import unsubscribe_link
 
     with _env({"CONCLAVE_PUBLIC_URL": "https://conclave.firm.example"}), db.tx() as conn:
         link = unsubscribe_link(conn, "ben", "brief")

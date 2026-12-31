@@ -10,12 +10,12 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import file_sources
-from ..auth import current_user
-from ..deps import _space_for, svc
-from ..middleware import same_host
-from ..proxy import ProxySpec, register_proxy_routes
-from .artifacts_files import store_room_file
+from edge_api import file_sources
+from edge_api.auth import current_user
+from edge_api.deps import _space_for, svc
+from edge_api.middleware import same_host
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.routes.artifacts_files import store_room_file
 
 router = APIRouter()
 

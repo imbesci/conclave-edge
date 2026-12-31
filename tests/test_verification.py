@@ -221,7 +221,9 @@ def test_workbook_check_rejects_zip_bomb_and_xxe():
 def test_workbook_check_clean_on_conclave_exported_workbooks():
     """Every workbook Conclave builds (all 4 calculator templates, LBO sensitivity export, grid export, tool fixture) has zero findings."""
     from edge_api import grid_excel, scenario_workbook
-    from session_svc import scenario_model, scenario_templates, scenario_xlsx
+    from session_svc.calculators import model as scenario_model
+    from session_svc.calculators import templates as scenario_templates
+    from session_svc.calculators import workbook as scenario_xlsx
 
     templates = scenario_templates.list_templates()
     assert len(templates) == 4
@@ -561,7 +563,7 @@ def test_workbook_check_clean_on_ordinary_models_and_catches_real_mistakes():
 
 def _run_core_jobs(*names: str) -> None:
     from session_svc.app import db
-    from session_svc.jobs import run_job
+    from session_svc.automation.jobs import run_job
 
     for name in names:
         run_job(db, name)
@@ -716,7 +718,7 @@ def test_edge_verification_answers_settings_signoff_reports_and_quality(client, 
 
 
 def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
-    from session_svc.approval_engine import _args_digest
+    from session_svc.approvals.approval_engine import _args_digest
 
     core, session = stack["core"], stack["session"]
     free_label = _free_label(stack)
@@ -829,8 +831,8 @@ def test_edge_send_gate_and_workbook_check_end_to_end(client, stack):
 def test_edge_send_checks_block_non_member_compliance_admin(client, stack):
     """Non-member compliance_admin (Elena) has no automatic view into Ana's personal send-check claims or sources."""
     import psycopg
-    from session_svc.approval_engine import _args_digest
-    from session_svc.config_common import canonical_tool_args
+    from session_svc.approvals.approval_engine import _args_digest
+    from session_svc.config.common import canonical_tool_args
 
     core, session = stack["core"], stack["session"]
     tag = uuid.uuid4().hex[:6]
@@ -892,7 +894,7 @@ def test_chrome_verification_ui_light_dark_and_mobile(client, stack):
     """Drives the built web app in headless Chrome across answer verification, in-text claim marks,
     pre-send approval gating, Excel formula checks, and the Model quality admin tab (light, dark, 390px)."""
     from edge_api.app import app as edge_app
-    from session_svc.approval_engine import _args_digest
+    from session_svc.approvals.approval_engine import _args_digest
 
     from tests.conftest import Served
 

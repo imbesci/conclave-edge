@@ -15,10 +15,9 @@ from edge_api import uploads as up
 from edge_api import xlsx_review as xr
 from edge_api.uploads import parse_upload
 from edge_api.workbook_check import analyze_workbook
+from helpers import minimal_docx, minimal_pdf, minimal_xlsx
 from openpyxl.utils import get_column_letter
 from pypdf import PdfWriter
-
-from .helpers import minimal_docx, minimal_pdf, minimal_xlsx
 
 _SS_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 

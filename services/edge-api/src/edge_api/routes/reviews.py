@@ -13,9 +13,9 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..clients import OutsideStorageError, Upstream, delete_artifact, read_artifact
-from ..deps import (
+from edge_api.auth import current_user
+from edge_api.clients import OutsideStorageError, Upstream, delete_artifact, read_artifact
+from edge_api.deps import (
     _ART_ID_RE,
     _CMT_ID_RE,
     MAX_ATTACHED_ARTIFACTS,
@@ -25,18 +25,18 @@ from ..deps import (
     _space_for,
     svc,
 )
-from ..doc_worker import (
+from edge_api.doc_worker import (
     DocWorkerError,
     docx_read_changes_isolated,
     docx_settle_changes_isolated,
     review_list_blocks_isolated,
 )
-from ..file_reader import wake_reader
-from ..generated import store_file_payload
-from ..office_xml import CannotEdit
-from ..proxy import ProxySpec, register_proxy_routes
-from ..review_worker import parse_review_file, wake_review_worker
-from .artifacts_files import _authorized_artifact, _load_authorized_artifact_bytes
+from edge_api.file_reader import wake_reader
+from edge_api.generated import store_file_payload
+from edge_api.office_xml import CannotEdit
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.review_worker import parse_review_file, wake_review_worker
+from edge_api.routes.artifacts_files import _authorized_artifact, _load_authorized_artifact_bytes
 
 router = APIRouter()
 
@@ -523,7 +523,7 @@ async def apply_comments_review(
     mode = _infer_mode(art)
     payload: dict = {"actor": user, **body.model_dump(exclude_none=True)}
     if payload.get("model_id") or payload.get("thinking_level"):
-        from .features import effective_features_for
+        from edge_api.routes.features import effective_features_for
 
         if not (await effective_features_for(user, space_id=space_id)).get("model_picker", True):
             payload.pop("model_id", None)
@@ -592,7 +592,7 @@ async def edit_artifact_directly(
     _detail, art = await _detail_with_flow_check(space_id, artifact_id, user)
     payload: dict = {"actor": user, **body.model_dump(exclude_none=True)}
     if payload.get("model_id") or payload.get("thinking_level"):
-        from .features import effective_features_for
+        from edge_api.routes.features import effective_features_for
 
         if not (await effective_features_for(user, space_id=space_id)).get("model_picker", True):
             payload.pop("model_id", None)

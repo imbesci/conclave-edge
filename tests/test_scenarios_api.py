@@ -10,8 +10,8 @@ import duke_sheets
 import psycopg
 import pytest
 from openpyxl import load_workbook
-from session_svc import scenario_templates
-from session_svc.scenario_model import load
+from session_svc.calculators import templates as scenario_templates
+from session_svc.calculators.model import load
 
 
 def as_(who: str) -> dict[str, str]:
@@ -21,7 +21,7 @@ def as_(who: str) -> dict[str, str]:
 def test_all_built_in_templates_recalculate_identically_in_excel():
     """Every shipped template renders to .xlsx and recalculates to the same numbers in duke-sheets."""
     from edge_api.scenario_workbook import render
-    from session_svc.scenario_xlsx import workbook
+    from session_svc.calculators.workbook import workbook
 
     tpls = scenario_templates.list_templates()
     assert len(tpls) == 4

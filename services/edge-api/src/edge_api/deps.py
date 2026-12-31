@@ -14,7 +14,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from .clients import Services, Upstream
+from edge_api.clients import Services, Upstream
 
 log = logging.getLogger("conclave.edge.deps")
 
@@ -208,7 +208,7 @@ async def _launch_room_run(
         effective_prompt = f"{prompt}\n\n[Attached room files: {desc}]"
     clean_model = (model_id or "").strip() or None
     if clean_model or thinking_level or role == "analyst" or check_answer or can_ask:
-        from .routes.features import effective_features_for
+        from edge_api.routes.features import effective_features_for
 
         eff_feats = await effective_features_for(user, space_id=space_id)
         if not eff_feats.get("model_picker", True):

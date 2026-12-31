@@ -13,11 +13,11 @@ from typing import Any
 
 from fastapi import Response
 
-from .clients import Upstream, artifact_file_path, delete_artifact, write_artifact
-from .deps import svc
-from .doc_worker import DocWorkerError, parse_upload_path_isolated
-from .file_reader import wake_reader
-from .uploads import (
+from edge_api.clients import Upstream, artifact_file_path, delete_artifact, write_artifact
+from edge_api.deps import svc
+from edge_api.doc_worker import DocWorkerError, parse_upload_path_isolated
+from edge_api.file_reader import wake_reader
+from edge_api.uploads import (
     ALLOWED_EXTENSIONS,
     INLINE_PARSE_BYTES,
     MAX_INLINE_SECTIONS,

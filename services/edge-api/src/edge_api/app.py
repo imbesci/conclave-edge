@@ -22,13 +22,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
-from .auth import auth, bind_core_call, close_auth_http_clients
-from .clients import Upstream
-from .deps import svc
-from .doc_worker import disable_process_dumpable, shutdown_doc_worker_pool, warm_doc_worker_pool
-from .file_reader import start_file_reader, stop_file_reader
-from .file_sources import close_file_sources_clients
-from .middleware import (
+from edge_api.auth import auth, bind_core_call, close_auth_http_clients
+from edge_api.clients import Upstream
+from edge_api.deps import svc
+from edge_api.doc_worker import disable_process_dumpable, shutdown_doc_worker_pool, warm_doc_worker_pool
+from edge_api.file_reader import start_file_reader, stop_file_reader
+from edge_api.file_sources import close_file_sources_clients
+from edge_api.middleware import (
     _JsonSafetyMiddleware,
     _PlainPathMiddleware,
     _redact_validation_errors,
@@ -39,8 +39,8 @@ from .middleware import (
     _UploadSizeLimitMiddleware,
     accepts_encoding,
 )
-from .review_worker import start_review_worker
-from .routes import (
+from edge_api.review_worker import start_review_worker
+from edge_api.routes import (
     access,
     admin_bridges,
     admin_runs,

@@ -14,11 +14,11 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from ..auth import auth
-from ..clients import Upstream
-from ..deps import svc
-from ..proxy import ProxySpec, register_proxy_routes
-from ..ws_relay import open_ws_relay
+from edge_api.auth import auth
+from edge_api.clients import Upstream
+from edge_api.deps import svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.ws_relay import open_ws_relay
 
 router = APIRouter()
 
@@ -185,7 +185,7 @@ async def me_live(ws: WebSocket) -> None:
         if unread is not None:
             msg["unread"] = unread
         if "features" in what:
-            from .features import effective_features_for, invalidate_feature_cache
+            from edge_api.routes.features import effective_features_for, invalidate_feature_cache
 
             invalidate_feature_cache()
             try:

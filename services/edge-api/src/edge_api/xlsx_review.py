@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 from lxml import etree
 
-from .office_xml import (
+from edge_api.office_xml import (
     BAD_ACTION,
     BAD_EDIT,
     GONE,
@@ -32,7 +32,7 @@ from .office_xml import (
     find_spans,
     refuse,
 )
-from .xlsx_formulas import cell_name, problem, shifted, split_cell, stale_cells
+from edge_api.xlsx_formulas import cell_name, problem, shifted, split_cell, stale_cells
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

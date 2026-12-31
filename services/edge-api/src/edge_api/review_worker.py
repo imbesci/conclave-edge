@@ -17,13 +17,13 @@ from typing import Any
 
 import httpx
 
-from .clients import Upstream, delete_artifact, read_artifact
-from .deps import svc
-from .doc_worker import DocWorkerError, review_apply_edits_isolated
-from .file_reader import wake_reader
-from .generated import store_file_payload
-from .office_xml import CannotEdit
-from .uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_upload, sanitize_filename
+from edge_api.clients import Upstream, delete_artifact, read_artifact
+from edge_api.deps import svc
+from edge_api.doc_worker import DocWorkerError, review_apply_edits_isolated
+from edge_api.file_reader import wake_reader
+from edge_api.generated import store_file_payload
+from edge_api.office_xml import CannotEdit
+from edge_api.uploads import ALLOWED_EXTENSIONS, ParsedUpload, _pack_chunks, parse_upload, sanitize_filename
 
 log = logging.getLogger("conclave.edge.review_worker")
 UNWRITABLE = "The changes couldn't be written into this file. Save it again in Office, upload it as a new version and try once more."

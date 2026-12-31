@@ -23,25 +23,25 @@ from openpyxl.comments import Comment
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
-from .excel_common import CHECK_FLAG_FILL as _CHECK_FLAG_FILL
-from .excel_common import FLAG_FILL as _FLAG_FILL
-from .excel_common import FONT_BODY as _FONT_BODY
-from .excel_common import FONT_BOLD as _FONT_BOLD
-from .excel_common import FONT_CHECK_FLAG as _FONT_CHECK_FLAG
-from .excel_common import FONT_FLAG as _FONT_FLAG
-from .excel_common import FONT_HEADER as _FONT_HEADER
-from .excel_common import FONT_LINK as _FONT_LINK
-from .excel_common import FONT_MUTED as _FONT_MUTED
-from .excel_common import FONT_SUB as _FONT_SUB
-from .excel_common import FONT_TITLE as _FONT_TITLE
-from .excel_common import HEADER_FILL as _HEADER_FILL
-from .excel_common import THIN_BORDER as _BORDER
-from .excel_common import TOTAL_BORDER as _TOTAL_BORDER
-from .excel_common import TOTAL_FILL as _TOTAL_FILL
-from .excel_common import ZEBRA_FILL as _ZEBRA_FILL
-from .excel_common import clean_excel_text, safe_excel_text
-from .excel_common import set_col_widths as _set_col_widths
-from .excel_common import write_text_cell as _write_text_cell
+from edge_api.excel_common import CHECK_FLAG_FILL as _CHECK_FLAG_FILL
+from edge_api.excel_common import FLAG_FILL as _FLAG_FILL
+from edge_api.excel_common import FONT_BODY as _FONT_BODY
+from edge_api.excel_common import FONT_BOLD as _FONT_BOLD
+from edge_api.excel_common import FONT_CHECK_FLAG as _FONT_CHECK_FLAG
+from edge_api.excel_common import FONT_FLAG as _FONT_FLAG
+from edge_api.excel_common import FONT_HEADER as _FONT_HEADER
+from edge_api.excel_common import FONT_LINK as _FONT_LINK
+from edge_api.excel_common import FONT_MUTED as _FONT_MUTED
+from edge_api.excel_common import FONT_SUB as _FONT_SUB
+from edge_api.excel_common import FONT_TITLE as _FONT_TITLE
+from edge_api.excel_common import HEADER_FILL as _HEADER_FILL
+from edge_api.excel_common import THIN_BORDER as _BORDER
+from edge_api.excel_common import TOTAL_BORDER as _TOTAL_BORDER
+from edge_api.excel_common import TOTAL_FILL as _TOTAL_FILL
+from edge_api.excel_common import ZEBRA_FILL as _ZEBRA_FILL
+from edge_api.excel_common import clean_excel_text, safe_excel_text
+from edge_api.excel_common import set_col_widths as _set_col_widths
+from edge_api.excel_common import write_text_cell as _write_text_cell
 
 
 def _decimals(values: list[Any], least: int) -> int:

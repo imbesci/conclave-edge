@@ -1208,7 +1208,7 @@ class Auth:
     async def _call_core_auth(
         self, core_call, path: str, payload: dict[str, Any], unavailable_msg: str
     ) -> dict[str, Any]:
-        from .clients import Upstream
+        from edge_api.clients import Upstream
 
         try:
             return dict(await core_call("POST", path, json=payload) or {})
@@ -1283,7 +1283,7 @@ class Auth:
         lease_token: str = "",
         broadcast_evict: bool = False,
     ) -> None:
-        from .clients import Upstream
+        from edge_api.clients import Upstream
 
         try:
             await core_call(
@@ -1870,7 +1870,7 @@ def auth() -> Auth:
 def _get_core_call():
     if _core_call_fn is not None:
         return _core_call_fn
-    from .clients import Services
+    from edge_api.clients import Services
 
     return Services().core
 

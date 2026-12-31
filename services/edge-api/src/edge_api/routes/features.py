@@ -11,9 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
-from ..auth import current_user
-from ..deps import _space_for, svc
-from ..proxy import ProxySpec, register_proxy_routes
+from edge_api.auth import current_user
+from edge_api.deps import _space_for, svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 

@@ -29,8 +29,8 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import httpx
 from fastapi import HTTPException
 
-from .deps import svc
-from .uploads import ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES
+from edge_api.deps import svc
+from edge_api.uploads import ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES
 
 LOGIN = os.environ.get("CONCLAVE_MICROSOFT_LOGIN_URL", "https://login.microsoftonline.com").rstrip("/")
 GRAPH = os.environ.get("CONCLAVE_MICROSOFT_GRAPH_URL", "https://graph.microsoft.com/v1.0").rstrip("/")

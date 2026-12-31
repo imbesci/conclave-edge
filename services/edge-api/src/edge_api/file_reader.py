@@ -12,10 +12,10 @@ import logging
 import os
 from typing import Any
 
-from .clients import Upstream, artifact_file_path, delete_artifact
-from .deps import svc
-from .doc_worker import extract_file_streaming_isolated
-from .uploads import MAX_SECTIONS
+from edge_api.clients import Upstream, artifact_file_path, delete_artifact
+from edge_api.deps import svc
+from edge_api.doc_worker import extract_file_streaming_isolated
+from edge_api.uploads import MAX_SECTIONS
 
 log = logging.getLogger("conclave.edge.file_reader")
 
@@ -94,7 +94,7 @@ async def process_one_file() -> bool:
     else:
         ocr_enabled = False
         try:
-            from .routes.features import effective_features_for
+            from edge_api.routes.features import effective_features_for
 
             uploader = info.get("uploaded_by")
             if uploader:

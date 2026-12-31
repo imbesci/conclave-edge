@@ -12,10 +12,10 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .excel_common import ALIGN_TOP_LEFT as _LEFT
-from .excel_common import ALIGN_TOP_RIGHT as _RIGHT
-from .excel_common import ALIGN_TOP_WRAP as _WRAP
-from .excel_common import (
+from edge_api.excel_common import ALIGN_TOP_LEFT as _LEFT
+from edge_api.excel_common import ALIGN_TOP_RIGHT as _RIGHT
+from edge_api.excel_common import ALIGN_TOP_WRAP as _WRAP
+from edge_api.excel_common import (
     FONT_BODY,
     FONT_BOLD,
     FONT_FAMILY,
@@ -26,8 +26,8 @@ from .excel_common import (
     clean_excel_text,
     write_text_cell,
 )
-from .excel_common import HEAD_UNDERLINE as _LINE
-from .excel_common import SUB_INK as _GREY
+from edge_api.excel_common import HEAD_UNDERLINE as _LINE
+from edge_api.excel_common import SUB_INK as _GREY
 
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 

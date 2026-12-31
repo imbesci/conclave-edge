@@ -7,10 +7,9 @@ import os
 import time
 from pathlib import Path
 
-from session_svc import scenario_templates
-
-from .browser_driver import ChromeSession, require_chrome
-from .conftest import Served
+from browser_driver import ChromeSession, require_chrome
+from conftest import Served
+from session_svc.calculators import templates as scenario_templates
 
 
 def test_scenarios_ui_in_headless_chrome(stack):

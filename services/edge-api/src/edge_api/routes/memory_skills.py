@@ -10,8 +10,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..deps import (
+from edge_api.auth import current_user
+from edge_api.deps import (
     _MEM_ID_RE,
     _SKILL_ID_RE,
     MAX_ATTACHED_ARTIFACTS,
@@ -22,7 +22,7 @@ from ..deps import (
     _task_for,
     svc,
 )
-from ..proxy import ProxySpec, register_proxy_routes
+from edge_api.proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 
@@ -314,7 +314,7 @@ async def run_skill(skill_id: str, body: SkillRunBody, user: str = Depends(curre
         if len(str(v)) > 500:
             raise HTTPException(400, f"parameter '{k}' exceeds 500 characters")
     await _space_for(body.space_id, user)
-    from .features import effective_features_for
+    from edge_api.routes.features import effective_features_for
 
     if not (await effective_features_for(user, space_id=body.space_id)).get("skills", True):
         raise HTTPException(403, "Feature 'skills' is disabled")

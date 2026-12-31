@@ -13,9 +13,8 @@ from urllib.parse import quote
 
 import psycopg
 import pytest
-
-from .browser_driver import ChromeSession, require_chrome
-from .conftest import BASE, DB, Served
+from browser_driver import ChromeSession, require_chrome
+from conftest import BASE, DB, Served
 
 HTML = "<!doctype html><html lang='en'><head><title>Loan book</title></head><body><h1>Loan book</h1></body></html>"
 
@@ -410,7 +409,7 @@ def test_the_libraries_are_the_ones_agents_are_told_of_and_never_change():
     import hashlib
 
     from edge_api.routes.pages import _LIBS, LIBRARIES, with_libraries
-    from session_svc.page_libraries import LIBRARIES as TOLD
+    from session_svc.pages.libraries import LIBRARIES as TOLD
 
     assert set(TOLD) <= set(LIBRARIES) and {name.split("@")[0] for name in TOLD} == set(USES)
     for name, about in LIBRARIES.items():
@@ -436,7 +435,7 @@ def test_the_libraries_are_the_ones_agents_are_told_of_and_never_change():
 def test_every_library_works_in_a_sealed_page(client):
     require_chrome()
     from edge_api.app import app
-    from session_svc.page_libraries import LIBRARIES as TOLD
+    from session_svc.pages.libraries import LIBRARIES as TOLD
 
     tags = "".join(f'<script src="conclave:{name}"></script>' for name in TOLD)
     tests = ",".join(f"{name}: async () => {{ {code} }}" for name, code in USES.items())

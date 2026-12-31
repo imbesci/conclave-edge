@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from ..proxy import ProxySpec, register_proxy_routes
+from edge_api.proxy import ProxySpec, register_proxy_routes
 
 router = APIRouter()
 

@@ -14,11 +14,10 @@ import zipfile
 from pathlib import Path
 
 import psycopg
+from browser_driver import ChromeSession
+from conftest import Served
+from helpers import as_user, create_room, minimal_pdf, minimal_xlsx
 from openpyxl import load_workbook
-
-from .browser_driver import ChromeSession
-from .conftest import Served
-from .helpers import as_user, create_room, minimal_pdf, minimal_xlsx
 
 
 def _zip_bytes(entries: dict[str, bytes | str], *, compression: int = zipfile.ZIP_STORED) -> bytes:

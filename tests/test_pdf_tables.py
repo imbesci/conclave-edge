@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 from edge_api import pdf_tables, uploads
-
-from .helpers import minimal_pdf
+from helpers import minimal_pdf
 
 WIDE = {
     **dict.fromkeys("0123456789", 556),

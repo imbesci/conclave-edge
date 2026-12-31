@@ -6,8 +6,7 @@ import io
 import zipfile
 
 from pypdf import PdfWriter
-
-from .test_file_sources import u
+from test_file_sources import u
 
 
 def _make_docx_with_msip(text: str, *, guid: str, label_name: str, enabled: str = "true") -> bytes:
@@ -303,11 +302,10 @@ def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypat
     import json
     import time
 
+    from conftest import Served
     from edge_api import file_sources
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import JSONResponse, RedirectResponse
-
-    from .conftest import Served
 
     mode = {
         "status": 200,
@@ -367,13 +365,12 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
     import json
     import time
 
+    from conftest import Served
     from edge_api import file_sources
     from edge_api.uploads import extract_sensitivity_labels, parse_upload
     from fastapi import FastAPI
     from fastapi.responses import RedirectResponse
     from pypdf.generic import DecodedStreamObject, NameObject
-
-    from .conftest import Served
 
     buf_empty = io.BytesIO()
     with zipfile.ZipFile(buf_empty, "w") as zf:

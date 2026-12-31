@@ -16,15 +16,15 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..clients import delete_artifact, write_artifact_from_path
-from ..deps import _ART_ID_RE, _space_for, svc
-from ..doc_worker import DocWorkerError, validate_ooxml_headers_batch_isolated
-from ..file_reader import wake_reader
-from ..generated import export_workbook_response
-from ..grid_excel import build_grid_workbook
-from ..proxy import ProxySpec, register_proxy_routes
-from ..uploads import (
+from edge_api.auth import current_user
+from edge_api.clients import delete_artifact, write_artifact_from_path
+from edge_api.deps import _ART_ID_RE, _space_for, svc
+from edge_api.doc_worker import DocWorkerError, validate_ooxml_headers_batch_isolated
+from edge_api.file_reader import wake_reader
+from edge_api.generated import export_workbook_response
+from edge_api.grid_excel import build_grid_workbook
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.uploads import (
     ALLOWED_EXTENSIONS,
     MAX_UPLOAD_BYTES,
     MAX_ZIP_ENTRIES,

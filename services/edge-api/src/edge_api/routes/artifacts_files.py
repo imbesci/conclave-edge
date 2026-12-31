@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..clients import (
+from edge_api.auth import current_user
+from edge_api.clients import (
     OutsideStorageError,
     Upstream,
     delete_artifact,
@@ -23,16 +23,16 @@ from ..clients import (
     stat_artifact,
     stream_upload_to_storage,
 )
-from ..deps import _ART_ID_RE, _SAFE_ID_RE, ThinkingLevel, _launch_room_run, _space_for, svc
-from ..doc_worker import (
+from edge_api.deps import _ART_ID_RE, _SAFE_ID_RE, ThinkingLevel, _launch_room_run, _space_for, svc
+from edge_api.doc_worker import (
     DocWorkerError,
     extract_sensitivity_labels_isolated,
     parse_upload_path_isolated,
     validate_ooxml_header_and_labels_isolated,
 )
-from ..file_reader import wake_reader
-from ..proxy import ProxySpec, register_proxy_routes
-from ..uploads import (
+from edge_api.file_reader import wake_reader
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.uploads import (
     INLINE_PARSE_BYTES,
     MAX_INLINE_SECTIONS,
     MAX_UPLOAD_BYTES,
@@ -661,7 +661,7 @@ async def revise_artifact_with_agent(
         json={"viewer": user, "include_open_comments": body.include_open_comments},
     )
     mode = preflight.get("render_mode") or "file"
-    from .features import effective_features_for
+    from edge_api.routes.features import effective_features_for
 
     eff_feats = await effective_features_for(user, space_id=space_id)
     req_flag = "diagrams" if mode == "diagram" else "document_review"

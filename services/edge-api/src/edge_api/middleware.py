@@ -12,8 +12,8 @@ from urllib.parse import unquote, urlparse
 
 from fastapi.responses import JSONResponse
 
-from .deps import request_space_cache
-from .uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
+from edge_api.deps import request_space_cache
+from edge_api.uploads import MAX_UPLOAD_BYTES, MAX_ZIP_UPLOAD_BYTES
 
 _UPLOAD_PATH_RE = re.compile(
     r"^(?:/api/spaces/[^/]+/(?:files(?:/zip)?|artifacts/[^/]+/versions)|/api/slide-packs(?:/[^/]+)?)$"

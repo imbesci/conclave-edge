@@ -10,10 +10,10 @@ from typing import Any
 import httpx
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
-from .auth import WsAuthSession, auth, ws_user_session
-from .clients import Upstream
-from .deps import svc
-from .middleware import same_host
+from edge_api.auth import WsAuthSession, auth, ws_user_session
+from edge_api.clients import Upstream
+from edge_api.deps import svc
+from edge_api.middleware import same_host
 
 _HTTP_TO_WS_CLOSE = {401: 4401, 403: 4403, 404: 4404}
 

@@ -421,7 +421,7 @@ def stack(tmp_path_factory):
         core.close()
         for srv in (agents, policy, session):
             srv.stop()
-        from session_svc.live import hub
+        from session_svc.live.hub import hub
 
         hub.stop()
 

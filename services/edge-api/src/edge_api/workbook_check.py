@@ -22,7 +22,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.formula import ArrayFormula
 
-from .uploads import (
+from edge_api.uploads import (
     MAX_OOXML_UNCOMPRESSED,
     MAX_UPLOAD_BYTES,
     _open_ooxml_zip,

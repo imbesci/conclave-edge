@@ -21,9 +21,9 @@ import session_svc
 from edge_api.scenario_workbook import render
 from openpyxl import load_workbook
 from openpyxl.utils.datetime import to_excel
-from session_svc.scenario_lang import _FACTORS, _LOG_RATES, FUNCTIONS, Failure
-from session_svc.scenario_model import Model, format_input, format_value, load, normalise
-from session_svc.scenario_xlsx import workbook
+from session_svc.calculators.formula_language import _FACTORS, _LOG_RATES, FUNCTIONS, Failure
+from session_svc.calculators.model import Model, format_input, format_value, load, normalise
+from session_svc.calculators.workbook import workbook
 
 HERE = Path(__file__).parent
 CASES_FILE = Path(session_svc.__file__).parents[4] / "tests" / "scenario_cases.json"

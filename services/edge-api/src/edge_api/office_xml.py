@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from lxml import etree
 
-from .uploads import MAX_OOXML_UNCOMPRESSED, _open_ooxml_zip, _read_zip_member_bounded
+from edge_api.uploads import MAX_OOXML_UNCOMPRESSED, _open_ooxml_zip, _read_zip_member_bounded
 
 MAX_PART_BYTES = 16 * 1024 * 1024
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")

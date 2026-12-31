@@ -17,8 +17,7 @@ from pathlib import Path
 import httpx
 import psycopg
 import pytest
-
-from .conftest import BASE, DB, Served
+from conftest import BASE, DB, Served
 
 ANA, BEN = {"X-Conclave-User": "ana"}, {"X-Conclave-User": "ben"}
 MB = 1024 * 1024

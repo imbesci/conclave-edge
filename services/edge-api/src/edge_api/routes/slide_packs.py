@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.datastructures import UploadFile
 
-from ..auth import current_user
-from ..clients import (
+from edge_api.auth import current_user
+from edge_api.clients import (
     OutsideStorageError,
     Upstream,
     delete_artifact,
@@ -21,10 +21,10 @@ from ..clients import (
     stat_artifact,
     stream_upload_to_storage,
 )
-from ..deps import svc
-from ..doc_worker import DocWorkerError, index_slide_pack_isolated, validate_slide_pack_logo_isolated
-from ..pptx_catalog import MAX_TEMPLATE_BYTES, validate_font_head, validate_logo_head
-from ..uploads import content_disposition, sanitize_filename
+from edge_api.deps import svc
+from edge_api.doc_worker import DocWorkerError, index_slide_pack_isolated, validate_slide_pack_logo_isolated
+from edge_api.pptx_catalog import MAX_TEMPLATE_BYTES, validate_font_head, validate_logo_head
+from edge_api.uploads import content_disposition, sanitize_filename
 
 router = APIRouter()
 _USER = Depends(current_user)

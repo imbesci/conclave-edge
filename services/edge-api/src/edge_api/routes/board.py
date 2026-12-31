@@ -12,10 +12,10 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..deps import _require_active_user, svc
-from ..proxy import ProxySpec, register_proxy_routes
-from .features import require_feature
+from edge_api.auth import current_user
+from edge_api.deps import _require_active_user, svc
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.routes.features import require_feature
 
 router = APIRouter(dependencies=[Depends(require_feature("board"))])
 

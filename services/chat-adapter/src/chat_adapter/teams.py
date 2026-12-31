@@ -24,7 +24,7 @@ import httpx
 import jwt
 from fastapi import HTTPException
 
-from .core_client import CoreChatClient, CoreError
+from chat_adapter.core_client import CoreChatClient, CoreError
 
 log = logging.getLogger("conclave.chat.teams")
 

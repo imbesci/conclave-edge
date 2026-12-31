@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 
-from .office_xml import SAME, CannotEdit, Package, applied, clean_text, edit_str, pick_spans, refuse
+from edge_api.office_xml import SAME, CannotEdit, Package, applied, clean_text, edit_str, pick_spans, refuse
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"

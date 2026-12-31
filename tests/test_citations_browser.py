@@ -9,12 +9,11 @@ import time
 from pathlib import Path
 
 import pytest
+from browser_driver import ChromeSession, require_chrome
+from conftest import Served
 from docx import Document
-
-from .browser_driver import ChromeSession, require_chrome
-from .conftest import Served
-from .helpers import as_user, minimal_docx, minimal_pdf, minimal_pptx, minimal_xlsx
-from .test_pdf_tables import statement
+from helpers import as_user, minimal_docx, minimal_pdf, minimal_pptx, minimal_xlsx
+from test_pdf_tables import statement
 
 SHOTS = Path(os.environ["CITATION_SCREENSHOT_DIR"]) if os.environ.get("CITATION_SCREENSHOT_DIR") else None
 FILLER = [

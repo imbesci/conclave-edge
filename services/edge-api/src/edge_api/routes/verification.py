@@ -9,11 +9,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ..auth import current_user
-from ..deps import _ART_ID_RE, _SAFE_ID_RE, _space_for, svc
-from ..doc_worker import DocWorkerError, analyze_workbook_isolated
-from ..proxy import ProxySpec, register_proxy_routes
-from .artifacts_files import _load_authorized_artifact_bytes
+from edge_api.auth import current_user
+from edge_api.deps import _ART_ID_RE, _SAFE_ID_RE, _space_for, svc
+from edge_api.doc_worker import DocWorkerError, analyze_workbook_isolated
+from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.routes.artifacts_files import _load_authorized_artifact_bytes
 
 router = APIRouter()
 

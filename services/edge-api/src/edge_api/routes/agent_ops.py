@@ -18,14 +18,14 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import file_sources
-from ..deps import _ART_ID_RE, _space_for, svc
-from ..doc_worker import DocWorkerError, analyze_workbook_isolated
-from ..generated import save_generated
-from ..grid_excel import build_grid_workbook
-from ..scenario_workbook import render as render_scenario_workbook
-from ..uploads import sanitize_filename
-from .artifacts_files import _load_authorized_artifact_bytes, store_room_file
+from edge_api import file_sources
+from edge_api.deps import _ART_ID_RE, _space_for, svc
+from edge_api.doc_worker import DocWorkerError, analyze_workbook_isolated
+from edge_api.generated import save_generated
+from edge_api.grid_excel import build_grid_workbook
+from edge_api.routes.artifacts_files import _load_authorized_artifact_bytes, store_room_file
+from edge_api.scenario_workbook import render as render_scenario_workbook
+from edge_api.uploads import sanitize_filename
 
 router = APIRouter(prefix="/internal/agent-ops")
 
