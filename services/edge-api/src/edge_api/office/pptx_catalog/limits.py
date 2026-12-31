@@ -1,6 +1,6 @@
 """Safe, bounded OOXML PowerPoint (.pptx / .potx) catalog and accessible corporate icon indexer.
 
-Runs inside `doc_worker` (env-stripped, non-dumpable, resource-capped child process) whenever an admin or space
+Runs inside `document_worker` (env-stripped, non-dumpable, resource-capped child process) whenever an admin or space
 member uploads a corporate slide pack. Extracts:
 - Slide dimensions & aspect ratio
 - Corporate theme color scheme (`clrScheme`) and heading/body fonts (`fontScheme`)

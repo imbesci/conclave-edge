@@ -56,7 +56,7 @@ A space you aren't in answers 404, the same as one that doesn't exist.
 
 ## Files
 
-**Scanned documents** are read on this machine, in a separate process that is given no secrets (`scanned_pages.py`). Where
+**Scanned documents** are read on this machine, in a separate process that is given no secrets (`uploads/scanned_pages.py`). Where
 each line is on the page is kept, so a citation is highlighted on the scan. `CONCLAVE_READ_SCANS=0` turns it off.
 Reading stops after `CONCLAVE_SCAN_MINUTES` (30) for one file, and the file says which pages are missing.
 
@@ -74,8 +74,8 @@ A file brought in is a copy. Changes and deletions at the source don't reach it.
 ## Home
 
 People land on `/board`: an ask box and their widgets. A widget is a recipe (which question to ask of the warehouse, and
-which block shows the answer), never code, so there is nothing in it to run. Core checks it and keeps it (`widgets_api.py`
-there); the agents API reads the data with the person's own access and no model (`widgets.ts` there); the browser draws one
+which block shows the answer), never code, so there is nothing in it to run. Core checks it and keeps it (the `widgets`
+folder there); the agents API reads the data with the person's own access and no model (`widgets.ts` there); the browser draws one
 of five blocks. A widget is read again while the page is open and its data is older than it should be. When a read fails the
 last figures stay, with their age and the reason. Under Preferences somebody can start in their chats instead, and an admin
 can turn the page off (`board` under Features).
@@ -83,16 +83,16 @@ can turn the page off (`board` under Features).
 ## Pages
 
 A page is a web page somebody (or their agent) published from a session, at `/a/<id>`. Core decides who may open it; see the
-head of `pages_api.py` there. Its HTML is code nobody reviewed, so it never runs as part of the app: `/page-content/<ticket>`
+head of `pages/router.py` there. Its HTML is code nobody reviewed, so it never runs as part of the app: `/page-content/<ticket>`
 serves it to a sandboxed frame, with headers that give it no origin, cookies, storage or network (`routes/pages.py`).
-`tests/test_shared_pages.py` tries every known way out in Chrome. Two limits: Safari ignores `Connection-Allowlist`, so there
+`tests/pages/test_shared_pages.py` tries every known way out in Chrome. Two limits: Safari ignores `Connection-Allowlist`, so there
 a page can still make the browser connect to another host (`<link rel=preconnect>`), though not read from it. And pages share
 the app's address; before Conclave is open to the internet, give `/page-content/` a domain of its own as a second wall.
 
 A page can use a fixed set of libraries (three.js, PDF.js, D3 and others): `<script src="conclave:three@0.188.0"></script>`. Their
 code is in this repository (`edge_api/page_libs`) and is put into the page as it is served, so nothing is loaded from outside and
 the seal stays as it is. To add or upgrade one: change `page-libs/libs.mjs` or `package.json`, run `pnpm build` there, add a use of it
-to `test_shared_pages.py`, deploy, and then name it in core's `page_libraries.py` and the `pages.publish` tool. Files of older
+to that test, deploy, and then name it in core's `pages/libraries.py` and the `pages.publish` tool. Files of older
 versions stay, as published pages use them.
 
 ## Sign-in
@@ -112,8 +112,8 @@ uv sync --all-packages && uv run pytest
 
 # The app against a running stack (conclave-platform's `make up`):
 CONCLAVE_EDGE_AUTH=dev CONCLAVE_EDGE_DEV_AUTH_OK=1 PORT=8080 uv run edge-api
-cd web && pnpm install && pnpm start     # Angular dev server on http://localhost:5173, proxies /api to :8080
+cd web && pnpm install && pnpm start     # Vite dev server on http://localhost:5173, proxies /api to :8080
 ```
 
-The web app is Angular 22 (standalone components, signals, no zone.js). `pnpm build` puts it in
+The web app is React 19 with Vite and Tailwind CSS. `pnpm build` puts it in
 `web/dist/browser`, which the API serves; the Docker image does both.

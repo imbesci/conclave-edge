@@ -30,6 +30,6 @@ It is completely off until its credentials are configured. No message bodies are
 
 - Unlinked Teams users receive only a one-time link to `/connect/<provider>#<token>`. After signing in to
   Conclave they receive a 6-digit code to send back in a direct message, so forwarded links connect nothing.
-- Channel answers and approval cards are checked again by `conclave-core`'s `bridge.py` immediately before sending.
+- Channel answers and approval cards are checked again by `conclave-core` (`teams/chat/visibility.py`) immediately before sending.
 - Approve/Decline buttons work in Teams only when the platform admin enables outside decisions for that
   channel **and** the approval policy owner enables outside decisions on that policy.

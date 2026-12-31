@@ -1,7 +1,7 @@
 """Reads pages that are pictures: scans, faxes, photographed documents.
 
 The words come back with where each line is on the page, so a citation can be highlighted on the scan itself. The work is
-done in a separate process (``python -m edge_api.scanned_pages file.pdf``) that is given no secrets and gives its memory
+done in a separate process (``python -m edge_api.uploads.scanned_pages file.pdf``) that is given no secrets and gives its memory
 back when the file is done; a file that crashes it costs that page, not the edge. The models come with the package, so
 nothing leaves this machine.
 """
