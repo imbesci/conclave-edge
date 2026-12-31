@@ -338,7 +338,7 @@ def test_edge_passes_base_version_overwrite_newer_and_409_conflict_body(client):
 def test_the_list_across_rooms_asks_core_once(monkeypatch, what):
     import asyncio
 
-    from edge_api.routes import diagrams
+    from edge_api.routes.diagrams import listing
 
     asked = []
 
@@ -346,9 +346,9 @@ def test_the_list_across_rooms_asks_core_once(monkeypatch, what):
         asked.append((method, path, kw["params"]))
         return []
 
-    monkeypatch.setattr(diagrams.svc, "core", core)
-    asyncio.run(diagrams.list_my_space_resources(what, "ana", q="lbo", limit=999))
-    asyncio.run(diagrams.list_my_space_resources(what, "ana"))
+    monkeypatch.setattr(listing.svc, "core", core)
+    asyncio.run(listing.list_my_space_resources(what, "ana", q="lbo", limit=999))
+    asyncio.run(listing.list_my_space_resources(what, "ana"))
     assert asked == [
         ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 200, "q": "lbo"}),
         ("GET", f"/v1/{what}", {"viewer": "ana", "limit": 100}),

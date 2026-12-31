@@ -34,7 +34,6 @@ from edge_api.routes import (
     agent_ops,
     board,
     compliance,
-    diagrams,
     features,
     file_sources,
     memory_skills,
@@ -49,6 +48,7 @@ from edge_api.routes import (
 )
 from edge_api.routes.admin_bridges import router as admin_bridges_router
 from edge_api.routes.artifacts_files import router as artifacts_files_router
+from edge_api.routes.diagrams import router as diagrams_router
 from edge_api.routes.grids import router as grids_router
 from edge_api.routes.messages_live import router as messages_live_router
 from edge_api.routes.reviews import router as reviews_router
@@ -188,7 +188,7 @@ app.include_router(reviews_router.router, dependencies=[Depends(features.require
 app.include_router(scenarios_router.router, dependencies=[Depends(features.require_feature("calculators"))])
 
 
-app.include_router(diagrams.router, dependencies=[Depends(features.require_feature("diagrams"))])
+app.include_router(diagrams_router.router, dependencies=[Depends(features.require_feature("diagrams"))])
 
 
 app.include_router(pages.router)

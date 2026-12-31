@@ -8,7 +8,7 @@ from fastapi import Depends, HTTPException, Response
 from edge_api.auth.current import current_user
 from edge_api.deps import _ART_ID_RE, _space_for, svc
 from edge_api.office.scenario_workbook import render
-from edge_api.routes.diagrams import list_my_space_resources
+from edge_api.routes.diagrams.listing import list_my_space_resources
 from edge_api.routes.scenarios.router import _require_user_authoring, router
 from edge_api.routes.scenarios.schemas import CreateScenarioBody, ExportExcelBody, SaveScenarioVersionBody
 from edge_api.uploads.storing import export_workbook_response
