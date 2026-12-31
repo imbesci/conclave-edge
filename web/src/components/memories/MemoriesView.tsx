@@ -2,14 +2,9 @@ import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { type Person, type Space } from "@/lib/api";
-import {
-  isTitleDerivedFromBody,
-  memoryScopeMeta,
-  type MemoryAuthority,
-  type MemoryDetail,
-  type MemoryKind,
-} from "@/lib/memories";
-import type { AppRoute } from "@/lib/router";
+import { isTitleDerivedFromBody, memoryScopeMeta } from "@/lib/memories/memory-text";
+import { type MemoryAuthority, type MemoryDetail, type MemoryKind } from "@/lib/memories/memory-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { Page } from "../ui/Page";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";

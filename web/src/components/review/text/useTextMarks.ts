@@ -1,6 +1,6 @@
 import type { ArtifactComment } from "@/lib/api";
-import { findQuote } from "@/lib/quote";
-import type { ReviewAnchor, CellAnchor, TextAnchor } from "@/lib/review";
+import { findQuote } from "@/lib/citations/quote";
+import type { ReviewAnchor, CellAnchor, TextAnchor } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useRef, useEffect, useMemo } from "react";
 
 type UseTextMarksOptions = {

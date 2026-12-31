@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import type { Person } from "@/lib/api";
-import type { GridSummary } from "@/lib/grids";
-import type { AppRoute } from "@/lib/router";
-import { dateTime } from "@/lib/utils";
+import type { GridSummary } from "@/lib/grids/grid-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { dateTime } from "@/lib/format/times";
 import { Trash2 } from "lucide-react";
 import { ProgressBar } from "../shared/ProgressBar";
 import { LIST_GRID } from "./grids-types";

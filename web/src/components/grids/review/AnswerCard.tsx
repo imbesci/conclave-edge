@@ -1,5 +1,5 @@
-import type { CellProofInfo } from "@/lib/grid-review";
-import type { GridColumn, GridCellDetail, GridAnswerRecord } from "@/lib/grids";
+import type { CellProofInfo } from "@/lib/grids/grid-review";
+import type { GridColumn, GridCellDetail, GridAnswerRecord } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, ChevronDown, ChevronRight, Flag } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

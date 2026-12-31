@@ -1,8 +1,8 @@
-import type { TrackedChange } from "@/lib/review";
+import type { TrackedChange } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import type { ConflictState } from "./tracked-changes-types";
 import { Button } from "@/components/ui/Button";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { CheckCheck, XCircle } from "lucide-react";
 import { TrackedChangeRow } from "./TrackedChangeRow";
 

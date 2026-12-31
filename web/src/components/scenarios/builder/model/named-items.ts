@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import type { Named } from "../formula-text";
 import { listOf } from "./item-lookup";
 import { toIdentifier } from "./item-names";

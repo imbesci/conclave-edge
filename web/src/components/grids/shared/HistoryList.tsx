@@ -1,5 +1,6 @@
-import type { GridCellDetail } from "@/lib/grids";
-import { cn, dateTime } from "@/lib/utils";
+import type { GridCellDetail } from "@/lib/grids/grid-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 
 export const HISTORY_KIND_LABELS: Record<string, string> = {
   agent: "Agent answer",

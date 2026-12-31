@@ -1,7 +1,8 @@
 import { type Artifact, setCachedSpace, api, invalidateSpaceCache } from "@/lib/api";
-import { getCacheEpoch, ApiError } from "@/lib/http";
-import type { ReviewAnchor } from "@/lib/review";
-import { scenariosApi } from "@/lib/scenarios";
+import { ApiError } from "@/lib/http/request";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 import { useRoomState } from "../hooks/useRoomState";

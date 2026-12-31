@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import type { Message, StreamDraft } from "@/lib/api";
-import { formatBadgeCount, type RoomUnread } from "@/lib/notifications";
-import type { ReviewAnchor } from "@/lib/review";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import { type RoomUnread } from "@/lib/notifications/notification-types";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { PanelRight, Bell, UserPlus } from "lucide-react";
 import type { Dispatch, JSX, RefObject, SetStateAction } from "react";
 import { usePanelState } from "./hooks/usePanelState";

@@ -1,5 +1,5 @@
 import { type ThreadModelPref, type Message, api } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { lazy, Suspense, type RefObject } from "react";
 import { usePanelState } from "./hooks/usePanelState";
 import { useRoomState } from "./hooks/useRoomState";

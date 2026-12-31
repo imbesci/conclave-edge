@@ -1,10 +1,11 @@
 import { Badge } from "@/components/ui/Badge";
+import { CHANNEL_LABELS } from "@/lib/notifications/notifications-api";
 import {
   type NotificationSettings,
   type NotificationChannelOffer,
-  CHANNEL_LABELS,
-} from "@/lib/notifications";
-import { dateTime, cn } from "@/lib/utils";
+} from "@/lib/notifications/notification-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Sun } from "lucide-react";
 import { type Draft, CARD_CLS, CARD_HEAD_CLS, CHECK_ROW_CLS, GRID2_CLS } from "./notification-settings-types";
 

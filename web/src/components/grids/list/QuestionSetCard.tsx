@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import type { QuestionSet } from "@/lib/grids";
+import type { QuestionSet } from "@/lib/grids/grid-types";
 import { Copy, Pencil, Trash2 } from "lucide-react";
 import type { EditingSet } from "./grids-types";
 

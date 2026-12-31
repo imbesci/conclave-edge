@@ -1,4 +1,4 @@
-import { getCacheEpoch, onClearClientCaches } from "@/lib/http";
+import { getCacheEpoch, onClearClientCaches } from "@/lib/http/cache-epoch";
 import type { ApprovalPolicy, ReleaseRequest, WallCrossing } from "../types/approvals";
 import type { ChannelBinding, ConnectorConfig } from "../types/connectors";
 import type { InboxData } from "../types/inbox";

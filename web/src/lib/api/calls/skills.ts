@@ -1,4 +1,4 @@
-import { qs, req } from "@/lib/http";
+import { qs, req } from "@/lib/http/request";
 import type { ThinkingLevel } from "../types/models";
 import type { Skill } from "../types/skills";
 

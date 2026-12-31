@@ -1,7 +1,7 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import type { Format } from "@/lib/scenario-engine";
-import type { ScenarioFormulaDoc, ScenarioOutputDoc } from "@/lib/scenarios";
+import type { Format } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioFormulaDoc, ScenarioOutputDoc } from "@/lib/calculators/scenario-types";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type Builder, useBuilder } from "../context";
 import { Switch, Field, Problems, Select, NumberBox } from "../controls";

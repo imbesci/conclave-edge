@@ -1,5 +1,5 @@
 import type { Message } from "@/lib/api";
-import type { AnswerVerification } from "@/lib/verification";
+import type { AnswerVerification } from "@/lib/verification/verification-types";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import type { ScopeValue } from "../highlight/ClaimHighlightContext";

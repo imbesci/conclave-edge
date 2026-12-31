@@ -1,4 +1,4 @@
-import { memoriesApi } from "@/lib/memories";
+import { memoriesApi } from "@/lib/memories/memories-api";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { UseMemoryEditOptions } from "../memories-types";

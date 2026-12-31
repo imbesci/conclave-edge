@@ -1,4 +1,5 @@
-import { type ExcalidrawElementLike, summarizeSelectedElements } from "@/lib/diagrams";
+import { summarizeSelectedElements } from "@/lib/diagrams/selected-elements";
+import { type ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import { type RefObject, useCallback } from "react";
 import { useCanvasConnection } from "./useCanvasConnection";

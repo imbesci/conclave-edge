@@ -1,8 +1,9 @@
 import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
 import { Button } from "@/components/ui/Button";
-import type { CellProofInfo } from "@/lib/grid-review";
-import { type GridCellDetail, ANSWER_TYPE_LABELS } from "@/lib/grids";
+import type { CellProofInfo } from "@/lib/grids/grid-review";
+import { ANSWER_TYPE_LABELS } from "@/lib/grids/flag-rules";
+import { type GridCellDetail } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, ChevronDown, ChevronRight, Flag, RefreshCw } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

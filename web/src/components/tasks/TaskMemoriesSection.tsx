@@ -1,4 +1,5 @@
-import { type TaskSourcedMemory, isTitleDerivedFromBody } from "@/lib/memories";
+import { isTitleDerivedFromBody } from "@/lib/memories/memory-text";
+import { type TaskSourcedMemory } from "@/lib/memories/memory-types";
 import { Badge } from "../ui/Badge";
 
 type TaskMemoriesSectionProps = { sourcedMemories: TaskSourcedMemory[] };

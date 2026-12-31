@@ -1,5 +1,5 @@
 import { type Artifact, api } from "@/lib/api";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/http/request";
 import { type RefObject, type Dispatch, type SetStateAction, useState } from "react";
 import type { MountedHandle } from "../office-viewer-types";
 

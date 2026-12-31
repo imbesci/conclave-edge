@@ -1,6 +1,6 @@
 import type { Artifact, ArtifactComment } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { reviewApi } from "@/lib/review";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { reviewApi } from "@/lib/review/review-api";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

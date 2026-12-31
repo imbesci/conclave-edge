@@ -4,10 +4,10 @@ import {
 } from "@/components/verification/proof/ProofContext";
 import type { SourceRef } from "@/components/viewers/markdown/Markdown";
 import type { Message, Artifact, SourceCitation, ChartSpec } from "@/lib/api";
-import { calculationsOf, type Calculation } from "@/lib/calculations";
-import { parseChartSpec } from "@/lib/chart-spec";
-import { indexCitations } from "@/lib/citations";
-import type { CitationTarget } from "@/lib/cite-locate";
+import { calculationsOf, type Calculation } from "@/lib/runs/calculations";
+import { parseChartSpec } from "@/lib/files/chart-spec";
+import { indexCitations } from "@/lib/citations/citation-index";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
 import { useMemo, useState, useCallback } from "react";
 import { useAnswerRefs } from "./useAnswerRefs";
 

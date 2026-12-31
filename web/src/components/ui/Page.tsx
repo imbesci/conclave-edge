@@ -1,9 +1,9 @@
 import { ArrowLeft } from "lucide-react";
 import { useContext, type ReactNode } from "react";
 
-import { useFeatures } from "@/lib/feature-flags";
-import { NavigateContext } from "@/lib/navigate-context";
-import type { AppRoute } from "@/lib/router";
+import { useFeatures } from "@/lib/account/feature-flags";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 
 export type TabItem<T extends string = string> = { id: T; label: string; count?: number };

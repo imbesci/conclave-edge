@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { type SlidePack, slidePacksApi } from "@/lib/slidePacks";
+import { type SlidePack, slidePacksApi } from "@/lib/files/slide-packs";
 import { ChevronDown, ChevronRight, Download, Sparkles, Star } from "lucide-react";
 import { ConfirmDeleteAction } from "../shared/ConfirmDeleteAction";
 import { useSlidePackActions } from "./useSlidePackActions";

@@ -3,8 +3,9 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import type { Message, SourceCitation } from "@/lib/api";
-import { navigateSpa } from "@/lib/monitors";
-import { widgetsApi, type WidgetOrigin } from "@/lib/widgets";
+import { navigateSpa } from "@/lib/navigation/navigate-spa";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type WidgetOrigin } from "@/lib/widgets/widget-types";
 import { closeEvidencePanel } from "../../viewers/evidence/evidence-viewer-helpers";
 
 const WidgetDialog = lazy(() =>

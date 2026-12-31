@@ -1,5 +1,5 @@
 import type { StreamEvent, StreamDraft } from "@/lib/api";
-import { observeServerTime, getServerClockOffsetMs } from "@/lib/http";
+import { observeServerTime, getServerClockOffsetMs } from "@/lib/http/server-clock";
 import { SUBAGENT_ENDED } from "../room-constants";
 import { withSubagent } from "../room-helpers";
 import { applyRunEvent } from "./apply-run-event";

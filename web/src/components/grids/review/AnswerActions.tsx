@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridDetail, GridRow, GridCellDetail } from "@/lib/grids";
+import type { GridDetail, GridRow, GridCellDetail } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { ArrowRight, Check, Edit3, History, RefreshCw, RotateCcw } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

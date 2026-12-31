@@ -1,4 +1,4 @@
-import { useFeature } from "@/lib/feature-flags";
+import { useFeature } from "@/lib/account/feature-flags";
 import { Input } from "@/components/ui/Input";
 
 import { CommitBox, Field, Section, Switch } from "../controls";

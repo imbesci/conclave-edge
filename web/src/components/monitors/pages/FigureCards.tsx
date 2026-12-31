@@ -1,11 +1,11 @@
 import { Badge } from "@/components/ui/Badge";
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
+import { formatShortTime } from "@/lib/monitors/monitor-words";
 import {
   type MonitorDetail,
   type MonitorReading,
   type MonitorHistorySeries,
-  formatShortTime,
-} from "@/lib/monitors";
+} from "@/lib/monitors/monitor-types";
 import { cn } from "@/lib/utils";
 import { MonitorChart } from "../MonitorChart";
 

@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { MemoryDetail, GovernedMemory } from "@/lib/memories";
+import type { MemoryDetail, GovernedMemory } from "@/lib/memories/memory-types";
 import { ArrowUpRight, Check, Pencil, Share2, Trash2, Upload } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button } from "../ui/Button";

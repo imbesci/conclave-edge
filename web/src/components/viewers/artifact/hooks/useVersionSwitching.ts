@@ -1,5 +1,5 @@
 import type { Artifact, ArtifactVersion } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useMemo, useCallback } from "react";
 
 type UseVersionSwitchingOptions = {

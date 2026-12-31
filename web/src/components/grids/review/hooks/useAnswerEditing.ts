@@ -1,6 +1,6 @@
 import type { PdfSelection } from "@/components/review/pdf/pdf-document-types";
-import { bestEvidence, nextAttentionInFile, nextInFile, valueFromSelection } from "@/lib/grid-review";
-import type { GridDetail, GridRow, GridColumn } from "@/lib/grids";
+import { bestEvidence, nextAttentionInFile, nextInFile, valueFromSelection } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { useMemo, useRef, useEffect } from "react";
 import { useCellAnswer } from "../../cell/useCellAnswer";
 import type { Passage } from "../grid-review-types";

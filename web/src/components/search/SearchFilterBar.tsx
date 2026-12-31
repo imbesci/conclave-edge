@@ -1,5 +1,6 @@
 import type { Person, Space } from "@/lib/api";
-import { type SearchPersonSuggestion, SEARCH_KIND_OPTIONS } from "@/lib/search";
+import { SEARCH_KIND_OPTIONS } from "@/lib/search/search-api";
+import { type SearchPersonSuggestion } from "@/lib/search/search-types";
 import { cn } from "@/lib/utils";
 import { RotateCcw } from "lucide-react";
 import { Badge } from "../ui/Badge";

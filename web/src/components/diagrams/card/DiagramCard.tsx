@@ -2,7 +2,8 @@ import { ExternalLink, Shapes } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Artifact } from "@/lib/api";
-import { navigateToDiagram, type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams";
+import { navigateToDiagram } from "@/lib/diagrams/diagrams-api";
+import { type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { renderPreviewElement } from "./render-preview-element";

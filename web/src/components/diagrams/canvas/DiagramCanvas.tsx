@@ -2,8 +2,9 @@ import "@excalidraw/excalidraw/index.css";
 
 import { forwardRef, type RefObject, useCallback, useEffect, useRef } from "react";
 
-import { type DiagramCollaboratorWire, type SelectedDiagramElement } from "@/lib/diagrams";
-import { useTheme } from "@/lib/theme";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import { useTheme } from "@/lib/interface/theme";
 import "../diagrams.css";
 import type {
   DiagramCanvasProps,

@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 
 export function starterDocument(): ScenarioDocument {
   return {

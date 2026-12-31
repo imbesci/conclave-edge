@@ -1,6 +1,6 @@
 import type { EmbeddedDiagramPanelHandle } from "@/components/diagrams/card/EmbeddedDiagramPanel";
 import type { DirectEditorHandle } from "@/components/review/editor/DirectEditor";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import { useRef, useCallback } from "react";
 import type { OfficeViewerHandle } from "../../office/office-viewer-types";
 

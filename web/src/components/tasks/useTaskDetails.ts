@@ -1,8 +1,10 @@
 import { type TaskDetails, api } from "@/lib/api";
-import { type TaskSourcedMemory, memoriesApi } from "@/lib/memories";
-import { nestSteps, fromTaskStep, type RunStep } from "@/lib/run-steps";
-import { groupCitations } from "@/lib/utils";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type TaskSourcedMemory } from "@/lib/memories/memory-types";
+import { nestSteps } from "@/lib/runs/steps/nested-steps";
+import { fromTaskStep, type RunStep } from "@/lib/runs/steps/run-step";
+import { groupCitations } from "@/lib/format/grouped-citations";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { useRef, useState, useCallback, useEffect, useMemo } from "react";
 
 export const FINISHED = ["done", "completed", "failed", "cancelled", "canceled"];

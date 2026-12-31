@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, type Message } from "@/lib/api";
-import { clearDrafts } from "@/lib/drafts";
-import type { AgentQuestion, QuestionAnswer, QuestionSpec } from "@/lib/questions";
-import { SpaceContext } from "@/lib/space-context";
+import { clearDrafts } from "@/lib/rooms/drafts";
+import type { AgentQuestion, QuestionAnswer, QuestionSpec } from "@/lib/questions/question-types";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { MessageRow } from "../feed/Feed";
 import { QuestionCard } from "./QuestionCard";
 

@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, type Person, type Skill, type Space, type WorkflowAgent, type WorkflowRun } from "@/lib/api";
-import { parseRoute, routePath } from "@/lib/router";
+import { routePath } from "@/lib/navigation/route-path";
+import { parseRoute } from "@/lib/navigation/parse-route";
 import { SkillsView } from "../skills/SkillsView";
 import { WorkflowsView } from "./WorkflowsView";
 

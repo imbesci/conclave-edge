@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/Button";
-import type { FileTextWindow, FileTextChunk } from "@/lib/grids";
-import { WithQuote } from "@/lib/quote";
-import type { ReviewAnchor } from "@/lib/review";
+import type { FileTextWindow, FileTextChunk } from "@/lib/grids/grid-types";
+import { WithQuote } from "@/lib/citations/quote";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, ChevronDown, ChevronUp, Loader2, MessageSquarePlus, RefreshCw } from "lucide-react";
 import type { RefObject, Dispatch, SetStateAction } from "react";

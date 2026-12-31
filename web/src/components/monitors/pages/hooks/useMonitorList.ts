@@ -1,4 +1,5 @@
-import { type MonitorSummary, monitorsApi } from "@/lib/monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { type MonitorSummary } from "@/lib/monitors/monitor-types";
 import { type Dispatch, type SetStateAction, useState, useCallback, useEffect, useMemo } from "react";
 
 export type FilterTab = "all" | "attention" | "watching" | "paused";

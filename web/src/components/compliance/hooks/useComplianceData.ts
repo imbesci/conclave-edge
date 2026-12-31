@@ -6,7 +6,7 @@ import {
   api,
   setCachedCompliance,
 } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { type Dispatch, type SetStateAction, useState, useEffect, useRef } from "react";
 import type { ComplianceTab } from "../compliance-types";
 

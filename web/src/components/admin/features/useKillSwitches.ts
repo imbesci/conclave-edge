@@ -1,5 +1,5 @@
-import { confirmDialog } from "@/lib/confirm";
-import { type FeatureFlagItem, featureFlagsApi } from "@/lib/feature-flags";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { type FeatureFlagItem, featureFlagsApi } from "@/lib/account/feature-flags";
 import { useState } from "react";
 import { toast } from "sonner";
 

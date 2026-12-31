@@ -1,5 +1,5 @@
-import type { ValueFilter } from "@/lib/grid-filter";
-import type { GridRow, GridProgress, GridColumn } from "@/lib/grids";
+import type { ValueFilter } from "@/lib/grids/grid-filter";
+import type { GridRow, GridProgress, GridColumn } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Search, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import { type MonitorDetail, formatDateTime, triggerLabel } from "@/lib/monitors";
+import { formatDateTime, triggerLabel } from "@/lib/monitors/monitor-words";
+import { type MonitorDetail } from "@/lib/monitors/monitor-types";
 import { SectionCard } from "../shared/SectionCard";
 
 export const CHECK_STATUS: Record<

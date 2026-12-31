@@ -2,7 +2,8 @@ import { Flag } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { refreshAnswerVerification, verificationApi } from "@/lib/verification";
+import { refreshAnswerVerification } from "@/lib/verification/answer-fetching";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { Button } from "../../ui/Button";
 import {
   VERIF_INLINE_ACTIONS_CLS,

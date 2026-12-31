@@ -1,9 +1,9 @@
 import { useUnread } from "@/components/notifications/unread/useUnread";
 import type { SpaceViewHandle } from "@/components/space/room/room-types";
 import { type Space, type Skill, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import type { AppRoute } from "@/lib/router";
-import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
+import { confirmDialog } from "@/lib/interface/confirm";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { confirmDiscardUnsaved } from "@/lib/interface/unsaved-guard";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback } from "react";
 import { toast } from "sonner";
 

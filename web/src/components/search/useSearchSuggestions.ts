@@ -1,11 +1,11 @@
 import { type Space, api } from "@/lib/api";
 import {
-  type SearchPersonSuggestion,
-  searchApi,
   detectFilterToken,
   type FilterSuggestion,
   buildLocalFilterSuggestions,
-} from "@/lib/search";
+} from "@/lib/search/filter-suggestions";
+import { searchApi } from "@/lib/search/search-api";
+import { type SearchPersonSuggestion } from "@/lib/search/search-types";
 import { useRef, useEffect, useState, useMemo } from "react";
 
 export function useSearchSuggestions(spaces: Space[], query: string) {

@@ -3,9 +3,9 @@ import type { SpaceViewHandle } from "@/components/space/room/room-types";
 import { SpaceView } from "@/components/space/room/SpaceView";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
 import { type Space, type Person, invalidateSpaceCache } from "@/lib/api";
-import { FeaturesProvider } from "@/lib/feature-flags";
-import type { AppRoute } from "@/lib/router";
-import { SpaceContext } from "@/lib/space-context";
+import { FeaturesProvider } from "@/lib/account/feature-flags";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import type { RefObject } from "react";
 import { useSpaceList } from "./hooks/useSpaceList";
 

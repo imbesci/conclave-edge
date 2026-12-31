@@ -1,7 +1,7 @@
 import { ModeSelect } from "@/components/ui/ModeSelect";
 import { Button } from "@/components/ui/Button";
 import { CheckAnswerToggle } from "@/components/verification/settings/CheckAnswerToggle";
-import type { AudienceMode, ReviewRole } from "@/lib/review";
+import type { AudienceMode, ReviewRole } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { Bot, Send, AlertTriangle } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";

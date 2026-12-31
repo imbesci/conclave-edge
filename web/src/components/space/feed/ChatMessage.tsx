@@ -1,6 +1,7 @@
 import { Avatar } from "@/components/ui/Avatar";
 import type { Message, Artifact, RoomMemory } from "@/lib/api";
-import { time, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { time } from "@/lib/format/times";
 import { AlertTriangle, FileText, GitBranch, Pin } from "lucide-react";
 import type { JSX } from "react";
 import { ActBtn } from "./ActBtn";

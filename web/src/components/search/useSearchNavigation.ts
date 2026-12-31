@@ -1,11 +1,7 @@
-import type { AppRoute } from "@/lib/router";
-import {
-  type SearchHit,
-  hrefToRoute,
-  hitHref,
-  type FilterSuggestion,
-  applyFilterSuggestion,
-} from "@/lib/search";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { type FilterSuggestion, applyFilterSuggestion } from "@/lib/search/filter-suggestions";
+import { hrefToRoute, hitHref } from "@/lib/search/search-hits";
+import { type SearchHit } from "@/lib/search/search-types";
 import type { Dispatch, SetStateAction } from "react";
 import type { SearchFilters } from "./search-types";
 import { useSearchSuggestions } from "./useSearchSuggestions";

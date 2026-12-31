@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { AccessRoles, AccessRole, RoleDraft } from "@/lib/access";
+import type { AccessRoles, AccessRole, RoleDraft } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
 import { Copy, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

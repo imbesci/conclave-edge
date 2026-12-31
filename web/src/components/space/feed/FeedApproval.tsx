@@ -1,5 +1,5 @@
 import { type Message, type Approval, api } from "@/lib/api";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/http/request";
 import { useState, useRef, useEffect } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { TERMINAL } from "./feed-types";

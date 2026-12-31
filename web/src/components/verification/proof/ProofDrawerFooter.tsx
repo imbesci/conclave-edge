@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { Message } from "@/lib/api";
-import type { DeskApproval } from "@/lib/verification";
+import type { DeskApproval } from "@/lib/verification/verification-types";
 import { Stamp } from "lucide-react";
 import { useVerificationActions } from "../shared/verification-shared";
 import { DeskApproveForm } from "../shared/DeskApproveForm";

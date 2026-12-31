@@ -1,6 +1,6 @@
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import type { AdminFileSources, AdminFileSource, FileSourceForm } from "@/lib/file-sources";
+import type { AdminFileSources, AdminFileSource, FileSourceForm } from "@/lib/files/file-sources";
 import { Copy, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useFileSourceSettings } from "./useFileSourceSettings";

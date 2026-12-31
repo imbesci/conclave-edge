@@ -1,4 +1,4 @@
-import { preview } from "@/lib/utils";
+import { preview } from "@/lib/format/preview";
 
 export function Row({
   title,

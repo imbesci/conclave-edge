@@ -3,8 +3,8 @@ import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Skill, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
-import { clearDrafts } from "@/lib/drafts";
-import { FeaturesProvider } from "@/lib/feature-flags";
+import { clearDrafts } from "@/lib/rooms/drafts";
+import { FeaturesProvider } from "@/lib/account/feature-flags";
 import { SpaceComposer } from "./SpaceComposer";
 import { type SpaceComposerHandle } from "./composer-types";
 import { activeRoomRun } from "../room/hooks/useRoomActions";

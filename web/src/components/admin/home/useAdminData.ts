@@ -1,4 +1,4 @@
-import { can, adminParts } from "@/lib/access";
+import { can, adminParts } from "@/lib/account/access";
 import {
   api,
   getCachedAdmin,
@@ -7,8 +7,8 @@ import {
   type AdminCacheEntry,
   type Person,
 } from "@/lib/api";
-import { useFeatures } from "@/lib/feature-flags";
-import type { AdminTab } from "@/lib/router";
+import { useFeatures } from "@/lib/account/feature-flags";
+import type { AdminTab } from "@/lib/navigation/route-types";
 import { useMemo, useState, useCallback, useEffect } from "react";
 
 export type AdminData = Parameters<typeof setCachedAdmin>[0];

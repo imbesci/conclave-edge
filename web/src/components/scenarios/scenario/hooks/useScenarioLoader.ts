@@ -1,7 +1,9 @@
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
-import { ApiError } from "@/lib/http";
-import { type Values, Engine } from "@/lib/scenario-engine";
-import { type ScenarioDetail, type ScenarioVersionConflict, scenariosApi } from "@/lib/scenarios";
+import { ApiError } from "@/lib/http/request";
+import { Engine } from "@/lib/calculators/engine/engine";
+import { type Values } from "@/lib/calculators/engine/engine-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioDetail, type ScenarioVersionConflict } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, useState, useRef, useCallback, useEffect, useMemo } from "react";
 import type { PendingSave } from "../scenario-types";
 

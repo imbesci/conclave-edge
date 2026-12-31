@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
-import type { ScenarioVersionConflict } from "@/lib/scenarios";
-import { dateTime } from "@/lib/utils";
+import type { ScenarioVersionConflict } from "@/lib/calculators/scenario-types";
+import { dateTime } from "@/lib/format/times";
 import { AlertTriangle, Calculator } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { ScDialog } from "../shared/ScDialog";

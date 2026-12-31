@@ -6,7 +6,7 @@ import {
   type LiveUpdate,
   type RoomMemory,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 import { useRoomState } from "../hooks/useRoomState";

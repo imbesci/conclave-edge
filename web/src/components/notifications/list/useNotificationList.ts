@@ -1,5 +1,6 @@
-import { type NotificationItem, notificationsApi, parseNotificationLink } from "@/lib/notifications";
-import type { AppRoute, NotificationTab } from "@/lib/router";
+import { notificationsApi, parseNotificationLink } from "@/lib/notifications/notifications-api";
+import { type NotificationItem } from "@/lib/notifications/notification-types";
+import type { AppRoute, NotificationTab } from "@/lib/navigation/route-types";
 import {
   type Dispatch,
   type SetStateAction,

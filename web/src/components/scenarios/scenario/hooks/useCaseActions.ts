@@ -1,10 +1,12 @@
 import { invalidateSpaceCache } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { ApiError } from "@/lib/http";
-import type { AppRoute } from "@/lib/router";
-import { type Values, Engine, type Run, type Result } from "@/lib/scenario-engine";
-import { type ScenarioDetail, scenariosApi } from "@/lib/scenarios";
-import { plainAuthor } from "@/lib/utils";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { ApiError } from "@/lib/http/request";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { Engine } from "@/lib/calculators/engine/engine";
+import type { Run, Result, Values } from "@/lib/calculators/engine/engine-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioDetail } from "@/lib/calculators/scenario-types";
+import { plainAuthor } from "@/lib/format/preview";
 import { type Dispatch, type SetStateAction, useState, useMemo } from "react";
 import { toast } from "sonner";
 import { valuesEqual } from "../scenario-helpers";

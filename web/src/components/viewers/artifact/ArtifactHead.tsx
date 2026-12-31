@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import type { Artifact } from "@/lib/api";
-import { formatBytes, dateTime, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
+import { formatBytes } from "@/lib/format/figures";
 import { FileText, Maximize2, Minimize2, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

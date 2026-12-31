@@ -2,7 +2,11 @@ import { Layers, Plus, Upload } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import type { Space } from "@/lib/api";
-import { type SlidePackDetail, type SlidePackScope, type SlidePacksListResponse } from "@/lib/slidePacks";
+import {
+  type SlidePackDetail,
+  type SlidePackScope,
+  type SlidePacksListResponse,
+} from "@/lib/files/slide-packs";
 import { Button } from "@/components/ui/Button";
 import { AdminFilterBar } from "../shared/AdminPrimitives";
 import { AdminEmptyState } from "../shared/AdminEmptyState";

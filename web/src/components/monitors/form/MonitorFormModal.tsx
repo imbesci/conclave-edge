@@ -2,8 +2,9 @@ import { Loader2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { type Space } from "@/lib/api";
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import { CHECKS_PER_MONTH, formatChecksEstimate, type MonitorSummary } from "@/lib/monitors";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import { CHECKS_PER_MONTH, formatChecksEstimate } from "@/lib/monitors/monitor-words";
+import { type MonitorSummary } from "@/lib/monitors/monitor-types";
 import { Button } from "@/components/ui/Button";
 import { MonitorDialog } from "../shared/MonitorDialog";
 import type { ConditionDraftRow, FormState } from "./monitor-form-types";

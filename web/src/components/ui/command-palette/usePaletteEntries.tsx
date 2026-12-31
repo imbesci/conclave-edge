@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import { routePath } from "@/lib/router";
+import { routePath } from "@/lib/navigation/route-path";
 import {
   Archive,
   Hash,
@@ -19,9 +19,9 @@ import {
 import { useMemo, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { Tag } from "./CommandTag";
 import type { CommandPaletteProps, Entry } from "./command-palette-types";
-import type { FeatureFlagMap } from "@/lib/feature-flags";
-import { FEATURE_NAV } from "@/lib/features";
-import { stripFilterTokens, applyFilterSuggestion } from "@/lib/search";
+import type { FeatureFlagMap } from "@/lib/account/feature-flags";
+import { FEATURE_NAV } from "@/lib/account/features";
+import { stripFilterTokens, applyFilterSuggestion } from "@/lib/search/filter-suggestions";
 import { usePaletteSearch } from "./usePaletteSearch";
 import { addSearchHitEntries } from "./add-search-hit-entries";
 

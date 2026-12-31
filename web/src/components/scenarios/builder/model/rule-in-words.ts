@@ -1,4 +1,4 @@
-import type { Rule, Format } from "@/lib/scenario-engine";
+import type { Rule, Format } from "@/lib/calculators/engine/engine-types";
 import { RULE_WORDS } from "./model-types";
 
 export function ruleInWords(rule: Rule | undefined, format: Format): string {

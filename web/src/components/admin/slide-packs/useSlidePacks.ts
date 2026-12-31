@@ -4,7 +4,7 @@ import {
   type SlidePackScope,
   type SlidePack,
   slidePacksApi,
-} from "@/lib/slidePacks";
+} from "@/lib/files/slide-packs";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useState, useMemo } from "react";
 
 type UseSlidePacksOptions = {

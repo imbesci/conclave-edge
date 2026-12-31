@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { ANSWER_TYPE_LABELS, type GridQuestion } from "@/lib/grids";
+import { ANSWER_TYPE_LABELS } from "@/lib/grids/flag-rules";
+import { type GridQuestion } from "@/lib/grids/grid-types";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { SingleQuestionForm } from "./QuestionEditor";

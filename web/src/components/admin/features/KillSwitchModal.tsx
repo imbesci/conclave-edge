@@ -1,6 +1,6 @@
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import type { FeatureFlagItem } from "@/lib/feature-flags";
+import type { FeatureFlagItem } from "@/lib/account/feature-flags";
 import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { AdminField } from "../shared/AdminFields";

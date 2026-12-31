@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, type Person } from "@/lib/api";
-import type { ShareStatus, ShareTarget } from "@/lib/pages";
+import type { ShareStatus, ShareTarget } from "@/lib/pages/pages-api";
 import { Input } from "../ui/Input";
 import { Badge } from "../ui/Badge";
 

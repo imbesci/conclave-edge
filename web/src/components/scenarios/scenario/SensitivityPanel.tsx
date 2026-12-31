@@ -1,12 +1,6 @@
-import {
-  type Values,
-  type Value,
-  type InputValue,
-  formatInput,
-  toneOf,
-  formatValue,
-} from "@/lib/scenario-engine";
-import type { ScenarioInputDoc, ScenarioOutputDoc } from "@/lib/scenarios";
+import { formatInput, toneOf, formatValue } from "@/lib/calculators/engine/format-values";
+import type { Value, Values, InputValue } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioInputDoc, ScenarioOutputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import {
   SC_PANEL,

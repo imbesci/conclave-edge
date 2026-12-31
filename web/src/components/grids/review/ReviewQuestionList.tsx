@@ -1,6 +1,6 @@
 import type { PdfSelection } from "@/components/review/pdf/pdf-document-types";
-import { describeCellProof, nextAttentionInFile, nextInFile } from "@/lib/grid-review";
-import type { GridDetail, GridRow, GridColumn } from "@/lib/grids";
+import { describeCellProof, nextAttentionInFile, nextInFile } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { ActiveAnswer } from "./ActiveAnswer";

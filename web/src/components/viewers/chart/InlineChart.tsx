@@ -2,8 +2,8 @@ import { MapPin, MessageSquarePlus } from "lucide-react";
 import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 
 import type { ArtifactComment, ChartSpec } from "@/lib/api";
-import { parseChartSpec } from "@/lib/chart-spec";
-import type { ChartAnchor } from "@/lib/review";
+import { parseChartSpec } from "@/lib/files/chart-spec";
+import type { ChartAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { useChartData } from "./useChartData";
 import { useChartBody } from "./useChartBody";

@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { AppRoute } from "@/lib/router";
-import { type Values } from "@/lib/scenario-engine";
-import {
-  calculatorLibraryApi,
-  scenariosApi,
-  type CalculatorValidateResult,
-  type LibraryCalculatorDetail,
-} from "@/lib/scenarios";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { type Values } from "@/lib/calculators/engine/engine-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type CalculatorValidateResult, type LibraryCalculatorDetail } from "@/lib/calculators/library-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
 
 import { starterDocument } from "../model/starter-document";
 import { followingNames } from "../model/named-items";

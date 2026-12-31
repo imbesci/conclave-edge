@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/Button";
-import type { AppRoute } from "@/lib/router";
-import type { ScenarioDetail } from "@/lib/scenarios";
-import { dateTime, plainAuthor } from "@/lib/utils";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import type { ScenarioDetail } from "@/lib/calculators/scenario-types";
+import { plainAuthor } from "@/lib/format/preview";
+import { dateTime } from "@/lib/format/times";
 import { BookmarkPlus, Check, Copy, RotateCcw, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { ScenarioOptionsMenu } from "./ScenarioOptionsMenu";

@@ -1,4 +1,4 @@
-import { typingInField } from "@/lib/utils";
+import { typingInField } from "@/lib/format/typing-in-field";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect } from "react";
 import type { SpaceComposerHandle } from "../../composer/composer-types";
 import { useRoomPanelClosing } from "./useRoomPanelClosing";

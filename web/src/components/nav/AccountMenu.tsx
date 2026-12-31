@@ -1,4 +1,4 @@
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 import { ChevronsUpDown, LogOut, Moon, Settings, Shield, SlidersHorizontal, Sun } from "lucide-react";
 import { useState, useRef, useEffect, type ReactNode } from "react";

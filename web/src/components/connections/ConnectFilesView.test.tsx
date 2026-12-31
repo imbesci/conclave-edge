@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { SIGN_IN_WINDOW, sourcesApi } from "@/lib/file-sources";
+import { SIGN_IN_WINDOW, sourcesApi } from "@/lib/files/file-sources";
 import { ConnectFilesView } from "./ConnectFilesView";
 
 const posted = vi.fn();

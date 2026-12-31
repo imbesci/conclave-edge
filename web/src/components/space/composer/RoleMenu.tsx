@@ -1,4 +1,4 @@
-import { AGENT_MODES } from "@/lib/agent-modes";
+import { AGENT_MODES } from "@/lib/agents/agent-modes";
 import { cn } from "@/lib/utils";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, type LucideProps } from "lucide-react";

@@ -1,5 +1,5 @@
-import type { Values } from "@/lib/scenario-engine";
-import type { ScenarioDetail, ScenarioInputDoc } from "@/lib/scenarios";
+import type { Values } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioDetail, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { valuesEqual } from "../scenario-helpers";
 

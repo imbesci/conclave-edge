@@ -1,4 +1,4 @@
-import type { AccessRole, RoleDraft } from "@/lib/access";
+import type { AccessRole, RoleDraft } from "@/lib/account/access";
 
 export const draftOf = (r: AccessRole): RoleDraft => ({
   name: r.name,

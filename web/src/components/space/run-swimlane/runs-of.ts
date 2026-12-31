@@ -1,4 +1,4 @@
-import { getRunSnapshot, isRunOver as isOver } from "@/lib/run-store";
+import { getRunSnapshot, isRunOver as isOver } from "@/lib/runs/run-store";
 import type { ChatRunSwimlaneProps, ChatRun } from "./chat-run-swimlane-types";
 
 export function runsOf({

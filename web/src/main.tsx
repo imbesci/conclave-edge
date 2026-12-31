@@ -4,9 +4,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app/App";
-import { watchForNewBuild } from "./lib/stale-build";
-import { ThemeProvider } from "./lib/theme";
-import { configureToastDefaults } from "./lib/toast-config";
+import { watchForNewBuild } from "./lib/interface/stale-build";
+import { ThemeProvider } from "./lib/interface/theme";
+import { configureToastDefaults } from "./lib/interface/toast-config";
 
 configureToastDefaults();
 watchForNewBuild();

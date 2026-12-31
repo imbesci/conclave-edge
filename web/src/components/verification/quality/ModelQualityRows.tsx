@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
-import type { ModelQualityRow } from "@/lib/verification";
+import type { ModelQualityRow } from "@/lib/verification/verification-types";
 import { AlertTriangle } from "lucide-react";
 import { pct, displayModelName, fmtTokens, fmtSeconds } from "./model-quality-helpers";
 

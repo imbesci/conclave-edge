@@ -2,10 +2,11 @@ import { LayoutTemplate, Link2, Plug } from "lucide-react";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
-import type { ShareTarget } from "@/lib/pages";
+import { confirmDialog } from "@/lib/interface/confirm";
+import type { ShareTarget } from "@/lib/pages/pages-api";
 import { cn } from "@/lib/utils";
-import { shareLink, widgetsApi, type Widget, type WidgetShare } from "@/lib/widgets";
+import { shareLink, widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Widget, type WidgetShare } from "@/lib/widgets/widget-types";
 import { AudiencePicker, ShareRow } from "../../share/AudiencePicker";
 import { Modal } from "../../ui/Modal";
 import { Input } from "../../ui/Input";

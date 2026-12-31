@@ -1,4 +1,6 @@
-import { type MemoryShare, isTitleDerivedFromBody, memoriesApi } from "@/lib/memories";
+import { isTitleDerivedFromBody } from "@/lib/memories/memory-text";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type MemoryShare } from "@/lib/memories/memory-types";
 import { Check, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../ui/Badge";

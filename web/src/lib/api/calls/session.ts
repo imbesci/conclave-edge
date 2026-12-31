@@ -1,4 +1,4 @@
-import { enc, req } from "@/lib/http";
+import { enc, req } from "@/lib/http/request";
 import { models } from "../cache/models";
 import type { InboxData } from "../types/inbox";
 import type { Person, UserPreferences, UserPreferencesPatch } from "../types/people";

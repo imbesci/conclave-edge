@@ -2,8 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ApiError, type Artifact } from "@/lib/api";
-import { isDiagramArtifact, mergeExcalidrawElements, parseDiagramVersionConflict } from "@/lib/diagrams";
-import { parseRoute, routePath } from "@/lib/router";
+import { mergeExcalidrawElements } from "@/lib/diagrams/merge-elements";
+import { isDiagramArtifact, parseDiagramVersionConflict } from "@/lib/diagrams/diagrams-api";
+import { routePath } from "@/lib/navigation/route-path";
+import { parseRoute } from "@/lib/navigation/parse-route";
 import { DiagramChatCard } from "./DiagramCard";
 import { EmbeddedDiagramPanel } from "./EmbeddedDiagramPanel";
 

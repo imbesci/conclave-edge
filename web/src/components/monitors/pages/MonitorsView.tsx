@@ -3,9 +3,11 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from
 import { toast } from "sonner";
 
 import { type Space } from "@/lib/api";
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import type { FeatureViewProps } from "@/lib/features";
-import { invalidateSpaceMonitors, monitorsApi, type MonitorSummary } from "@/lib/monitors";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { invalidateSpaceMonitors } from "@/lib/monitors/room-monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { type MonitorSummary } from "@/lib/monitors/monitor-types";
 import { Page } from "../../ui/Page";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";

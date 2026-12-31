@@ -1,10 +1,6 @@
-import type {
-  DiagramLiveStatus,
-  ExcalidrawElementLike,
-  SelectedDiagramElement,
-  DiagramDocument,
-  DiagramCollaboratorWire,
-} from "@/lib/diagrams";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { DiagramLiveStatus, DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import type { ExcalidrawElementLike, DiagramDocument } from "@/lib/diagrams/diagram-types";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { RefObject } from "react";

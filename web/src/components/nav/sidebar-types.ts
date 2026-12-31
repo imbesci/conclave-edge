@@ -1,6 +1,6 @@
 import type { Person, Space } from "@/lib/api";
-import type { RoomUnread } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 
 export type SidebarProps = {
   me: Person;

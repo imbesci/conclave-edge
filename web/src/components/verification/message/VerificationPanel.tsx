@@ -1,8 +1,8 @@
 import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
 import { Button } from "@/components/ui/Button";
-import { dateTime } from "@/lib/utils";
-import type { AnswerVerification, VerifiedClaim } from "@/lib/verification";
+import { dateTime } from "@/lib/format/times";
+import type { AnswerVerification, VerifiedClaim } from "@/lib/verification/verification-types";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import type { Dispatch, SetStateAction, JSX } from "react";
 import { useVerificationActions } from "../shared/verification-shared";

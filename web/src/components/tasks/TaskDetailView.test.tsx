@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, type TaskDetails } from "@/lib/api";
-import { verificationApi } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { TaskDetailView } from "./TaskDetailView";
 
 const details = (id: string, status: string, approvals: unknown[] = []) =>

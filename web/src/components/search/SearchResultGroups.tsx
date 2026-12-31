@@ -1,4 +1,5 @@
-import { hitHref, searchDate, splitHighlight, type SearchGroup, type SearchHit } from "@/lib/search";
+import { hitHref, searchDate, splitHighlight } from "@/lib/search/search-hits";
+import { type SearchGroup, type SearchHit } from "@/lib/search/search-types";
 import { cn } from "@/lib/utils";
 import {
   Archive,

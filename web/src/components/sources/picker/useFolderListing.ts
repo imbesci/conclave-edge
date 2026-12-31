@@ -1,4 +1,4 @@
-import { type FileSource, type SourceItem, sourcesApi, onSignIn } from "@/lib/file-sources";
+import { type FileSource, type SourceItem, sourcesApi, onSignIn } from "@/lib/files/file-sources";
 import {
   type Dispatch,
   type SetStateAction,

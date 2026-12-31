@@ -1,4 +1,4 @@
-import { exactNumber } from "@/lib/utils";
+import { exactNumber } from "@/lib/format/figures";
 
 export function fmtCompact(v: number, prefix = "", suffix = ""): string {
   const abs = Math.abs(v);

@@ -1,5 +1,10 @@
 import type { Message } from "@/lib/api";
-import type { AnswerVerification, VerifiedClaim, DeskApproval, CitationReport } from "@/lib/verification";
+import type {
+  AnswerVerification,
+  VerifiedClaim,
+  DeskApproval,
+  CitationReport,
+} from "@/lib/verification/verification-types";
 import type { Dispatch, SetStateAction, JSX } from "react";
 import type { ProofInspectorApi } from "../proof/ProofContext";
 import { useVerificationActions } from "../shared/verification-shared";

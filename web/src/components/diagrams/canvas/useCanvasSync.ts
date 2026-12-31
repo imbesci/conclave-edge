@@ -1,4 +1,5 @@
-import type { DiagramCollaboratorWire, DiagramLiveHandle, ExcalidrawElementLike } from "@/lib/diagrams";
+import type { DiagramCollaboratorWire, DiagramLiveHandle } from "@/lib/diagrams/live-diagram";
+import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import type { SocketId, Collaborator, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { type RefObject, useCallback } from "react";
 import { elementSig } from "./diagram-canvas-helpers";

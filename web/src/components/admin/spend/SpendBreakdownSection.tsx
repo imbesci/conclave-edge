@@ -1,4 +1,4 @@
-import type { Spend, SpendLine } from "@/lib/access";
+import type { Spend, SpendLine } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction } from "react";
 import { Cap } from "./Cap";

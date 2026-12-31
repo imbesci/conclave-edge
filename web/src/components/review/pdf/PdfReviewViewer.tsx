@@ -2,7 +2,7 @@ import { Crop, MapPin, MessageSquarePlus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
-import type { PageAnchor, ReviewAnchor } from "@/lib/review";
+import type { PageAnchor, ReviewAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/Button";
 import { PdfDocument } from "./PdfDocument";

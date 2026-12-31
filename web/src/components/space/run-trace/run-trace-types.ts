@@ -1,6 +1,7 @@
 import type { StreamDraft, Artifact } from "@/lib/api";
-import type { RunStep, SubagentInfo } from "@/lib/run-steps";
-import type { RunOutcome } from "@/lib/thinking-adapter";
+import type { SubagentInfo } from "@/lib/runs/steps/nested-steps";
+import type { RunStep } from "@/lib/runs/steps/run-step";
+import type { RunOutcome } from "@/lib/runs/thinking/build-thinking-steps";
 import type { ReactNode } from "react";
 
 export type OpenSteps = {

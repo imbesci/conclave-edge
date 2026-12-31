@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { Message, ModelsCatalog, Person, PresenceViewer, Skill, StreamDraft } from "@/lib/api";
-import { hasMatchingCanonicalMessage } from "@/lib/pending-sends";
+import { hasMatchingCanonicalMessage } from "@/lib/rooms/pending-sends/matching-message";
 import { Loader2, ArrowDown } from "lucide-react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { MessageFeedList } from "../feed/MessageFeedList";

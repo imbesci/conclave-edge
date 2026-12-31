@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { api, clearClientCaches, type Artifact, type CitationEvidence, type Message } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
-import { SpaceContext } from "@/lib/space-context";
-import { verificationApi } from "@/lib/verification";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
+import { SpaceContext } from "@/lib/rooms/space-context";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { AgentCard } from "./AgentCard";
 
 const answer = (text: string, sources: unknown[], id = "m1") =>

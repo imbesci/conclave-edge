@@ -1,5 +1,5 @@
 import type { ScannedLine } from "@/lib/api";
-import { type TextRange, findQuoteRanges, findAll } from "@/lib/pdf-text";
+import { type TextRange, findQuoteRanges, findAll } from "@/lib/files/pdf-text";
 import type { RenderTask } from "pdfjs-dist";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import type { Opened, PdfQuote, Size } from "./pdf-document-types";

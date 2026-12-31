@@ -1,6 +1,6 @@
 import { setCachedSpace, type Message, type StreamSubagent } from "@/lib/api";
 import { LASTING, SUBAGENT_ENDED } from "./room-constants";
-import { clearRecentRoomTask } from "@/lib/pending-sends";
+import { clearRecentRoomTask } from "@/lib/rooms/pending-sends/room-sends";
 import type { MergeIncomingMessagesOptions, ClearAnsweredStreamsOptions } from "./room-types";
 
 export function withKnown<T extends object>(next: T, known: T | undefined): T {

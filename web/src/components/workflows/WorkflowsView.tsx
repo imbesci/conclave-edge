@@ -2,7 +2,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { type Person, type Space, type WorkflowAgent } from "@/lib/api";
-import { can, divisionsWith } from "@/lib/access";
+import { can, divisionsWith } from "@/lib/account/access";
 import { Button } from "../ui/Button";
 import { Page } from "../ui/Page";
 import { EMPTY_WORKFLOW } from "./workflows-types";

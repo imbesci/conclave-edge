@@ -3,7 +3,7 @@ import {
   type SlidePackDetail,
   type LogoPosition,
   slidePacksApi,
-} from "@/lib/slidePacks";
+} from "@/lib/files/slide-packs";
 import { type Dispatch, type SetStateAction, type FormEvent, useState } from "react";
 import { slugify } from "./slide-packs-helpers";
 

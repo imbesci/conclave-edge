@@ -1,4 +1,4 @@
-import { type SlidePackDetail, slidePacksApi, type SlidePack } from "@/lib/slidePacks";
+import { type SlidePackDetail, slidePacksApi, type SlidePack } from "@/lib/files/slide-packs";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 type UseSlidePackActionsOptions = {

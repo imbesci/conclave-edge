@@ -1,4 +1,4 @@
-import type { GridDetail, GridColumn, GridRow } from "@/lib/grids";
+import type { GridDetail, GridColumn, GridRow } from "@/lib/grids/grid-types";
 import type { Dispatch, SetStateAction } from "react";
 import type { ReviewPlace } from "../review/grid-review-types";
 import { COL_WIDTH, FIRST_COL_WIDTH, type SortState } from "./grid-types";

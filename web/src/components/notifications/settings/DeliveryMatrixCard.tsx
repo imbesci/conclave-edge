@@ -1,9 +1,9 @@
+import { CHANNEL_LABELS } from "@/lib/notifications/notifications-api";
 import {
   type NotificationSettings,
   type NotificationChannelOffer,
   type OutsideChannel,
-  CHANNEL_LABELS,
-} from "@/lib/notifications";
+} from "@/lib/notifications/notification-types";
 import { type Draft, CARD_CLS, CARD_HEAD_CLS } from "./notification-settings-types";
 
 type DeliveryMatrixCardProps = {

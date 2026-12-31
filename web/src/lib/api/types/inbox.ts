@@ -1,4 +1,4 @@
-import type { AgentQuestion } from "@/lib/questions";
+import type { AgentQuestion } from "@/lib/questions/question-types";
 import type { Approval } from "./approvals";
 import type { PlaybookDiff } from "./playbooks";
 
@@ -21,13 +21,13 @@ export type InboxAlert = {
 export type InboxData = {
   approvals: Approval[];
   questions?: AgentQuestion[];
-  feature_requests?: import("@/lib/feature-flags").FeatureChangeRequest[];
-  calculator_promotions?: import("@/lib/scenarios").CalculatorPromotion[];
-  page_shares?: import("@/lib/pages").PageShare[];
-  widget_shares?: import("@/lib/widgets").WidgetShare[];
-  memory_change_requests?: import("@/lib/memories").MemoryChangeRequest[];
-  memory_shares_pending?: import("@/lib/memories").MemoryShare[];
-  memory_graduation_ready?: import("@/lib/memories").MemoryGraduationReady[];
+  feature_requests?: import("@/lib/account/feature-flags").FeatureChangeRequest[];
+  calculator_promotions?: import("@/lib/calculators/library-types").CalculatorPromotion[];
+  page_shares?: import("@/lib/pages/pages-api").PageShare[];
+  widget_shares?: import("@/lib/widgets/widget-types").WidgetShare[];
+  memory_change_requests?: import("@/lib/memories/memory-types").MemoryChangeRequest[];
+  memory_shares_pending?: import("@/lib/memories/memory-types").MemoryShare[];
+  memory_graduation_ready?: import("@/lib/memories/memory-types").MemoryGraduationReady[];
   alerts?: InboxAlert[];
   finished: {
     message_id: string;

@@ -1,5 +1,5 @@
 import type { ChartSpec } from "@/lib/api";
-import type { ChartAnchor } from "@/lib/review";
+import type { ChartAnchor } from "@/lib/review/review-types";
 import {
   ResponsiveContainer,
   BarChart,

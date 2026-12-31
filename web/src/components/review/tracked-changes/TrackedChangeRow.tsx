@@ -1,7 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import type { TrackedChange } from "@/lib/review";
-import { cn, dateTime } from "@/lib/utils";
+import type { TrackedChange } from "@/lib/review/review-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Check, X } from "lucide-react";
 
 type TrackedChangeRowProps = {

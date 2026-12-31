@@ -1,6 +1,6 @@
 import { InMenu, MenuItem } from "@/components/ui/Menu";
 import { cn } from "@/lib/utils";
-import type { AnswerVerification, CitationReport, DeskApproval } from "@/lib/verification";
+import type { AnswerVerification, CitationReport, DeskApproval } from "@/lib/verification/verification-types";
 import {
   AlertCircle,
   AlertTriangle,

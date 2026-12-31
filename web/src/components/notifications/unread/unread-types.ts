@@ -1,4 +1,4 @@
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 
 export type UnreadCallbacks = {
   onAuthExpired: () => void;

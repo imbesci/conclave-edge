@@ -1,12 +1,8 @@
 import { type ArtifactComment, api } from "@/lib/api";
-import {
-  type DiagramDetail,
-  type DiagramVersionConflict,
-  type SelectedDiagramElement,
-  diagramsApi,
-  triggerBlobDownload,
-} from "@/lib/diagrams";
-import type { AppRoute } from "@/lib/router";
+import { diagramsApi, triggerBlobDownload } from "@/lib/diagrams/diagrams-api";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramDetail, type DiagramVersionConflict } from "@/lib/diagrams/diagram-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useState } from "react";
 import { toast } from "sonner";
 import type { DiagramCanvasHandle, RemoteVersionEvent } from "../canvas/diagram-canvas-types";

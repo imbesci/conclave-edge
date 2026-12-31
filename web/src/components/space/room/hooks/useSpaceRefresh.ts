@@ -1,6 +1,6 @@
 import { api, setCachedSpace } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
-import { searchApi } from "@/lib/search";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
+import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, useCallback } from "react";
 import { useLoadingState } from "./useLoadingState";
 import { usePagingState } from "./usePagingState";

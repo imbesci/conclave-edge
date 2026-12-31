@@ -1,4 +1,4 @@
-import type { CitationReport } from "@/lib/verification";
+import type { CitationReport } from "@/lib/verification/verification-types";
 
 export function ClaimReportsList({ reports, claimN }: { reports: CitationReport[]; claimN: number }) {
   const matched = reports.filter((r) => r.claim_n === claimN);

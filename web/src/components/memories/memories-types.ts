@@ -1,7 +1,7 @@
-import type { MemoryAuthority, MemoryDetail, MemoryShare } from "@/lib/memories";
+import type { MemoryAuthority, MemoryDetail, MemoryShare } from "@/lib/memories/memory-types";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { useVisibleMemories } from "./hooks/useVisibleMemories";
 
 export type MemoriesTab = "personal" | "shared" | "space" | "division" | "candidates" | "requests";

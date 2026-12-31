@@ -1,11 +1,11 @@
-import { type Values, Engine, formatInput, type Value, formatValue, Failure } from "@/lib/scenario-engine";
-import {
-  type ScenarioDocument,
-  type CalculatorTestCase,
-  type CalculatorValidateResult,
-  calculatorLibraryApi,
-} from "@/lib/scenarios";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { formatInput, formatValue } from "@/lib/calculators/engine/format-values";
+import { Failure } from "@/lib/calculators/engine/failure";
+import { Engine } from "@/lib/calculators/engine/engine";
+import type { Value, Values } from "@/lib/calculators/engine/engine-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type CalculatorTestCase, type CalculatorValidateResult } from "@/lib/calculators/library-types";
+import { type ScenarioDocument } from "@/lib/calculators/scenario-types";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import {
   type Dispatch,
   type SetStateAction,

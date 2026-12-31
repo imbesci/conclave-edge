@@ -1,6 +1,6 @@
 import type { ArtifactDetail } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect } from "react";
 import { useArtifactContent } from "./useArtifactContent";
 import { useArtifactReviews } from "./useArtifactReviews";

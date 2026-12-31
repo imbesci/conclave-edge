@@ -2,8 +2,8 @@ import { forwardRef, memo, useRef, type RefObject } from "react";
 import { MessageRow } from "./Feed";
 import { useFeedLayout } from "./hooks/useFeedLayout";
 import type { Message, Person, Artifact, Approval, StreamDraft, ModelsCatalog, RoomMemory } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { useShowAgentSteps } from "@/lib/preferences";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { useShowAgentSteps } from "@/lib/account/preferences";
 import { cn } from "@/lib/utils";
 import { type MessageFeedHandle, ROW_GAP_PX } from "./feed-types";
 

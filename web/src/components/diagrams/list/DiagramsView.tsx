@@ -2,9 +2,10 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import type { FeatureViewProps } from "@/lib/features";
-import { diagramsApi, type DiagramSummary, type DiagramTemplate } from "@/lib/diagrams";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { diagramsApi } from "@/lib/diagrams/diagrams-api";
+import { type DiagramSummary, type DiagramTemplate } from "@/lib/diagrams/diagram-types";
 import { Page } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { DiagramTemplatesSection } from "./DiagramTemplatesSection";

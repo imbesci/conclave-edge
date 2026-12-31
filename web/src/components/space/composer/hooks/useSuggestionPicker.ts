@@ -1,5 +1,5 @@
 import type { SpaceDetail, Skill, Artifact, Person } from "@/lib/api";
-import type { AudienceMode } from "@/lib/review";
+import type { AudienceMode } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useMemo } from "react";
 import type { SuggestKind, SuggestItem } from "../composer-types";
 

@@ -1,10 +1,10 @@
 import { useCallback } from "react";
 import type { SourceRef } from "@/components/viewers/markdown/Markdown";
 import type { Artifact, Message, SourceCitation } from "@/lib/api";
-import type { CitationIndex } from "@/lib/citations";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { useShowCitations } from "@/lib/preferences";
-import type { GroupedCitation } from "@/lib/utils";
+import type { CitationIndex } from "@/lib/citations/citation-index";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { useShowCitations } from "@/lib/account/preferences";
+import type { GroupedCitation } from "@/lib/format/grouped-citations";
 
 export function useAnswerRefs(
   message: Message,

@@ -6,7 +6,7 @@ import {
   type PrivateRoomPolicy,
   type FeatureApprovalPolicy,
   featureFlagsApi,
-} from "@/lib/feature-flags";
+} from "@/lib/account/feature-flags";
 import { X } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";

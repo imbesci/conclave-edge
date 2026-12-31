@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { FileTextWindow } from "@/lib/grids";
+import type { FileTextWindow } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Search } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

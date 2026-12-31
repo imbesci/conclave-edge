@@ -1,14 +1,7 @@
 import { SegmentedControl } from "@/components/affectui/segmented-control";
 import { Button } from "@/components/ui/Button";
-import {
-  type WidgetForm,
-  type SourceField,
-  type Metric,
-  type WidgetSources,
-  OPS,
-  metricKey,
-  type Block,
-} from "@/lib/widgets";
+import { type WidgetForm, type Metric, OPS, metricKey } from "@/lib/widgets/widget-form";
+import { type SourceField, type WidgetSources, type Block } from "@/lib/widgets/widget-types";
 import { Plus, X } from "lucide-react";
 import { RowLimitFields } from "./RowLimitFields";
 import { BLOCKS } from "./widget-constants";

@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { Division, ConnectorConfig } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { AdminSubRow } from "../shared/AdminRows";

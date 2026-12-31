@@ -1,5 +1,5 @@
 import { type Artifact, type ArtifactComment, invalidateArtifactDetail } from "@/lib/api";
-import type { DocumentBlock, ReviewAnchor } from "@/lib/review";
+import type { DocumentBlock, ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import { OfficeViewer } from "../office/OfficeViewer";

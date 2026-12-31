@@ -1,14 +1,11 @@
 import { CommentsPanel } from "@/components/review/comments/CommentsPanel";
 import { Button } from "@/components/ui/Button";
 import type { Person, ArtifactDetail } from "@/lib/api";
-import type {
-  DiagramDetail,
-  SelectedDiagramElement,
-  DiagramLiveStatus,
-  DiagramCollaboratorWire,
-} from "@/lib/diagrams";
-import type { AppRoute } from "@/lib/router";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { DiagramLiveStatus, DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import type { DiagramDetail } from "@/lib/diagrams/diagram-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import { X } from "lucide-react";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { DiagramCanvasHandle, RemoteVersionEvent } from "../canvas/diagram-canvas-types";

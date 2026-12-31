@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import type { Space } from "@/lib/api";
-import type { DiagramSummary } from "@/lib/diagrams";
-import type { AppRoute } from "@/lib/router";
-import { dateTime } from "@/lib/utils";
+import type { DiagramSummary } from "@/lib/diagrams/diagram-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { dateTime } from "@/lib/format/times";
 import { ExternalLink, Loader2, Search, Shapes } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { DG_GRID_CLS, DG_CARD_CLS, DG_META_CLS } from "./diagrams-constants";

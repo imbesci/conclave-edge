@@ -1,5 +1,5 @@
 import type { PlatformConfig, Division, DivisionChoices } from "@/lib/api";
-import { type CatalogServer, allowedList, allows } from "@/lib/tool-choice";
+import { type CatalogServer, allowedList, allows } from "@/lib/agents/tool-choice";
 import { ReadingRule } from "./ReadingRule";
 import { NumberSelect } from "../pickers/NumberSelect";
 import { ToolPicker } from "../pickers/ToolPicker";

@@ -1,6 +1,6 @@
 import type { Space } from "@/lib/api";
-import { routePath } from "@/lib/router";
-import { hitHref, hrefToRoute, searchDate, splitHighlight } from "@/lib/search";
+import { routePath } from "@/lib/navigation/route-path";
+import { hitHref, hrefToRoute, searchDate, splitHighlight } from "@/lib/search/search-hits";
 import {
   ArrowRight,
   Sparkles,

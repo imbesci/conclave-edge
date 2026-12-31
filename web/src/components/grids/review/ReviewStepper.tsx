@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
-import { stepAttentionInFile } from "@/lib/grid-review";
-import type { GridColumn, GridRow } from "@/lib/grids";
+import { stepAttentionInFile } from "@/lib/grids/grid-review";
+import type { GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, ChevronLeft, ChevronRight, Flag } from "lucide-react";
 

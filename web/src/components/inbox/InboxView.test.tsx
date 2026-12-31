@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "@/app/App";
 import { api, clearClientCaches, signInAs } from "@/lib/api";
-import { featureFlagsApi } from "@/lib/feature-flags";
-import * as notificationsMod from "@/lib/notifications";
-import { notificationsApi } from "@/lib/notifications";
-import { calculatorLibraryApi } from "@/lib/scenarios";
-import { verificationApi } from "@/lib/verification";
+import { featureFlagsApi } from "@/lib/account/feature-flags";
+import * as liveUpdates from "@/lib/notifications/live-me";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { InboxView } from "./InboxView";
 
 describe("InboxView approval deep-link request loop (A74)", () => {
@@ -92,7 +92,7 @@ describe("InboxView approval deep-link request loop (A74)", () => {
     });
 
     let liveCb: ((u: notificationsMod.MeLiveUpdate) => void) | null = null;
-    vi.spyOn(notificationsMod, "liveMe").mockImplementation((cb) => {
+    vi.spyOn(liveUpdates, "liveMe").mockImplementation((cb) => {
       liveCb = cb;
       return { close: vi.fn(), reconnect: vi.fn() };
     });
@@ -218,7 +218,7 @@ describe("InboxView approval deep-link request loop (A74)", () => {
       pending = 0;
       return { applied: true, request: {} as any };
     });
-    vi.spyOn(notificationsMod, "liveMe").mockImplementation((cb) => {
+    vi.spyOn(liveUpdates, "liveMe").mockImplementation((cb) => {
       setTimeout(
         () =>
           cb({

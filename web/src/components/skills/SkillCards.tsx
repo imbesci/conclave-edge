@@ -1,4 +1,4 @@
-import { modeLabel } from "@/lib/agent-modes";
+import { modeLabel } from "@/lib/agents/agent-modes";
 import type { Skill } from "@/lib/api";
 import { Trash2 } from "lucide-react";
 import type { RefObject } from "react";

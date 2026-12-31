@@ -1,4 +1,4 @@
-import type { GridRow, GridColumn } from "@/lib/grids";
+import type { GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Check, Flag, Loader2 } from "lucide-react";
 import { CONF_DOT } from "../shared/grid-styles";

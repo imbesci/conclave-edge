@@ -1,6 +1,6 @@
 import type { StreamDraft, Artifact } from "@/lib/api";
-import { useShowAgentSteps } from "@/lib/preferences";
-import { mergeSteps, fromTaskStep, fromActivity } from "@/lib/run-steps";
+import { useShowAgentSteps } from "@/lib/account/preferences";
+import { mergeSteps, fromTaskStep, fromActivity } from "@/lib/runs/steps/run-step";
 import {
   wereRunStepsRequested,
   getRunSnapshot,
@@ -8,8 +8,8 @@ import {
   useRunUnavailable,
   isRunUnavailable,
   markRunStepsRequested,
-} from "@/lib/run-store";
-import { useSpace } from "@/lib/space-context";
+} from "@/lib/runs/run-store";
+import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
 import { useState, useMemo } from "react";
 import { ResetPythonButton } from "../aside/ResetPythonButton";

@@ -1,4 +1,4 @@
-import type { Block } from "@/lib/widgets";
+import type { Block } from "@/lib/widgets/widget-types";
 import { ChartColumn, ChartLine, ChartPie, Hash, Table2, type LucideIcon } from "lucide-react";
 
 export const BLOCKS: { id: Block; label: string; icon: LucideIcon }[] = [

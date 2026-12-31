@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
-import { type QuestionSpec, type AgentQuestion, recommendedWords, hasRecommendation } from "@/lib/questions";
-import { dateTime } from "@/lib/utils";
+import { recommendedWords, hasRecommendation } from "@/lib/questions/question-words";
+import { type QuestionSpec, type AgentQuestion } from "@/lib/questions/question-types";
+import { dateTime } from "@/lib/format/times";
 import { Check, Clock } from "lucide-react";
 import type { JSX } from "react";
 import { Field } from "./Field";

@@ -6,8 +6,8 @@ import {
   api,
   type ApprovalPolicy,
 } from "@/lib/api";
-import type { CatalogServer } from "@/lib/tool-choice";
-import { stageWords } from "@/lib/utils";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
+import { stageWords } from "@/lib/format/stages";
 import { type Dispatch, type SetStateAction, useState, useMemo } from "react";
 import { toast } from "sonner";
 import type { PolicyFormState, StageDraft } from "../approvals-types";

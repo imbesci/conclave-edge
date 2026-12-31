@@ -1,5 +1,5 @@
 import type { Division, Space } from "@/lib/api";
-import type { CatalogServer } from "@/lib/tool-choice";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
 import type { Dispatch, SetStateAction } from "react";
 import { ToolSelect } from "../pickers/ToolSelect";
 import { AdminFieldset, AdminField } from "../shared/AdminFields";

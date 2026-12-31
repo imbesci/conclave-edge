@@ -1,5 +1,6 @@
-import { confirmDialog } from "@/lib/confirm";
-import { type MemoryDetail, type GovernedMemory, memoriesApi } from "@/lib/memories";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type MemoryDetail, type GovernedMemory } from "@/lib/memories/memory-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

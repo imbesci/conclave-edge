@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { type ChannelBinding, api } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { ChevronDown, ChevronRight, KeyRound, Pause, Pencil, Play } from "lucide-react";
 import { toast } from "sonner";
 import { AdminSubRow } from "../shared/AdminRows";

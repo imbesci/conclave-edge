@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { VerifiedClaim } from "@/lib/verification";
+import type { VerifiedClaim } from "@/lib/verification/verification-types";
 import { cleanClaimText } from "../shared/verification-shared-helpers";
 
 export function ClaimListRow({

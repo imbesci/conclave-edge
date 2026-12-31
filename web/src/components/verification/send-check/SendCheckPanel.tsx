@@ -2,9 +2,10 @@ import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { useSpace } from "@/lib/space-context";
+import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
-import { verificationApi, type SendCheckView, type VerifiedClaim } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type SendCheckView, type VerifiedClaim } from "@/lib/verification/verification-types";
 import { Button } from "@/components/ui/Button";
 import { sendCheckListeners } from "./send-check-constants";
 import { useSendCheck } from "./useSendCheck";

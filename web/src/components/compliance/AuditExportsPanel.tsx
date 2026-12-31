@@ -1,5 +1,5 @@
 import type { AuditExport } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { useComplianceActions } from "./hooks/useComplianceActions";

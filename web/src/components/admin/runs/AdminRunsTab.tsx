@@ -2,9 +2,9 @@ import { Square } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { runsApi, type RunningAgent, type RunningAgents, type RunningState } from "@/lib/access";
+import { runsApi, type RunningAgent, type RunningAgents, type RunningState } from "@/lib/account/access";
 import { ApiError, formatModelShortName } from "@/lib/api";
-import { humanToolName } from "@/lib/utils";
+import { humanToolName } from "@/lib/format/tools";
 import { Input } from "../../ui/Input";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";

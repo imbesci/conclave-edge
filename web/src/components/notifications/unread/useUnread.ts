@@ -2,8 +2,9 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from "sonner";
 
 import { type Person } from "@/lib/api";
-import { formatBadgeCount, notificationsApi, type RoomUnread, type UnreadSummary } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
+import { formatBadgeCount, notificationsApi } from "@/lib/notifications/notifications-api";
+import { type RoomUnread, type UnreadSummary } from "@/lib/notifications/notification-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { UnreadCallbacks } from "./unread-types";
 import { useUnreadRefresh } from "./useUnreadRefresh";
 

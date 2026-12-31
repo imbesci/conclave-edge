@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../ui/Input";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
-import type { MemoryAuthority, MemoryKind } from "@/lib/memories";
+import type { MemoryAuthority, MemoryKind } from "@/lib/memories/memory-types";
 import { NewMemoryDetails } from "./NewMemoryDetails";
 import { useNewMemoryForm } from "./hooks/useNewMemoryForm";
 

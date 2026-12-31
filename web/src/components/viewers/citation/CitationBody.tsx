@@ -1,8 +1,9 @@
 import { Button } from "@/components/ui/Button";
 import { type SourceCitation, type CitationEvidence, api } from "@/lib/api";
-import type { Located } from "@/lib/cite-locate";
-import { claimHasNumber, segmentsOf } from "@/lib/passage-match";
-import { fieldLabel, rawFieldValue } from "@/lib/utils";
+import type { Located } from "@/lib/citations/cite-locate";
+import { claimHasNumber } from "@/lib/citations/passage/claim-numbers";
+import { segmentsOf } from "@/lib/citations/passage/highlight-segments";
+import { fieldLabel, rawFieldValue } from "@/lib/format/field-values";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { type CitationTarget } from "./CitationDrawer";

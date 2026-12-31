@@ -1,5 +1,5 @@
 import type { Person, ArtifactComment } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Pencil, Trash2 } from "lucide-react";
 import { useCommentActions } from "./hooks/useCommentActions";
 import { InlineEditForm } from "./InlineEditForm";

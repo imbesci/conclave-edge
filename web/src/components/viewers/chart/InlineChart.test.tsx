@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { waterfallTotals } from "@/lib/chart-spec";
+import { waterfallTotals } from "@/lib/files/chart-spec";
 import { InlineChart } from "./InlineChart";
 
 afterEach(cleanup);

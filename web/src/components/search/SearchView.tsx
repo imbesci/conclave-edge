@@ -3,8 +3,9 @@ import { type RefObject, useEffect, useState } from "react";
 
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
 import { type Person, type Space } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
-import { stripFilterTokens, type SearchGroup } from "@/lib/search";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { stripFilterTokens } from "@/lib/search/filter-suggestions";
+import { type SearchGroup } from "@/lib/search/search-types";
 import { Page } from "../ui/Page";
 import { Button } from "../ui/Button";
 import "./search.css";

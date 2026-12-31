@@ -8,7 +8,7 @@ import type { RunState, StreamDraft, Approval, Artifact } from "@/lib/api";
 import { memo } from "react";
 import { useRunCard } from "./useRunCard";
 import type { ChatRun } from "./chat-run-swimlane-types";
-import { oneLine } from "@/lib/swimlane-adapter";
+import { oneLine } from "@/lib/runs/swimlane/waits";
 import { cn } from "@/lib/utils";
 
 export const SwimlaneCard = memo(AgentSwimlaneCard);

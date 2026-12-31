@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Person } from "@/lib/api";
-import type { CalculatorTestCase, LibraryCalculatorDetail, ScenarioDocument } from "@/lib/scenarios";
-import { hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
+import type { CalculatorTestCase, LibraryCalculatorDetail } from "@/lib/calculators/library-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
+import { hasAnyUnsavedChanges } from "@/lib/interface/unsaved-guard";
 
 import { CalculatorBuilderView } from "./CalculatorBuilderView";
 
@@ -20,8 +21,8 @@ const api = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("@/lib/scenarios", async (original) => ({
-  ...(await original<typeof import("@/lib/scenarios")>()),
+vi.mock("@/lib/calculators/library-api", async (original) => ({
+  ...(await original<typeof import("@/lib/calculators/library-api")>()),
   calculatorLibraryApi: {
     validate: api.validate,
     create: api.create,

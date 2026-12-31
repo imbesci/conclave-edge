@@ -1,4 +1,4 @@
-import type { GovernedMemory, MemoryChangeRequest } from "@/lib/memories";
+import type { GovernedMemory, MemoryChangeRequest } from "@/lib/memories/memory-types";
 import { type Dispatch, type SetStateAction, useMemo, useState } from "react";
 import type { MemoriesTab } from "../memories-types";
 

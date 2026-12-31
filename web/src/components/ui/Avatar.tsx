@@ -1,4 +1,5 @@
-import { cn, avatarClassFor, initials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { avatarClassFor, initials } from "@/lib/format/avatars";
 
 export function Avatar({ pid, name, className }: { pid: string; name?: string; className?: string }) {
   return (

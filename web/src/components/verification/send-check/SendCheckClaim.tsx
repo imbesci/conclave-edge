@@ -1,8 +1,9 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import { dateTime } from "@/lib/utils";
-import { type SendCheckView, type VerifiedClaim, VERDICT_LABELS } from "@/lib/verification";
+import { dateTime } from "@/lib/format/times";
+import { VERDICT_LABELS } from "@/lib/verification/verification-labels";
+import { type SendCheckView, type VerifiedClaim } from "@/lib/verification/verification-types";
 import { Check } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import {

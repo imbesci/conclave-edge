@@ -1,10 +1,9 @@
 import {
   liveDiagram,
   type DiagramCollaboratorWire,
-  type DiagramDocument,
   type DiagramLiveHandle,
-  type ExcalidrawElementLike,
-} from "@/lib/diagrams";
+} from "@/lib/diagrams/live-diagram";
+import { type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { reconcileElements, CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useEffect, useRef, type RefObject } from "react";

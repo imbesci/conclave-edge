@@ -1,7 +1,8 @@
 import { live, api } from "@/lib/api";
-import { type GridDetail, type GridRow, type GridProgress, gridsApi } from "@/lib/grids";
-import { ApiError } from "@/lib/http";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridDetail, type GridRow, type GridProgress } from "@/lib/grids/grid-types";
+import { ApiError } from "@/lib/http/request";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import {
   type RefObject,
   type Dispatch,

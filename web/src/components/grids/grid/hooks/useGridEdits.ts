@@ -1,5 +1,11 @@
-import { confirmDialog } from "@/lib/confirm";
-import { type GridQuestion, type GridDetail, type GridColumn, gridsApi, type QuestionSet } from "@/lib/grids";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { gridsApi } from "@/lib/grids/grids-api";
+import {
+  type GridQuestion,
+  type GridDetail,
+  type GridColumn,
+  type QuestionSet,
+} from "@/lib/grids/grid-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { emptyQuestion } from "../../questions/QuestionListBuilder";

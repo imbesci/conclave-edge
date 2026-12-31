@@ -1,8 +1,8 @@
 import { api } from "@/lib/api";
-import { featureFlagsApi } from "@/lib/feature-flags";
-import { pagesApi } from "@/lib/pages";
-import { calculatorLibraryApi } from "@/lib/scenarios";
-import { widgetsApi } from "@/lib/widgets";
+import { featureFlagsApi } from "@/lib/account/feature-flags";
+import { pagesApi } from "@/lib/pages/pages-api";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
 import { type RefObject, type Dispatch, type SetStateAction, useRef, useCallback } from "react";
 
 type UsePendingApprovalsOptions = {

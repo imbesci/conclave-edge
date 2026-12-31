@@ -2,7 +2,7 @@ import type { ProofTarget } from "@/components/verification/proof/ProofContext";
 import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
 import type { DiffRequest } from "@/components/viewers/diff/diff-types";
 import type { Message } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
 import { useState, useRef } from "react";
 import type { AsideTab } from "../../aside/aside-types";
 

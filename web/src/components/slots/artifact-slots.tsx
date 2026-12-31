@@ -1,5 +1,5 @@
 import type { Artifact } from "@/lib/api";
-import { FeatureGate } from "@/lib/feature-flags";
+import { FeatureGate } from "@/lib/account/feature-flags";
 import { ArtifactPageAction } from "../pages/sharing/ArtifactPageAction";
 import { ArtifactReviewAction } from "../review/ArtifactReviewAction";
 import { ArtifactScenarioAction } from "../scenarios/scenario/ArtifactScenarioAction";

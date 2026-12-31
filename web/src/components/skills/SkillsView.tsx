@@ -11,7 +11,7 @@ import {
   type Skill,
   type Space,
 } from "@/lib/api";
-import { can, divisionsWith } from "@/lib/access";
+import { can, divisionsWith } from "@/lib/account/access";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { Page } from "../ui/Page";

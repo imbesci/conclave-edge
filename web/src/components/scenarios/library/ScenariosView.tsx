@@ -1,17 +1,17 @@
 import { ExternalLink, Plus } from "lucide-react";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import { useFeature } from "@/lib/feature-flags";
-import type { FeatureViewProps } from "@/lib/features";
-import { type LibraryCalculatorSummary } from "@/lib/scenarios";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import { useFeature } from "@/lib/account/feature-flags";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { type LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { Page } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { CalculatorPromotionReviewModal } from "../promotion/CalculatorPromotionReviewModal";
 import { PromoteCalculatorModal } from "../promotion/PromoteCalculatorModal";
 import { TemplatePickerModal } from "./TemplatePickerModal";
 import { ScBanner } from "../shared/ScBanner";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { DirTab } from "./scenarios-types";
 import { useCalculatorLibrary } from "./useCalculatorLibrary";
 import { useCalculatorSharing } from "./useCalculatorSharing";

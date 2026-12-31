@@ -1,4 +1,4 @@
-import type { AccessRoles, AccessRole, RoleDraft, PermissionInfo, Permission } from "@/lib/access";
+import type { AccessRoles, AccessRole, RoleDraft, PermissionInfo, Permission } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
 import { Lock } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

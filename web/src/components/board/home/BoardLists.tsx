@@ -12,11 +12,12 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, getCachedInbox, getCacheEpoch, setCachedInbox, type InboxData, type Space } from "@/lib/api";
-import { notificationsApi, parseNotificationLink, type NotificationItem } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
-import { preview } from "@/lib/utils";
-import { useVisibleInterval } from "@/lib/visibility-poll";
-import { ago } from "@/lib/widgets";
+import { notificationsApi, parseNotificationLink } from "@/lib/notifications/notifications-api";
+import { type NotificationItem } from "@/lib/notifications/notification-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { preview } from "@/lib/format/preview";
+import { useVisibleInterval } from "@/lib/interface/visibility-poll";
+import { ago } from "@/lib/widgets/amounts";
 
 type Item = {
   key: string;

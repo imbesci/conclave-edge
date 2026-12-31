@@ -1,5 +1,9 @@
-import { type FeatureCatalogResponse, type PrivateRoomPolicy, featureFlagsApi } from "@/lib/feature-flags";
-import { ApiError } from "@/lib/http";
+import {
+  type FeatureCatalogResponse,
+  type PrivateRoomPolicy,
+  featureFlagsApi,
+} from "@/lib/account/feature-flags";
+import { ApiError } from "@/lib/http/request";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 

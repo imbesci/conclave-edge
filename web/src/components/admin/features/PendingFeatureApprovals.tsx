@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { type FeatureChangeRequest, featureFlagsApi } from "@/lib/feature-flags";
-import { dateTime } from "@/lib/utils";
+import { type FeatureChangeRequest, featureFlagsApi } from "@/lib/account/feature-flags";
+import { dateTime } from "@/lib/format/times";
 import { Check, Clock, X } from "lucide-react";
 import { toast } from "sonner";
 import { AdminCard } from "../shared/AdminCard";

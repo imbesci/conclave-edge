@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { FeatureTarget, FeatureTargetKind } from "@/lib/feature-flags";
+import type { FeatureTarget, FeatureTargetKind } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 

@@ -1,5 +1,7 @@
-import { type InputValue, formatInput, snap } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import { snap } from "@/lib/calculators/engine/read-values";
+import { formatInput } from "@/lib/calculators/engine/format-values";
+import { type InputValue } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { INPUT_ROW_CLS } from "./scenario-types";

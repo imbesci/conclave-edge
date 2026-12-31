@@ -1,4 +1,4 @@
-import type { EligibleMemoriesResponse } from "@/lib/memories";
+import type { EligibleMemoriesResponse } from "@/lib/memories/memory-types";
 import { Shield, Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { PreflightMemoryGroup } from "./PreflightMemoryGroup";

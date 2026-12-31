@@ -1,4 +1,5 @@
-import { formatBadgeCount, type NotificationItem } from "@/lib/notifications";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import { type NotificationItem } from "@/lib/notifications/notification-types";
 import type { Dispatch, SetStateAction } from "react";
 import { useNotificationList } from "./useNotificationList";
 import { NotificationRows } from "./NotificationRows";

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { CodeBlock } from "../affectui/code-block";
 import { NumberTicker } from "../affectui/number-ticker";
 import { SegmentedControl } from "../affectui/segmented-control";

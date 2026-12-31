@@ -2,16 +2,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Artifact, RoomMemory, SpaceDetail, SpaceTaskSummary } from "@/lib/api";
-import { FeaturesProvider } from "@/lib/feature-flags";
+import { FeaturesProvider } from "@/lib/account/feature-flags";
 import { ScenarioChatCard } from "../../scenarios/scenario/ScenarioCard";
 import { SpaceAside } from "./SpaceAside";
 
 const mockConfirmDialog = vi.fn(async () => true);
-vi.mock("@/lib/confirm", () => ({
+vi.mock("@/lib/interface/confirm", () => ({
   confirmDialog: (...args: unknown[]) => mockConfirmDialog(...args),
 }));
 
-vi.mock("@/lib/grids", () => ({
+vi.mock("@/lib/grids/grids-api", () => ({
   gridsApi: {
     listRoomFiles: vi.fn(async () => ({ files: [] })),
   },
@@ -29,8 +29,11 @@ const mockSettingState = {
   error: null as string | null,
 };
 
-vi.mock("@/lib/verification", () => ({
+vi.mock("@/lib/verification/verification-labels", () => ({
   MODE_LABELS: { off: "Off", on: "Every answer", required: "Before send" },
+}));
+
+vi.mock("@/lib/verification/use-room-verification-setting", () => ({
   useRoomVerificationSetting: () => ({
     setting: mockSettingState.setting,
     loading: mockSettingState.loading,

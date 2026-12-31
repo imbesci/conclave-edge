@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { type Artifact, api } from "@/lib/api";
-import { formatBytes } from "@/lib/utils";
+import { formatBytes } from "@/lib/format/figures";
 import { Download, FileText } from "lucide-react";
 
 type ArtifactChipsProps = {

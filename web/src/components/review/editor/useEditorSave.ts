@@ -1,6 +1,6 @@
 import type { Artifact, DiffResult, ChartSpec } from "@/lib/api";
-import { ApiError } from "@/lib/http";
-import { reviewApi } from "@/lib/review";
+import { ApiError } from "@/lib/http/request";
+import { reviewApi } from "@/lib/review/review-api";
 import { type Dispatch, type SetStateAction, type RefObject, useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_COLORS } from "./direct-editor-constants";

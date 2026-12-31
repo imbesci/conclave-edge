@@ -3,14 +3,14 @@ import {
   failRoomPendingSend,
   recordRecentRoomTask,
   removeRoomPendingSend,
-  sentFilesCache,
   updateRoomPendingSend,
-  type PendingRoomSend,
-} from "@/lib/pending-sends";
+} from "@/lib/rooms/pending-sends/room-sends";
+import { sentFilesCache } from "@/lib/rooms/pending-sends/pending-store";
+import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
 import { useCallback, useRef, type RefObject } from "react";
 import type { SteerFallbackPayload } from "../../composer/composer-types";
 import { type ThreadModelPref, type LiveHandle, api } from "@/lib/api";
-import { reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
 import { useRoomState } from "./useRoomState";
 import { deliverQueuedSend } from "../logic/deliver-queued-send";
 import { mergeIncrementalMessages } from "../room-helpers";

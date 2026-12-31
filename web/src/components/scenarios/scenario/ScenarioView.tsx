@@ -1,15 +1,16 @@
 import { AlertTriangle, BookmarkPlus, Loader2, Save } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { useFeature } from "@/lib/feature-flags";
-import type { FeatureViewProps } from "@/lib/features";
-import { type Values } from "@/lib/scenario-engine";
-import { scenariosApi, type ScenarioDetail, type ScenarioSummary } from "@/lib/scenarios";
+import { useFeature } from "@/lib/account/feature-flags";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { type Values } from "@/lib/calculators/engine/engine-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioDetail, type ScenarioSummary } from "@/lib/calculators/scenario-types";
 import { Button } from "@/components/ui/Button";
 import { TemplatePickerModal } from "../library/TemplatePickerModal";
 import { ScBanner } from "../shared/ScBanner";
 import { SC_INNER, SC_PAGE } from "../shared/scenario-styles";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { useScenarioLoader } from "./hooks/useScenarioLoader";
 import { useScenarioInputs } from "./hooks/useScenarioInputs";
 import { useScenarioSaving } from "./hooks/useScenarioSaving";

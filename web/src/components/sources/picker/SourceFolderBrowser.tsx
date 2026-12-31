@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { FileSource, SourceItem } from "@/lib/file-sources";
+import type { FileSource, SourceItem } from "@/lib/files/file-sources";
 import { cn } from "@/lib/utils";
 import { Loader2, ChevronRight, Search } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

@@ -1,4 +1,5 @@
-import type { CalculatorPromotionDetail, ScenarioDocument } from "@/lib/scenarios";
+import type { CalculatorPromotionDetail } from "@/lib/calculators/library-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
 import { SC_TABLE, SC_WORKING_ROW } from "../shared/scenario-styles";

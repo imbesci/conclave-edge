@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { DiffRequest } from "@/components/viewers/diff/diff-types";
 import type { Space, ScheduleStatus, Playbook, PlaybookRun } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { GitCompare } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { AdminShowMore, AdminSubRow } from "../shared/AdminRows";

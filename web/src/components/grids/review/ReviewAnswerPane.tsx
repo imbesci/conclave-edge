@@ -1,7 +1,7 @@
 import type { PdfDocumentHandle, PdfSelection } from "@/components/review/pdf/pdf-document-types";
 import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
-import { pageOfWhere } from "@/lib/grid-review";
-import type { GridDetail, GridRow, GridColumn } from "@/lib/grids";
+import { pageOfWhere } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { PdfPane } from "./PdfPane";
 import { ReviewQuestionList } from "./ReviewQuestionList";

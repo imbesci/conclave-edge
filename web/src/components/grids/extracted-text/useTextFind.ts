@@ -1,6 +1,7 @@
-import { type FileTextWindow, type FileTextChunk, gridsApi } from "@/lib/grids";
-import { findQuote } from "@/lib/quote";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type FileTextWindow, type FileTextChunk } from "@/lib/grids/grid-types";
+import { findQuote } from "@/lib/citations/quote";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import {
   type Dispatch,
   type SetStateAction,

@@ -1,6 +1,6 @@
 import type { Person } from "@/lib/api";
-import { formatBadgeCount } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 import { House, Inbox, MessageSquare, Search, Sparkles } from "lucide-react";
 import { AccountMenu } from "./AccountMenu";

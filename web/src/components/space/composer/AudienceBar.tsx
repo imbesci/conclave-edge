@@ -1,5 +1,5 @@
 import { SegmentedControl } from "@/components/affectui/segmented-control";
-import type { AudienceMode } from "@/lib/review";
+import type { AudienceMode } from "@/lib/review/review-types";
 import { Bot, Users } from "lucide-react";
 import type { AudienceBarProps } from "./composer-types";
 

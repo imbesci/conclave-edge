@@ -1,4 +1,4 @@
-import type { SearchGroup, SearchFilterApplied, SearchResponse } from "@/lib/search";
+import type { SearchGroup, SearchFilterApplied, SearchResponse } from "@/lib/search/search-types";
 import { type Dispatch, type SetStateAction, useCallback, useState, useRef } from "react";
 import type { SearchFilters } from "./search-types";
 import { useSearchResults } from "./useSearchResults";

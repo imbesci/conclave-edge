@@ -1,5 +1,6 @@
-import { ALLOWED_UPLOAD_EXTS, sha256File, gridsApi, collectDroppedFiles } from "@/lib/grids";
-import { formatBytes } from "@/lib/utils";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { sha256File, collectDroppedFiles, ALLOWED_UPLOAD_EXTS } from "@/lib/grids/uploads";
+import { formatBytes } from "@/lib/format/figures";
 import { type Dispatch, type SetStateAction, useCallback, useState, useRef } from "react";
 import { toast } from "sonner";
 import type { UploadItem } from "./bulk-uploader-types";

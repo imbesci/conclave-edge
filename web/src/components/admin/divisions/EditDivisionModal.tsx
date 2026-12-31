@@ -1,7 +1,7 @@
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import type { PlatformConfig, Division, DivisionChoices } from "@/lib/api";
-import type { CatalogServer } from "@/lib/tool-choice";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
 import type { Dispatch, SetStateAction } from "react";
 import type { DivisionForm } from "./divisions-types";
 import { DivisionSettingsFields } from "./DivisionSettingsFields";

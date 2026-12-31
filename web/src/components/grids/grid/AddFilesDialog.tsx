@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridDetail } from "@/lib/grids";
+import type { GridDetail } from "@/lib/grids/grid-types";
 import type { Dispatch, SetStateAction } from "react";
 import { BulkUploader } from "../files/BulkUploader";
 import { RoomFilePicker } from "../files/RoomFilePicker";

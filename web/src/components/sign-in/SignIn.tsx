@@ -2,7 +2,7 @@ import { KeyRound, Moon, Shield, Sparkles, Sun } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { setBearerToken, setGraphToken, signInAs } from "@/lib/api";
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/interface/theme";
 import { Button } from "../ui/Button";
 
 const DEV_USERS = [

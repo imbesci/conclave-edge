@@ -1,6 +1,7 @@
-import { ApiError } from "@/lib/http";
-import type { AppRoute } from "@/lib/router";
-import { type ScenarioDetail, scenariosApi, parseScenarioVersionConflict } from "@/lib/scenarios";
+import { ApiError } from "@/lib/http/request";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { scenariosApi, parseScenarioVersionConflict } from "@/lib/calculators/scenarios-api";
+import { type ScenarioDetail } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import type { PendingSave } from "../scenario-types";

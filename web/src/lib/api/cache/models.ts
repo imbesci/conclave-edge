@@ -1,4 +1,5 @@
-import { getCacheEpoch, onClearClientCaches, req } from "@/lib/http";
+import { req } from "@/lib/http/request";
+import { getCacheEpoch, onClearClientCaches } from "@/lib/http/cache-epoch";
 import type { ModelsCatalog } from "../types/models";
 
 const MODELS_FRESH_MS = 30_000;

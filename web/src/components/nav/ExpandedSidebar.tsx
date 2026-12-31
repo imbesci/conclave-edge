@@ -1,5 +1,5 @@
 import type { Person } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { SidebarProps } from "./sidebar-types";
 import { useSidebarContent } from "./useSidebarContent";
 import { cn } from "@/lib/utils";

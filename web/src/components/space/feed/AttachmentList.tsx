@@ -1,8 +1,8 @@
 import { DiagramChatCard } from "@/components/diagrams/card/DiagramCard";
 import { ScenarioChatCard } from "@/components/scenarios/scenario/ScenarioCard";
 import type { Artifact } from "@/lib/api";
-import { isDiagramArtifact } from "@/lib/diagrams";
-import { isScenarioArtifact } from "@/lib/scenarios";
+import { isDiagramArtifact } from "@/lib/diagrams/diagrams-api";
+import { isScenarioArtifact } from "@/lib/calculators/scenarios-api";
 import { FileText } from "lucide-react";
 
 export function AttachmentList({

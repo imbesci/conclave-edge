@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
-import { nextInFile, checkedCount } from "@/lib/grid-review";
-import type { GridDetail, GridColumn, GridRow } from "@/lib/grids";
+import { nextInFile, checkedCount } from "@/lib/grids/grid-review";
+import type { GridDetail, GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { FileText, RefreshCw, Trash2 } from "lucide-react";
 import type { ReviewPlace } from "../review/grid-review-types";
 import { FIRST_COL_WIDTH } from "./grid-types";

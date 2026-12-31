@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { findItem, listOf, itemKey } from "./item-lookup";
 import { type Issues, WHERE, type ItemRef, KIND } from "./model-types";
 

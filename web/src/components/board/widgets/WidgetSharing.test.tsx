@@ -2,8 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { api, type Person } from "@/lib/api";
-import * as confirm from "@/lib/confirm";
-import { widgetsApi, type Widget, type WidgetShare, type WidgetSpec } from "@/lib/widgets";
+import * as confirm from "@/lib/interface/confirm";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Widget, type WidgetShare, type WidgetSpec } from "@/lib/widgets/widget-types";
 import { BoardView } from "../home/BoardView";
 import { WidgetShareInboxCard } from "./WidgetShareInboxCard";
 

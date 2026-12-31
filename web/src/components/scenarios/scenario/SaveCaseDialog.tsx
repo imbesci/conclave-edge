@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import type { ScenarioDetail, ScenarioVersionConflict } from "@/lib/scenarios";
+import type { ScenarioDetail, ScenarioVersionConflict } from "@/lib/calculators/scenario-types";
 import { Calculator } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { ScDialog } from "../shared/ScDialog";

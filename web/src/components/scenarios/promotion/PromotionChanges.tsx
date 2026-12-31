@@ -1,4 +1,4 @@
-import type { CalculatorDiff } from "@/lib/scenarios";
+import type { CalculatorDiff } from "@/lib/calculators/library-types";
 import { fmtJson } from "./calculator-promotion-review-helpers";
 
 type PromotionChangesProps = { diff: CalculatorDiff; hasAnyDiff: boolean };

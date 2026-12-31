@@ -1,4 +1,4 @@
-import type { ScenarioDocument, ScenarioInputDoc } from "@/lib/scenarios";
+import type { ScenarioDocument, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 
 export function setPeriodCount(doc: ScenarioDocument, count: number): ScenarioDocument {
   if (count <= 0) {

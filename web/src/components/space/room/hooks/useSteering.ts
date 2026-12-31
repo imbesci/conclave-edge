@@ -1,13 +1,13 @@
 import { ApiError, type Message, type StreamDraft } from "@/lib/api";
-import { removeSent, roomDraftKey } from "@/lib/drafts";
+import { removeSent, roomDraftKey } from "@/lib/rooms/drafts";
 import {
-  type PendingRoomSend,
   removeRoomPendingSend,
-  nextClientId,
   addRoomPendingSend,
   clearRecentRoomTask,
   failRoomPendingSend,
-} from "@/lib/pending-sends";
+} from "@/lib/rooms/pending-sends/room-sends";
+import { nextClientId } from "@/lib/rooms/pending-sends/pending-store";
+import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { SteerFallbackPayload } from "../../composer/composer-types";
 import { useRoomState } from "./useRoomState";

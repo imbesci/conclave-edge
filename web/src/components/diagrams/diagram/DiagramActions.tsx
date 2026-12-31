@@ -1,6 +1,7 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
 import { Button } from "@/components/ui/Button";
-import type { DiagramDetail, SelectedDiagramElement } from "@/lib/diagrams";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { DiagramDetail } from "@/lib/diagrams/diagram-types";
 import { ChevronDown, Download, Maximize2, MessageSquare, RotateCcw, Save, Sparkles } from "lucide-react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type { DiagramCanvasHandle } from "../canvas/diagram-canvas-types";

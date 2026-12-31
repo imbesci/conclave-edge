@@ -1,4 +1,5 @@
-import { type MonitorDetail, changeSourceLabel, formatDateTime } from "@/lib/monitors";
+import { changeSourceLabel, formatDateTime } from "@/lib/monitors/monitor-words";
+import { type MonitorDetail } from "@/lib/monitors/monitor-types";
 
 export function buildRuleMetadata(detail: MonitorDetail) {
   const ruleMetadata: [string, string][] = [

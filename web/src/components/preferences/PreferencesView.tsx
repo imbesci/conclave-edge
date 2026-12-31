@@ -10,9 +10,9 @@ import {
   type UserConnectorConnection,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
-import { useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/preferences";
-import { useTheme } from "@/lib/theme";
+import { useFeature } from "@/lib/account/feature-flags";
+import { useShowAgentSteps, useShowCitations, useUserPreferences } from "@/lib/account/preferences";
+import { useTheme } from "@/lib/interface/theme";
 import { Button } from "../ui/Button";
 import { Page } from "../ui/Page";
 import { AppearanceSection } from "./AppearanceSection";

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Markdown } from "@/components/viewers/markdown/Markdown";
 import { clearClientCaches, type Message } from "@/lib/api";
-import { SpaceContext } from "@/lib/space-context";
-import { publishAnswerVerification, verificationApi } from "@/lib/verification";
+import { SpaceContext } from "@/lib/rooms/space-context";
+import { publishAnswerVerification } from "@/lib/verification/answer-publishing";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { MessageVerificationScope } from "./ClaimHighlightContext";
 import { ProofActionsContext } from "../proof/ProofContext";
 

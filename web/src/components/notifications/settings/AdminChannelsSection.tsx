@@ -2,14 +2,14 @@ import { AlertTriangle, Bell, CheckCircle2, Loader2, Mail, MessageSquare, Refres
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { CHANNEL_LABELS, notificationsApi } from "@/lib/notifications/notifications-api";
 import {
-  CHANNEL_LABELS,
-  notificationsApi,
   type AdminChannelStatus,
   type AdminNotificationChannels,
   type OutsideChannel,
-} from "@/lib/notifications";
-import { dateTime, humanToolName } from "@/lib/utils";
+} from "@/lib/notifications/notification-types";
+import { dateTime } from "@/lib/format/times";
+import { humanToolName } from "@/lib/format/tools";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 

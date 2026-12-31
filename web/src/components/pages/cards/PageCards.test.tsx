@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { FeaturesContext } from "@/lib/feature-flags";
-import { NavigateContext } from "@/lib/navigate-context";
-import { pagesApi, type PageInfo } from "@/lib/pages";
+import { FeaturesContext } from "@/lib/account/feature-flags";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
+import { pagesApi, type PageInfo } from "@/lib/pages/pages-api";
 import { PageCards } from "./PageCards";
 
 afterEach(() => vi.restoreAllMocks());

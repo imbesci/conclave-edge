@@ -1,5 +1,6 @@
 import { type StreamDraft, api } from "@/lib/api";
-import { type PendingRoomSend, removeRoomPendingSend } from "@/lib/pending-sends";
+import { removeRoomPendingSend } from "@/lib/rooms/pending-sends/room-sends";
+import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { reduceStreamEvent } from "./reduce-stream-event";
 

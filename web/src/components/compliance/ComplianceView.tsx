@@ -8,8 +8,8 @@ import {
   type ReleaseRequest,
   type TokenMintRow,
 } from "@/lib/api";
-import { can } from "@/lib/access";
-import { useFeature } from "@/lib/feature-flags";
+import { can } from "@/lib/account/access";
+import { useFeature } from "@/lib/account/feature-flags";
 import { Button } from "../ui/Button";
 import { ClosedRooms } from "../rooms/ClosedRooms";
 import { LineageModal } from "../viewers/lineage/LineageModal";

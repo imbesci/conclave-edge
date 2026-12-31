@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import { pickRows } from "@/lib/nav";
+import { pickRows } from "@/lib/format/pick-rows";
 import { cn } from "@/lib/utils";
 import { ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";

@@ -1,5 +1,5 @@
-import { removeRoomPendingSend } from "@/lib/pending-sends";
-import { nameOf } from "@/lib/utils";
+import { removeRoomPendingSend } from "@/lib/rooms/pending-sends/room-sends";
+import { nameOf } from "@/lib/format/avatars";
 import { OptimisticMessageRow } from "../feed/OptimisticMessageRow";
 import type { PendingMessageRowProps } from "./room-types";
 

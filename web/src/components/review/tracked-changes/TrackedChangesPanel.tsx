@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { useSpace } from "@/lib/space-context";
+import { useSpace } from "@/lib/rooms/space-context";
 import { ApiError, type Artifact } from "@/lib/api";
-import { reviewApi, type TrackedChange } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
+import { type TrackedChange } from "@/lib/review/review-types";
 import type { ConflictState, PendingSettlePayload } from "./tracked-changes-types";
 import { TrackedChangesList } from "./TrackedChangesList";
 

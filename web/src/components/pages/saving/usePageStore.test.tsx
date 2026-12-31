@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { pagesApi } from "@/lib/pages";
+import { pagesApi } from "@/lib/pages/pages-api";
 import { usePageStore } from "./usePageStore";
 
 function Host({ shareId, on, onRefused }: { shareId?: string; on?: boolean; onRefused?: () => void }) {

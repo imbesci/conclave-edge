@@ -1,4 +1,4 @@
-import type { GridQuestion, FlagRuleWhen, FlagRule } from "@/lib/grids";
+import type { GridQuestion, FlagRuleWhen, FlagRule } from "@/lib/grids/grid-types";
 import { GRID_INPUT } from "../shared/grid-styles";
 
 type FlagRuleFieldsProps = {

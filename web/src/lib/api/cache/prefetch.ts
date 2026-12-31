@@ -1,4 +1,4 @@
-import { getCacheEpoch, onClearClientCaches } from "@/lib/http";
+import { getCacheEpoch, onClearClientCaches } from "@/lib/http/cache-epoch";
 import { isArtifactBytesReady } from "./artifact-bytes";
 import { isArtifactDetailReady } from "./artifact-details";
 import { getCachedSpace, setCachedSpace } from "./spaces";

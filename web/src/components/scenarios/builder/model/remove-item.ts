@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { itemAt } from "./item-lookup";
 import type { Draft, ItemRef } from "./model-types";
 

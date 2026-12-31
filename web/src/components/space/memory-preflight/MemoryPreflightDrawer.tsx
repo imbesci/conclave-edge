@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { memoriesApi, type EligibleMemoriesResponse } from "@/lib/memories";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type EligibleMemoriesResponse } from "@/lib/memories/memory-types";
 import { PreflightHeader } from "./PreflightHeader";
 import { PreflightMemories } from "./PreflightMemories";
 

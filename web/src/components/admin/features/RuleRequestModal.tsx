@@ -1,7 +1,7 @@
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import type { Division, Space } from "@/lib/api";
-import { type FeatureFlagItem, featureFlagsApi } from "@/lib/feature-flags";
+import { type FeatureFlagItem, featureFlagsApi } from "@/lib/account/feature-flags";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 import { RuleEffectFields } from "./RuleEffectFields";

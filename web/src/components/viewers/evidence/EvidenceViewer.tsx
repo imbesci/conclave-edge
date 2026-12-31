@@ -10,8 +10,8 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 
 import type { EvidenceRef } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
-import { SpaceContext } from "@/lib/space-context";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { hasOpenRadixDialog, setEvidencePanelOpen } from "../../ui/Modal";
 import type { ArtifactDrawerHandle } from "../artifact/ArtifactDrawer";
 import type { DiffRequest } from "../diff/diff-types";

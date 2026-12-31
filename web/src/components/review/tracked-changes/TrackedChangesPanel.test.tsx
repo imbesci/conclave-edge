@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { reviewApi, type TrackedChange } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
+import { type TrackedChange } from "@/lib/review/review-types";
 import { TrackedChangesPanel } from "./TrackedChangesPanel";
 
 const CHANGES: TrackedChange[] = [

@@ -1,4 +1,4 @@
-import { enc, req } from "@/lib/http";
+import { enc, req } from "@/lib/http/request";
 import type { Division, DivisionChoices } from "../types/people";
 import type { Space } from "../types/spaces";
 

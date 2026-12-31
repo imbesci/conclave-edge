@@ -1,19 +1,19 @@
 import { AlertTriangle, ArrowLeft, ExternalLink, History, Loader2, RotateCcw } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
 import {
   type DiagramVersionItem,
-  type DiagramCollaboratorWire,
   type DiagramDetail,
   type DiagramVersionConflict,
-  type SelectedDiagramElement,
-} from "@/lib/diagrams";
-import type { FeatureViewProps } from "@/lib/features";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+} from "@/lib/diagrams/diagram-types";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import { Button } from "@/components/ui/Button";
 import { type DiagramCanvasHandle, type DiagramConnectionStatus } from "../canvas/diagram-canvas-types";
 import { DiagramConflictBanner, DG_BANNER_CLS } from "../card/DiagramConflictBanner";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { useDiagramDetail } from "./useDiagramDetail";
 import { useDiagramVersions } from "./useDiagramVersions";
 import { useDiagramAgent } from "./useDiagramAgent";

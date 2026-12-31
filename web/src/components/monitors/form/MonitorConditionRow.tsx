@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { ConditionType } from "@/lib/monitors";
+import type { ConditionType } from "@/lib/monitors/monitor-types";
 import { Trash2 } from "lucide-react";
 import type { FormState, ConditionDraftRow } from "./monitor-form-types";
 

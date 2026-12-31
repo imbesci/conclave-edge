@@ -1,7 +1,7 @@
 import { useUnread } from "@/components/notifications/unread/useUnread";
 import type { Person, Space } from "@/lib/api";
-import { type FeatureFlagMap, featureFlagsApi, featureForRoute } from "@/lib/feature-flags";
-import type { AppRoute } from "@/lib/router";
+import { type FeatureFlagMap, featureFlagsApi, featureForRoute } from "@/lib/account/feature-flags";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type Dispatch, type SetStateAction, useMemo, useEffect } from "react";
 
 type UseActiveSpaceOptions = {

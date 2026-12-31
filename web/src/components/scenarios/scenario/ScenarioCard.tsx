@@ -1,7 +1,8 @@
 import { Calculator, ExternalLink } from "lucide-react";
 
 import type { Artifact } from "@/lib/api";
-import { navigateToScenario, type ScenarioHeadline } from "@/lib/scenarios";
+import { navigateToScenario } from "@/lib/calculators/scenarios-api";
+import { type ScenarioHeadline } from "@/lib/calculators/scenario-types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";

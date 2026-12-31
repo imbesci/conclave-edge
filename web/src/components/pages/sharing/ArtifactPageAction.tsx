@@ -3,9 +3,9 @@ import { useContext, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import type { Artifact } from "@/lib/api";
-import { NavigateContext } from "@/lib/navigate-context";
-import { pagesApi, type PageInfo } from "@/lib/pages";
-import { useSpace } from "@/lib/space-context";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
+import { pagesApi, type PageInfo } from "@/lib/pages/pages-api";
+import { useSpace } from "@/lib/rooms/space-context";
 import { Modal } from "../../ui/Modal";
 import { Input } from "../../ui/Input";
 import { Button } from "../../ui/Button";

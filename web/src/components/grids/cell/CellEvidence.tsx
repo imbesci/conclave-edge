@@ -1,5 +1,5 @@
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import type { GridEvidenceItem } from "@/lib/grids";
+import type { GridEvidenceItem } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle } from "lucide-react";
 

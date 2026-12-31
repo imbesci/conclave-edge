@@ -1,11 +1,7 @@
 import { api } from "@/lib/api";
-import {
-  type UnreadSummary,
-  notificationsApi,
-  parseNotificationLink,
-  type MeLiveHandle,
-  liveMe,
-} from "@/lib/notifications";
+import { type MeLiveHandle, liveMe } from "@/lib/notifications/live-me";
+import { notificationsApi, parseNotificationLink } from "@/lib/notifications/notifications-api";
+import { type UnreadSummary } from "@/lib/notifications/notification-types";
 import {
   type RefObject,
   type Dispatch,

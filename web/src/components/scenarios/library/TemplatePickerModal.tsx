@@ -3,9 +3,11 @@ import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Space } from "@/lib/api";
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import { useFeature } from "@/lib/feature-flags";
-import { calculatorLibraryApi, navigateToScenario, type LibraryCalculatorSummary } from "@/lib/scenarios";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import { useFeature } from "@/lib/account/feature-flags";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorSummary } from "@/lib/calculators/library-types";
+import { navigateToScenario } from "@/lib/calculators/scenarios-api";
 import { cn } from "@/lib/utils";
 import { Input } from "../../ui/Input";
 import { Badge } from "../../ui/Badge";

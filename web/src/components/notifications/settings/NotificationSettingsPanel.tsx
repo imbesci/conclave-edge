@@ -1,13 +1,10 @@
 import { Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useFeature } from "@/lib/feature-flags";
-import {
-  currentPushEndpoint,
-  notificationsApi,
-  type NotificationSettings,
-  type OutsideChannel,
-} from "@/lib/notifications";
+import { useFeature } from "@/lib/account/feature-flags";
+import { currentPushEndpoint } from "@/lib/notifications/browser-push";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import { type NotificationSettings, type OutsideChannel } from "@/lib/notifications/notification-types";
 import { Button } from "@/components/ui/Button";
 import { MorningBriefCard } from "./MorningBriefCard";
 import type { Draft } from "./notification-settings-types";

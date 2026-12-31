@@ -1,11 +1,11 @@
 import { Hash, Lock, Upload, User, X } from "lucide-react";
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useFeature } from "@/lib/feature-flags";
-import { SpaceContext } from "@/lib/space-context";
+import { useFeature } from "@/lib/account/feature-flags";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { getCachedSpace, type Message, type ModelsCatalog, type Skill, type Space } from "@/lib/api";
-import { type RoomUnread } from "@/lib/notifications";
-import { type ReviewAnchor } from "@/lib/review";
+import { type RoomUnread } from "@/lib/notifications/notification-types";
+import { type ReviewAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import "../../search/search.css";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
@@ -19,7 +19,7 @@ import { SpaceInviteModal } from "../invite/SpaceInviteModal";
 import { SpaceShareDrawer } from "../sharing/SpaceShareDrawer";
 import { ProofActionsContext, ProofActiveContext } from "../../verification/proof/ProofContext";
 import { ProofDrawer } from "../../verification/proof/ProofDrawer";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import { RoomDocumentDrawer } from "./RoomDocumentDrawer";
 import type { SpaceViewHandle } from "./room-types";
 import { STARTERS } from "./room-constants";

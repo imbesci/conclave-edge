@@ -1,6 +1,7 @@
 import type { Artifact, ArtifactVersion, ChunkRow, ArtifactComment } from "@/lib/api";
-import type { TrackedChange } from "@/lib/review";
-import { cn, dateTime } from "@/lib/utils";
+import type { TrackedChange } from "@/lib/review/review-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { FileDiff, Pencil } from "lucide-react";
 
 type ArtifactTabsProps = {

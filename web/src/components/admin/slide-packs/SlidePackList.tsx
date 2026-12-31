@@ -1,4 +1,4 @@
-import type { SlidePack, SlidePackDetail } from "@/lib/slidePacks";
+import type { SlidePack, SlidePackDetail } from "@/lib/files/slide-packs";
 import { cn } from "@/lib/utils";
 import { Search } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

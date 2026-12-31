@@ -8,8 +8,8 @@ import type {
   UserPreferencesPatch,
   ModelsCatalog,
 } from "@/lib/api";
-import type { FeatureFlagMap } from "@/lib/feature-flags";
-import type { AppRoute } from "@/lib/router";
+import type { FeatureFlagMap } from "@/lib/account/feature-flags";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type Dispatch, type SetStateAction, type RefObject, useRef, useState } from "react";
 import { useBootstrapSession } from "./useBootstrapSession";
 

@@ -1,5 +1,6 @@
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
-import type { SubagentInfo, RunStep } from "@/lib/run-steps";
+import type { SubagentInfo } from "@/lib/runs/steps/nested-steps";
+import type { RunStep } from "@/lib/runs/steps/run-step";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { RunTrace } from "./RunTrace";
 import { runActions } from "./run-trace-helpers";

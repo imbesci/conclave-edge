@@ -1,4 +1,4 @@
-import type { DiagramDocument } from "@/lib/diagrams";
+import type { DiagramDocument } from "@/lib/diagrams/diagram-types";
 import { MainMenu, WelcomeScreen, Excalidraw } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 

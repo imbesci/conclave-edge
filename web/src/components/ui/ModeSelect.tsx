@@ -1,5 +1,5 @@
-import { AGENT_MODES } from "@/lib/agent-modes";
-import type { ReviewRole as AgentRole } from "@/lib/review";
+import { AGENT_MODES } from "@/lib/agents/agent-modes";
+import type { ReviewRole as AgentRole } from "@/lib/review/review-types";
 
 export function ModeSelect({
   value,

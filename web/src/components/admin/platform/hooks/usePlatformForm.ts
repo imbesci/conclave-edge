@@ -1,6 +1,6 @@
 import { type PlatformConfig, type ModelPoolProvider, api } from "@/lib/api";
-import { changedFields, rebaseForm } from "@/lib/form-merge";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { changedFields, rebaseForm } from "@/lib/interface/form-merge";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import {
   type Dispatch,
   type SetStateAction,

@@ -2,9 +2,9 @@ import { AppWindow, Check, Link2 } from "lucide-react";
 import { useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { useFeature } from "@/lib/feature-flags";
-import { NavigateContext } from "@/lib/navigate-context";
-import { audienceWords, pageLink, pagesApi, type PageInfo } from "@/lib/pages";
+import { useFeature } from "@/lib/account/feature-flags";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
+import { audienceWords, pageLink, pagesApi, type PageInfo } from "@/lib/pages/pages-api";
 import { Button } from "../../ui/Button";
 
 export function PageCards({ pages }: { pages: unknown }) {

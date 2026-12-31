@@ -1,5 +1,5 @@
-import { confirmDialog } from "@/lib/confirm";
-import { gridsApi } from "@/lib/grids";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { gridsApi } from "@/lib/grids/grids-api";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useGridData } from "./useGridData";

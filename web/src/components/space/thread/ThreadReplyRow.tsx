@@ -1,5 +1,5 @@
 import type { Person, Artifact, Approval, ModelsCatalog, RoomMemory, StreamDraft, Message } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
 import { cn } from "@/lib/utils";
 import { MessageRow } from "../feed/Feed";
 

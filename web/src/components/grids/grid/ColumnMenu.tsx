@@ -1,4 +1,4 @@
-import type { GridQuestion, GridDetail, GridColumn } from "@/lib/grids";
+import type { GridQuestion, GridDetail, GridColumn } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { ArrowLeft, ArrowRight, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

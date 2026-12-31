@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/Button";
-import type { FormFilter, SourceField, WidgetForm } from "@/lib/widgets";
+import type { FormFilter, WidgetForm } from "@/lib/widgets/widget-form";
+import type { SourceField } from "@/lib/widgets/widget-types";
 import { Plus, X } from "lucide-react";
 
 export const FILTER_OPS: { op: FormFilter["op"]; label: string; for: "text" | "number" }[] = [

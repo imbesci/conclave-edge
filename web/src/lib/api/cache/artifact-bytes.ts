@@ -1,4 +1,6 @@
-import { ApiError, authHeaders, enc, getCacheEpoch, onClearClientCaches } from "@/lib/http";
+import { ApiError, enc } from "@/lib/http/request";
+import { getCacheEpoch, onClearClientCaches } from "@/lib/http/cache-epoch";
+import { authHeaders } from "@/lib/http/session";
 
 const MAX_ARTIFACT_BYTES_ENTRIES = 16;
 

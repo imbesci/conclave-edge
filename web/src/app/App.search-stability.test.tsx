@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "@/app/App";
 import { api, clearClientCaches, signInAs } from "@/lib/api";
-import * as notificationsMod from "@/lib/notifications";
-import { searchApi, type SearchResponse } from "@/lib/search";
+import * as liveUpdates from "@/lib/notifications/live-me";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import { searchApi } from "@/lib/search/search-api";
+import { type SearchResponse } from "@/lib/search/search-types";
 
 function makeSearchResponse(ids: string[], next: string | null = null): SearchResponse {
   return {
@@ -53,16 +55,16 @@ describe("SearchView & CommandPalette stability across App renders (A67)", () =>
     vi.spyOn(api, "models").mockResolvedValue({ models: [], default_model: "" } as any);
     vi.spyOn(api, "approvals").mockResolvedValue([]);
     vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
-    vi.spyOn(notificationsMod, "liveMe").mockImplementation((cb) => {
+    vi.spyOn(liveUpdates, "liveMe").mockImplementation((cb) => {
       liveCb = cb;
       return { close: vi.fn(), reconnect: vi.fn() };
     });
-    vi.spyOn(notificationsMod.notificationsApi, "unread").mockResolvedValue({
+    vi.spyOn(notificationsApi, "unread").mockResolvedValue({
       rooms: [],
       notifications: 0,
       cap: 100,
     });
-    vi.spyOn(notificationsMod.notificationsApi, "list").mockResolvedValue({ items: [], next: null });
+    vi.spyOn(notificationsApi, "list").mockResolvedValue({ items: [], next: null });
     vi.spyOn(searchApi, "suggestPeople").mockResolvedValue([]);
   });
 

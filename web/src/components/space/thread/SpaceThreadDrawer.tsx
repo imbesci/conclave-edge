@@ -13,8 +13,8 @@ import {
   type StreamDraft,
   type ThreadModelPref,
 } from "@/lib/api";
-import { readDraft, saveDraft, threadDraftKey } from "@/lib/drafts";
-import { type ReviewRole } from "@/lib/review";
+import { readDraft, saveDraft, threadDraftKey } from "@/lib/rooms/drafts";
+import { type ReviewRole } from "@/lib/review/review-types";
 import type { CitationTarget } from "../../viewers/citation/CitationDrawer";
 import { LiveStreamCard } from "../feed/LiveStreamCard";
 import { useThreadAudience } from "./hooks/useThreadAudience";

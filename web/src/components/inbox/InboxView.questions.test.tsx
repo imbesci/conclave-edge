@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, clearClientCaches, type InboxData, type TaskDetails } from "@/lib/api";
-import type { AgentQuestion } from "@/lib/questions";
+import type { AgentQuestion } from "@/lib/questions/question-types";
 import { InboxView } from "./InboxView";
 
 const ask = (id: string, more: Partial<AgentQuestion> = {}): AgentQuestion => ({

@@ -1,6 +1,7 @@
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
 import { Avatar } from "@/components/ui/Avatar";
-import { cn, time } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { time } from "@/lib/format/times";
 import { AlertTriangle, FileText } from "lucide-react";
 
 export function OptimisticMessageRow({

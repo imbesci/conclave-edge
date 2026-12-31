@@ -1,10 +1,11 @@
 import { SWIMLANE_CHROME_WIDTH, SWIMLANE_FIT_INSET } from "@/components/affectui/swimlane/swimlane-constants";
 import { type SwimlaneMenuItem } from "@/components/affectui/swimlane/swimlane-types";
 import type { RunState, StreamDraft, Approval, Artifact } from "@/lib/api";
-import { getServerClockOffsetMs } from "@/lib/http";
-import { mergeSteps, fromTaskStep, fromActivity } from "@/lib/run-steps";
-import { isRunOver as isOver } from "@/lib/run-store";
-import { type RunSwimlane, buildRunSwimlane } from "@/lib/swimlane-adapter";
+import { getServerClockOffsetMs } from "@/lib/http/server-clock";
+import { mergeSteps, fromTaskStep, fromActivity } from "@/lib/runs/steps/run-step";
+import { isRunOver as isOver } from "@/lib/runs/run-store";
+import { buildRunSwimlane } from "@/lib/runs/swimlane/build-run-swimlane";
+import { type RunSwimlane } from "@/lib/runs/swimlane/swimlane-input";
 import { GitBranch, ScrollText, Square } from "lucide-react";
 import { useRef, useState, useEffect, useMemo, useCallback } from "react";
 import type { ChatRun } from "./chat-run-swimlane-types";

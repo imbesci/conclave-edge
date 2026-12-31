@@ -1,5 +1,6 @@
 import type { Message, Person, Artifact } from "@/lib/api";
-import { type ReviewRole, type AudienceMode, reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
+import { type ReviewRole, type AudienceMode } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useMemo, useEffect, useState } from "react";
 
 type UseThreadMentionsOptions = {

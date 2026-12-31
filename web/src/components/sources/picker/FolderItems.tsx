@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
-import type { SourceItem } from "@/lib/file-sources";
-import { cn, formatBytes } from "@/lib/utils";
+import type { SourceItem } from "@/lib/files/file-sources";
+import { cn } from "@/lib/utils";
+import { formatBytes } from "@/lib/format/figures";
 import { ChevronRight, FileText, Folder, Loader2 } from "lucide-react";
 import { useFolderListing } from "./useFolderListing";
 

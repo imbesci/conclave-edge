@@ -1,5 +1,5 @@
-import type { GroupedCitation } from "@/lib/utils";
-import type { AnswerVerification } from "@/lib/verification";
+import type { GroupedCitation } from "@/lib/format/grouped-citations";
+import type { AnswerVerification } from "@/lib/verification/verification-types";
 import type { OutdatedSourceNotice } from "./ProofContext";
 import { useVerificationActions } from "../shared/verification-shared";
 

@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import type { ScenarioChartDoc } from "@/lib/scenarios";
+import type { ScenarioChartDoc } from "@/lib/calculators/scenario-types";
 import { Plus, Trash2 } from "lucide-react";
 import { type Builder, useBuilder } from "../context";
 import { Field, Select, Section, Switch } from "../controls";

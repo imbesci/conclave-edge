@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridCellDetail } from "@/lib/grids";
+import type { GridCellDetail } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { BookOpenCheck, Check, Edit3, RefreshCw, RotateCcw } from "lucide-react";
 import { useCellAnswer } from "./useCellAnswer";

@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { namesUsed } from "../formula-text";
 import { resultOf } from "./results";
 import type { ItemRef } from "./model-types";

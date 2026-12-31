@@ -1,4 +1,4 @@
-import type { DeskApproval } from "@/lib/verification";
+import type { DeskApproval } from "@/lib/verification/verification-types";
 import { Stamp } from "lucide-react";
 import { VERIF_SIGNOFF_PILL_CLS } from "./verification-shared-constants";
 

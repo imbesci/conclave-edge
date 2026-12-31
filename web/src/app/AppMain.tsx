@@ -1,6 +1,6 @@
 import type { SpaceViewHandle } from "@/components/space/room/room-types";
 import type { Space, Person } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { RefObject } from "react";
 import { AppScreens } from "./AppScreens";
 import { useShellState } from "./hooks/useShellState";

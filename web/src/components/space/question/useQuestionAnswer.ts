@@ -1,16 +1,10 @@
 import { api } from "@/lib/api";
-import { ApiError } from "@/lib/http";
-import {
-  type AgentQuestion,
-  type QuestionSpec,
-  dropQuestionForm,
-  settledWords,
-  type QuestionForm,
-  readQuestionForm,
-  saveQuestionForm,
-  type QuestionAnswer,
-  checkAnswer,
-} from "@/lib/questions";
+import { ApiError } from "@/lib/http/request";
+import { dropQuestionForm, readQuestionForm, saveQuestionForm } from "@/lib/questions/saved-forms";
+import { settledWords } from "@/lib/questions/question-words";
+import { checkAnswer } from "@/lib/questions/check-answer";
+import { type QuestionForm } from "@/lib/questions/question-form";
+import { type AgentQuestion, type QuestionSpec, type QuestionAnswer } from "@/lib/questions/question-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useRef, useEffect } from "react";
 
 const focusIn = (el: Element | null | undefined) =>

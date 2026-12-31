@@ -1,5 +1,5 @@
-import { removeThreadPendingReply } from "@/lib/pending-sends";
-import { nameOf } from "@/lib/utils";
+import { removeThreadPendingReply } from "@/lib/rooms/pending-sends/thread-replies";
+import { nameOf } from "@/lib/format/avatars";
 import { OptimisticMessageRow } from "../feed/OptimisticMessageRow";
 import type { PendingReplyRowProps } from "./thread-types";
 

@@ -1,4 +1,5 @@
-import { type SearchGroup, type SearchFilterApplied, searchApi } from "@/lib/search";
+import { searchApi } from "@/lib/search/search-api";
+import { type SearchGroup, type SearchFilterApplied } from "@/lib/search/search-types";
 import { type Dispatch, type SetStateAction, type RefObject, useEffect, useCallback } from "react";
 
 type UseLoadMoreResultsOptions = {

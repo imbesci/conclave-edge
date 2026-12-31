@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { SlidePacksListResponse, LogoPosition, SlidePackScope } from "@/lib/slidePacks";
+import type { SlidePacksListResponse, LogoPosition, SlidePackScope } from "@/lib/files/slide-packs";
 import type { Dispatch, SetStateAction } from "react";
 import { slugify } from "./slide-packs-helpers";
 import { useNewSlidePack } from "./useNewSlidePack";

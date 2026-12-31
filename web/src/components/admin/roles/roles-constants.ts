@@ -1,4 +1,4 @@
-import type { RoleDraft } from "@/lib/access";
+import type { RoleDraft } from "@/lib/account/access";
 
 export const NEW = "new";
 export const EMPTY: RoleDraft = { name: "", description: "", permissions: [] };

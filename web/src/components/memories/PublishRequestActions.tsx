@@ -1,5 +1,6 @@
 import type { Person } from "@/lib/api";
-import { type MemoryChangeRequest, memoriesApi } from "@/lib/memories";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type MemoryChangeRequest } from "@/lib/memories/memory-types";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/Button";

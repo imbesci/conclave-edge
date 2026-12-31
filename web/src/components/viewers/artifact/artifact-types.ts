@@ -1,4 +1,4 @@
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import { useDrawerSize } from "./hooks/useDrawerSize";
 

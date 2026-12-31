@@ -1,5 +1,5 @@
 import type { Message } from "@/lib/api";
-import { useAnswerVerification } from "@/lib/verification";
+import { useAnswerVerification } from "@/lib/verification/use-answer-verification";
 import { useState, useEffect, useCallback } from "react";
 import { useVerificationActions } from "../shared/verification-shared";
 

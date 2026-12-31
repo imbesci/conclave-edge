@@ -1,6 +1,6 @@
-import type { ValueFilter } from "@/lib/grid-filter";
-import { needsCheck } from "@/lib/grid-review";
-import type { GridCellBrief, GridColumn, GridRow } from "@/lib/grids";
+import type { ValueFilter } from "@/lib/grids/grid-filter";
+import { needsCheck } from "@/lib/grids/grid-review";
+import type { GridCellBrief, GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { useMemo } from "react";
 import type { QuickFilter, SortState } from "../grid-types";
 

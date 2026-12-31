@@ -2,11 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearClientCaches, type Message, type Artifact } from "@/lib/api";
-import { SpaceContext } from "@/lib/space-context";
-import { publishAnswerVerification, verificationApi } from "@/lib/verification";
+import { SpaceContext } from "@/lib/rooms/space-context";
+import { publishAnswerVerification } from "@/lib/verification/answer-publishing";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { ProofDrawer } from "./ProofDrawer";
 import { computeOutdatedSources, type ProofTarget } from "./ProofContext";
-import type { CitationIndex } from "@/lib/citations";
+import type { CitationIndex } from "@/lib/citations/citation-index";
 
 const makeMsg = (id: string, text: string): Message =>
   ({

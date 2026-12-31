@@ -1,4 +1,4 @@
-import { findQuoteRanges, findAll } from "@/lib/pdf-text";
+import { findQuoteRanges, findAll } from "@/lib/files/pdf-text";
 import {
   type RefObject,
   type Dispatch,

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Message, Person, StreamDraft } from "@/lib/api";
-import { nameOf, time } from "@/lib/utils";
+import { time } from "@/lib/format/times";
+import { nameOf } from "@/lib/format/avatars";
 import type { MessageFeedHandle } from "../feed/feed-types";
 import type { ChatTurnItem } from "./chat-turn-rail-types";
 import { stripMarkdownPreview } from "./chat-turn-rail-helpers";

@@ -1,5 +1,5 @@
 import { Avatar } from "@/components/ui/Avatar";
-import type { AccessRole } from "@/lib/access";
+import type { AccessRole } from "@/lib/account/access";
 import type { Division, Person } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Search, X } from "lucide-react";

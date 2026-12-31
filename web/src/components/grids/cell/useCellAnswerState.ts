@@ -1,6 +1,6 @@
-import { describeCellProof } from "@/lib/grid-review";
-import type { GridCellDetail } from "@/lib/grids";
-import { typingInField } from "@/lib/utils";
+import { describeCellProof } from "@/lib/grids/grid-review";
+import type { GridCellDetail } from "@/lib/grids/grid-types";
+import { typingInField } from "@/lib/format/typing-in-field";
 import { type Dispatch, type SetStateAction, useRef, useEffect } from "react";
 
 export function useCellAnswerState(

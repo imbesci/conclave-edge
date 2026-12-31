@@ -1,5 +1,7 @@
-import { cn, dateTime } from "@/lib/utils";
-import { type Widget, ago } from "@/lib/widgets";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
+import { ago } from "@/lib/widgets/amounts";
+import { type Widget } from "@/lib/widgets/widget-types";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 
 export function Source({

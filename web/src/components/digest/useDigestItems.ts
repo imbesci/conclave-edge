@@ -1,5 +1,5 @@
 import { type Person, type DigestItem, api } from "@/lib/api";
-import { useUserPreferences } from "@/lib/preferences";
+import { useUserPreferences } from "@/lib/account/preferences";
 import { type Dispatch, type SetStateAction, useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import type { DigestTab } from "./digest-types";

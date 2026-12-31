@@ -6,7 +6,7 @@ import {
   saveThreadModelPref,
   type LiveHandle,
 } from "@/lib/api";
-import { useUserPreferences } from "@/lib/preferences";
+import { useUserPreferences } from "@/lib/account/preferences";
 import {
   type ForwardedRef,
   type RefObject,

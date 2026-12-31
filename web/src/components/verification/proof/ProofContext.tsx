@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
 import type { Artifact, Message } from "@/lib/api";
-import type { CitationIndex } from "@/lib/citations";
+import type { CitationIndex } from "@/lib/citations/citation-index";
 
 export type OutdatedSourceNotice = {
   artifactId: string;

@@ -3,9 +3,10 @@ import { createContext, useContext, useMemo, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/text-marks";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { isFigure, rehypeCitations } from "@/lib/citations";
+import { hastText, rehypeClaimMarks, rehypeQuoteMarks, type QuoteMark } from "@/lib/citations/text-marks";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { isFigure } from "@/lib/citations/figures";
+import { rehypeCitations } from "@/lib/citations/rehype-citations";
 import { cn } from "@/lib/utils";
 import { CitePeek } from "../citation/CitePeek";
 import {

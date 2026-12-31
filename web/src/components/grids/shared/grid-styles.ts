@@ -1,4 +1,4 @@
-import type { CellProofTone } from "@/lib/grid-review";
+import type { CellProofTone } from "@/lib/grids/grid-review";
 
 export const GRID_INPUT =
   "w-full h-8 rounded-lg border border-[var(--line-strong)] bg-[var(--card)] text-[var(--text)] px-2.5 text-[13px] font-[inherit] focus-visible:outline-none focus-visible:border-[var(--ring)] focus-visible:shadow-[0_0_0_2px_color-mix(in_srgb,var(--ring)_25%,transparent)]";

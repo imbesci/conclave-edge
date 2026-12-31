@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Message } from "@/lib/api";
-import { useAnswerChecks, useFeature } from "@/lib/feature-flags";
-import { useSpace } from "@/lib/space-context";
-import { useAnswerVerification, type VerifiedClaim } from "@/lib/verification";
+import { useAnswerChecks, useFeature } from "@/lib/account/feature-flags";
+import { useSpace } from "@/lib/rooms/space-context";
+import { useAnswerVerification } from "@/lib/verification/use-answer-verification";
+import { type VerifiedClaim } from "@/lib/verification/verification-types";
 import { useMessageVerificationScope } from "../highlight/ClaimHighlightContext";
 import { useProofInspector } from "../proof/ProofContext";
 import { useVerificationActions } from "../shared/verification-shared";

@@ -1,7 +1,7 @@
 import { useShellState } from "./useShellState";
 import { usePendingApprovals } from "./usePendingApprovals";
 import { type Person, type Space, api } from "@/lib/api";
-import { recordRecentSpace } from "@/lib/search";
+import { recordRecentSpace } from "@/lib/search/recent-spaces";
 import { type RefObject, useEffect, useRef, useCallback } from "react";
 
 export const SPACES_POLL_MS = 5000;

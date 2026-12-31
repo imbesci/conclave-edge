@@ -1,5 +1,5 @@
-import type { MemoryDetail } from "@/lib/memories";
-import { dateTime } from "@/lib/utils";
+import type { MemoryDetail } from "@/lib/memories/memory-types";
+import { dateTime } from "@/lib/format/times";
 import { Eye } from "lucide-react";
 
 type MemoryHistoryProps = { detail: MemoryDetail };

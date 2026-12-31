@@ -1,6 +1,6 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
 import type { SpaceDetail } from "@/lib/api";
-import type { RoomUnread } from "@/lib/notifications";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
 import { Bell, BellOff, Download, Lock, Mail, Pencil, LogOut } from "lucide-react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { useRoomLifecycle } from "./hooks/useRoomLifecycle";

@@ -2,8 +2,8 @@ import { FolderPlus, Loader2, Plus, RefreshCw, Search, Table2 } from "lucide-rea
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 
 import { api, type Space, type Person } from "@/lib/api";
-import type { FeatureViewProps } from "@/lib/features";
-import { type GridSummary, type QuestionSet } from "@/lib/grids";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { type GridSummary, type QuestionSet } from "@/lib/grids/grid-types";
 import { Page, Tabs } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { type EditingSet, LIST_GRID } from "./grids-types";

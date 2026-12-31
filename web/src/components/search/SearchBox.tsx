@@ -1,4 +1,5 @@
-import type { SearchGroup, FilterSuggestion } from "@/lib/search";
+import type { FilterSuggestion } from "@/lib/search/filter-suggestions";
+import type { SearchGroup } from "@/lib/search/search-types";
 import { Loader2, Search, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { SearchFilters } from "./search-types";

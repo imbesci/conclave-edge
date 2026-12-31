@@ -1,6 +1,6 @@
 import { type Message, api } from "@/lib/api";
-import { ApiError } from "@/lib/http";
-import { searchApi } from "@/lib/search";
+import { ApiError } from "@/lib/http/request";
+import { searchApi } from "@/lib/search/search-api";
 import { type Dispatch, type SetStateAction, type RefObject, useRef, useCallback } from "react";
 
 type UseThreadRepliesOptions = {

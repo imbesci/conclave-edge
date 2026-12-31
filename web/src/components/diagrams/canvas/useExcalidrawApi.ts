@@ -1,4 +1,5 @@
-import { type DiagramDocument, summarizeSelectedElements, type ExcalidrawElementLike } from "@/lib/diagrams";
+import { summarizeSelectedElements } from "@/lib/diagrams/selected-elements";
+import { type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { exportToBlob, exportToSvg } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { type ForwardedRef, type RefObject, useCallback, useImperativeHandle } from "react";

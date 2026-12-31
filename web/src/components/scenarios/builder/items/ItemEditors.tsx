@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from "lucide-react";
 
-import type { InputType } from "@/lib/scenario-engine";
-import type { ScenarioTableDoc } from "@/lib/scenarios";
+import type { InputType } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioTableDoc } from "@/lib/calculators/scenario-types";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 

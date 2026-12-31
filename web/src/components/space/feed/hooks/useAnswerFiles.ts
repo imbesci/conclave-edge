@@ -6,9 +6,9 @@ import {
   formatModelShortName,
   THINKING_LABELS,
 } from "@/lib/api";
-import { withSourceList } from "@/lib/citations";
-import { isDiagramArtifact } from "@/lib/diagrams";
-import { isScenarioArtifact } from "@/lib/scenarios";
+import { withSourceList } from "@/lib/citations/source-list";
+import { isDiagramArtifact } from "@/lib/diagrams/diagrams-api";
+import { isScenarioArtifact } from "@/lib/calculators/scenarios-api";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAnswerSources } from "./useAnswerSources";

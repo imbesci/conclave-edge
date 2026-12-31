@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
-import { type EligibleMemoryItem, memoryScopeMeta, isTitleDerivedFromBody } from "@/lib/memories";
+import { memoryScopeMeta, isTitleDerivedFromBody } from "@/lib/memories/memory-text";
+import { type EligibleMemoryItem } from "@/lib/memories/memory-types";
 import { Lock } from "lucide-react";
 
 export function MemoryCard({

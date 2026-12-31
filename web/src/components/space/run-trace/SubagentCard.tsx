@@ -1,5 +1,6 @@
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
-import { type SubagentStatus, type SubagentRun, groupSteps } from "@/lib/run-steps";
+import { type SubagentStatus, type SubagentRun } from "@/lib/runs/steps/nested-steps";
+import { groupSteps } from "@/lib/runs/steps/step-groups";
 import { cn } from "@/lib/utils";
 import { AlertCircle, Check, ChevronDown, Clock, ShieldCheck } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";

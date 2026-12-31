@@ -1,11 +1,11 @@
 import { useUnread } from "@/components/notifications/unread/useUnread";
 import type { ThemePreference, Space, Person, UserPreferences, Skill, ModelsCatalog } from "@/lib/api";
-import { clearDrafts } from "@/lib/drafts";
-import type { FeatureFlagMap } from "@/lib/feature-flags";
-import { clearClientCaches } from "@/lib/http";
-import { clearPendingSends } from "@/lib/pending-sends";
-import { DEFAULT_USER_PREFERENCES } from "@/lib/preferences";
-import type { AppRoute } from "@/lib/router";
+import { clearDrafts } from "@/lib/rooms/drafts";
+import type { FeatureFlagMap } from "@/lib/account/feature-flags";
+import { clearClientCaches } from "@/lib/http/cache-epoch";
+import { clearPendingSends } from "@/lib/rooms/pending-sends/clear-pending-sends";
+import { DEFAULT_USER_PREFERENCES } from "@/lib/account/preferences";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useRef, useCallback } from "react";
 import { useActiveSpace } from "./useActiveSpace";
 import { useSessionBootstrap } from "./useSessionBootstrap";

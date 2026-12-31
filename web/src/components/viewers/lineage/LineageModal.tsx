@@ -2,7 +2,7 @@ import "@xyflow/react/dist/style.css";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 
 import { api, type LineageGraph } from "@/lib/api";
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/interface/theme";
 import { useLineageFlow } from "./useLineageFlow";
 import { LABELS } from "./lineage-constants";
 import { LineagePanel } from "./LineagePanel";

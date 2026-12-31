@@ -1,5 +1,5 @@
 import type { Artifact, Skill } from "@/lib/api";
-import { readDraft, onDraftSent } from "@/lib/drafts";
+import { readDraft, onDraftSent } from "@/lib/rooms/drafts";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect } from "react";
 import type { SuggestKind } from "../composer-types";
 

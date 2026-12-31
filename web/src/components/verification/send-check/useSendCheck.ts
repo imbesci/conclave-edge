@@ -1,5 +1,6 @@
-import { type SendCheckView, verificationApi } from "@/lib/verification";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type SendCheckView } from "@/lib/verification/verification-types";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { sendCheckListeners } from "./send-check-constants";
 

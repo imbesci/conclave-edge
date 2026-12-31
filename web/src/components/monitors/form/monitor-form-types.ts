@@ -1,4 +1,4 @@
-import type { ConditionType, ScheduleEvery, ChangeSource } from "@/lib/monitors";
+import type { ConditionType, ScheduleEvery, ChangeSource } from "@/lib/monitors/monitor-types";
 
 export type ConditionDraftRow = {
   key: string;

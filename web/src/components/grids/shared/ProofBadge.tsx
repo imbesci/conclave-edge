@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import type { CellProofTone } from "@/lib/grid-review";
+import type { CellProofTone } from "@/lib/grids/grid-review";
 import { AlertTriangle, CheckCircle2, Edit3, Flag, ShieldCheck } from "lucide-react";
 
 export function ProofBadge({

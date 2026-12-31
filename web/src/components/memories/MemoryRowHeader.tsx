@@ -1,4 +1,4 @@
-import type { GovernedMemory } from "@/lib/memories";
+import type { GovernedMemory } from "@/lib/memories/memory-types";
 
 type MemoryRowHeaderProps = { m: GovernedMemory; derived: boolean; clippedBody: string };
 

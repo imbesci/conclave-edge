@@ -1,6 +1,6 @@
 import { type Message, api } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
-import type { ReviewAnchor } from "@/lib/review";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback } from "react";
 import { useEvidenceOpening } from "./useEvidenceOpening";
 import { usePanelState } from "./usePanelState";

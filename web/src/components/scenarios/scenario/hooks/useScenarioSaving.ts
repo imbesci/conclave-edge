@@ -1,9 +1,9 @@
-import type { Result, Run, Values } from "@/lib/scenario-engine";
-import type { ScenarioDetail, ScenarioCaseDoc } from "@/lib/scenarios";
+import type { Result, Run, Values } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioDetail, ScenarioCaseDoc } from "@/lib/calculators/scenario-types";
 import { toast } from "sonner";
 import { valuesEqual } from "../scenario-helpers";
 import type { PendingSave } from "../scenario-types";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { Dispatch, SetStateAction } from "react";
 import { useCaseActions } from "./useCaseActions";
 import { useScenarioLoader } from "./useScenarioLoader";

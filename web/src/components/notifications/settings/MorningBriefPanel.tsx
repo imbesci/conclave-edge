@@ -13,9 +13,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { notificationsApi, parseNotificationLink, type MorningBrief } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
-import { dateTime } from "@/lib/utils";
+import { notificationsApi, parseNotificationLink } from "@/lib/notifications/notifications-api";
+import { type MorningBrief } from "@/lib/notifications/notification-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { dateTime } from "@/lib/format/times";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 

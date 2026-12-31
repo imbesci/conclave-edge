@@ -1,5 +1,5 @@
 import type { ArtifactComment } from "@/lib/api";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import { type ForwardedRef, useMemo, useRef, useState, useImperativeHandle, useEffect } from "react";
 import type { OfficeViewerHandle } from "../office-viewer-types";
 

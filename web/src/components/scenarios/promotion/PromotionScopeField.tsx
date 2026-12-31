@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import type { Space } from "@/lib/api";
-import type { PromotionScope } from "@/lib/scenarios";
+import type { PromotionScope } from "@/lib/calculators/library-types";
 import type { Dispatch, SetStateAction } from "react";
 import { ScField } from "../shared/ScField";
 

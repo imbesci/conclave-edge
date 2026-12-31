@@ -1,4 +1,4 @@
-import type { AudienceMode, ReviewRole } from "@/lib/review";
+import type { AudienceMode, ReviewRole } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useEffect, useRef, useMemo } from "react";
 import type { SuggestKind } from "../composer-types";
 

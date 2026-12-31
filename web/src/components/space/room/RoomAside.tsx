@@ -1,6 +1,6 @@
 import { type SpaceDetail, type Message, api, setCachedSpace } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
-import type { ReviewAnchor } from "@/lib/review";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { SpaceAside } from "../aside/SpaceAside";
 import { useModelPreference } from "./hooks/useModelPreference";

@@ -8,9 +8,9 @@ import {
   type AccessRoles,
   type PermissionInfo,
   type RoleDraft,
-} from "@/lib/access";
+} from "@/lib/account/access";
 import { type Division } from "@/lib/api";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { NEW, EMPTY, ROLE_ITEM_CLS } from "./roles-constants";

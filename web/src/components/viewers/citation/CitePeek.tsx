@@ -1,9 +1,10 @@
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useEffect, useState, type ReactElement } from "react";
 
-import { locateCitation, placeOf, type CitationTarget, type Located } from "@/lib/cite-locate";
-import { claimHasNumber } from "@/lib/passage-match";
-import { fieldLabel, rawFieldValue, sourceLabel } from "@/lib/utils";
+import { locateCitation, placeOf, type CitationTarget, type Located } from "@/lib/citations/cite-locate";
+import { claimHasNumber } from "@/lib/citations/passage/claim-numbers";
+import { sourceLabel } from "@/lib/format/grouped-citations";
+import { fieldLabel, rawFieldValue } from "@/lib/format/field-values";
 
 const PEEK_CHARS = 260;
 

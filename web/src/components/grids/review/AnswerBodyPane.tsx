@@ -1,5 +1,5 @@
-import type { CellProofInfo } from "@/lib/grid-review";
-import type { GridCellDetail, GridColumn, GridDetail, GridRow } from "@/lib/grids";
+import type { CellProofInfo } from "@/lib/grids/grid-review";
+import type { GridCellDetail, GridColumn, GridDetail, GridRow } from "@/lib/grids/grid-types";
 import { Search, CheckCircle2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { CorrectionForm } from "../cell/CorrectionForm";

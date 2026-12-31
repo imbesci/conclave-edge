@@ -12,7 +12,7 @@ import {
 import { Plus, Star } from "lucide-react";
 import { useMemo } from "react";
 
-import { useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/interface/theme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 

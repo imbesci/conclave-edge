@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import { Markdown } from "@/components/viewers/markdown/Markdown";
 import type { StreamDraft, Artifact } from "@/lib/api";
-import { useShowAgentSteps } from "@/lib/preferences";
-import { fromActivity } from "@/lib/run-steps";
+import { useShowAgentSteps } from "@/lib/account/preferences";
+import { fromActivity } from "@/lib/runs/steps/run-step";
 import { cn } from "@/lib/utils";
 import { motion } from "motion/react";
 import { useMemo } from "react";

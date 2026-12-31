@@ -1,5 +1,5 @@
 import type { Skill, ThreadModelPref, LiveHandle, RoomMemory } from "@/lib/api";
-import { useRoomPendingSends, mountRoomOwner } from "@/lib/pending-sends";
+import { useRoomPendingSends, mountRoomOwner } from "@/lib/rooms/pending-sends/room-sends";
 import { type RefObject, useEffect, useState } from "react";
 import { useMessageActions } from "./useMessageActions";
 import { useOptimisticSend } from "./useOptimisticSend";

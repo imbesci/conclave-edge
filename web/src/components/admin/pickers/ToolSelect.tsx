@@ -1,4 +1,4 @@
-import { type CatalogServer, toolInWords } from "@/lib/tool-choice";
+import { type CatalogServer, toolInWords } from "@/lib/agents/tool-choice";
 
 export function ToolSelect({
   servers,

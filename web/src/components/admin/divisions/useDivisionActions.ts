@@ -1,5 +1,5 @@
 import { type Division, api } from "@/lib/api";
-import { changedFields, rebaseForm } from "@/lib/form-merge";
+import { changedFields, rebaseForm } from "@/lib/interface/form-merge";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { divisionForm } from "./divisions-helpers";

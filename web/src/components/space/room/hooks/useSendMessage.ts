@@ -1,12 +1,9 @@
 import type { Skill, Artifact } from "@/lib/api";
-import {
-  type PendingRoomSend,
-  pruneRoomPendingSends,
-  hasMatchingCanonicalMessage,
-  nextClientId,
-  addRoomPendingSend,
-} from "@/lib/pending-sends";
-import type { AudienceMode } from "@/lib/review";
+import { hasMatchingCanonicalMessage } from "@/lib/rooms/pending-sends/matching-message";
+import { pruneRoomPendingSends, addRoomPendingSend } from "@/lib/rooms/pending-sends/room-sends";
+import { nextClientId } from "@/lib/rooms/pending-sends/pending-store";
+import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
+import type { AudienceMode } from "@/lib/review/review-types";
 import { type RefObject, useEffect, useRef } from "react";
 import type { AgentRole } from "../../composer/composer-types";
 import { useRoomState } from "./useRoomState";

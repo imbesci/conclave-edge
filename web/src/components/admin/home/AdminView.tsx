@@ -1,9 +1,9 @@
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { can, divisionsFrom, seesPlatform } from "@/lib/access";
+import { can, divisionsFrom, seesPlatform } from "@/lib/account/access";
 import { type AdminCacheEntry, type Person, type Space } from "@/lib/api";
-import type { AdminTab } from "@/lib/router";
+import type { AdminTab } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 import { Page, Tabs } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";

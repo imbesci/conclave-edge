@@ -10,7 +10,8 @@ import {
   YAxis,
 } from "recharts";
 
-import { formatDateTime, type MonitorHistorySeries } from "@/lib/monitors";
+import { formatDateTime } from "@/lib/monitors/monitor-words";
+import { type MonitorHistorySeries } from "@/lib/monitors/monitor-types";
 
 const CURRENCY_SYM: Record<string, string> = { USD: "$", EUR: "€", GBP: "£", JPY: "¥" };
 

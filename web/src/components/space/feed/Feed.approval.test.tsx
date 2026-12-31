@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, type Approval, type Message } from "@/lib/api";
-import { verificationApi } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { MessageRow } from "./Feed";
 
 const message: Message = {

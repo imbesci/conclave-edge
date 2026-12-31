@@ -1,5 +1,5 @@
-import type { AgentQuestion, QuestionAnswer } from "@/lib/questions";
-import { enc, qs, req } from "@/lib/http";
+import type { AgentQuestion, QuestionAnswer } from "@/lib/questions/question-types";
+import { enc, qs, req } from "@/lib/http/request";
 import type { Approval, ApprovalPolicy, ApprovalRole, ToolApprovalEntry } from "../types/approvals";
 
 export const approvalsCalls = {

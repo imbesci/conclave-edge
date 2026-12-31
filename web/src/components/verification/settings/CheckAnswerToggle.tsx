@@ -1,8 +1,8 @@
 import { ShieldCheck } from "lucide-react";
 
-import { useAnswerChecks } from "@/lib/feature-flags";
+import { useAnswerChecks } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
-import { useRoomVerificationSetting } from "@/lib/verification";
+import { useRoomVerificationSetting } from "@/lib/verification/use-room-verification-setting";
 
 export function CheckAnswerToggle(props: CheckAnswerToggleProps) {
   return useAnswerChecks() ? <Toggle {...props} /> : null;

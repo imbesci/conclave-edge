@@ -2,7 +2,8 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import type { Artifact } from "@/lib/api";
-import { verificationApi, type DeskApprovalList } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type DeskApprovalList } from "@/lib/verification/verification-types";
 import { ArtifactDeskApproval } from "./ArtifactDeskApproval";
 
 const file = (id: string, version: number) =>

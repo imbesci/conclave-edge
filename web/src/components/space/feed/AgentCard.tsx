@@ -1,9 +1,9 @@
 import type { Message, Person, Artifact, ModelsCatalog, RoomMemory } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { isDiagramArtifact } from "@/lib/diagrams";
-import { useFeature } from "@/lib/feature-flags";
-import { useShowAgentSteps } from "@/lib/preferences";
-import { isScenarioArtifact } from "@/lib/scenarios";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { isDiagramArtifact } from "@/lib/diagrams/diagrams-api";
+import { useFeature } from "@/lib/account/feature-flags";
+import { useShowAgentSteps } from "@/lib/account/preferences";
+import { isScenarioArtifact } from "@/lib/calculators/scenarios-api";
 import { useMemo, useState } from "react";
 import { AnswerBody } from "./AnswerBody";
 import { useAnswerFiles } from "./hooks/useAnswerFiles";

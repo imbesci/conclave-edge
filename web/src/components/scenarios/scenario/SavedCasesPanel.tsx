@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
-import { type Values, formatInput, CANT } from "@/lib/scenario-engine";
-import type { ScenarioDocument } from "@/lib/scenarios";
+import { formatInput, CANT } from "@/lib/calculators/engine/format-values";
+import { type Values } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { GitCompare, Plus, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

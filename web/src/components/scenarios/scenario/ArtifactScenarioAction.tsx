@@ -1,7 +1,7 @@
 import { Calculator } from "lucide-react";
 
 import type { Artifact } from "@/lib/api";
-import { isScenarioArtifact, navigateToScenario } from "@/lib/scenarios";
+import { isScenarioArtifact, navigateToScenario } from "@/lib/calculators/scenarios-api";
 import { Button } from "../../ui/Button";
 
 export function ArtifactScenarioAction({ artifact }: { artifact: Artifact }) {

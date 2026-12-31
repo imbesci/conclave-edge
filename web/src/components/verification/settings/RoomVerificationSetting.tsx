@@ -2,9 +2,11 @@ import { ChevronUp, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { useAnswerChecks } from "@/lib/feature-flags";
+import { useAnswerChecks } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
-import { MODE_LABELS, useRoomVerificationSetting, type VerificationMode } from "@/lib/verification";
+import { useRoomVerificationSetting } from "@/lib/verification/use-room-verification-setting";
+import { MODE_LABELS } from "@/lib/verification/verification-labels";
+import { type VerificationMode } from "@/lib/verification/verification-types";
 import { AsideSection } from "../../space/aside/AsideSection";
 
 const OPTIONS: { value: VerificationMode; short: string; compact: string; hint: string }[] = [

@@ -1,5 +1,5 @@
 import type { Message } from "@/lib/api";
-import { searchApi } from "@/lib/search";
+import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useRef } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
 import { usePagingState } from "./usePagingState";

@@ -1,5 +1,5 @@
-import { readValue } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import { readValue } from "@/lib/calculators/engine/read-values";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { useRef, useState, useCallback, useEffect, useMemo } from "react";
 

@@ -1,5 +1,6 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
-import { type Board, type Widget, widgetsApi } from "@/lib/widgets";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Board, type Widget } from "@/lib/widgets/widget-types";
 import {
   ArrowDown,
   ArrowUp,

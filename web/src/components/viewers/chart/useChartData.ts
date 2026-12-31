@@ -1,6 +1,6 @@
 import type { ArtifactComment, ChartSpec } from "@/lib/api";
-import { waterfallTotals } from "@/lib/chart-spec";
-import type { ChartAnchor } from "@/lib/review";
+import { waterfallTotals } from "@/lib/files/chart-spec";
+import type { ChartAnchor } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useRef, useMemo } from "react";
 import { PALETTE } from "./inline-chart-constants";
 

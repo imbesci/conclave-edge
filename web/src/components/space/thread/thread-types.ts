@@ -1,6 +1,6 @@
 import type { Person } from "@/lib/api";
-import type { PendingThreadReply } from "@/lib/pending-sends";
-import type { AudienceMode, ReviewRole } from "@/lib/review";
+import type { PendingThreadReply } from "@/lib/rooms/pending-sends/pending-types";
+import type { AudienceMode, ReviewRole } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { useThreadReplying } from "./hooks/useThreadReplying";
 

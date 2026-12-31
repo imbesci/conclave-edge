@@ -1,5 +1,5 @@
 import { api, setCachedSpace } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { type RefObject, useCallback } from "react";
 import { useRoomState } from "./useRoomState";
 

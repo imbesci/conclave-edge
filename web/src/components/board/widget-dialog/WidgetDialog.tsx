@@ -11,16 +11,15 @@ import {
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
+import { EMPTY_FORM, specFromForm } from "@/lib/widgets/widget-form";
 import {
-  EMPTY_FORM,
-  specFromForm,
   type Widget,
   type WidgetDraft,
   type WidgetOrigin,
   type WidgetShare,
   type WidgetSources,
   type WidgetSpec,
-} from "@/lib/widgets";
+} from "@/lib/widgets/widget-types";
 import { Modal } from "../../ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { BLOCKS } from "./widget-constants";

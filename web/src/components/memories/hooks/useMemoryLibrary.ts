@@ -1,10 +1,10 @@
+import { memoriesApi } from "@/lib/memories/memories-api";
 import {
   type GovernedMemory,
   type MemoryShare,
   type MemoryChangeRequest,
   type MemoryAuthority,
-  memoriesApi,
-} from "@/lib/memories";
+} from "@/lib/memories/memory-types";
 import { type Dispatch, type SetStateAction, useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
 

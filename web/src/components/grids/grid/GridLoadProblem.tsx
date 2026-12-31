@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { RefreshCw } from "lucide-react";
 import { GridShell } from "./GridShell";
 

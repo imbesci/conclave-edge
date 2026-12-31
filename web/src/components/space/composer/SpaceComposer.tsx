@@ -1,16 +1,17 @@
 import { AlertTriangle, Brain, Plus } from "lucide-react";
 import { forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { modeLabel } from "@/lib/agent-modes";
+import { modeLabel } from "@/lib/agents/agent-modes";
 import type { Artifact, ModelsCatalog, Skill, SpaceDetail, ThreadModelPref } from "@/lib/api";
-import { readDraft, roomDraftKey, saveDraft } from "@/lib/drafts";
-import { loadRoomAudience, previewAudience, saveRoomAudience, type AudienceMode } from "@/lib/review";
-import { useUserPreferences } from "@/lib/preferences";
-import { useAnswerChecks, useFeature } from "@/lib/feature-flags";
+import { readDraft, roomDraftKey, saveDraft } from "@/lib/rooms/drafts";
+import { loadRoomAudience, previewAudience, saveRoomAudience } from "@/lib/review/audience";
+import { type AudienceMode } from "@/lib/review/review-types";
+import { useUserPreferences } from "@/lib/account/preferences";
+import { useAnswerChecks, useFeature } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
 import { useFileSources } from "../../sources/picker/useFileSources";
-import { useRoomVerificationSetting } from "@/lib/verification";
-import { NavigateContext } from "@/lib/navigate-context";
+import { useRoomVerificationSetting } from "@/lib/verification/use-room-verification-setting";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
 import { MemoryPreflightDrawer } from "../memory-preflight/MemoryPreflightDrawer";
 import { ModelPickerPopover } from "../model-picker/ModelPickerPopover";
 import { useIsCompactComposer } from "./hooks/useIsCompactComposer";

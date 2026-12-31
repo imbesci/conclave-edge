@@ -1,4 +1,4 @@
-import type { FeatureTarget, FeatureChangeRequest } from "@/lib/feature-flags";
+import type { FeatureTarget, FeatureChangeRequest } from "@/lib/account/feature-flags";
 
 export const targetLabel = (t: FeatureTarget) =>
   t.label || (t.kind === "owner" ? "Feature owner" : `${t.kind}:${t.id ?? ""}`);

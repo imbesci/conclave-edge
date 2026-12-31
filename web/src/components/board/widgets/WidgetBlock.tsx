@@ -1,17 +1,12 @@
 import { useMemo } from "react";
 
 import type { ChartSpec } from "@/lib/api";
-import { cn, exactNumber } from "@/lib/utils";
-import {
-  columnsOf,
-  formatAmount,
-  formatBig,
-  periodLabel,
-  pivot,
-  type Column,
-  type Row,
-  type WidgetSpec,
-} from "@/lib/widgets";
+import { cn } from "@/lib/utils";
+import { exactNumber } from "@/lib/format/figures";
+import { pivot } from "@/lib/widgets/pivot";
+import { formatAmount, formatBig, periodLabel } from "@/lib/widgets/amounts";
+import { columnsOf, type Column } from "@/lib/widgets/columns";
+import { type Row, type WidgetSpec } from "@/lib/widgets/widget-types";
 import { InlineChart } from "../../viewers/chart/InlineChart";
 import { PALETTE } from "../../viewers/chart/inline-chart-constants";
 

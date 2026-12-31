@@ -4,8 +4,8 @@ import { AlertTriangle, CornerDownLeft } from "lucide-react";
 import { type Dispatch, type RefObject, type SetStateAction, useRef, useState } from "react";
 
 import type { Space } from "@/lib/api";
-import { useFeatures } from "@/lib/feature-flags";
-import { useTheme } from "@/lib/theme";
+import { useFeatures } from "@/lib/account/feature-flags";
+import { useTheme } from "@/lib/interface/theme";
 import type { CommandPaletteProps } from "./command-palette-types";
 import { PaletteInputBar } from "./PaletteInputBar";
 import { PaletteResults } from "./PaletteResults";

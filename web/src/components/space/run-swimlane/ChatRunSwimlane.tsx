@@ -2,7 +2,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { ChartNoAxesGantt } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
-import { isRunOver as isOver, useRunState } from "@/lib/run-store";
+import { isRunOver as isOver, useRunState } from "@/lib/runs/run-store";
 import { cn } from "@/lib/utils";
 import { RunTimelinePanel } from "./RunTimelinePanel";
 import type { ChatRunSwimlaneProps, ChatRun } from "./chat-run-swimlane-types";

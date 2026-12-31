@@ -1,5 +1,5 @@
 import { type WorkflowAgent, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { EMPTY_WORKFLOW } from "../workflows-types";

@@ -1,5 +1,6 @@
-import { confirmDialog } from "@/lib/confirm";
-import { type Board, type Widget, widgetsApi, type WidgetDraft, type WidgetShare } from "@/lib/widgets";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Board, type Widget, type WidgetDraft, type WidgetShare } from "@/lib/widgets/widget-types";
 import { useState, useEffect } from "react";
 
 export function useBoardEdits(

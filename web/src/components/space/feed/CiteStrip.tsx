@@ -2,9 +2,10 @@ import { BookOpen } from "lucide-react";
 import { useState } from "react";
 
 import { SourceBadge } from "@/components/affectui/source-badge/source-badge";
-import type { CitationIndex } from "@/lib/citations";
-import { sourceBadgePropsForCitation } from "@/lib/thinking-adapter";
-import { cn, type GroupedCitation } from "@/lib/utils";
+import type { CitationIndex } from "@/lib/citations/citation-index";
+import { sourceBadgePropsForCitation } from "@/lib/runs/thinking/citation-sources";
+import { cn } from "@/lib/utils";
+import { type GroupedCitation } from "@/lib/format/grouped-citations";
 import type { OutdatedSourceNotice } from "../../verification/proof/ProofContext";
 
 const SHOWN = 4;

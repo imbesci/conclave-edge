@@ -1,5 +1,5 @@
 import { ToolCallGroup } from "@/components/affectui/tool-call-card/ToolCallGroup";
-import type { StepGroup } from "@/lib/run-steps";
+import type { StepGroup } from "@/lib/runs/steps/step-groups";
 import type { OpenSteps } from "./run-trace-types";
 import { StepCard } from "./StepCard";
 

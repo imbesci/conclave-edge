@@ -1,0 +1,1 @@
+export const MAX_PASSAGE_SCAN_CHARS = 100000;

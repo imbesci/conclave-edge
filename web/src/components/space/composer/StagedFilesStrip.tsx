@@ -1,5 +1,5 @@
 import type { Artifact } from "@/lib/api";
-import { formatBytes } from "@/lib/utils";
+import { formatBytes } from "@/lib/format/figures";
 import { Code2, Paperclip, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

@@ -1,4 +1,4 @@
-import type { ClaimVerdict, VerifiedClaim } from "@/lib/verification";
+import type { ClaimVerdict, VerifiedClaim } from "@/lib/verification/verification-types";
 
 export function verdictVariant(verdict: ClaimVerdict): "success" | "warning" | "destructive" | "secondary" {
   if (verdict === "supported" || verdict === "calculated") return "success";

@@ -1,4 +1,5 @@
-import { type FileTextWindow, type FileTextChunk, gridsApi } from "@/lib/grids";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type FileTextWindow, type FileTextChunk } from "@/lib/grids/grid-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { WINDOW_LIMIT } from "./extracted-text-constants";

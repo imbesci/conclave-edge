@@ -1,8 +1,8 @@
 import { useContext } from "react";
 
-import { NavigateContext } from "@/lib/navigate-context";
-import type { PageShare } from "@/lib/pages";
-import { dateTime } from "@/lib/utils";
+import { NavigateContext } from "@/lib/navigation/navigate-context";
+import type { PageShare } from "@/lib/pages/pages-api";
+import { dateTime } from "@/lib/format/times";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 

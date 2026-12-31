@@ -1,4 +1,5 @@
-import { type GridQuestion, type AnswerType, ANSWER_TYPE_LABELS } from "@/lib/grids";
+import { ANSWER_TYPE_LABELS } from "@/lib/grids/flag-rules";
+import { type GridQuestion, type AnswerType } from "@/lib/grids/grid-types";
 import { GRID_INPUT } from "../shared/grid-styles";
 
 export const UNIT_PRESETS = ["$m", "x", "%", "bps", "months", "$", "sq ft"];

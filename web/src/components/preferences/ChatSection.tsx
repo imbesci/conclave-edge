@@ -7,7 +7,7 @@ import {
   type UserPreferencesPatch,
   formatModelShortName,
 } from "@/lib/api";
-import { startsOnBoard } from "@/lib/preferences";
+import { startsOnBoard } from "@/lib/account/preferences";
 
 const THINKING_CHOICES: { id: ThinkingLevel | ""; label: string }[] = [
   { id: "", label: "Model default" },

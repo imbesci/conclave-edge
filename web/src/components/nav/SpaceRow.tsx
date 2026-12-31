@@ -1,6 +1,7 @@
 import { MatrixLoader } from "../affectui/thinking-state/MatrixLoader";
 import type { Space } from "@/lib/api";
-import { type RoomUnread, formatBadgeCount } from "@/lib/notifications";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import { type RoomUnread } from "@/lib/notifications/notification-types";
 import { cn } from "@/lib/utils";
 import { Archive, BellOff, Hash, Pencil } from "lucide-react";
 import { useState } from "react";

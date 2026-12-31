@@ -1,5 +1,6 @@
 import type { WallCrossing } from "@/lib/api";
-import { cn, dateTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Check, ShieldAlert, X } from "lucide-react";
 import { Button } from "../ui/Button";
 

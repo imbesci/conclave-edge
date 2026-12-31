@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import type { Space } from "@/lib/api";
-import type { DiagramTemplate } from "@/lib/diagrams";
+import type { DiagramTemplate } from "@/lib/diagrams/diagram-types";
 import { Loader2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { DG_GRID_CLS, DG_CARD_CLS, DG_META_CLS } from "./diagrams-constants";

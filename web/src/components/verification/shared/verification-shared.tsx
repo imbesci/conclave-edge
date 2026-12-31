@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
-import { verificationApi, type AnswerVerification, type VerifiedClaim } from "@/lib/verification";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type AnswerVerification, type VerifiedClaim } from "@/lib/verification/verification-types";
 
 export function useVerificationActions(opts: {
   messageId: string;

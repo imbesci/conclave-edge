@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import { type MonitorDetail, type MonitorReading, formatShortTime } from "@/lib/monitors";
+import { formatShortTime } from "@/lib/monitors/monitor-words";
+import { type MonitorDetail, type MonitorReading } from "@/lib/monitors/monitor-types";
 import { cn } from "@/lib/utils";
 import { SectionCard } from "../shared/SectionCard";
 

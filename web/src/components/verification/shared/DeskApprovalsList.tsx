@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/Button";
-import { cn, dateTime } from "@/lib/utils";
-import type { DeskApproval } from "@/lib/verification";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
+import type { DeskApproval } from "@/lib/verification/verification-types";
 import { VERIF_INLINE_FORM_CLS } from "./verification-shared-constants";
 
 export function DeskApprovalsList({

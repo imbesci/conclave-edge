@@ -1,5 +1,5 @@
-import type { InputValue } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import type { InputValue } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { useState, useCallback } from "react";
 import { AssumptionTag } from "../shared/AssumptionTag";

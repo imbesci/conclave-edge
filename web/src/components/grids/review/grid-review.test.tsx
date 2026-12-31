@@ -3,7 +3,8 @@ import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api";
-import { gridsApi, type GridCellDetail, type GridDetail, type GridRow } from "@/lib/grids";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridCellDetail, type GridDetail, type GridRow } from "@/lib/grids/grid-types";
 import { GridReview } from "./GridReview";
 import { type ReviewPlace } from "./grid-review-types";
 

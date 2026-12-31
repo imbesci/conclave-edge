@@ -1,7 +1,7 @@
 import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
 import { Button } from "@/components/ui/Button";
-import type { SendCheckView, VerifiedClaim } from "@/lib/verification";
+import type { SendCheckView, VerifiedClaim } from "@/lib/verification/verification-types";
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

@@ -1,6 +1,6 @@
 import type { Message } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
-import { searchApi } from "@/lib/search";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { searchApi } from "@/lib/search/search-api";
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
 import { usePanelState } from "./usePanelState";

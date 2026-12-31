@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { ModelPoolProvider } from "@/lib/api";
-import { hidesItsModel } from "@/lib/bedrock";
+import { hidesItsModel } from "@/lib/agents/bedrock";
 import type { Dispatch, SetStateAction } from "react";
 import { BASE_LABEL, BASE_EXAMPLE, EMPTY_DRAFT } from "./model-pool-editor-constants";
 import { PoolField } from "./PoolField";

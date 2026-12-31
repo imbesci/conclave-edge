@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { Artifact } from "@/lib/api";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Save, X } from "lucide-react";
 import type { Dispatch, SetStateAction, RefObject } from "react";

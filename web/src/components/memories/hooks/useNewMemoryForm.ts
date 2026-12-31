@@ -1,4 +1,5 @@
-import { type MemoryKind, type MemoryAuthority, memoriesApi, type MemoryDetail } from "@/lib/memories";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type MemoryKind, type MemoryAuthority, type MemoryDetail } from "@/lib/memories/memory-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

@@ -15,9 +15,9 @@ import {
 import { useMemo, useState } from "react";
 
 import type { Space } from "@/lib/api";
-import { useFeatures } from "@/lib/feature-flags";
-import { formatBadgeCount } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
+import { useFeatures } from "@/lib/account/feature-flags";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 import type { SidebarProps } from "./sidebar-types";
 import { useSidebarContent } from "./useSidebarContent";

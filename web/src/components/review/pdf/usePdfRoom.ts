@@ -1,6 +1,6 @@
 import { api, authHeaders, type ScannedLine } from "@/lib/api";
 import type { Opened, PdfJs, PdfQuote, PdfSelection, Size } from "./pdf-document-types";
-import { preloadPdfViewer } from "@/lib/viewer-preload";
+import { preloadPdfViewer } from "@/lib/files/viewer-preload";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 

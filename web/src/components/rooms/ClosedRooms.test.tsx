@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-import { closingApi } from "@/lib/access";
-import * as confirm from "@/lib/confirm";
+import { closingApi } from "@/lib/account/access";
+import * as confirm from "@/lib/interface/confirm";
 import { ClosedRooms } from "./ClosedRooms";
 
 const settle = () => act(async () => void (await Promise.resolve()));

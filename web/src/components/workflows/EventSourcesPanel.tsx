@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { Copy, Trash2, Webhook, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../ui/Badge";

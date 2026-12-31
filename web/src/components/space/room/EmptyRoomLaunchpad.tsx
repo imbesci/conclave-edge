@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import { modeLabel } from "@/lib/agent-modes";
+import { modeLabel } from "@/lib/agents/agent-modes";
 import type { SpaceDetail, Skill } from "@/lib/api";
 import { Code2, FileSearch, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import type { RefObject } from "react";

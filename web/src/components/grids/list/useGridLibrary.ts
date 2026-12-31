@@ -1,4 +1,5 @@
-import { type GridSummary, type QuestionSet, gridsApi } from "@/lib/grids";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridSummary, type QuestionSet } from "@/lib/grids/grid-types";
 import { type Dispatch, type SetStateAction, useState, useCallback, useEffect } from "react";
 
 export function useGridLibrary(

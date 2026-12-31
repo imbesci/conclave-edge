@@ -1,10 +1,10 @@
 import { type ProofTarget, computeOutdatedSources } from "@/components/verification/proof/ProofContext";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
 import { type Message, type Artifact, api } from "@/lib/api";
-import { indexCitations } from "@/lib/citations";
-import { type CitationTarget, type Located, locateCitation } from "@/lib/cite-locate";
-import type { ReviewAnchor } from "@/lib/review";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import { indexCitations } from "@/lib/citations/citation-index";
+import { type CitationTarget, type Located, locateCitation } from "@/lib/citations/cite-locate";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import {
   type Dispatch,
   type RefObject,

@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 
-import { useFeature } from "@/lib/feature-flags";
-import { useSpace } from "@/lib/space-context";
+import { useFeature } from "@/lib/account/feature-flags";
+import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
-import { type VerifiedClaim } from "@/lib/verification";
+import { type VerifiedClaim } from "@/lib/verification/verification-types";
 import type { ProofTarget } from "./ProofContext";
 import "../verification.css";
 import { useProofState } from "./useProofState";

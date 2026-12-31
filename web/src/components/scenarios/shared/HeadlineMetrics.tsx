@@ -1,4 +1,4 @@
-import type { ScenarioHeadline } from "@/lib/scenarios";
+import type { ScenarioHeadline } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 
 export function HeadlineMetrics({

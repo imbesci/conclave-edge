@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import { MAX_OTHER } from "@/lib/questions";
+import { MAX_OTHER } from "@/lib/questions/question-form";
 import { Check } from "lucide-react";
 import type { ControlProps } from "./question-types";
 

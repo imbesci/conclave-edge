@@ -1,13 +1,13 @@
 import { type StreamDraft, type SpaceTaskSummary, api } from "@/lib/api";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/http/request";
 import {
-  type PendingRoomSend,
   getRecentRoomTask,
   removeRoomPendingSend,
   clearRecentRoomTask,
-  sentFilesCache,
   updateRoomPendingSend,
-} from "@/lib/pending-sends";
+} from "@/lib/rooms/pending-sends/room-sends";
+import { sentFilesCache } from "@/lib/rooms/pending-sends/pending-store";
+import { type PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { reduceStreamEvent } from "./reduce-stream-event";
 

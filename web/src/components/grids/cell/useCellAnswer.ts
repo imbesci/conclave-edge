@@ -10,8 +10,9 @@ import {
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { gridsApi, type GridCellDetail, type GridRow } from "@/lib/grids";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridCellDetail, type GridRow } from "@/lib/grids/grid-types";
 
 export type AskAgain = (opts: {
   row_ids?: string[];

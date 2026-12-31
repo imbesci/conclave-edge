@@ -7,7 +7,7 @@ import type {
   Skill,
   ThreadModelPref,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, useMemo, useEffect } from "react";
 import { removeScenarioFromRoom } from "../logic/remove-scenario-from-room";
 import { useRoomMessaging } from "./useRoomMessaging";

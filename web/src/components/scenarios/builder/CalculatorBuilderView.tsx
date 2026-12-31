@@ -3,9 +3,10 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } 
 import { toast } from "sonner";
 
 import { SegmentedControl } from "@/components/affectui/segmented-control";
-import { useFeature } from "@/lib/feature-flags";
-import type { FeatureViewProps } from "@/lib/features";
-import { calculatorLibraryApi, type CalculatorTargetsResponse } from "@/lib/scenarios";
+import { useFeature } from "@/lib/account/feature-flags";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type CalculatorTargetsResponse } from "@/lib/calculators/library-types";
 import { Page, Tabs } from "../../ui/Page";
 import { Button } from "../../ui/Button";
 import { BuilderContext, type Builder } from "./context";

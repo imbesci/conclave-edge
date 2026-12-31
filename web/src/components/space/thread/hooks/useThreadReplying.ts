@@ -1,13 +1,11 @@
 import type { Message, Person, Artifact, ThreadModelPref, StreamDraft } from "@/lib/api";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { saveDraft } from "@/lib/drafts";
-import {
-  useThreadPendingReplies,
-  type PendingThreadReply,
-  nextClientId,
-  addThreadPendingReply,
-} from "@/lib/pending-sends";
-import { type ReviewRole, previewAudience } from "@/lib/review";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { saveDraft } from "@/lib/rooms/drafts";
+import { useThreadPendingReplies, addThreadPendingReply } from "@/lib/rooms/pending-sends/thread-replies";
+import { nextClientId } from "@/lib/rooms/pending-sends/pending-store";
+import { type PendingThreadReply } from "@/lib/rooms/pending-sends/pending-types";
+import { previewAudience } from "@/lib/review/audience";
+import { type ReviewRole } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useMemo, useState } from "react";
 import { useReplyDispatch } from "./useReplyDispatch";
 import { useThreadAudience } from "./useThreadAudience";

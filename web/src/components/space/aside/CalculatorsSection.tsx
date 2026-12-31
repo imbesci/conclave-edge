@@ -1,5 +1,6 @@
 import type { Artifact } from "@/lib/api";
-import { type ScenarioHeadline, navigateToScenario } from "@/lib/scenarios";
+import { navigateToScenario } from "@/lib/calculators/scenarios-api";
+import { type ScenarioHeadline } from "@/lib/calculators/scenario-types";
 import { ArrowUpRight, Plus, Trash2 } from "lucide-react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 

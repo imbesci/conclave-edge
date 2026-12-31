@@ -1,6 +1,9 @@
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import { Engine, type Run, formatInput, formatValue, Failure } from "@/lib/scenario-engine";
-import type { ScenarioDetail, ScenarioDocument, ScenarioFormulaDoc } from "@/lib/scenarios";
+import { formatInput, formatValue } from "@/lib/calculators/engine/format-values";
+import { Failure } from "@/lib/calculators/engine/failure";
+import { Engine } from "@/lib/calculators/engine/engine";
+import { type Run } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioDetail, ScenarioDocument, ScenarioFormulaDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction } from "react";
 import { AssumptionTag } from "../shared/AssumptionTag";

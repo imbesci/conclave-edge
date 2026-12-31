@@ -1,6 +1,7 @@
 import { Avatar } from "@/components/ui/Avatar";
 import type { Message, Artifact, StreamDraft } from "@/lib/api";
-import { cn, time } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { time } from "@/lib/format/times";
 import type { JSX } from "react";
 import { AttachmentList } from "./AttachmentList";
 import { TaskRun } from "./TaskRun";

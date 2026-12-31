@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { spendApi, type Spend, type SpendLine } from "@/lib/access";
+import { spendApi, type Spend, type SpendLine } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import type { By } from "./spend-types";

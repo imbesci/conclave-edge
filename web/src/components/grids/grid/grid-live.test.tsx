@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, ApiError, type Person } from "@/lib/api";
-import { gridsApi, type GridCellDetail, type GridDetail, type GridRowsPage } from "@/lib/grids";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridCellDetail, type GridDetail, type GridRowsPage } from "@/lib/grids/grid-types";
 import { FakeSocket } from "@/test/fake-socket";
 import { CellInspector } from "../cell/CellInspector";
 import { GridView } from "./GridView";

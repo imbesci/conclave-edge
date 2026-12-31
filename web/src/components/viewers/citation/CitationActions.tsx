@@ -1,10 +1,10 @@
-import type { CitationTarget, Located } from "@/lib/cite-locate";
+import type { CitationTarget, Located } from "@/lib/citations/cite-locate";
 import type { OpenAt } from "./citation-types";
 import { AddToHome } from "@/components/board/widgets/AddToHome";
 import { Button } from "@/components/ui/Button";
 import { ReportCitationAction } from "@/components/verification/artifact/ReportCitationAction";
 import type { CitationEvidence } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { LayoutGrid } from "lucide-react";
 import type { RefObject } from "react";
 

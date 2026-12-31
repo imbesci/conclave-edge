@@ -1,12 +1,7 @@
-import { confirmDialog } from "@/lib/confirm";
-import {
-  type NotificationSettings,
-  type OutsideChannel,
-  notificationsApi,
-  disableBrowserPush,
-  enableBrowserPush,
-  CHANNEL_LABELS,
-} from "@/lib/notifications";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { disableBrowserPush, enableBrowserPush } from "@/lib/notifications/browser-push";
+import { notificationsApi, CHANNEL_LABELS } from "@/lib/notifications/notifications-api";
+import { type NotificationSettings, type OutsideChannel } from "@/lib/notifications/notification-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import type { Draft } from "./notification-settings-types";

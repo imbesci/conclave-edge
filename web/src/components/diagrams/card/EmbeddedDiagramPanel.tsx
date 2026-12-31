@@ -16,17 +16,11 @@ import {
 import { toast } from "sonner";
 
 import type { Artifact } from "@/lib/api";
-import {
-  type DiagramLiveStatus,
-  diagramsApi,
-  navigateToDiagram,
-  parseDiagramVersionConflict,
-  type DiagramCollaboratorWire,
-  type DiagramDocument,
-  type DiagramVersionConflict,
-  type SelectedDiagramElement,
-} from "@/lib/diagrams";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { diagramsApi, navigateToDiagram, parseDiagramVersionConflict } from "@/lib/diagrams/diagrams-api";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramLiveStatus, type DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import { type DiagramDocument, type DiagramVersionConflict } from "@/lib/diagrams/diagram-types";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import { Button } from "../../ui/Button";
 import type {
   DiagramCanvasHandle,

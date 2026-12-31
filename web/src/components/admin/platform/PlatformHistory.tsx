@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { History } from "lucide-react";
 import { AdminDetailsBox } from "../shared/AdminFields";
 import type { PlatformHistoryProps } from "./platform-types";

@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
-import { type EligibleMemoriesResponse, memoryScopeMeta } from "@/lib/memories";
+import { memoryScopeMeta } from "@/lib/memories/memory-text";
+import { type EligibleMemoriesResponse } from "@/lib/memories/memory-types";
 import { ChevronDown } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

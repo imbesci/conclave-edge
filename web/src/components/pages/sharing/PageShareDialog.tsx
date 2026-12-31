@@ -2,7 +2,7 @@ import { Check, Link2 } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import {
   audienceWords,
   pageLink,
@@ -10,8 +10,8 @@ import {
   type PageInfo,
   type PageShare,
   type ShareTarget,
-} from "@/lib/pages";
-import { dateTime } from "@/lib/utils";
+} from "@/lib/pages/pages-api";
+import { dateTime } from "@/lib/format/times";
 import { AudiencePicker, ShareRow } from "../../share/AudiencePicker";
 import { Modal } from "../../ui/Modal";
 import { Input } from "../../ui/Input";

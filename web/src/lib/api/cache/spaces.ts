@@ -1,4 +1,4 @@
-import { clearClientCaches, onClearClientCaches } from "@/lib/http";
+import { clearClientCaches, onClearClientCaches } from "@/lib/http/cache-epoch";
 import { epochMatches } from "./views";
 import type { Artifact } from "../types/artifacts";
 import type { ChannelBinding } from "../types/connectors";

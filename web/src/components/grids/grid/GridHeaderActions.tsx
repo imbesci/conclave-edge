@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/Button";
+import { gridsApi } from "@/lib/grids/grids-api";
 import {
   type GridColumn,
   type GridDetail,
@@ -6,11 +7,10 @@ import {
   type GridQuestion,
   type GridRow,
   type QuestionSet,
-  gridsApi,
-} from "@/lib/grids";
+} from "@/lib/grids/grid-types";
 import type { Dispatch, SetStateAction } from "react";
 import { emptyQuestion } from "../questions/QuestionListBuilder";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { Square } from "lucide-react";
 import type { ReviewPlace } from "../review/grid-review-types";
 import { GridOptionsMenu } from "./GridOptionsMenu";

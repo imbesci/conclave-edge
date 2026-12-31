@@ -6,7 +6,7 @@ import {
   clearArtifactBytesCache,
   invalidateArtifactDetail,
 } from "@/lib/api";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/http/request";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 
 type ApplySpaceEventOptions = {

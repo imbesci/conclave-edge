@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { PooledModel } from "@/lib/api";
-import { hidesItsModel } from "@/lib/bedrock";
+import { hidesItsModel } from "@/lib/agents/bedrock";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { BASE_LABEL, BASE_EXAMPLE } from "./model-pool-editor-constants";

@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import type { Draft } from "./model-types";
 import { patchItem } from "./patch-item";
 

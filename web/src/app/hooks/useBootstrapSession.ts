@@ -13,11 +13,13 @@ import {
   type UserPreferences,
   type UserPreferencesPatch,
 } from "@/lib/api";
-import { type FeatureFlagMap, featureFlagsApi } from "@/lib/feature-flags";
-import { dropPushOfOthers } from "@/lib/notifications";
-import { startsOnBoard, preferencesBeforeLoad } from "@/lib/preferences";
-import { type AppRoute, parseRoute, routePath } from "@/lib/router";
-import { loadRecentSpaceIds } from "@/lib/search";
+import { type FeatureFlagMap, featureFlagsApi } from "@/lib/account/feature-flags";
+import { dropPushOfOthers } from "@/lib/notifications/browser-push";
+import { startsOnBoard, preferencesBeforeLoad } from "@/lib/account/preferences";
+import { routePath } from "@/lib/navigation/route-path";
+import { parseRoute } from "@/lib/navigation/parse-route";
+import { type AppRoute } from "@/lib/navigation/route-types";
+import { loadRecentSpaceIds } from "@/lib/search/recent-spaces";
 import { type Dispatch, type SetStateAction, type RefObject, useCallback } from "react";
 
 type RestoreRouteAfterSignInOptions = {

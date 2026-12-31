@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { CalculatorTestCase } from "@/lib/scenarios";
+import type { CalculatorTestCase } from "@/lib/calculators/library-types";
 
 import { coerceDocument } from "./model/model";
 import { starterDocument } from "./model/starter-document";

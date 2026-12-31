@@ -3,12 +3,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { App } from "@/app/App";
 import { api, clearClientCaches, signedInAs, signInAs, type Space } from "@/lib/api";
-import { featureFlagsApi } from "@/lib/feature-flags";
-import { getSpaceMonitorsCached, monitorsApi } from "@/lib/monitors";
-import { pagesApi } from "@/lib/pages";
-import { widgetsApi } from "@/lib/widgets";
-import { calculatorLibraryApi } from "@/lib/scenarios";
-import * as notifications from "@/lib/notifications";
+import { featureFlagsApi } from "@/lib/account/feature-flags";
+import { getSpaceMonitorsCached } from "@/lib/monitors/room-monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { pagesApi } from "@/lib/pages/pages-api";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import * as browserPush from "@/lib/notifications/browser-push";
+import * as liveUpdates from "@/lib/notifications/live-me";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
 
 const room = (name: string) => ({ space_id: name, name, kind: "private", member: true }) as unknown as Space;
 
@@ -29,13 +32,13 @@ beforeEach(() => {
   vi.spyOn(pagesApi, "toCheck").mockResolvedValue([]);
   vi.spyOn(widgetsApi, "toCheck").mockResolvedValue([]);
   vi.spyOn(api, "inbox").mockResolvedValue({ approvals: [], alerts: [], finished: [], mentions: [] });
-  vi.spyOn(notifications, "liveMe").mockReturnValue({ close: vi.fn(), reconnect: vi.fn() });
-  vi.spyOn(notifications.notificationsApi, "unread").mockResolvedValue({
+  vi.spyOn(liveUpdates, "liveMe").mockReturnValue({ close: vi.fn(), reconnect: vi.fn() });
+  vi.spyOn(notificationsApi, "unread").mockResolvedValue({
     rooms: [],
     notifications: 0,
     cap: 100,
   });
-  vi.spyOn(notifications, "disableBrowserPush").mockResolvedValue(undefined as never);
+  vi.spyOn(browserPush, "disableBrowserPush").mockResolvedValue(undefined as never);
 });
 afterEach(() => {
   signInAs(null);
@@ -96,7 +99,7 @@ it("forgets a room's monitors with the other caches", async () => {
 
 it("polls only while the page can be seen, and hears of new approvals from the live stream", async () => {
   let live: Parameters<typeof notifications.liveMe>[0] = () => undefined;
-  vi.spyOn(notifications, "liveMe").mockImplementation(
+  vi.spyOn(liveUpdates, "liveMe").mockImplementation(
     (on) => ((live = on), { close: vi.fn(), reconnect: vi.fn() }),
   );
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);

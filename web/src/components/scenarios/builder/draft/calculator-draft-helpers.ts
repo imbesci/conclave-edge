@@ -1,4 +1,4 @@
-import type { LibraryCalculatorDetail } from "@/lib/scenarios";
+import type { LibraryCalculatorDetail } from "@/lib/calculators/library-types";
 import { toSlug } from "../model/item-names";
 import type { Draft } from "../model/model-types";
 import type { Details } from "./calculator-draft-types";

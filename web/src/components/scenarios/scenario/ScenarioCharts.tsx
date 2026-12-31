@@ -13,8 +13,10 @@ import {
   YAxis,
 } from "recharts";
 
-import { Engine, formatInput, formatValue, type Run, type Values } from "@/lib/scenario-engine";
-import type { Format, ScenarioChartDoc, ScenarioDocument, ScenarioInputDoc } from "@/lib/scenarios";
+import { formatInput, formatValue } from "@/lib/calculators/engine/format-values";
+import { Engine } from "@/lib/calculators/engine/engine";
+import type { Run, Values, Format } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioChartDoc, ScenarioDocument, ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 
 const PALETTE = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#e11d48", "#0891b2"];
 

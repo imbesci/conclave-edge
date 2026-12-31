@@ -1,4 +1,4 @@
-import { qs, req } from "@/lib/http";
+import { qs, req } from "@/lib/http/request";
 import type { ReleaseRequest, WallCrossing } from "../types/approvals";
 import type {
   AuditEventRow,

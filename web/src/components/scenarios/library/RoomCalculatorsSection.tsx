@@ -1,7 +1,9 @@
 import { Button } from "@/components/ui/Button";
-import type { AppRoute } from "@/lib/router";
-import type { ScenarioSummary } from "@/lib/scenarios";
-import { cn, plainAuthor, dateTime } from "@/lib/utils";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import type { ScenarioSummary } from "@/lib/calculators/scenario-types";
+import { cn } from "@/lib/utils";
+import { plainAuthor } from "@/lib/format/preview";
+import { dateTime } from "@/lib/format/times";
 import { Loader2, Trash2 } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
 import { SC_CARD_GRID, SC_DIR_CARD } from "../shared/scenario-styles";

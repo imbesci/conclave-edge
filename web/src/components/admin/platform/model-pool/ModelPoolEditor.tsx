@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import type { ModelPoolProvider, PooledModel } from "@/lib/api";
-import { baseModelProblem, bedrockIdProblem, hidesItsModel, isBedrockArn } from "@/lib/bedrock";
+import { baseModelProblem, bedrockIdProblem, hidesItsModel, isBedrockArn } from "@/lib/agents/bedrock";
 import { Button } from "@/components/ui/Button";
 import { AdminToggleChip } from "../../shared/AdminToggleChip";
 import { EMPTY_DRAFT } from "./model-pool-editor-constants";

@@ -1,4 +1,8 @@
-import type { ScenarioInputDoc, ScenarioTableDoc, ScenarioFormulaDoc } from "@/lib/scenarios";
+import type {
+  ScenarioInputDoc,
+  ScenarioTableDoc,
+  ScenarioFormulaDoc,
+} from "@/lib/calculators/scenario-types";
 import type { Draft, ItemRef } from "./model-types";
 
 export const patchAt = <T>(items: T[], index: number, patch: Partial<T>): T[] =>

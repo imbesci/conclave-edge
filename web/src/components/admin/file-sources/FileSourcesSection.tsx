@@ -1,6 +1,6 @@
 import { Pencil, Plus } from "lucide-react";
 
-import { type AdminFileSource, type FileSourceForm } from "@/lib/file-sources";
+import { type AdminFileSource, type FileSourceForm } from "@/lib/files/file-sources";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { FileSourceModal } from "./FileSourceModal";

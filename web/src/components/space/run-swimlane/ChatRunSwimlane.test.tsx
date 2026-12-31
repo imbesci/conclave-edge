@@ -13,12 +13,12 @@ import {
   type StreamDraft,
   type TaskStep,
 } from "@/lib/api";
-import { clearRunStore } from "@/lib/run-store";
-import * as adapter from "@/lib/swimlane-adapter";
+import { clearRunStore } from "@/lib/runs/run-store";
+import * as buildRunSwimlane from "@/lib/runs/swimlane/build-run-swimlane";
 import { ChatRunSwimlane } from "./ChatRunSwimlane";
 
-vi.mock("@/lib/swimlane-adapter", async (real) => {
-  const actual = await real<typeof import("@/lib/swimlane-adapter")>();
+vi.mock("@/lib/runs/swimlane/build-run-swimlane", async (real) => {
+  const actual = await real<typeof import("@/lib/runs/swimlane/build-run-swimlane")>();
   return { ...actual, buildRunSwimlane: vi.fn(actual.buildRunSwimlane) };
 });
 
@@ -301,7 +301,7 @@ it("asks only now and then while the answer streams", async () => {
 it("works nothing out behind a closed button, and draws nothing again each second", async () => {
   vi.useFakeTimers();
   const id = fresh();
-  const built = vi.mocked(adapter.buildRunSwimlane);
+  const built = vi.mocked(buildRunSwimlane.buildRunSwimlane);
   built.mockClear();
   const props = { tasks: [task(id, "running")], streams: [stream(id, { activities: [handOver(id, 1)] })] };
   const { again } = await show(props, { opened: false });
@@ -496,7 +496,7 @@ it("isn't worked out anew for each word of the answer", async () => {
   });
   const tasksOf = [task(id, "running")];
   const { again } = await show(say("The"));
-  const built = vi.mocked(adapter.buildRunSwimlane);
+  const built = vi.mocked(buildRunSwimlane.buildRunSwimlane);
   built.mockClear();
   for (let i = 1; i <= 20; i++) {
     vi.setSystemTime(Date.now() + 40);

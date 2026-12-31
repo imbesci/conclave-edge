@@ -2,11 +2,17 @@ import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { type CitationEvidence } from "@/lib/api";
-import { locateCitation, passageOrd, placeOf, type CitationTarget, type Located } from "@/lib/cite-locate";
-import { useFeature } from "@/lib/feature-flags";
-import { useSpace } from "@/lib/space-context";
-import { sourceLabel } from "@/lib/utils";
-import { schedulePrefetchDocument } from "@/lib/viewer-preload";
+import {
+  locateCitation,
+  passageOrd,
+  placeOf,
+  type CitationTarget,
+  type Located,
+} from "@/lib/citations/cite-locate";
+import { useFeature } from "@/lib/account/feature-flags";
+import { useSpace } from "@/lib/rooms/space-context";
+import { sourceLabel } from "@/lib/format/grouped-citations";
+import { schedulePrefetchDocument } from "@/lib/files/viewer-preload";
 import { Button } from "@/components/ui/Button";
 import "../../verification/verification.css";
 import type { OpenAt } from "./citation-types";

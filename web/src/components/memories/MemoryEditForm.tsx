@@ -1,4 +1,4 @@
-import type { MemoryAuthority, MemoryDetail } from "@/lib/memories";
+import type { MemoryAuthority, MemoryDetail } from "@/lib/memories/memory-types";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";

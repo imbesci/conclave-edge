@@ -1,14 +1,14 @@
 import type { Message, ThreadModelPref } from "@/lib/api";
+import { hasMatchingCanonicalMessage } from "@/lib/rooms/pending-sends/matching-message";
 import {
   mountThreadOwner,
   pruneThreadPendingReplies,
-  hasMatchingCanonicalMessage,
-  type PendingThreadReply,
   updateThreadPendingReply,
   removeThreadPendingReply,
   failThreadPendingReply,
-} from "@/lib/pending-sends";
-import { reviewApi } from "@/lib/review";
+} from "@/lib/rooms/pending-sends/thread-replies";
+import { type PendingThreadReply } from "@/lib/rooms/pending-sends/pending-types";
+import { reviewApi } from "@/lib/review/review-api";
 import { type RefObject, useEffect } from "react";
 import { useThreadMessages } from "./useThreadMessages";
 

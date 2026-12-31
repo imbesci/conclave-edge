@@ -2,8 +2,8 @@ import { Search } from "lucide-react";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { closingApi, type ClosedRoom } from "@/lib/access";
-import { confirmDialog } from "@/lib/confirm";
+import { closingApi, type ClosedRoom } from "@/lib/account/access";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { Button } from "../ui/Button";
 
 const YEARS = [1, 3, 5, 7, 10];

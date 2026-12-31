@@ -2,10 +2,10 @@ import { AlertTriangle } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
-import type { FeatureViewProps } from "@/lib/features";
-import { valueFilter } from "@/lib/grid-filter";
-import { needsCheck } from "@/lib/grid-review";
-import { type GridQuestion, type GridRow, type QuestionSet } from "@/lib/grids";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { valueFilter } from "@/lib/grids/grid-filter";
+import { needsCheck } from "@/lib/grids/grid-review";
+import { type GridQuestion, type GridRow, type QuestionSet } from "@/lib/grids/grid-types";
 import { useOpenEvidence } from "@/components/viewers/evidence/EvidenceLink";
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
 import { GridReview } from "../review/GridReview";

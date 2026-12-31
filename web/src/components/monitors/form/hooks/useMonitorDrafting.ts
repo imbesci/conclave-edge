@@ -1,6 +1,6 @@
 import type { Space } from "@/lib/api";
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import type { MonitorSummary, MonitorDraft } from "@/lib/monitors";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import type { MonitorSummary, MonitorDraft } from "@/lib/monitors/monitor-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect, useRef } from "react";
 import { buildInitialForm } from "../logic/build-initial-form";
 import type { FormState } from "../monitor-form-types";

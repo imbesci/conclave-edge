@@ -1,4 +1,4 @@
-import type { MemoryKind, MemoryAuthority } from "@/lib/memories";
+import type { MemoryKind, MemoryAuthority } from "@/lib/memories/memory-types";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../ui/Input";
 import { useNewMemoryForm } from "./hooks/useNewMemoryForm";

@@ -1,7 +1,8 @@
 import { type ArtifactDetail, getCachedSpace, api, type Artifact } from "@/lib/api";
-import { blockWithQuote, findable } from "@/lib/doc-blocks";
-import { reviewApi, type DocumentBlock, type ReviewAnchor, type TrackedChange } from "@/lib/review";
-import { prefetchDocument, preloadViewerForMode } from "@/lib/viewer-preload";
+import { blockWithQuote, findable } from "@/lib/files/doc-blocks";
+import { reviewApi } from "@/lib/review/review-api";
+import { type DocumentBlock, type ReviewAnchor, type TrackedChange } from "@/lib/review/review-types";
+import { prefetchDocument, preloadViewerForMode } from "@/lib/files/viewer-preload";
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useArtifactReviews } from "./useArtifactReviews";
 import { effectiveRenderMode } from "../artifact-helpers";

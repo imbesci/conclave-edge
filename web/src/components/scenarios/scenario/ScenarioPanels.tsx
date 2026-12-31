@@ -1,11 +1,12 @@
-import type { Engine, InputValue, Result, Run, Value, Values } from "@/lib/scenario-engine";
+import type { Engine } from "@/lib/calculators/engine/engine";
+import type { Result, Run, Value, InputValue, Values } from "@/lib/calculators/engine/engine-types";
 import type {
   ScenarioDetail,
   ScenarioDocument,
   ScenarioFormulaDoc,
   ScenarioInputDoc,
   ScenarioOutputDoc,
-} from "@/lib/scenarios";
+} from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { SC_KPI } from "../shared/scenario-styles";
 import type { Dispatch, SetStateAction } from "react";

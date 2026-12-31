@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { sourcesApi, type SourceItem } from "@/lib/file-sources";
+import { sourcesApi, type SourceItem } from "@/lib/files/file-sources";
 import { FileSourcePicker } from "./FileSourcePicker";
 
 class Channel {

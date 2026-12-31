@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Space } from "@/lib/api";
-import type { LibraryCalculatorSummary } from "@/lib/scenarios";
+import type { LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { BadgeCheck, Bot, Copy, Loader2 } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";
 import { SC_CARD_GRID, SC_DIR_CARD } from "../shared/scenario-styles";

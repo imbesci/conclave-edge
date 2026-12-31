@@ -1,6 +1,7 @@
 import type { StreamDraft, Artifact } from "@/lib/api";
-import { type RunStep, type SubagentInfo, nestSteps, isStepRunning } from "@/lib/run-steps";
-import { type RunOutcome, buildRunThinkingSteps } from "@/lib/thinking-adapter";
+import { type SubagentInfo, nestSteps } from "@/lib/runs/steps/nested-steps";
+import { isStepRunning, type RunStep } from "@/lib/runs/steps/run-step";
+import { type RunOutcome, buildRunThinkingSteps } from "@/lib/runs/thinking/build-thinking-steps";
 import { useState, useEffect, useMemo } from "react";
 
 export function useQuietFlag(isActive: boolean, updatedAt?: number): boolean {

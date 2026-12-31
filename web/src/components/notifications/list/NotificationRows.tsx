@@ -1,7 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import type { NotificationItem } from "@/lib/notifications";
-import { cn, dateTime } from "@/lib/utils";
+import type { NotificationItem } from "@/lib/notifications/notification-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import {
   Check,
   Circle,

@@ -1,5 +1,5 @@
 import type { ChartSpec } from "@/lib/api";
-import type { ChartAnchor } from "@/lib/review";
+import type { ChartAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { fmtExact } from "./inline-chart-helpers";
 import { useChartData } from "./useChartData";

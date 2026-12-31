@@ -1,4 +1,4 @@
-import type { Format, Rule } from "@/lib/scenario-engine";
+import type { Format, Rule } from "@/lib/calculators/engine/engine-types";
 import { Select, NumberBox } from "../controls";
 import { RULE_WORDS } from "../model/model-types";
 

@@ -8,11 +8,11 @@ import {
   type Person,
   type ThreadModelPref,
 } from "@/lib/api";
-import { parseChartSpec } from "@/lib/chart-spec";
-import { type SelectedDiagramElement } from "@/lib/diagrams";
-import { type ReviewAnchor, type ReviewRole } from "@/lib/review";
-import { SpaceContext, useSpace } from "@/lib/space-context";
-import { useFeature } from "@/lib/feature-flags";
+import { parseChartSpec } from "@/lib/files/chart-spec";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type ReviewAnchor, type ReviewRole } from "@/lib/review/review-types";
+import { SpaceContext, useSpace } from "@/lib/rooms/space-context";
+import { useFeature } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
 import { CommentsPanel } from "../../review/comments/CommentsPanel";
 import { TrackedChangesPanel } from "../../review/tracked-changes/TrackedChangesPanel";

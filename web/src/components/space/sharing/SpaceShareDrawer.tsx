@@ -1,9 +1,9 @@
-import { preview } from "@/lib/utils";
+import { preview } from "@/lib/format/preview";
 import { ShieldAlert, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { type Message, type Space } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
+import { useFeature } from "@/lib/account/feature-flags";
 import { Button } from "@/components/ui/Button";
 import { useShareRequest } from "./useShareRequest";
 import { ReleaseRequestForm } from "./ReleaseRequestForm";

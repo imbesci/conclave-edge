@@ -1,5 +1,5 @@
 import { type Person, type Space, api } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useRef, useEffect } from "react";
 
 export const TOLD_SPREAD_MS = 1000;

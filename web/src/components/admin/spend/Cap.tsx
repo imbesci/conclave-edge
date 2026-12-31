@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import { spendApi } from "@/lib/access";
+import { spendApi } from "@/lib/account/access";
 import { cn } from "@/lib/utils";
 import { Pencil } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";

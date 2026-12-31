@@ -1,10 +1,10 @@
 import { Button } from "@/components/ui/Button";
+import { VERDICT_LABELS } from "@/lib/verification/verification-labels";
 import {
-  VERDICT_LABELS,
   type AnswerVerification,
   type CitationReport,
   type VerifiedClaim,
-} from "@/lib/verification";
+} from "@/lib/verification/verification-types";
 import { AlertTriangle, ChevronLeft, ChevronRight, ShieldCheck, RotateCcw, CheckCircle2 } from "lucide-react";
 import { useVerificationActions } from "../shared/verification-shared";
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
@@ -14,7 +14,8 @@ import { ProofErrorNotice } from "./ProofErrorNotice";
 import { ClaimListRow } from "./ClaimListRow";
 import { VerifiedClaimsSection } from "./VerifiedClaimsSection";
 import { ClaimSpotlight } from "./ClaimSpotlight";
-import { dateTime, type GroupedCitation } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
+import { type GroupedCitation } from "@/lib/format/grouped-citations";
 import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
 import type { Message } from "@/lib/api";
 import type { OutdatedSourceNotice } from "./ProofContext";

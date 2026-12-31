@@ -2,10 +2,10 @@ import type { Message, LiveUpdate, StreamDraft, Person } from "@/lib/api";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { usePanelState } from "./hooks/usePanelState";
 import { useRoomLoading } from "./hooks/useRoomLoading";
-import type { PendingRoomSend } from "@/lib/pending-sends";
+import type { PendingRoomSend } from "@/lib/rooms/pending-sends/pending-types";
 import type { SpaceComposerHandle } from "../composer/composer-types";
-import type { CitationTarget } from "@/lib/cite-locate";
-import type { ReviewAnchor } from "@/lib/review";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { DiffRequest } from "@/components/viewers/diff/diff-types";
 
 export type SpaceViewHandle = {

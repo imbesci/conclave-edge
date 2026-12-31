@@ -10,8 +10,8 @@ import {
 } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
-import type { ElementAnchor, ReviewAnchor } from "@/lib/review";
-import { buildSandboxedSrcDoc } from "@/lib/sandbox-html";
+import type { ElementAnchor, ReviewAnchor } from "@/lib/review/review-types";
+import { buildSandboxedSrcDoc } from "@/lib/pages/sandbox/sandboxed-document";
 
 const PATH_RE = /^\d{1,5}(?:\.\d{1,5}){0,63}$/;
 const CMT_RE = /^cmt_[a-z0-9]+$/;

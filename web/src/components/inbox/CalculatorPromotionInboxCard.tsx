@@ -1,6 +1,7 @@
-import { ApiError } from "@/lib/http";
-import { type CalculatorPromotion, calculatorLibraryApi } from "@/lib/scenarios";
-import { dateTime } from "@/lib/utils";
+import { ApiError } from "@/lib/http/request";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type CalculatorPromotion } from "@/lib/calculators/library-types";
+import { dateTime } from "@/lib/format/times";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CalculatorPromotionReviewModal } from "../scenarios/promotion/CalculatorPromotionReviewModal";

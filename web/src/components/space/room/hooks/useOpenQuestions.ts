@@ -1,5 +1,5 @@
 import type { Message, SpaceDetail } from "@/lib/api";
-import type { RoomUnread } from "@/lib/notifications";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
 import { useEffect, useMemo } from "react";
 import { useUnreadMarks } from "./useUnreadMarks";
 

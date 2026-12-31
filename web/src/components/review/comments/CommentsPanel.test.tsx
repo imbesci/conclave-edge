@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { expect, it, vi } from "vitest";
 
 import type { Artifact, ArtifactComment } from "@/lib/api";
-import { reviewApi } from "@/lib/review";
-import { SpaceContext } from "@/lib/space-context";
+import { reviewApi } from "@/lib/review/review-api";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { CommentsPanel } from "./CommentsPanel";
 
 it("says so when only the first 25 comments are applied, and keeps the rest ticked", async () => {

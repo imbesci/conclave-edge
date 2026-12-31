@@ -1,8 +1,9 @@
 import type { Artifact, Message, StreamDraft } from "@/lib/api";
-import { indexCitations } from "@/lib/citations";
-import type { CitationTarget } from "@/lib/cite-locate";
-import { type PendingThreadReply, hasMatchingCanonicalMessage } from "@/lib/pending-sends";
-import { useShowAgentSteps } from "@/lib/preferences";
+import { indexCitations } from "@/lib/citations/citation-index";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
+import { hasMatchingCanonicalMessage } from "@/lib/rooms/pending-sends/matching-message";
+import { type PendingThreadReply } from "@/lib/rooms/pending-sends/pending-types";
+import { useShowAgentSteps } from "@/lib/account/preferences";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { useAnswerRefs } from "../../feed/hooks/useAnswerRefs";

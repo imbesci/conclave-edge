@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import type { EvidenceContext } from "@/components/viewers/evidence/evidence-viewer-types";
 import type { EvidenceRef } from "@/lib/api";
-import { checkedCount, attentionCount, isAlertCell } from "@/lib/grid-review";
-import type { GridDetail, GridRow, GridColumn } from "@/lib/grids";
+import { checkedCount, attentionCount, isAlertCell } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeft,

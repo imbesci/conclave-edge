@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Artifact } from "@/lib/api";
-import type { ArtifactReview } from "@/lib/review";
+import type { ArtifactReview } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { GitCompare, Loader2, Sparkles, Square } from "lucide-react";
 import { useApplyComments } from "./hooks/useApplyComments";

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { checkedCount, isAlertCell, needsAttention, nextFile, nextInFile } from "@/lib/grid-review";
-import type { GridDetail, GridRow } from "@/lib/grids";
-import { preloadPdfViewer } from "@/lib/viewer-preload";
+import { checkedCount, isAlertCell, needsAttention, nextFile, nextInFile } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow } from "@/lib/grids/grid-types";
+import { preloadPdfViewer } from "@/lib/files/viewer-preload";
 import { type PdfSelection } from "@/components/review/pdf/pdf-document-types";
 import { useOpenEvidence } from "@/components/viewers/evidence/EvidenceLink";
 import { type AskAgain } from "../cell/useCellAnswer";

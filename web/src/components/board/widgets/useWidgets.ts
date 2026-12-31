@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/http";
-import { useVisibleInterval } from "@/lib/visibility-poll";
-import type { Widget } from "@/lib/widgets";
+import { ApiError } from "@/lib/http/request";
+import { useVisibleInterval } from "@/lib/interface/visibility-poll";
+import type { Widget } from "@/lib/widgets/widget-types";
 
 const LOOK_AGAIN_MS = 60_000;
 

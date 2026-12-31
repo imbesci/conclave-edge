@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { QuestionSet } from "@/lib/grids";
+import type { QuestionSet } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Plus, Check } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

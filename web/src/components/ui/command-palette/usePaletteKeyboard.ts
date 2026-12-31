@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { ActiveFilterToken, FilterSuggestion } from "@/lib/search";
+import type { ActiveFilterToken, FilterSuggestion } from "@/lib/search/filter-suggestions";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import type { Entry } from "./command-palette-types";
 

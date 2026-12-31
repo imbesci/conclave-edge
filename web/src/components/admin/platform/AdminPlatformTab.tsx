@@ -6,8 +6,13 @@ import {
   type PlatformConfig,
   type ProviderSecretStatus,
 } from "@/lib/api";
-import { EXPORT_CHECKS, readExportPattern, tryExportPattern, writeExportPattern } from "@/lib/export-check";
-import { blockedLists, type CatalogServer, choiceInWords, type ToolChoices } from "@/lib/tool-choice";
+import {
+  EXPORT_CHECKS,
+  readExportPattern,
+  tryExportPattern,
+  writeExportPattern,
+} from "@/lib/files/export-check";
+import { blockedLists, type CatalogServer, choiceInWords, type ToolChoices } from "@/lib/agents/tool-choice";
 import { Modal } from "../../ui/Modal";
 import { KNOWN_SERVERS } from "../connectors/connectors-constants";
 import { ToolPicker } from "../pickers/ToolPicker";

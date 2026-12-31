@@ -1,7 +1,8 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
-import { confirmDialog } from "@/lib/confirm";
-import { type GridDetail, type GridQuestion, type QuestionSet, gridsApi } from "@/lib/grids";
-import type { AppRoute } from "@/lib/router";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridDetail, type GridQuestion, type QuestionSet } from "@/lib/grids/grid-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { Bookmark, Download, ExternalLink, FilePlus, Plus, RefreshCw } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { emptyQuestion } from "../questions/QuestionListBuilder";

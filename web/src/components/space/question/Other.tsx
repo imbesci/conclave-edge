@@ -1,5 +1,5 @@
 import { Input } from "@/components/ui/Input";
-import { type QuestionForm, MAX_OTHER } from "@/lib/questions";
+import { type QuestionForm, MAX_OTHER } from "@/lib/questions/question-form";
 import { Choice } from "./Choice";
 import type { Change } from "./question-types";
 

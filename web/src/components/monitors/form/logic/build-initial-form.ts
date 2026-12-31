@@ -1,4 +1,4 @@
-import type { MonitorSummary } from "@/lib/monitors";
+import type { MonitorSummary } from "@/lib/monitors/monitor-types";
 import { nextKey, makeCondition } from "../monitor-form-helpers";
 import type { FormState } from "../monitor-form-types";
 

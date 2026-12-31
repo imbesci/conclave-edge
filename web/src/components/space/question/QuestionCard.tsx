@@ -2,9 +2,11 @@ import { Check, MessageCircleQuestion } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { Spinner } from "@/components/affectui/spinner";
-import { settledWords, type AgentQuestion } from "@/lib/questions";
-import { useSpace } from "@/lib/space-context";
-import { cn, dateTime } from "@/lib/utils";
+import { settledWords } from "@/lib/questions/question-words";
+import { type AgentQuestion } from "@/lib/questions/question-types";
+import { useSpace } from "@/lib/rooms/space-context";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import "./question-card.css";

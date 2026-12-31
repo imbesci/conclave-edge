@@ -9,16 +9,11 @@ import type {
   Person,
   ThreadModelPref,
 } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
-import {
-  commentMatchesCurrentVersion,
-  formatAnchorLabel,
-  reviewApi,
-  type ArtifactReview,
-  type DocumentBlock,
-  type ReviewAnchor,
-} from "@/lib/review";
-import { useSpace } from "@/lib/space-context";
+import { useFeature } from "@/lib/account/feature-flags";
+import { reviewApi } from "@/lib/review/review-api";
+import { commentMatchesCurrentVersion, formatAnchorLabel } from "@/lib/review/anchors";
+import { type ArtifactReview, type DocumentBlock, type ReviewAnchor } from "@/lib/review/review-types";
+import { useSpace } from "@/lib/rooms/space-context";
 import { MAX_APPLY } from "./comments-constants";
 import { useApplyTarget } from "./hooks/useApplyTarget";
 import { NewCommentForm } from "./NewCommentForm";

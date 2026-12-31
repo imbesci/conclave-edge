@@ -1,7 +1,8 @@
 import type { EmbeddedDiagramPanelHandle } from "@/components/diagrams/card/EmbeddedDiagramPanel";
 import { type Artifact, type ArtifactComment, api } from "@/lib/api";
-import { type SelectedDiagramElement, triggerBlobDownload } from "@/lib/diagrams";
-import type { ReviewRole } from "@/lib/review";
+import { triggerBlobDownload } from "@/lib/diagrams/diagrams-api";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { ReviewRole } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useState, useRef } from "react";
 import { toast } from "sonner";
 import type { MermaidDiagramHandle } from "../../mermaid/MermaidDiagram";

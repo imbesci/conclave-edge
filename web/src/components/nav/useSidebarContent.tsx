@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type LucideIcon } from "lucide-react";
 import { useMemo } from "react";
 import { SpaceRow } from "./SpaceRow";

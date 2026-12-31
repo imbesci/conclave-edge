@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import type { ItemKind, ItemRef } from "./model-types";
 
 export const itemKey = (ref: ItemRef): string => `${ref.kind}:${ref.index}`;

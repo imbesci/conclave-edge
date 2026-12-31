@@ -1,9 +1,9 @@
 import type { Approval } from "@/lib/api";
-import type { FeatureChangeRequest } from "@/lib/feature-flags";
-import type { MemoryChangeRequest, MemoryShare, MemoryGraduationReady } from "@/lib/memories";
-import type { PageShare } from "@/lib/pages";
-import type { CalculatorPromotion } from "@/lib/scenarios";
-import type { WidgetShare } from "@/lib/widgets";
+import type { FeatureChangeRequest } from "@/lib/account/feature-flags";
+import type { MemoryChangeRequest, MemoryShare, MemoryGraduationReady } from "@/lib/memories/memory-types";
+import type { PageShare } from "@/lib/pages/pages-api";
+import type { CalculatorPromotion } from "@/lib/calculators/library-types";
+import type { WidgetShare } from "@/lib/widgets/widget-types";
 import { ExternalLink } from "lucide-react";
 import { WidgetShareInboxCard } from "../board/widgets/WidgetShareInboxCard";
 import { PageShareInboxCard } from "../pages/sharing/PageShareInboxCard";

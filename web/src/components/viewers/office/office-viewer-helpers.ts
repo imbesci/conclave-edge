@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import type { MountedHandle } from "./office-viewer-types";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { PptxViewer } from "@extend-ai/react-pptx/vanilla";
 import { XlsxViewer } from "@extend-ai/react-xlsx/vanilla";
 

@@ -1,5 +1,5 @@
 import type { Message } from "@/lib/api";
-import { FeatureGate, useFeature } from "@/lib/feature-flags";
+import { FeatureGate, useFeature } from "@/lib/account/feature-flags";
 import { MessageWidgetAction } from "../board/widgets/AddToHome";
 import { MessageMonitorAction } from "../monitors/MessageMonitorAction";
 import { MessageVerification } from "../verification/message/MessageVerification";

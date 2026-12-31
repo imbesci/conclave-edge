@@ -1,10 +1,6 @@
-import {
-  type DiagramDetail,
-  type DiagramVersionConflict,
-  diagramsApi,
-  parseDiagramVersionConflict,
-} from "@/lib/diagrams";
-import type { AppRoute } from "@/lib/router";
+import { diagramsApi, parseDiagramVersionConflict } from "@/lib/diagrams/diagrams-api";
+import { type DiagramDetail, type DiagramVersionConflict } from "@/lib/diagrams/diagram-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState } from "react";
 import { toast } from "sonner";
 import type { DiagramCanvasHandle } from "../canvas/diagram-canvas-types";

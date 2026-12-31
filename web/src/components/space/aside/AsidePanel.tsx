@@ -1,7 +1,7 @@
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { modeLabel } from "@/lib/agent-modes";
+import { modeLabel } from "@/lib/agents/agent-modes";
 import type {
   Approval,
   Artifact,

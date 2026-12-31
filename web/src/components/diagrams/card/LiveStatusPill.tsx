@@ -1,4 +1,4 @@
-import type { DiagramLiveStatus } from "@/lib/diagrams";
+import type { DiagramLiveStatus } from "@/lib/diagrams/live-diagram";
 import { cn } from "@/lib/utils";
 
 const LIVE_DOT_CLS: Record<DiagramLiveStatus, string> = {

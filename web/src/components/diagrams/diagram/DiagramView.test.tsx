@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArtifactDetail, type Me } from "@/lib/api";
-import { diagramsApi, type DiagramDetail } from "@/lib/diagrams";
-import { reviewApi } from "@/lib/review";
+import { diagramsApi } from "@/lib/diagrams/diagrams-api";
+import { type DiagramDetail } from "@/lib/diagrams/diagram-types";
+import { reviewApi } from "@/lib/review/review-api";
 import { DiagramView } from "./DiagramView";
 
 vi.mock("../canvas/DiagramCanvas", () => ({ DiagramCanvas: () => null }));

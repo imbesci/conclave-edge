@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import type { Approval } from "@/lib/api";
-import { cn, dateTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Clock, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

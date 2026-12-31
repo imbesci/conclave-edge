@@ -1,7 +1,7 @@
 import { CodeBlock as AffectCodeBlock } from "@/components/affectui/code-block";
 import { RenderErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { parseChartSpec } from "@/lib/chart-spec";
-import { useFeature } from "@/lib/feature-flags";
+import { parseChartSpec } from "@/lib/files/chart-spec";
+import { useFeature } from "@/lib/account/feature-flags";
 import { lazy, Suspense } from "react";
 import { MermaidDiagram } from "../mermaid/MermaidDiagram";
 

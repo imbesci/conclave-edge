@@ -2,8 +2,8 @@ import { GitCompare } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { type Artifact, type ChartSpec, type DiffResult } from "@/lib/api";
-import { parseChartSpec } from "@/lib/chart-spec";
-import { registerUnsavedSource } from "@/lib/unsaved-guard";
+import { parseChartSpec } from "@/lib/files/chart-spec";
+import { registerUnsavedSource } from "@/lib/interface/unsaved-guard";
 import { Button } from "@/components/ui/Button";
 import { ChartDataEditor } from "./ChartDataEditor";
 import { DEFAULT_COLORS } from "./direct-editor-constants";

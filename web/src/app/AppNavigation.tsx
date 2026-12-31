@@ -8,7 +8,7 @@ import {
   prefetchCompliance,
   prefetchAdmin,
 } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { useNavLayout } from "./hooks/useNavLayout";
 import { useShellActions } from "./hooks/useShellActions";

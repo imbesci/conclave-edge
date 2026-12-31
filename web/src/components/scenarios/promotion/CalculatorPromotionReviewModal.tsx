@@ -1,8 +1,9 @@
 import { AlertTriangle, Bot, Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
-import { type CalculatorPromotionDetail } from "@/lib/scenarios";
-import { cn, dateTime } from "@/lib/utils";
+import { type CalculatorPromotionDetail } from "@/lib/calculators/library-types";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";

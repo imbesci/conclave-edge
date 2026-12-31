@@ -1,8 +1,8 @@
 import { ModeSelect } from "@/components/ui/ModeSelect";
 import { Button } from "@/components/ui/Button";
 import type { ArtifactComment } from "@/lib/api";
-import type { SelectedDiagramElement } from "@/lib/diagrams";
-import type { ReviewRole } from "@/lib/review";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { ReviewRole } from "@/lib/review/review-types";
 import { Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { useRevisionRequest } from "./hooks/useRevisionRequest";

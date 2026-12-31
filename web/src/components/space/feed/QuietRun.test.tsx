@@ -11,9 +11,9 @@ import {
   type StreamActivity,
   type StreamDraft,
 } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
-import { SpaceContext } from "@/lib/space-context";
-import { verificationApi } from "@/lib/verification";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
+import { SpaceContext } from "@/lib/rooms/space-context";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { MemoMessageRow } from "./MessageFeedList";
 import { LiveStreamCard } from "./LiveStreamCard";
 

@@ -1,4 +1,6 @@
-import type { ScenarioDocument, CalculatorTestCase, Format, InputType, Rule } from "@/lib/scenarios";
+import type { Format, InputType, Rule } from "@/lib/calculators/engine/engine-types";
+import type { CalculatorTestCase } from "@/lib/calculators/library-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import type { NamedKind } from "../formula-text";
 
 export type ItemKind = NamedKind;

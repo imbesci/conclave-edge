@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Space } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
-import type { LibraryCalculatorSummary } from "@/lib/scenarios";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import type { LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { cn } from "@/lib/utils";
 import { Bot, Edit3, Loader2, Lock, Plus, Send, Trash2 } from "lucide-react";
 import { HeadlineMetrics } from "../shared/HeadlineMetrics";

@@ -1,5 +1,5 @@
-import type { QuestionSet } from "@/lib/grids";
-import type { AppRoute } from "@/lib/router";
+import type { QuestionSet } from "@/lib/grids/grid-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { Dispatch, SetStateAction } from "react";
 import { useGridEdits } from "./hooks/useGridEdits";
 

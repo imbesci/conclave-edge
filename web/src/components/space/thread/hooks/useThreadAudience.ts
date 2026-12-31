@@ -1,7 +1,8 @@
 import type { Message, Person } from "@/lib/api";
-import { onDraftSent, readDraft } from "@/lib/drafts";
-import { type AudienceMode, loadRoomAudience, saveRoomAudience } from "@/lib/review";
-import { nameOf } from "@/lib/utils";
+import { onDraftSent, readDraft } from "@/lib/rooms/drafts";
+import { loadRoomAudience, saveRoomAudience } from "@/lib/review/audience";
+import { type AudienceMode } from "@/lib/review/review-types";
+import { nameOf } from "@/lib/format/avatars";
 import {
   type Dispatch,
   type SetStateAction,

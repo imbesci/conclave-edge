@@ -1,6 +1,6 @@
-import { closingApi } from "@/lib/access";
+import { closingApi } from "@/lib/account/access";
 import { type SpaceDetail, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useRef } from "react";
 import { toast } from "sonner";
 

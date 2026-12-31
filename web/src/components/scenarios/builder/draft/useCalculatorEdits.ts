@@ -1,4 +1,5 @@
-import type { LibraryCalculatorDetail, ScenarioDocument, CalculatorTestCase } from "@/lib/scenarios";
+import type { LibraryCalculatorDetail, CalculatorTestCase } from "@/lib/calculators/library-types";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, type RefObject, useCallback } from "react";
 import { addInput, addTable, addStep } from "../model/add-item";
 import { nameFromLabel } from "../model/rename-from-label";

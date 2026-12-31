@@ -1,4 +1,4 @@
-import { openWsStream } from "@/lib/http";
+import { openWsStream } from "../http/web-socket";
 import { invalidateSpaceCache } from "./cache/spaces";
 import type { Approval } from "./types/approvals";
 import type { Artifact } from "./types/artifacts";

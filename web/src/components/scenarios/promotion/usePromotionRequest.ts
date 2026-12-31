@@ -1,4 +1,5 @@
-import { type LibraryCalculatorSummary, type PromotionScope, calculatorLibraryApi } from "@/lib/scenarios";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorSummary, type PromotionScope } from "@/lib/calculators/library-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

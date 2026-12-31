@@ -11,7 +11,7 @@ import {
   spendApi,
   type AccessRoles,
   type Spend,
-} from "@/lib/access";
+} from "@/lib/account/access";
 import { api, type Person, type PlatformConfig } from "@/lib/api";
 import { AdminRolesTab } from "./AdminRolesTab";
 import { AdminSpendTab } from "../spend/AdminSpendTab";

@@ -1,13 +1,13 @@
+import { draftFromLayout } from "@/lib/widgets/draft-from-layout";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
 import {
   type Widget,
   type WidgetOrigin,
   type WidgetSources,
   type WidgetDraft,
   type WidgetShare,
-  widgetsApi,
-  draftFromLayout,
   type OriginDraft,
-} from "@/lib/widgets";
+} from "@/lib/widgets/widget-types";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 
 type UseWidgetOffersOptions = {

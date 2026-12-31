@@ -1,4 +1,8 @@
-import type { ScenarioDocument, ScenarioFormulaDoc, ScenarioOutputDoc } from "@/lib/scenarios";
+import type {
+  ScenarioDocument,
+  ScenarioFormulaDoc,
+  ScenarioOutputDoc,
+} from "@/lib/calculators/scenario-types";
 import { namesUsed } from "../formula-text";
 
 export const usedBy = (doc: ScenarioDocument, name: string): ScenarioFormulaDoc[] =>

@@ -1,5 +1,6 @@
-import { ApiError } from "@/lib/http";
-import { type CalculatorPromotionDetail, calculatorLibraryApi } from "@/lib/scenarios";
+import { ApiError } from "@/lib/http/request";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type CalculatorPromotionDetail } from "@/lib/calculators/library-types";
 import { type Dispatch, type SetStateAction, useState, useEffect } from "react";
 import { toast } from "sonner";
 

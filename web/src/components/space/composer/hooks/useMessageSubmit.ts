@@ -1,6 +1,6 @@
 import type { SpaceDetail, Artifact, Skill } from "@/lib/api";
-import { type Draft, removeSent } from "@/lib/drafts";
-import type { AudienceMode } from "@/lib/review";
+import { type Draft, removeSent } from "@/lib/rooms/drafts";
+import type { AudienceMode } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useState } from "react";
 import { useComposerDraft } from "./useComposerDraft";
 import type { AgentRole, SteerFallbackPayload } from "../composer-types";

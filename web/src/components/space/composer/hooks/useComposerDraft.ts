@@ -1,5 +1,5 @@
 import type { SpaceDetail, Skill, Artifact } from "@/lib/api";
-import type { AudienceMode } from "@/lib/review";
+import type { AudienceMode } from "@/lib/review/review-types";
 import {
   type ForwardedRef,
   type Dispatch,

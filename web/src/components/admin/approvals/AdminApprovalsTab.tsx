@@ -11,8 +11,8 @@ import {
   type Space,
   type ToolApprovalEntry,
 } from "@/lib/api";
-import { type CatalogServer, toolInWords } from "@/lib/tool-choice";
-import { humanToolName } from "@/lib/utils";
+import { type CatalogServer, toolInWords } from "@/lib/agents/tool-choice";
+import { humanToolName } from "@/lib/format/tools";
 import { type GroupOption } from "../pickers/AdmissionPicker";
 import { useToolCatalog } from "../pickers/useToolCatalog";
 import { AdminFilterBar } from "../shared/AdminPrimitives";

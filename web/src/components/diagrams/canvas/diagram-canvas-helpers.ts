@@ -1,4 +1,5 @@
-import type { DiagramCollaboratorWire, ExcalidrawElementLike } from "@/lib/diagrams";
+import type { DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { ApplyAcknowledgedBatchOptions } from "./diagram-canvas-types";

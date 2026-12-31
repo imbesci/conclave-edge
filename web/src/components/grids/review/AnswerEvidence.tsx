@@ -1,4 +1,4 @@
-import type { GridEvidenceItem } from "@/lib/grids";
+import type { GridEvidenceItem } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { AlertTriangle } from "lucide-react";
 import type { Passage } from "./grid-review-types";

@@ -1,18 +1,18 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 import type { Message } from "@/lib/api";
-import type { CitationIndex } from "@/lib/citations";
-import { useFeature } from "@/lib/feature-flags";
-import { claimRanges, type ClaimRange } from "@/lib/text-marks";
-import { useSpace } from "@/lib/space-context";
+import type { CitationIndex } from "@/lib/citations/citation-index";
+import { useFeature } from "@/lib/account/feature-flags";
+import { claimRanges, type ClaimRange } from "@/lib/citations/text-marks";
+import { useSpace } from "@/lib/rooms/space-context";
 import { cn } from "@/lib/utils";
+import { useAnswerVerification } from "@/lib/verification/use-answer-verification";
+import { VERDICT_LABELS } from "@/lib/verification/verification-labels";
 import {
-  useAnswerVerification,
-  VERDICT_LABELS,
   type AnswerVerification,
   type ClaimSpan,
   type FlaggedClaim,
-} from "@/lib/verification";
+} from "@/lib/verification/verification-types";
 import { useProofActions, useProofActive, type OutdatedSourceNotice } from "../proof/ProofContext";
 
 export type ScopeValue = {

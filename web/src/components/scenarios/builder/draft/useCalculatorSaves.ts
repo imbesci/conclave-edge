@@ -1,11 +1,8 @@
-import type { AppRoute } from "@/lib/router";
-import {
-  type LibraryCalculatorDetail,
-  type ScenarioDocument,
-  type CalculatorTestCase,
-  calculatorLibraryApi,
-  scenariosApi,
-} from "@/lib/scenarios";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorDetail, type CalculatorTestCase } from "@/lib/calculators/library-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, type RefObject, useCallback } from "react";
 import { toast } from "sonner";
 import { toSlug } from "../model/item-names";

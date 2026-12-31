@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
-import { nestSteps, type RunStep, type SubagentInfo } from "@/lib/run-steps";
+import { nestSteps, type SubagentInfo } from "@/lib/runs/steps/nested-steps";
+import { type RunStep } from "@/lib/runs/steps/run-step";
 import type { OpenSteps } from "./run-trace-types";
 import { StepGroupView } from "./StepGroupView";
 import { SubagentCard } from "./SubagentCard";

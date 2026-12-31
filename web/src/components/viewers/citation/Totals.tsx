@@ -1,5 +1,5 @@
-import { claimHasNumber } from "@/lib/passage-match";
-import { exactNumber } from "@/lib/utils";
+import { claimHasNumber } from "@/lib/citations/passage/claim-numbers";
+import { exactNumber } from "@/lib/format/figures";
 
 export type TotalsColumn = { key: string; label: string; unit?: string };
 export function aggFigure(value: number, col: TotalsColumn, sql: unknown): string {

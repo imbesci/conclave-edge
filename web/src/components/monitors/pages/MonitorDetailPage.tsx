@@ -1,12 +1,12 @@
 import { Button } from "@/components/ui/Button";
-import type { MonitorAction, MonitorDetail } from "@/lib/monitors";
+import type { MonitorAction, MonitorDetail } from "@/lib/monitors/monitor-types";
 import { Share2, Loader2 } from "lucide-react";
 import { MonitorDialog } from "../shared/MonitorDialog";
 import { SectionCard } from "../shared/SectionCard";
 import { Banner } from "../shared/Banner";
 import { Page } from "@/components/ui/Page";
 import type { Person, Space } from "@/lib/api";
-import type { FeatureViewProps } from "@/lib/features";
+import type { FeatureViewProps } from "@/lib/account/features";
 import { type Dispatch, type SetStateAction, useState, useMemo } from "react";
 import { toast } from "sonner";
 import { MonitorFormModal } from "../form/MonitorFormModal";

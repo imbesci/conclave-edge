@@ -1,5 +1,5 @@
-import { needsAttention } from "@/lib/grid-review";
-import type { GridColumn, GridRow } from "@/lib/grids";
+import { needsAttention } from "@/lib/grids/grid-review";
+import type { GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { useReviewNavigation } from "./hooks/useReviewNavigation";
 

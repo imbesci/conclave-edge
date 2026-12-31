@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridDetail, GridColumn, GridRow } from "@/lib/grids";
+import type { GridDetail, GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { cn } from "@/lib/utils";
 import { Check, FileText, RefreshCw } from "lucide-react";
 import type { ReviewPlace } from "../review/grid-review-types";

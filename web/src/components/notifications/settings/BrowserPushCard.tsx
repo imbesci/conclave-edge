@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { type NotificationChannelOffer, pushSupported } from "@/lib/notifications";
+import { pushSupported } from "@/lib/notifications/browser-push";
+import { type NotificationChannelOffer } from "@/lib/notifications/notification-types";
 import { Bell, BellOff, Loader2 } from "lucide-react";
 import { CARD_CLS, CARD_HEAD_CLS } from "./notification-settings-types";
 

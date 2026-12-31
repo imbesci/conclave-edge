@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Person, Space } from "@/lib/api";
-import { FeaturesProvider } from "@/lib/feature-flags";
+import { FeaturesProvider } from "@/lib/account/feature-flags";
 import { Sidebar } from "./Sidebar";
 
 const me: Person = {

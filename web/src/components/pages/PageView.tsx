@@ -11,9 +11,9 @@ import {
 import { toast } from "sonner";
 
 import { ApiError } from "@/lib/api";
-import { pagesApi, type PageShare, type PageInfo } from "@/lib/pages";
-import type { AppRoute } from "@/lib/router";
-import { dateTime } from "@/lib/utils";
+import { pagesApi, type PageShare, type PageInfo } from "@/lib/pages/pages-api";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { dateTime } from "@/lib/format/times";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";
 import { PageShareDialog } from "./sharing/PageShareDialog";

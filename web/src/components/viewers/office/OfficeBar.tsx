@@ -1,4 +1,4 @@
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { MessageSquarePlus, Pencil, RefreshCw, SquareFunction } from "lucide-react";
 import type { MountedHandle, OfficeKind } from "./office-viewer-types";
 import type { RefObject, Dispatch, SetStateAction } from "react";

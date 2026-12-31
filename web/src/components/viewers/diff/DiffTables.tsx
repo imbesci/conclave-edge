@@ -1,5 +1,5 @@
 import type { SourceCitation, DiffResult } from "@/lib/api";
-import { sourceLabel } from "@/lib/utils";
+import { sourceLabel } from "@/lib/format/grouped-citations";
 
 type DiffTablesProps = {
   onInspectCitation: (target: {

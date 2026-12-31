@@ -1,5 +1,5 @@
-import type { CatalogServer } from "@/lib/tool-choice";
-import { enc, qs, req } from "@/lib/http";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
+import { enc, qs, req } from "@/lib/http/request";
 import type {
   ChannelBinding,
   ChannelDelivery,

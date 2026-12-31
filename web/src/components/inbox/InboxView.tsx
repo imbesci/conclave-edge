@@ -2,12 +2,16 @@ import { ExternalLink, Inbox } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { type InboxAlert } from "@/lib/api";
-import { type FeatureChangeRequest } from "@/lib/feature-flags";
-import type { PageShare } from "@/lib/pages";
-import { type CalculatorPromotion } from "@/lib/scenarios";
-import { type MemoryChangeRequest, type MemoryGraduationReady, type MemoryShare } from "@/lib/memories";
-import { dateTime } from "@/lib/utils";
-import type { AgentQuestion } from "@/lib/questions";
+import { type FeatureChangeRequest } from "@/lib/account/feature-flags";
+import type { PageShare } from "@/lib/pages/pages-api";
+import { type CalculatorPromotion } from "@/lib/calculators/library-types";
+import {
+  type MemoryChangeRequest,
+  type MemoryGraduationReady,
+  type MemoryShare,
+} from "@/lib/memories/memory-types";
+import { dateTime } from "@/lib/format/times";
+import type { AgentQuestion } from "@/lib/questions/question-types";
 import { QuestionCard } from "../space/question/QuestionCard";
 import { Button } from "../ui/Button";
 import { CitationDrawer, type CitationTarget } from "../viewers/citation/CitationDrawer";

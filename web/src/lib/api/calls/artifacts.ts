@@ -1,4 +1,6 @@
-import { ApiError, authHeaders, downloadBlob, enc, qs, req, reqForm } from "@/lib/http";
+import { downloadBlob } from "@/lib/http/downloads";
+import { ApiError, enc, qs, req, reqForm } from "@/lib/http/request";
+import { authHeaders } from "@/lib/http/session";
 import { artifactBytes } from "../cache/artifact-bytes";
 import { artifactDetail } from "../cache/artifact-details";
 import type {

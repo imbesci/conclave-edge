@@ -1,7 +1,7 @@
 import type { ArtifactDrawerHandle } from "@/components/viewers/artifact/ArtifactDrawer";
-import type { GridEvidenceItem } from "@/lib/grids";
-import type { ReviewAnchor } from "@/lib/review";
-import { SpaceContext } from "@/lib/space-context";
+import type { GridEvidenceItem } from "@/lib/grids/grid-types";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
 
 export const ArtifactDrawer = lazy(() =>

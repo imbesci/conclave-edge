@@ -1,4 +1,4 @@
-import { enc, qs, req } from "@/lib/http";
+import { enc, qs, req } from "@/lib/http/request";
 import type {
   BusEvent,
   DigestResponse,

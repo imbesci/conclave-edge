@@ -1,5 +1,5 @@
 import type { ScannedLine } from "@/lib/api";
-import type { PdfJsModule } from "@/lib/viewer-preload";
+import type { PdfJsModule } from "@/lib/files/viewer-preload";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 export type PdfJs = PdfJsModule;

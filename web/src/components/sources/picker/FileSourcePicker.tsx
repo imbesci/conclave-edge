@@ -9,7 +9,7 @@ import {
   type BroughtIn,
   type FileSource,
   type SourceItem,
-} from "@/lib/file-sources";
+} from "@/lib/files/file-sources";
 import { cn } from "@/lib/utils";
 import { useDialogLayerProps } from "../../ui/Modal";
 import { Button } from "@/components/ui/Button";

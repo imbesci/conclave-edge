@@ -10,10 +10,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import type { Artifact } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
-import { type DeskApproval, verificationApi, type DeskApprovalList } from "@/lib/verification";
+import { dateTime } from "@/lib/format/times";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type DeskApproval, type DeskApprovalList } from "@/lib/verification/verification-types";
 import { Button } from "../../ui/Button";
 import { VERIF_INLINE_ACTIONS_CLS, VERIF_INLINE_INPUT_CLS } from "../shared/verification-shared-constants";
 

@@ -1,6 +1,7 @@
 import { type ArtifactDetail, invalidateArtifactDetail, api } from "@/lib/api";
-import { reviewApi, type ArtifactReview } from "@/lib/review";
-import { typingInField } from "@/lib/utils";
+import { reviewApi } from "@/lib/review/review-api";
+import { type ArtifactReview } from "@/lib/review/review-types";
+import { typingInField } from "@/lib/format/typing-in-field";
 import { type Dispatch, type SetStateAction, useEffect, useRef, useCallback, useState } from "react";
 
 type UseArtifactReviewsOptions = {

@@ -1,8 +1,9 @@
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import type { ShareTarget } from "@/lib/pages";
-import { widgetsApi, type TeamBoard } from "@/lib/widgets";
+import type { ShareTarget } from "@/lib/pages/pages-api";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type TeamBoard } from "@/lib/widgets/widget-types";
 import { AudiencePicker } from "../../share/AudiencePicker";
 import { Modal } from "../../ui/Modal";
 import { Button } from "../../ui/Button";

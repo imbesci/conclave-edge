@@ -1,6 +1,7 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
-import type { AppRoute } from "@/lib/router";
-import { type ScenarioDetail, calculatorLibraryApi } from "@/lib/scenarios";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type ScenarioDetail } from "@/lib/calculators/scenario-types";
 import { BookmarkPlus, Calculator, Check, Copy, Edit3, Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";

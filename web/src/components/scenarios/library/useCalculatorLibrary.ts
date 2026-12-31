@@ -1,10 +1,7 @@
-import {
-  type LibraryListResponse,
-  type ScenarioSummary,
-  type CalculatorPromotion,
-  calculatorLibraryApi,
-  scenariosApi,
-} from "@/lib/scenarios";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryListResponse, type CalculatorPromotion } from "@/lib/calculators/library-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioSummary } from "@/lib/calculators/scenario-types";
 import { useState, useCallback, useEffect, useMemo } from "react";
 
 export function useCalculatorLibrary() {

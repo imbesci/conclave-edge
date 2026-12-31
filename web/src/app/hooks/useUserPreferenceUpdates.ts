@@ -5,8 +5,8 @@ import {
   type UserPreferencesPatch,
   api,
 } from "@/lib/api";
-import { type FeatureFlagMap, featureFlagsApi } from "@/lib/feature-flags";
-import { rememberChatChoices } from "@/lib/preferences";
+import { type FeatureFlagMap, featureFlagsApi } from "@/lib/account/feature-flags";
+import { rememberChatChoices } from "@/lib/account/preferences";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useEffect, useMemo } from "react";
 
 type UseUserPreferenceUpdatesOptions = {

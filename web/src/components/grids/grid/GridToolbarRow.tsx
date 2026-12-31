@@ -1,6 +1,6 @@
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
-import type { ValueFilter } from "@/lib/grid-filter";
-import type { GridRow, GridProgress, GridColumn } from "@/lib/grids";
+import type { ValueFilter } from "@/lib/grids/grid-filter";
+import type { GridRow, GridProgress, GridColumn } from "@/lib/grids/grid-types";
 import type { Dispatch, SetStateAction } from "react";
 import { ProgressBar } from "../shared/ProgressBar";
 import type { SortState, QuickFilter } from "./grid-types";

@@ -1,4 +1,4 @@
-import type { ExcalidrawElementLike } from "@/lib/diagrams";
+import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 
 export function renderPreviewElement(el: ExcalidrawElementLike) {
   const stroke = typeof el.strokeColor === "string" ? el.strokeColor : "#334155";

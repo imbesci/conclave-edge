@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
-import type { AnswerVerification, VerifiedClaim } from "@/lib/verification";
+import type { AnswerVerification, VerifiedClaim } from "@/lib/verification/verification-types";
 import { ShieldCheck, X } from "lucide-react";
 import { scoreLabel } from "../shared/verification-shared-helpers";
 

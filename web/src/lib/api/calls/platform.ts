@@ -1,4 +1,4 @@
-import { req } from "@/lib/http";
+import { req } from "@/lib/http/request";
 import { invalidateModelsCache } from "../cache/models";
 import type { PlatformConfig, ProviderSecretStatus } from "../types/platform";
 

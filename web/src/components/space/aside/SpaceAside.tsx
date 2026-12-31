@@ -19,7 +19,7 @@ import {
   type SpaceDetail,
   type SpaceTaskSummary,
 } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
+import { useFeature } from "@/lib/account/feature-flags";
 import { cn } from "@/lib/utils";
 import { TemplatePickerModal } from "../../scenarios/library/TemplatePickerModal";
 import { Button } from "@/components/ui/Button";

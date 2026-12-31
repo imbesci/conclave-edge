@@ -12,9 +12,10 @@ import {
   type StreamDraft,
   type ThinkingLevel,
 } from "@/lib/api";
-import type { AgentQuestion } from "@/lib/questions";
-import { nameOf, time } from "@/lib/utils";
-import type { CitationTarget } from "@/lib/cite-locate";
+import type { AgentQuestion } from "@/lib/questions/question-types";
+import { time } from "@/lib/format/times";
+import { nameOf } from "@/lib/format/avatars";
+import type { CitationTarget } from "@/lib/citations/cite-locate";
 
 import { QuestionCard } from "../question/QuestionCard";
 import { FeedApproval } from "./FeedApproval";

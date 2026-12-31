@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { rebaseForm } from "@/lib/form-merge";
-import { notificationsApi } from "@/lib/notifications";
+import { rebaseForm } from "@/lib/interface/form-merge";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
 import {
   api,
   type ApprovalPolicy,
@@ -14,9 +14,9 @@ import {
   type DivisionChoices,
   type PlatformConfig,
 } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { sourcesApi } from "@/lib/file-sources";
-import type { CatalogServer } from "@/lib/tool-choice";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { sourcesApi } from "@/lib/files/file-sources";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
 import { AdminApprovalsTab } from "./approvals/AdminApprovalsTab";
 import { AdminBridgesTab } from "./bridges/AdminBridgesTab";
 import { channelIdFrom } from "./bridges/BridgeEditorModal";
@@ -24,7 +24,7 @@ import { AdminConnectorsTab } from "./connectors/AdminConnectorsTab";
 import { AdminDivisionsTab } from "./divisions/AdminDivisionsTab";
 import { AdminPlatformTab } from "./platform/AdminPlatformTab";
 
-vi.mock("@/lib/confirm", () => ({ confirmDialog: vi.fn() }));
+vi.mock("@/lib/interface/confirm", () => ({ confirmDialog: vi.fn() }));
 
 const CATALOG: CatalogServer[] = [
   {

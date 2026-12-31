@@ -1,6 +1,7 @@
-import { confirmDialog } from "@/lib/confirm";
-import { type GridSummary, type QuestionSet, gridsApi } from "@/lib/grids";
-import type { AppRoute } from "@/lib/router";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type GridSummary, type QuestionSet } from "@/lib/grids/grid-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import type { EditingSet } from "./grids-types";

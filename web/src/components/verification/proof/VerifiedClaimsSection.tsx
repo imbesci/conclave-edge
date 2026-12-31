@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { VerifiedClaim } from "@/lib/verification";
+import type { VerifiedClaim } from "@/lib/verification/verification-types";
 import { CheckCircle2, ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { ClaimListRow } from "./ClaimListRow";
 import { useProofState } from "./useProofState";

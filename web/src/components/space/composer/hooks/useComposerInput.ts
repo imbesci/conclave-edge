@@ -1,5 +1,6 @@
 import type { SpaceDetail, Artifact } from "@/lib/api";
-import { type AudienceMode, saveRoomAudience, loadRoomAudience } from "@/lib/review";
+import { saveRoomAudience, loadRoomAudience } from "@/lib/review/audience";
+import { type AudienceMode } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, type RefObject, useEffect, useRef, useCallback } from "react";
 
 type UseComposerInputOptions = {

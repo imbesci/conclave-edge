@@ -1,15 +1,12 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Person } from "@/lib/api";
-import type {
-  DiagramDetail,
-  DiagramLiveStatus,
-  DiagramCollaboratorWire,
-  SelectedDiagramElement,
-} from "@/lib/diagrams";
-import type { AppRoute } from "@/lib/router";
-import { ifDiscardable } from "@/lib/unsaved-guard";
-import { dateTime } from "@/lib/utils";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { DiagramLiveStatus, DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import type { DiagramDetail } from "@/lib/diagrams/diagram-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
+import { dateTime } from "@/lib/format/times";
 import { ArrowLeft, Users } from "lucide-react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { LiveStatusPill } from "../card/LiveStatusPill";

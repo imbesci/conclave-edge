@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { ArtifactComment } from "@/lib/api";
-import type { ArtifactReview } from "@/lib/review";
+import type { ArtifactReview } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

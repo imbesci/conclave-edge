@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Person } from "@/lib/api";
-import type { CalculatorPromotion } from "@/lib/scenarios";
-import { dateTime } from "@/lib/utils";
+import type { CalculatorPromotion } from "@/lib/calculators/library-types";
+import { dateTime } from "@/lib/format/times";
 import { ShieldCheck } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

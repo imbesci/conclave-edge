@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { calculatorLibraryApi, type LibraryCalculatorSummary } from "@/lib/scenarios";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { PromoteCalculatorModal } from "./PromoteCalculatorModal";
 
 afterEach(() => vi.restoreAllMocks());

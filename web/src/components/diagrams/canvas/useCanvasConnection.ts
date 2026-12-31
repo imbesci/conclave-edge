@@ -1,9 +1,5 @@
-import type {
-  DiagramDocument,
-  DiagramLiveHandle,
-  DiagramCollaboratorWire,
-  ExcalidrawElementLike,
-} from "@/lib/diagrams";
+import type { DiagramLiveHandle, DiagramCollaboratorWire } from "@/lib/diagrams/live-diagram";
+import type { DiagramDocument, ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { type RefObject, useRef, useState, useCallback } from "react";
 import { readAllElements, fitScene } from "./diagram-canvas-helpers";

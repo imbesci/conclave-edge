@@ -7,7 +7,7 @@ import {
   type LiveUpdate,
   type StreamEvent,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect } from "react";
 import { useUnreadMarks } from "./useUnreadMarks";
 import { useLoadingState } from "./useLoadingState";
@@ -15,7 +15,7 @@ import { usePagingState } from "./usePagingState";
 import { usePanelState } from "./usePanelState";
 import { useRoomLoading } from "./useRoomLoading";
 import { useRoomState } from "./useRoomState";
-import { clearRecentRoomTask } from "@/lib/pending-sends";
+import { clearRecentRoomTask } from "@/lib/rooms/pending-sends/room-sends";
 import { clearRevokedRoom } from "../logic/clear-revoked-room";
 import { openLinkedArtifact } from "../logic/open-linked-artifact";
 import { showCachedRoom } from "../logic/show-cached-room";

@@ -1,8 +1,8 @@
 import { Badge } from "@/components/ui/Badge";
 import type { SpaceDetail, Artifact } from "@/lib/api";
-import type { RoomFileItem } from "@/lib/grids";
-import { formatBytes } from "@/lib/utils";
-import { schedulePrefetchDocument } from "@/lib/viewer-preload";
+import type { RoomFileItem } from "@/lib/grids/grid-types";
+import { formatBytes } from "@/lib/format/figures";
+import { schedulePrefetchDocument } from "@/lib/files/viewer-preload";
 import { Code2, FileText, Loader2 } from "lucide-react";
 import type { RefObject } from "react";
 

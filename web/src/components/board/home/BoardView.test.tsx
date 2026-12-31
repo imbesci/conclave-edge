@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { api, type Person, type Space } from "@/lib/api";
-import * as confirm from "@/lib/confirm";
-import { notificationsApi, type NotificationItem } from "@/lib/notifications";
-import { widgetsApi, type Board, type Widget } from "@/lib/widgets";
+import * as confirm from "@/lib/interface/confirm";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import { type NotificationItem } from "@/lib/notifications/notification-types";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Board, type Widget } from "@/lib/widgets/widget-types";
 import { BoardView } from "./BoardView";
 
 const widget = (id: string, over: Partial<Widget> = {}): Widget => ({

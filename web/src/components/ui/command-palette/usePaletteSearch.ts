@@ -1,11 +1,7 @@
 import type { Space } from "@/lib/api";
-import {
-  type SearchResponse,
-  type SearchPersonSuggestion,
-  detectFilterToken,
-  searchApi,
-  buildLocalFilterSuggestions,
-} from "@/lib/search";
+import { detectFilterToken, buildLocalFilterSuggestions } from "@/lib/search/filter-suggestions";
+import { searchApi } from "@/lib/search/search-api";
+import { type SearchResponse, type SearchPersonSuggestion } from "@/lib/search/search-types";
 import {
   type RefObject,
   type Dispatch,

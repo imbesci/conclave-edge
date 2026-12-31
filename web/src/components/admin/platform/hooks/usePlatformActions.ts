@@ -1,7 +1,7 @@
 import { type ModelPoolProvider, type PooledModel, api } from "@/lib/api";
-import { baseModelProblem } from "@/lib/bedrock";
-import { rebaseForm } from "@/lib/form-merge";
-import { ApiError } from "@/lib/http";
+import { baseModelProblem } from "@/lib/agents/bedrock";
+import { rebaseForm } from "@/lib/interface/form-merge";
+import { ApiError } from "@/lib/http/request";
 import { type Dispatch, type SetStateAction, type RefObject, useState } from "react";
 import { toast } from "sonner";
 import { usePlatformForm } from "./usePlatformForm";

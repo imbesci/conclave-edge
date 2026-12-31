@@ -1,5 +1,5 @@
 import { type Space, api } from "@/lib/api";
-import type { GridQuestion, QuestionSet } from "@/lib/grids";
+import type { GridQuestion, QuestionSet } from "@/lib/grids/grid-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

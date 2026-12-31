@@ -1,5 +1,5 @@
 import { type ThreadModelPref, type RoomMemory, type Message, api, setCachedSpace } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
 import { type RefObject, type Dispatch, type SetStateAction, useRef } from "react";
 import { toast } from "sonner";
 import { useRoomState } from "./useRoomState";

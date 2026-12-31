@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api";
-import { memoriesApi, type GovernedMemory, type MemoryDetail } from "@/lib/memories";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type GovernedMemory, type MemoryDetail } from "@/lib/memories/memory-types";
 import { MemoryPreflightDrawer } from "../space/memory-preflight/MemoryPreflightDrawer";
 import { MemoriesView } from "./MemoriesView";
 

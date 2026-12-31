@@ -4,10 +4,10 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, clearClientCaches, type Message, type RunState, type StreamDraft } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
-import { clearPendingSends } from "@/lib/pending-sends";
-import { reviewApi } from "@/lib/review";
-import { SpaceContext } from "@/lib/space-context";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
+import { clearPendingSends } from "@/lib/rooms/pending-sends/clear-pending-sends";
+import { reviewApi } from "@/lib/review/review-api";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { SpaceThreadDrawer } from "./SpaceThreadDrawer";
 
 const at = new Date().toISOString();

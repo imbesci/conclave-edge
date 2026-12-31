@@ -1,8 +1,8 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { announceSignIn, SIGN_IN_WINDOW, sourcesApi } from "@/lib/file-sources";
-import type { AppRoute } from "@/lib/router";
+import { announceSignIn, SIGN_IN_WINDOW, sourcesApi } from "@/lib/files/file-sources";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { Button } from "../ui/Button";
 
 type Props = { code?: string; state?: string; problem?: string; navigate: (route: AppRoute) => void };

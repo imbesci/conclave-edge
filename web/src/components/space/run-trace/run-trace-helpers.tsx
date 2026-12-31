@@ -1,5 +1,5 @@
 import type { ToolCallStatus } from "@/components/affectui/tool-call-card/tool-call-types";
-import { type RunStep, isStepRunning } from "@/lib/run-steps";
+import { isStepRunning, type RunStep } from "@/lib/runs/steps/run-step";
 import { Square } from "lucide-react";
 import type { ReactNode } from "react";
 

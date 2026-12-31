@@ -1,11 +1,11 @@
+import { invalidateSpaceMonitors } from "@/lib/monitors/room-monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
 import {
   type MonitorSummary,
   type MonitorDraft,
   type MonitorConditionInput,
   type ScheduleEvery,
-  monitorsApi,
-  invalidateSpaceMonitors,
-} from "@/lib/monitors";
+} from "@/lib/monitors/monitor-types";
 import type { Dispatch, SetStateAction } from "react";
 import type { FormState, ConditionDraftRow } from "../monitor-form-types";
 

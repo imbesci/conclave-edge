@@ -1,4 +1,4 @@
-import type { CalculatorPromotionDetail } from "@/lib/scenarios";
+import type { CalculatorPromotionDetail } from "@/lib/calculators/library-types";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 
 type PromotionSummaryProps = { detail: CalculatorPromotionDetail };

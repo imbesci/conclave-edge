@@ -1,4 +1,4 @@
-import type { RoomUnread } from "@/lib/notifications";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
 import { useRef, useState } from "react";
 
 export function useUnreadMarks(roomUnread: RoomUnread | undefined) {

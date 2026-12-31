@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Message } from "@/lib/api";
-import { widgetsApi, type OriginDraft, type WidgetSpec } from "@/lib/widgets";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type OriginDraft, type WidgetSpec } from "@/lib/widgets/widget-types";
 import { MessageWidgetAction } from "./AddToHome";
 
 const spec: WidgetSpec = {

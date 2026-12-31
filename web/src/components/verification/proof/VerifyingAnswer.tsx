@@ -1,5 +1,5 @@
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
-import { groupedCitationToSource } from "@/lib/thinking-adapter";
+import { groupedCitationToSource } from "@/lib/runs/thinking/citation-sources";
 import type { VerifyingAnswerProps } from "./proof-types";
 
 export function VerifyingAnswer({ state, citedGroups, pendingCount }: VerifyingAnswerProps) {

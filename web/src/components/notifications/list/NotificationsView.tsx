@@ -2,9 +2,10 @@ import { CheckCheck, SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { FeatureViewProps } from "@/lib/features";
-import { notificationsApi, type NotificationItem } from "@/lib/notifications";
-import type { NotificationTab } from "@/lib/router";
+import type { FeatureViewProps } from "@/lib/account/features";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import { type NotificationItem } from "@/lib/notifications/notification-types";
+import type { NotificationTab } from "@/lib/navigation/route-types";
 import { Page } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { MorningBriefPanel } from "../settings/MorningBriefPanel";

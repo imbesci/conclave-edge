@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 
 import { ShimmerText } from "@/components/affectui/thinking-state/ShimmerText";
 import { MatrixLoader } from "@/components/affectui/thinking-state/MatrixLoader";
-import { type GridRow } from "@/lib/grids";
+import { type GridRow } from "@/lib/grids/grid-types";
 import { Button } from "@/components/ui/Button";
 import { useOpenEvidence } from "@/components/viewers/evidence/EvidenceLink";
 import { CorrectionForm } from "./CorrectionForm";

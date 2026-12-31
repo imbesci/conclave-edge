@@ -1,4 +1,4 @@
-import { enc, qs, req } from "@/lib/http";
+import { enc, qs, req } from "@/lib/http/request";
 import type { DiffResult } from "../types/artifacts";
 import type { Playbook, PlaybookRun, ScheduleStatus } from "../types/playbooks";
 

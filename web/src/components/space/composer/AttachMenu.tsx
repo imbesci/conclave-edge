@@ -1,4 +1,4 @@
-import type { FileSource } from "@/lib/file-sources";
+import type { FileSource } from "@/lib/files/file-sources";
 import { cn } from "@/lib/utils";
 import * as Popover from "@radix-ui/react-popover";
 import { Paperclip, Wand2, Cloud, Plus, ShieldCheck } from "lucide-react";

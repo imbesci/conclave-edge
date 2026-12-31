@@ -1,11 +1,5 @@
-import {
-  type WidgetForm,
-  type WidgetSources,
-  type SourceField,
-  type Metric,
-  metricKey,
-  metricLabel,
-} from "@/lib/widgets";
+import { type WidgetForm, type Metric, metricKey, metricLabel } from "@/lib/widgets/widget-form";
+import { type WidgetSources, type SourceField } from "@/lib/widgets/widget-types";
 
 export const PERIODS = [30, 90, 365, 1095];
 export const PERIOD_LABELS: Record<number, string> = {

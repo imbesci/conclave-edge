@@ -1,6 +1,6 @@
 import type { StreamDraft, Message } from "@/lib/api";
-import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/run-store";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { getRunSnapshot, isRunOver, isRunUnavailable, subscribeRunState } from "@/lib/runs/run-store";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { type RefObject, type Dispatch, type SetStateAction, useEffect } from "react";
 import { toast } from "sonner";
 

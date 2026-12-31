@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { Person } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { MapPin } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { MentionTextarea } from "./MentionTextarea";

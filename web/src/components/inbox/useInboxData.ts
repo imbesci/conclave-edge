@@ -1,8 +1,9 @@
 import { type InboxData, getCachedInbox, api, setCachedInbox } from "@/lib/api";
-import { ApiError, getCacheEpoch } from "@/lib/http";
-import { notificationsApi } from "@/lib/notifications";
-import type { AgentQuestion } from "@/lib/questions";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { ApiError } from "@/lib/http/request";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
+import { notificationsApi } from "@/lib/notifications/notifications-api";
+import type { AgentQuestion } from "@/lib/questions/question-types";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { useState, useRef, useCallback, useEffect } from "react";
 
 const SETTLE_MS = 1000;

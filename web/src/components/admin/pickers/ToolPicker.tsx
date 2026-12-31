@@ -1,4 +1,4 @@
-import type { ToolChoices, CatalogServer, CatalogTool } from "@/lib/tool-choice";
+import type { ToolChoices, CatalogServer, CatalogTool } from "@/lib/agents/tool-choice";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useRef, useEffect, type Dispatch, type SetStateAction, useState } from "react";
 import { PickSearch } from "./PickSearch";

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { adminParts, runsApi, type RunningAgent } from "@/lib/access";
+import { adminParts, runsApi, type RunningAgent } from "@/lib/account/access";
 import { ApiError, type Person } from "@/lib/api";
 import { AdminRunsTab } from "./AdminRunsTab";
 

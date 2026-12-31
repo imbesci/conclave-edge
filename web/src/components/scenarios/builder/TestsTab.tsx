@@ -1,13 +1,12 @@
 import { CheckCircle2, FlaskConical, Plus, Trash2, XCircle } from "lucide-react";
 
-import type { Values } from "@/lib/scenario-engine";
+import type { Values } from "@/lib/calculators/engine/engine-types";
 import type {
   CalculatorTestCase,
   CalculatorTestCheckResult,
   CalculatorTestExpect,
-  ScenarioInputDoc,
-  ScenarioOutputDoc,
-} from "@/lib/scenarios";
+} from "@/lib/calculators/library-types";
+import type { ScenarioInputDoc, ScenarioOutputDoc } from "@/lib/calculators/scenario-types";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 

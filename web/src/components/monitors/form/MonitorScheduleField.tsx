@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/Input";
-import { formatChecksEstimate, type ChangeSource, type ScheduleEvery } from "@/lib/monitors";
+import { formatChecksEstimate } from "@/lib/monitors/monitor-words";
+import { type ChangeSource, type ScheduleEvery } from "@/lib/monitors/monitor-types";
 import type { FormState } from "./monitor-form-types";
 import { CheckItem } from "../shared/CheckItem";
 import { FieldRow } from "../shared/SectionCard";

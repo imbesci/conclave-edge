@@ -1,4 +1,4 @@
-import { isTitleDerivedFromBody } from "@/lib/memories";
+import { isTitleDerivedFromBody } from "@/lib/memories/memory-text";
 
 export function MemoryCard({ evidence, onClose }: { evidence: Record<string, any>; onClose: () => void }) {
   const memTitle = String(evidence["title"] || "Agent Memory");

@@ -2,14 +2,9 @@ import { act, render } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  summarizeSelectedElements,
-  type DiagramDocument,
-  type DiagramLiveHandle,
-  type DiagramLiveMessage,
-  type ExcalidrawElementLike,
-  type SelectedDiagramElement,
-} from "@/lib/diagrams";
+import { summarizeSelectedElements, type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramLiveHandle, type DiagramLiveMessage } from "@/lib/diagrams/live-diagram";
+import { type DiagramDocument, type ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 
 let mockScene: ExcalidrawElementLike[] = [];
 let mockAppState: Record<string, unknown> = {
@@ -43,12 +38,14 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/lib/theme", () => ({
+vi.mock("@/lib/interface/theme", () => ({
   useTheme: () => ({ isDark: false }),
 }));
 
-vi.mock("@/lib/diagrams", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/diagrams")>("@/lib/diagrams");
+vi.mock("@/lib/diagrams/live-diagram", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/diagrams/live-diagram")>(
+    "@/lib/diagrams/live-diagram",
+  );
   return {
     ...actual,
     liveDiagram: (_diagramId: string, onEvent: (msg: DiagramLiveMessage) => void): DiagramLiveHandle => {

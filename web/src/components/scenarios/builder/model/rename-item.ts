@@ -1,4 +1,4 @@
-import type { ScenarioDocument } from "@/lib/scenarios";
+import type { ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { renameInFormula } from "../formula-text";
 import type { Draft } from "./model-types";
 

@@ -1,5 +1,6 @@
-import { type Values, formatInput } from "@/lib/scenario-engine";
-import type { ScenarioDetail, ScenarioDocument } from "@/lib/scenarios";
+import { formatInput } from "@/lib/calculators/engine/format-values";
+import { type Values } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioDetail, ScenarioDocument } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction } from "react";
 import {

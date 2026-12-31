@@ -3,10 +3,11 @@ import { type Dispatch, type SetStateAction, useCallback, useState, type ReactNo
 import { toast } from "sonner";
 
 import type { Person } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import type { AppRoute } from "@/lib/router";
+import { confirmDialog } from "@/lib/interface/confirm";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
-import { boardLink, type TeamBoard, type Widget, widgetsApi } from "@/lib/widgets";
+import { boardLink, widgetsApi } from "@/lib/widgets/widgets-api";
+import { type TeamBoard, type Widget } from "@/lib/widgets/widget-types";
 import { Menu, MenuItem } from "../../ui/Menu";
 import { Page } from "../../ui/Page";
 import { Button } from "../../ui/Button";

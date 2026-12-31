@@ -1,6 +1,6 @@
-import { type AccessRole, rolesApi } from "@/lib/access";
+import { type AccessRole, rolesApi } from "@/lib/account/access";
 import { type Division, type Person, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { RolePeopleSection } from "./RolePeopleSection";

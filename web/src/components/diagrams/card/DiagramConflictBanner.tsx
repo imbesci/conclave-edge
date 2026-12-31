@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { DiagramVersionConflict } from "@/lib/diagrams";
+import type { DiagramVersionConflict } from "@/lib/diagrams/diagram-types";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 
 export const DG_BANNER_CLS =

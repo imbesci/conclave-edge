@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridDetail, GridColumn, GridRow } from "@/lib/grids";
+import type { GridDetail, GridColumn, GridRow } from "@/lib/grids/grid-types";
 import { FilePlus } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { CellInspector } from "../cell/CellInspector";

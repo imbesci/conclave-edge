@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 
-import type { GridColumn } from "@/lib/grids";
+import type { GridColumn } from "@/lib/grids/grid-types";
 import { Button } from "../../ui/Button";
 import { GRID_INPUT, GRID_TEXTAREA } from "../shared/grid-styles";
 import type { CellAnswer } from "./useCellAnswer";

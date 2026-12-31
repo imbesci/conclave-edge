@@ -1,5 +1,5 @@
-import { describeCellProof } from "@/lib/grid-review";
-import type { GridCellBrief, GridRow } from "@/lib/grids";
+import { describeCellProof } from "@/lib/grids/grid-review";
+import type { GridCellBrief, GridRow } from "@/lib/grids/grid-types";
 
 export function cellProof(cell: GridCellBrief) {
   return describeCellProof({

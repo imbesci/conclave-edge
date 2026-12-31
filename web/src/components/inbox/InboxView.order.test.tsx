@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { api, ApiError, clearClientCaches, type InboxData } from "@/lib/api";
-import { verificationApi } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { InboxView } from "./InboxView";
 
 const inbox = (...ids: string[]): InboxData => ({

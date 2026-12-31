@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { Space, Division } from "@/lib/api";
-import { type CatalogServer, choiceInWords, allowedList } from "@/lib/tool-choice";
+import { type CatalogServer, choiceInWords, allowedList } from "@/lib/agents/tool-choice";
 import { Hash, Pencil, Plus, Shield } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { admissionInWords } from "../pickers/AdmissionPicker";

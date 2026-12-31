@@ -1,5 +1,5 @@
-import type { InputType } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import type { InputType } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { INPUT_TYPES, FORMATS, NUMERIC } from "./model-types";
 
 export const typeLabel = (type: string): string =>

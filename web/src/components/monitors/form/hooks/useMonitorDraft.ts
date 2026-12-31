@@ -1,5 +1,6 @@
 import { type Person, api } from "@/lib/api";
-import { type MonitorDraft, type MonitorDraftProposal, monitorsApi } from "@/lib/monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { type MonitorDraft, type MonitorDraftProposal } from "@/lib/monitors/monitor-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useEffect, useRef } from "react";
 import { nextKey, makeCondition } from "../monitor-form-helpers";
 import type { FormState } from "../monitor-form-types";

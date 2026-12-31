@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { MemoryDetail, MemoryAuthority } from "@/lib/memories";
+import type { MemoryDetail, MemoryAuthority } from "@/lib/memories/memory-types";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../ui/Input";
 import { Button } from "../ui/Button";

@@ -1,4 +1,4 @@
-import { type BroughtIn, type FileSource, type SourceItem, sourcesApi } from "@/lib/file-sources";
+import { type BroughtIn, type FileSource, type SourceItem, sourcesApi } from "@/lib/files/file-sources";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 
 export const AT_ONCE = 3;

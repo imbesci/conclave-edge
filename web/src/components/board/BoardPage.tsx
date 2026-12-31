@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ComponentProps } from "react";
 
-import type { AppRoute } from "@/lib/router";
-import { widgetsApi, type BoardTab } from "@/lib/widgets";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type BoardTab } from "@/lib/widgets/widget-types";
 import { Tabs } from "../ui/Page";
 import { BoardView } from "./home/BoardView";
 import { TeamBoardView } from "./team/TeamBoardView";

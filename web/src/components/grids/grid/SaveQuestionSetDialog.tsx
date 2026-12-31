@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import type { GridDetail, GridColumn } from "@/lib/grids";
+import type { GridDetail, GridColumn } from "@/lib/grids/grid-types";
 import type { Dispatch, SetStateAction } from "react";
 import { GridDialog } from "../shared/GridDialog";
 import { GRID_INPUT } from "../shared/grid-styles";

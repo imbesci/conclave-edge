@@ -2,9 +2,10 @@ import { ArrowUpRight, LayoutGrid, Plus, RefreshCw, Users } from "lucide-react";
 import { type Dispatch, type SetStateAction, useState, type FormEvent, type ReactNode } from "react";
 
 import type { Person, Space } from "@/lib/api";
-import type { AppRoute } from "@/lib/router";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
-import { type Board, widgetsApi, type Widget } from "@/lib/widgets";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type Board, type Widget } from "@/lib/widgets/widget-types";
 import { Page } from "../../ui/Page";
 import { Button } from "@/components/ui/Button";
 import { InboxWidget, RecentWidget } from "./BoardLists";

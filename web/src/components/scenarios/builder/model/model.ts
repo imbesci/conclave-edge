@@ -1,4 +1,4 @@
-import type { ScenarioDocument, ScenarioTableDoc } from "@/lib/scenarios";
+import type { ScenarioDocument, ScenarioTableDoc } from "@/lib/calculators/scenario-types";
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>
   Boolean(x) && typeof x === "object" && !Array.isArray(x);

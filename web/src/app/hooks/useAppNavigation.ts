@@ -1,7 +1,9 @@
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
-import { parseNotificationLink } from "@/lib/notifications";
-import { type AppRoute, routePath, parseRoute } from "@/lib/router";
-import { ifDiscardable, hasAnyUnsavedChanges } from "@/lib/unsaved-guard";
+import { parseNotificationLink } from "@/lib/notifications/notifications-api";
+import { routePath } from "@/lib/navigation/route-path";
+import { parseRoute } from "@/lib/navigation/parse-route";
+import { type AppRoute } from "@/lib/navigation/route-types";
+import { ifDiscardable, hasAnyUnsavedChanges } from "@/lib/interface/unsaved-guard";
 import { type RefObject, type Dispatch, type SetStateAction, useCallback, useRef, useEffect } from "react";
 import { useNavLayout } from "./useNavLayout";
 

@@ -1,8 +1,8 @@
 import { ChevronDown, ChevronRight, Plus, Star } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { formatInput } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import { formatInput } from "@/lib/calculators/engine/format-values";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 

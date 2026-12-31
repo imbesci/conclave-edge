@@ -1,4 +1,4 @@
-import type { DocumentBlock, ReviewAnchor } from "@/lib/review";
+import type { DocumentBlock, ReviewAnchor } from "@/lib/review/review-types";
 import type { DocxVanillaViewerController } from "@extend-ai/react-docx/vanilla";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 

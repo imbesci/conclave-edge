@@ -1,5 +1,7 @@
-import { type MemoryChangeRequest, memoriesApi, isTitleDerivedFromBody } from "@/lib/memories";
-import { dateTime } from "@/lib/utils";
+import { isTitleDerivedFromBody } from "@/lib/memories/memory-text";
+import { memoriesApi } from "@/lib/memories/memories-api";
+import { type MemoryChangeRequest } from "@/lib/memories/memory-types";
+import { dateTime } from "@/lib/format/times";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Input } from "../ui/Input";

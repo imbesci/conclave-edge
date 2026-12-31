@@ -1,12 +1,7 @@
 import { useState } from "react";
 
-import {
-  RULES_BY_TYPE,
-  type AnswerType,
-  type FlagRule,
-  type FlagRuleWhen,
-  type GridQuestion,
-} from "@/lib/grids";
+import { RULES_BY_TYPE } from "@/lib/grids/flag-rules";
+import { type AnswerType, type FlagRule, type FlagRuleWhen, type GridQuestion } from "@/lib/grids/grid-types";
 import { Button } from "@/components/ui/Button";
 import { GRID_INPUT, GRID_TEXTAREA } from "../shared/grid-styles";
 import { QuestionTitleFields } from "./QuestionTitleFields";

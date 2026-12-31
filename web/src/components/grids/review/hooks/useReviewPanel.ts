@@ -1,6 +1,6 @@
 import type { PdfDocumentHandle } from "@/components/review/pdf/pdf-document-types";
-import { isChecked, needsAttention } from "@/lib/grid-review";
-import type { GridRow, GridColumn } from "@/lib/grids";
+import { isChecked, needsAttention } from "@/lib/grids/grid-review";
+import type { GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { useRef, useEffect, useState } from "react";
 import { useReviewNavigation } from "./useReviewNavigation";
 

@@ -3,16 +3,16 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { Message } from "@/lib/api";
+import { navigateSpa } from "@/lib/navigation/navigate-spa";
+import { stateLabel } from "@/lib/monitors/monitor-words";
 import {
   getSpaceMonitorsCached,
   invalidateSpaceMonitors,
-  monitorsApi,
-  navigateSpa,
-  stateLabel,
   subscribeSpaceMonitors,
-  type MonitorSummary,
-} from "@/lib/monitors";
-import { useSpace } from "@/lib/space-context";
+} from "@/lib/monitors/room-monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { type MonitorSummary } from "@/lib/monitors/monitor-types";
+import { useSpace } from "@/lib/rooms/space-context";
 import { InMenu, MenuItem } from "../ui/Menu";
 import { closeEvidencePanel } from "../viewers/evidence/evidence-viewer-helpers";
 import { MonitorFormModal } from "./form/MonitorFormModal";

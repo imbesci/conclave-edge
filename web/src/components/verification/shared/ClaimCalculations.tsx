@@ -1,5 +1,5 @@
 import { EvidenceLink } from "@/components/viewers/evidence/EvidenceLink";
-import type { VerifiedClaim } from "@/lib/verification";
+import type { VerifiedClaim } from "@/lib/verification/verification-types";
 
 export const VERIF_CALC_BOX_CLS =
   "flex flex-col gap-1 rounded-md border border-[var(--line)] bg-[var(--card)] px-2 py-1.5 text-[12px]";

@@ -1,7 +1,8 @@
 import { type Dispatch, type SetStateAction, useCallback, useMemo, useRef, useState } from "react";
 
-import { gridsApi, type FileTextChunk, type FileTextWindow } from "@/lib/grids";
-import type { ReviewAnchor } from "@/lib/review";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type FileTextChunk, type FileTextWindow } from "@/lib/grids/grid-types";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import { WINDOW_LIMIT } from "./extracted-text-constants";
 import { useTextFind } from "./useTextFind";
 import { useTextNavigation } from "./useTextNavigation";

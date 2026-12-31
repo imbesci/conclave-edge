@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import type { ModelQualityRow } from "@/lib/verification";
+import type { ModelQualityRow } from "@/lib/verification/verification-types";
 import { ModelQualityRows } from "./ModelQualityRows";
 import { pct, displayModelName, fmtTokens, fmtSeconds } from "./model-quality-helpers";
 

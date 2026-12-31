@@ -1,7 +1,8 @@
 import type { SpaceDetail, Artifact, Approval, Message } from "@/lib/api";
-import { type RoomFileItem, gridsApi } from "@/lib/grids";
-import { isScenarioArtifact } from "@/lib/scenarios";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type RoomFileItem } from "@/lib/grids/grid-types";
+import { isScenarioArtifact } from "@/lib/calculators/scenarios-api";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { type Dispatch, type SetStateAction, useMemo, useState, useCallback, useEffect } from "react";
 import { ASIDE_WIDTH_KEY } from "../aside-types";
 

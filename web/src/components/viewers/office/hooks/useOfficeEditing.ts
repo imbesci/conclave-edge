@@ -1,6 +1,6 @@
 import type { Artifact } from "@/lib/api";
-import type { ReviewAnchor, DocumentBlock } from "@/lib/review";
-import { ifDiscardable } from "@/lib/unsaved-guard";
+import type { ReviewAnchor, DocumentBlock } from "@/lib/review/review-types";
+import { ifDiscardable } from "@/lib/interface/unsaved-guard";
 import { type RefObject, type Dispatch, type SetStateAction, useMemo } from "react";
 import type { OfficeKind, MountedHandle } from "../office-viewer-types";
 import { useCanvasMouseUp } from "./useCanvasMouseUp";

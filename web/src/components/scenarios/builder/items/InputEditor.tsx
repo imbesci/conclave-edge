@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
-import type { InputType } from "@/lib/scenario-engine";
-import type { ScenarioInputDoc } from "@/lib/scenarios";
+import type { InputType } from "@/lib/calculators/engine/engine-types";
+import type { ScenarioInputDoc } from "@/lib/calculators/scenario-types";
 import { useBuilder } from "../context";
 import { Field, Select, NumberBox, Switch, CommitBox, Problems } from "../controls";
 import { setPerPeriod } from "../model/periods";

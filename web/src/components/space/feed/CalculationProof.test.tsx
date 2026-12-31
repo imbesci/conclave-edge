@@ -2,8 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type Message } from "@/lib/api";
-import { SpaceContext } from "@/lib/space-context";
-import { verificationApi } from "@/lib/verification";
+import { SpaceContext } from "@/lib/rooms/space-context";
+import { verificationApi } from "@/lib/verification/verification-api";
 import { MemoMessageRow } from "./MessageFeedList";
 
 beforeEach(

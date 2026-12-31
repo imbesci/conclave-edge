@@ -4,7 +4,7 @@ import {
   ProofInspectorContext,
 } from "@/components/verification/proof/ProofContext";
 import type { ModelsCatalog, ThreadModelPref, LiveHandle, Message, PresenceViewer } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { RefObject } from "react";
 import { SpaceThreadDrawer } from "../thread/SpaceThreadDrawer";
 import { usePanelState } from "./hooks/usePanelState";

@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import type { SpaceDetail } from "@/lib/api";
-import type { RoomUnread } from "@/lib/notifications";
+import type { RoomUnread } from "@/lib/notifications/notification-types";
 import { BellOff, Check, Menu as MenuIcon, ShieldCheck } from "lucide-react";
 import type { Dispatch, SetStateAction, JSX } from "react";
 import { useRoomLifecycle } from "./hooks/useRoomLifecycle";

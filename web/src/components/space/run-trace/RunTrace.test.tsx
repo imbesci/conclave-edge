@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { StreamActivity, TaskStep } from "@/lib/api";
-import { fromActivity, fromTaskStep, mergeSteps, type RunStep } from "@/lib/run-steps";
+import { mergeSteps, fromActivity, fromTaskStep, type RunStep } from "@/lib/runs/steps/run-step";
 import { RunTrace } from "./RunTrace";
 
 describe("RunTrace failed sandbox behavior", () => {

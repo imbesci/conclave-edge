@@ -5,7 +5,7 @@ import { AdminAlertBanner } from "../shared/AdminAlertBanner";
 import type { PolicyFormState } from "./approvals-types";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import type { CatalogServer } from "@/lib/tool-choice";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
 import { RuleTargetFieldset } from "./RuleTargetFieldset";
 import { useRuleActions } from "./hooks/useRuleActions";
 import { useRuleFilters } from "./hooks/useRuleFilters";

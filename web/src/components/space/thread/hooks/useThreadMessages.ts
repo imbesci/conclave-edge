@@ -1,5 +1,5 @@
 import type { Message, Person, StreamDraft } from "@/lib/api";
-import { loadRoomAudience } from "@/lib/review";
+import { loadRoomAudience } from "@/lib/review/audience";
 import { type Dispatch, type SetStateAction, useRef, useState, useEffect, useCallback } from "react";
 import { useThreadAudience } from "./useThreadAudience";
 import { useThreadRefresh } from "./useThreadRefresh";

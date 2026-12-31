@@ -1,9 +1,9 @@
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
 import type { Person } from "@/lib/api";
-import { signInAs, setBearerToken, setGraphToken } from "@/lib/http";
-import { disableBrowserPush } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
-import { confirmDiscardUnsaved } from "@/lib/unsaved-guard";
+import { signInAs, setBearerToken, setGraphToken } from "@/lib/http/session";
+import { disableBrowserPush } from "@/lib/notifications/browser-push";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { confirmDiscardUnsaved } from "@/lib/interface/unsaved-guard";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { NAV_WIDTH_KEY } from "../app-types";
 

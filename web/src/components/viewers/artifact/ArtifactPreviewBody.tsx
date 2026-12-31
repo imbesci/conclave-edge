@@ -12,14 +12,14 @@ import {
   api,
   type ChartSpec,
 } from "@/lib/api";
-import type { SelectedDiagramElement } from "@/lib/diagrams";
-import type { ReviewAnchor } from "@/lib/review";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { type MermaidDiagramHandle, MermaidDiagram } from "../mermaid/MermaidDiagram";
 import { SandboxedArtifactFrame } from "./SandboxedArtifactFrame";
 import { PdfReviewViewer } from "@/components/review/pdf/PdfReviewViewer";
 import { TextReviewViewer } from "@/components/review/text/TextReviewViewer";
-import { findable } from "@/lib/doc-blocks";
+import { findable } from "@/lib/files/doc-blocks";
 import { useDrawerPreview } from "./hooks/useDrawerPreview";
 import { InlineChart } from "../chart/InlineChart";
 

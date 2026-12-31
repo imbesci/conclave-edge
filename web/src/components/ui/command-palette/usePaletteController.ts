@@ -1,5 +1,5 @@
 import type { Space } from "@/lib/api";
-import type { FeatureFlagMap } from "@/lib/feature-flags";
+import type { FeatureFlagMap } from "@/lib/account/feature-flags";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { type RadixOutsideEvent, useDialogLayerProps } from "../Modal";
 import type { CommandPaletteProps, Entry } from "./command-palette-types";

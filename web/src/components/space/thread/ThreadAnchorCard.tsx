@@ -1,9 +1,9 @@
 import { Avatar } from "@/components/ui/Avatar";
 import { type SourceRef, Markdown } from "@/components/viewers/markdown/Markdown";
 import type { Message } from "@/lib/api";
-import { calculationsOf } from "@/lib/calculations";
-import { startOf as shortenAnswer } from "@/lib/citations";
-import { time } from "@/lib/utils";
+import { calculationsOf } from "@/lib/runs/calculations";
+import { startOf as shortenAnswer } from "@/lib/citations/figures";
+import { time } from "@/lib/format/times";
 import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { HouseFigureNotes } from "../feed/CalculationProof";

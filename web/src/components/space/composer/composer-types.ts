@@ -1,9 +1,9 @@
 import type { Artifact, Skill, SpaceDetail } from "@/lib/api";
-import type { AudienceMode } from "@/lib/review";
+import type { AudienceMode } from "@/lib/review/review-types";
 import { useComposerDraft } from "./hooks/useComposerDraft";
 import { useSuggestionPicker } from "./hooks/useSuggestionPicker";
 import type { Dispatch, SetStateAction, RefObject } from "react";
-import type { FileSource } from "@/lib/file-sources";
+import type { FileSource } from "@/lib/files/file-sources";
 
 export type AgentRole = "lead" | "analyst" | "researcher" | "reviewer";
 

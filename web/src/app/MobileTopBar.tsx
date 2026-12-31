@@ -1,7 +1,7 @@
 import { useUnread } from "@/components/notifications/unread/useUnread";
 import { Button } from "@/components/ui/Button";
-import { formatBadgeCount } from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
+import { formatBadgeCount } from "@/lib/notifications/notifications-api";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { Bell, Command as CommandIcon, Menu } from "lucide-react";
 import { useNavLayout } from "./hooks/useNavLayout";
 

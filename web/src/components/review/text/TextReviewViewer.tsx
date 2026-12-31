@@ -2,7 +2,7 @@ import { MapPin, MessageSquarePlus } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { ArtifactComment } from "@/lib/api";
-import type { CellAnchor, ReviewAnchor, TextAnchor } from "@/lib/review";
+import type { CellAnchor, ReviewAnchor, TextAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { Markdown } from "../../viewers/markdown/Markdown";
 import { CsvTable } from "./CsvTable";

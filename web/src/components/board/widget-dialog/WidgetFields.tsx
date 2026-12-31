@@ -1,15 +1,14 @@
 import { SegmentedControl } from "@/components/affectui/segmented-control";
+import { formFromSpec } from "@/lib/widgets/form-from-spec";
+import { specFromForm, type WidgetForm } from "@/lib/widgets/widget-form";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
 import {
-  formFromSpec,
-  specFromForm,
-  widgetsApi,
   type Row,
   type WidgetDraft,
-  type WidgetForm,
   type WidgetSize,
   type WidgetSources,
   type WidgetSpec,
-} from "@/lib/widgets";
+} from "@/lib/widgets/widget-types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DataFields } from "./DataFields";
 import { WidgetBlock } from "../widgets/WidgetBlock";

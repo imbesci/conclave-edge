@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import type { EligibleMemoriesResponse } from "@/lib/memories";
+import type { EligibleMemoriesResponse } from "@/lib/memories/memory-types";
 import { Brain, ExternalLink, X } from "lucide-react";
 
 type PreflightHeaderProps = {

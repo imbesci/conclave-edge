@@ -1,8 +1,9 @@
 import type { Space } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { defaultSpaceId as pickDefaultSpace } from "@/lib/defaultSpace";
-import type { AppRoute } from "@/lib/router";
-import { type LibraryCalculatorSummary, calculatorLibraryApi } from "@/lib/scenarios";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { defaultSpaceId as pickDefaultSpace } from "@/lib/rooms/default-space";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorSummary } from "@/lib/calculators/library-types";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useCalculatorLibrary } from "./useCalculatorLibrary";

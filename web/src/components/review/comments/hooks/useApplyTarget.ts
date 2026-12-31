@@ -1,5 +1,6 @@
 import type { Artifact, ArtifactComment } from "@/lib/api";
-import { type ArtifactReview, type SourceDocumentCandidate, reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
+import { type ArtifactReview, type SourceDocumentCandidate } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 
 export const APPLYABLE_MODES = new Set([

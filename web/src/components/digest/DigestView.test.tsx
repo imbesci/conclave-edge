@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DigestResponse, type Person } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
 import { DigestView } from "./DigestView";
 
 describe("DigestView", () => {

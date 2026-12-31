@@ -1,5 +1,11 @@
-import { type AccessRoles, type AccessRole, type RoleDraft, rolesApi, type Permission } from "@/lib/access";
-import { confirmDialog } from "@/lib/confirm";
+import {
+  type AccessRoles,
+  type AccessRole,
+  type RoleDraft,
+  rolesApi,
+  type Permission,
+} from "@/lib/account/access";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";

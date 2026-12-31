@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/Button";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useBuilder } from "../context";

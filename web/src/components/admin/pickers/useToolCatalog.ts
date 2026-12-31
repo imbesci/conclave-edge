@@ -1,5 +1,5 @@
 import { api } from "@/lib/api";
-import type { CatalogServer } from "@/lib/tool-choice";
+import type { CatalogServer } from "@/lib/agents/tool-choice";
 import { useState, useEffect } from "react";
 
 export function useToolCatalog(key?: unknown): { servers: CatalogServer[] | null; failed: boolean } {

@@ -1,5 +1,5 @@
-import type { MonitorAction, MonitorDetail } from "@/lib/monitors";
-import type { AppRoute } from "@/lib/router";
+import type { MonitorAction, MonitorDetail } from "@/lib/monitors/monitor-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import type { Dispatch, SetStateAction } from "react";
 
 export type MonitorUnavailableProps = { navigate: (route: AppRoute, replace?: boolean) => void };

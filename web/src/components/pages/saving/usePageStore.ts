@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 import { ApiError } from "@/lib/api";
-import { pagesApi } from "@/lib/pages";
+import { pagesApi } from "@/lib/pages/pages-api";
 
 type Ask = {
   conclave: number;

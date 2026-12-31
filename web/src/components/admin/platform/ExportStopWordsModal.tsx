@@ -1,5 +1,5 @@
 import { Modal } from "@/components/ui/Modal";
-import { EXPORT_CHECKS, writeExportPattern } from "@/lib/export-check";
+import { EXPORT_CHECKS, writeExportPattern } from "@/lib/files/export-check";
 import { cn } from "@/lib/utils";
 import type { Dispatch, SetStateAction, JSX } from "react";
 import { PickList, PickField } from "../pickers/AdmissionPicker";

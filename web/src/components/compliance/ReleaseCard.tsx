@@ -1,5 +1,6 @@
 import type { ReleaseRequest } from "@/lib/api";
-import { cn, dateTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Check, GitFork, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Button } from "../ui/Button";

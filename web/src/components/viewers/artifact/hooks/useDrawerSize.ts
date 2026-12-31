@@ -1,4 +1,4 @@
-import { typingInField } from "@/lib/utils";
+import { typingInField } from "@/lib/format/typing-in-field";
 import { useRef, useCallback, useState, useEffect } from "react";
 import { MIN_WIDTH, DEFAULT_WIDTH } from "../drawer-width";
 

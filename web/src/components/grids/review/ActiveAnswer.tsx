@@ -1,6 +1,6 @@
 import type { PdfSelection } from "@/components/review/pdf/pdf-document-types";
-import { describeCellProof } from "@/lib/grid-review";
-import type { GridDetail, GridRow, GridColumn } from "@/lib/grids";
+import { describeCellProof } from "@/lib/grids/grid-review";
+import type { GridDetail, GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { type AskAgain, useCellAnswer } from "../cell/useCellAnswer";

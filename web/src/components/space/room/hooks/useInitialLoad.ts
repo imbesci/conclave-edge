@@ -1,7 +1,7 @@
 import { type Message, api, setCachedSpace } from "@/lib/api";
-import { getCacheEpoch } from "@/lib/http";
-import type { ReviewAnchor } from "@/lib/review";
-import { searchApi } from "@/lib/search";
+import { getCacheEpoch } from "@/lib/http/cache-epoch";
+import type { ReviewAnchor } from "@/lib/review/review-types";
+import { searchApi } from "@/lib/search/search-api";
 import { type RefObject, type Dispatch, type SetStateAction, useState, useCallback } from "react";
 import type { MessageFeedHandle } from "../../feed/feed-types";
 import { usePanelState } from "./usePanelState";

@@ -1,7 +1,8 @@
 import type { Person } from "@/lib/api";
-import { isTitleDerivedFromBody, type MemoryChangeRequest } from "@/lib/memories";
+import { isTitleDerivedFromBody } from "@/lib/memories/memory-text";
+import { type MemoryChangeRequest } from "@/lib/memories/memory-types";
 import { usePublishRequests } from "./hooks/usePublishRequests";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { AlertTriangle, Shield } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { PublishRequestActions } from "./PublishRequestActions";

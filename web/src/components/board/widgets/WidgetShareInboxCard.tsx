@@ -1,14 +1,10 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { dateTime } from "@/lib/utils";
-import {
-  describeSpec,
-  widgetsApi,
-  type WidgetDraft,
-  type WidgetShare,
-  type WidgetSources,
-} from "@/lib/widgets";
+import { dateTime } from "@/lib/format/times";
+import { describeSpec } from "@/lib/widgets/describe-spec";
+import { widgetsApi } from "@/lib/widgets/widgets-api";
+import { type WidgetDraft, type WidgetShare, type WidgetSources } from "@/lib/widgets/widget-types";
 import { Modal } from "../../ui/Modal";
 import { Input } from "../../ui/Input";
 import { Badge } from "../../ui/Badge";

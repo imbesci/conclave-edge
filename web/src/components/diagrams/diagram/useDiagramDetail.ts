@@ -1,10 +1,7 @@
 import { type ArtifactDetail, type ArtifactComment, type Person, api } from "@/lib/api";
-import {
-  type DiagramDetail,
-  type DiagramVersionConflict,
-  type SelectedDiagramElement,
-  diagramsApi,
-} from "@/lib/diagrams";
+import { diagramsApi } from "@/lib/diagrams/diagrams-api";
+import { type SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
+import { type DiagramDetail, type DiagramVersionConflict } from "@/lib/diagrams/diagram-types";
 import { type Dispatch, type SetStateAction, type RefObject, useState, useCallback, useEffect } from "react";
 
 type UseDiagramDetailOptions = {

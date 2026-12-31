@@ -1,4 +1,5 @@
-import { enc, getCacheEpoch, onClearClientCaches, req } from "@/lib/http";
+import { enc, req } from "@/lib/http/request";
+import { getCacheEpoch, onClearClientCaches } from "@/lib/http/cache-epoch";
 import type { ArtifactDetail } from "../types/artifacts";
 
 const ARTIFACT_DETAIL_FRESH_MS = 10_000;

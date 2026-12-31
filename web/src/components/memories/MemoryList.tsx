@@ -1,7 +1,8 @@
-import { isTitleDerivedFromBody, memoryScopeMeta, type GovernedMemory } from "@/lib/memories";
+import { isTitleDerivedFromBody, memoryScopeMeta } from "@/lib/memories/memory-text";
+import { type GovernedMemory } from "@/lib/memories/memory-types";
 import type { Dispatch, SetStateAction } from "react";
 import { useMemoryActions } from "./hooks/useMemoryActions";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { Brain, Check, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";

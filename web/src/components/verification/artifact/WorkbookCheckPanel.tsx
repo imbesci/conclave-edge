@@ -3,8 +3,10 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, us
 import { toast } from "sonner";
 
 import { ThinkingState } from "@/components/affectui/thinking-state/thinking-state";
-import { cn, dateTime } from "@/lib/utils";
-import { verificationApi, type WorkbookCheck, type WorkbookFinding } from "@/lib/verification";
+import { cn } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type WorkbookCheck, type WorkbookFinding } from "@/lib/verification/verification-types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 

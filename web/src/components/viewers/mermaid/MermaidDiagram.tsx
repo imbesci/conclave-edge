@@ -1,7 +1,7 @@
 import { Code2, GitFork } from "lucide-react";
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { triggerBlobDownload } from "@/lib/diagrams";
+import { triggerBlobDownload } from "@/lib/diagrams/diagrams-api";
 import type { ParsedMermaid } from "./mermaid-diagram-types";
 import { parseMermaidInner } from "./parse-mermaid-inner";
 import { FlowchartStage } from "./FlowchartStage";

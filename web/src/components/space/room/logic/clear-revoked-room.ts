@@ -4,7 +4,7 @@ import {
   clearArtifactBytesCache,
   invalidateArtifactDetail,
 } from "@/lib/api";
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 import type { Dispatch, SetStateAction } from "react";
 import { usePanelState } from "../hooks/usePanelState";
 import { useRoomState } from "../hooks/useRoomState";

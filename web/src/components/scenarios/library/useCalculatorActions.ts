@@ -1,14 +1,11 @@
 import { invalidateSpaceCache } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import { ApiError } from "@/lib/http";
-import type { AppRoute } from "@/lib/router";
-import {
-  type LibraryCalculatorSummary,
-  calculatorLibraryApi,
-  type ScenarioSummary,
-  scenariosApi,
-  type CalculatorPromotion,
-} from "@/lib/scenarios";
+import { confirmDialog } from "@/lib/interface/confirm";
+import { ApiError } from "@/lib/http/request";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { calculatorLibraryApi } from "@/lib/calculators/library-api";
+import { type LibraryCalculatorSummary, type CalculatorPromotion } from "@/lib/calculators/library-types";
+import { scenariosApi } from "@/lib/calculators/scenarios-api";
+import { type ScenarioSummary } from "@/lib/calculators/scenario-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 

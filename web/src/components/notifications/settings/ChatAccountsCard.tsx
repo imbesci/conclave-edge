@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { type NotificationChannelOffer, CHANNEL_LABELS } from "@/lib/notifications";
+import { CHANNEL_LABELS } from "@/lib/notifications/notifications-api";
+import { type NotificationChannelOffer } from "@/lib/notifications/notification-types";
 import { MessageSquare, Unlink } from "lucide-react";
 import { CARD_CLS, CARD_HEAD_CLS } from "./notification-settings-types";
 

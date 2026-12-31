@@ -1,4 +1,4 @@
-import type { GridColumn } from "@/lib/grids";
+import type { GridColumn } from "@/lib/grids/grid-types";
 import { useState, useEffect } from "react";
 
 export function useColumnMenu() {

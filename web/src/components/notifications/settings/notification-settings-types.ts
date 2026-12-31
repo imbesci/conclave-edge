@@ -1,4 +1,4 @@
-import type { OutsideChannel } from "@/lib/notifications";
+import type { OutsideChannel } from "@/lib/notifications/notification-types";
 
 export const CARD_CLS =
   "flex min-w-0 max-w-full flex-col gap-3 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[18px] py-4 max-[540px]:px-3 max-[540px]:py-[13px]";

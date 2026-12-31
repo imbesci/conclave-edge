@@ -1,14 +1,10 @@
 import { closeEvidencePanel } from "@/components/viewers/evidence/evidence-viewer-helpers";
-import { ApiError } from "@/lib/http";
-import {
-  type MonitorDetail,
-  monitorsApi,
-  type MonitorAction,
-  invalidateSpaceMonitors,
-  type MonitorReading,
-} from "@/lib/monitors";
-import type { AppRoute } from "@/lib/router";
-import { startVisibleInterval } from "@/lib/visibility-poll";
+import { ApiError } from "@/lib/http/request";
+import { invalidateSpaceMonitors } from "@/lib/monitors/room-monitors";
+import { monitorsApi } from "@/lib/monitors/monitors-api";
+import { type MonitorDetail, type MonitorAction, type MonitorReading } from "@/lib/monitors/monitor-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useState, useMemo } from "react";
 import { toast } from "sonner";
 

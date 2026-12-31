@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import type { SelectedDiagramElement } from "@/lib/diagrams";
+import type { SelectedDiagramElement } from "@/lib/diagrams/selected-elements";
 import { useDiagramAgent } from "./useDiagramAgent";
 
 type AskAgentFormProps = {

@@ -1,6 +1,13 @@
 import { Button } from "@/components/ui/Button";
-import type { GridColumn, GridDetail, GridProgress, GridQuestion, GridRow, QuestionSet } from "@/lib/grids";
-import type { AppRoute } from "@/lib/router";
+import type {
+  GridColumn,
+  GridDetail,
+  GridProgress,
+  GridQuestion,
+  GridRow,
+  QuestionSet,
+} from "@/lib/grids/grid-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import { GRID_INPUT } from "../shared/grid-styles";

@@ -1,4 +1,4 @@
-import type { GridRow, GridColumn } from "@/lib/grids";
+import type { GridRow, GridColumn } from "@/lib/grids/grid-types";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type Dispatch, type SetStateAction, useRef, useMemo, useState, useEffect } from "react";
 import type { ReviewPlace } from "../../review/grid-review-types";

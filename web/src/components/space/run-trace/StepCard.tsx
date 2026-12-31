@@ -1,6 +1,6 @@
 import { ToolCallCard } from "@/components/affectui/tool-call-card/tool-call-card";
-import type { RunStep } from "@/lib/run-steps";
-import { humanToolName } from "@/lib/utils";
+import type { RunStep } from "@/lib/runs/steps/run-step";
+import { humanToolName } from "@/lib/format/tools";
 import { toToolCallStatus } from "./run-trace-helpers";
 import { toolIconFor } from "./tool-icon-for";
 

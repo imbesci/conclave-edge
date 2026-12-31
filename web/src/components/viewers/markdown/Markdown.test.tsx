@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-import { findCitation, groupCitations } from "@/lib/utils";
+import { findCitation, groupCitations } from "@/lib/format/grouped-citations";
 import { Markdown } from "./Markdown";
 
 const sources = [

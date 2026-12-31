@@ -1,4 +1,4 @@
-import { stateLabel, formatChecksEstimate } from "@/lib/monitors";
+import { stateLabel, formatChecksEstimate } from "@/lib/monitors/monitor-words";
 import { cn } from "@/lib/utils";
 import type { MonitorStateBadgeProps } from "./monitors-types";
 

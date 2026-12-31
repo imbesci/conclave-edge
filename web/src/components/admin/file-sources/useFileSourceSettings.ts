@@ -1,10 +1,10 @@
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import {
   type AdminFileSources,
   sourcesApi,
   type AdminFileSource,
   type FileSourceForm,
-} from "@/lib/file-sources";
+} from "@/lib/files/file-sources";
 import { useState, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 

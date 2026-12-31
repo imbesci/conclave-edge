@@ -1,5 +1,5 @@
 import { type Space, type Division, type Skill, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
+import { confirmDialog } from "@/lib/interface/confirm";
 import { useState } from "react";
 import { toast } from "sonner";
 import { EMPTY_FORM } from "./skills-constants";

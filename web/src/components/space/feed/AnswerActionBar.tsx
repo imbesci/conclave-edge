@@ -1,7 +1,7 @@
 import { MessageActionSlots } from "@/components/slots/message-slots";
 import { Menu, MenuItem } from "@/components/ui/Menu";
 import type { Message, RoomMemory } from "@/lib/api";
-import { time } from "@/lib/utils";
+import { time } from "@/lib/format/times";
 import { Check, Copy, GitBranch, GitFork, MessageSquare, Pin, RotateCcw, Share2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { ActBtn } from "./ActBtn";

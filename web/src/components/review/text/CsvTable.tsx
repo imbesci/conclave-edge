@@ -1,4 +1,4 @@
-import type { ReviewAnchor, CellAnchor, TextAnchor } from "@/lib/review";
+import type { ReviewAnchor, CellAnchor, TextAnchor } from "@/lib/review/review-types";
 import { cn } from "@/lib/utils";
 import { ArrowDownUp } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";

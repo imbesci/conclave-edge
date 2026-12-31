@@ -1,4 +1,4 @@
-import type { ExcalidrawElementLike } from "@/lib/diagrams";
+import type { ExcalidrawElementLike } from "@/lib/diagrams/diagram-types";
 import { reconcileElements, CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { type RefObject, useCallback } from "react";

@@ -2,7 +2,8 @@ import { BarChart3, Loader2, Lock, RefreshCw } from "lucide-react";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import { verificationApi, type ModelQualityReport, type ModelQualityRow } from "@/lib/verification";
+import { verificationApi } from "@/lib/verification/verification-api";
+import { type ModelQualityReport, type ModelQualityRow } from "@/lib/verification/verification-types";
 import { Button } from "@/components/ui/Button";
 import { QualityOverview } from "./QualityOverview";
 import { pct } from "./model-quality-helpers";

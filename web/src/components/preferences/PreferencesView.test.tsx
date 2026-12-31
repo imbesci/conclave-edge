@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelsCatalog, Person, UserPreferences, UserPreferencesPatch } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
-import { ThemeProvider, useTheme } from "@/lib/theme";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
+import { ThemeProvider, useTheme } from "@/lib/interface/theme";
 import { PreferencesView } from "./PreferencesView";
 import { useEffect } from "react";
 

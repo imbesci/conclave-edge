@@ -12,10 +12,10 @@ import {
   type StreamDraft,
   type StreamEvent,
 } from "@/lib/api";
-import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/preferences";
-import { clearDrafts, readDraft, roomDraftKey } from "@/lib/drafts";
-import { clearPendingSends } from "@/lib/pending-sends";
-import { SpaceContext } from "@/lib/space-context";
+import { DEFAULT_USER_PREFERENCES, UserPreferencesContext } from "@/lib/account/preferences";
+import { clearDrafts, readDraft, roomDraftKey } from "@/lib/rooms/drafts";
+import { clearPendingSends } from "@/lib/rooms/pending-sends/clear-pending-sends";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { FakeSocket } from "@/test/fake-socket";
 import recorded from "@/test/subagent-frames.json";
 import { SpaceView } from "./SpaceView";

@@ -1,5 +1,5 @@
 import type { SpaceDetail, Skill, Artifact } from "@/lib/api";
-import { reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
 import { type Dispatch, type SetStateAction, useMemo, useEffect } from "react";
 import type { AgentRole } from "../composer-types";
 

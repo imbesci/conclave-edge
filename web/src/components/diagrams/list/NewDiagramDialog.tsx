@@ -1,7 +1,7 @@
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import type { Space } from "@/lib/api";
-import type { DiagramTemplate } from "@/lib/diagrams";
+import type { DiagramTemplate } from "@/lib/diagrams/diagram-types";
 import type { Dispatch, SetStateAction } from "react";
 import { DG_MODAL_BACKDROP, DG_MODAL_BOX } from "../card/diagram-constants";
 

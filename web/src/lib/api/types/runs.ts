@@ -1,4 +1,4 @@
-import type { AgentQuestion } from "@/lib/questions";
+import type { AgentQuestion } from "@/lib/questions/question-types";
 import type { Approval } from "./approvals";
 import type { Artifact } from "./artifacts";
 import type { TokenMintRow } from "./audit";

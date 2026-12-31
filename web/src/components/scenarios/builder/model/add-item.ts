@@ -3,7 +3,7 @@ import type {
   ScenarioInputDoc,
   ScenarioTableDoc,
   ScenarioFormulaDoc,
-} from "@/lib/scenarios";
+} from "@/lib/calculators/scenario-types";
 import { allNames } from "./item-lookup";
 import { uniqueName } from "./item-names";
 import type { ItemRef } from "./model-types";

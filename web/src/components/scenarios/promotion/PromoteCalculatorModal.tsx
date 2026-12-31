@@ -2,7 +2,7 @@ import { CheckCircle2, Send, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
 import type { Space } from "@/lib/api";
-import { type LibraryCalculatorSummary, type PromotionScope } from "@/lib/scenarios";
+import { type LibraryCalculatorSummary, type PromotionScope } from "@/lib/calculators/library-types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ScDialog } from "../shared/ScDialog";

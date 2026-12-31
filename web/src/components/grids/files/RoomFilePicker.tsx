@@ -1,9 +1,11 @@
 import { FileText, Loader2, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { startVisibleInterval } from "@/lib/visibility-poll";
-import { gridsApi, type RoomFileItem } from "@/lib/grids";
-import { cn, formatBytes } from "@/lib/utils";
+import { startVisibleInterval } from "@/lib/interface/visibility-poll";
+import { gridsApi } from "@/lib/grids/grids-api";
+import { type RoomFileItem } from "@/lib/grids/grid-types";
+import { cn } from "@/lib/utils";
+import { formatBytes } from "@/lib/format/figures";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { GRID_INPUT, QUEUE_BOX, QUEUE_ROW } from "../shared/grid-styles";

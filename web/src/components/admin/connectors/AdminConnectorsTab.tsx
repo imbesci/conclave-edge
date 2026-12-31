@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { type ConnectorConfig, type Division, type Space } from "@/lib/api";
-import { useFeature } from "@/lib/feature-flags";
+import { useFeature } from "@/lib/account/feature-flags";
 import { FileSourcesSection } from "../file-sources/FileSourcesSection";
 import { EMPTY_CONN, KNOWN_SERVERS } from "./connectors-constants";
 import type { ConnectorForm } from "./connectors-types";

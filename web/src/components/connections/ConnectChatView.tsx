@@ -3,14 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Person } from "@/lib/api";
-import {
-  CHANNEL_LABELS,
-  notificationsApi,
-  type ChatLinkConfirm,
-  type ChatLinkPreview,
-} from "@/lib/notifications";
-import type { AppRoute } from "@/lib/router";
-import { dateTime } from "@/lib/utils";
+import { CHANNEL_LABELS, notificationsApi } from "@/lib/notifications/notifications-api";
+import { type ChatLinkConfirm, type ChatLinkPreview } from "@/lib/notifications/notification-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
+import { dateTime } from "@/lib/format/times";
 import { Button } from "../ui/Button";
 
 const CARD_CLS =

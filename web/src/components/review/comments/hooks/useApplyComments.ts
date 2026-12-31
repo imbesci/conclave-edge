@@ -1,5 +1,6 @@
 import type { Artifact, ThreadModelPref } from "@/lib/api";
-import { type ReviewRole, reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
+import { type ReviewRole } from "@/lib/review/review-types";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { toast } from "sonner";
 import { MAX_APPLY } from "../comments-constants";

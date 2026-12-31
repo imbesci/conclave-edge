@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/Button";
 import type { Person } from "@/lib/api";
-import { type MonitorSummary, stateLabel, formatChecksEstimate, formatShortTime } from "@/lib/monitors";
-import type { AppRoute } from "@/lib/router";
+import { stateLabel, formatChecksEstimate, formatShortTime } from "@/lib/monitors/monitor-words";
+import { type MonitorSummary } from "@/lib/monitors/monitor-types";
+import type { AppRoute } from "@/lib/navigation/route-types";
 import { cn } from "@/lib/utils";
 import { Loader2 } from "lucide-react";
 

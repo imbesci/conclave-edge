@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArtifactDetail } from "@/lib/api";
-import { reviewApi } from "@/lib/review";
+import { reviewApi } from "@/lib/review/review-api";
 import { ArtifactDrawer } from "./ArtifactDrawer";
 
 const BASE_DETAIL: ArtifactDetail = {

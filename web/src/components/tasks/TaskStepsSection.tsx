@@ -1,6 +1,6 @@
 import type { TaskDetails } from "@/lib/api";
-import type { RunStep } from "@/lib/run-steps";
-import { humanToolName } from "@/lib/utils";
+import type { RunStep } from "@/lib/runs/steps/run-step";
+import { humanToolName } from "@/lib/format/tools";
 import { ToolCallCard } from "../affectui/tool-call-card/tool-call-card";
 import { ResetPythonButton } from "../space/aside/ResetPythonButton";
 import { toToolCallStatus } from "../space/run-trace/run-trace-helpers";

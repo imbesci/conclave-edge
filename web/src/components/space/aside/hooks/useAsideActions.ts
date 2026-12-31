@@ -1,6 +1,6 @@
 import { type SpaceDetail, type Artifact, api } from "@/lib/api";
-import { confirmDialog } from "@/lib/confirm";
-import type { RoomFileItem } from "@/lib/grids";
+import { confirmDialog } from "@/lib/interface/confirm";
+import type { RoomFileItem } from "@/lib/grids/grid-types";
 import { type RefObject, type Dispatch, type SetStateAction, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import { useFileRow } from "./useFileRow";

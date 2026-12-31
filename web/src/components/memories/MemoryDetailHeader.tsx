@@ -1,4 +1,4 @@
-import type { MemoryDetail } from "@/lib/memories";
+import type { MemoryDetail } from "@/lib/memories/memory-types";
 import { AlertTriangle, X } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Badge } from "../ui/Badge";

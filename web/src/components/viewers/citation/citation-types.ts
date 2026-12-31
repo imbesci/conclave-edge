@@ -1,4 +1,4 @@
-import type { ReviewAnchor } from "@/lib/review";
+import type { ReviewAnchor } from "@/lib/review/review-types";
 
 export type OpenAt = {
   page?: number | null;

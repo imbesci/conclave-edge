@@ -1,8 +1,8 @@
 import { useShellState } from "./hooks/useShellState";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import type { Person, Space } from "@/lib/api";
-import type { AdminTab, AppRoute } from "@/lib/router";
-import { SpaceContext } from "@/lib/space-context";
+import type { AdminTab, AppRoute } from "@/lib/navigation/route-types";
+import { SpaceContext } from "@/lib/rooms/space-context";
 import { Loader2 } from "lucide-react";
 import { lazy, Suspense, type RefObject } from "react";
 

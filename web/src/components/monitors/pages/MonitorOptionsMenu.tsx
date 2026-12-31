@@ -1,6 +1,6 @@
 import { Menu, MenuItem } from "@/components/ui/Menu";
 import { Button } from "@/components/ui/Button";
-import type { MonitorDetail } from "@/lib/monitors";
+import type { MonitorDetail } from "@/lib/monitors/monitor-types";
 import { Bell, BellOff, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { useMonitorDetail } from "./hooks/useMonitorDetail";
 

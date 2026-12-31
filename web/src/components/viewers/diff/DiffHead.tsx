@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/Button";
 import type { DiffResult } from "@/lib/api";
-import { dateTime } from "@/lib/utils";
+import { dateTime } from "@/lib/format/times";
 import { GitCompare } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 

@@ -1,5 +1,5 @@
 import { type ThreadModelPref, type Skill, api } from "@/lib/api";
-import { sentFilesCache } from "@/lib/pending-sends";
+import { sentFilesCache } from "@/lib/rooms/pending-sends/pending-store";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 

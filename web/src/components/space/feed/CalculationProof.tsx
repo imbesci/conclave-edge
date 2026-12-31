@@ -1,7 +1,7 @@
 import { AlertTriangle, Calculator } from "lucide-react";
 import { useState } from "react";
 
-import { houseFigureLabel, type Calculation, type HouseFigure } from "@/lib/calculations";
+import { houseFigureLabel, type Calculation, type HouseFigure } from "@/lib/runs/calculations";
 import { cn } from "@/lib/utils";
 import { ScDialog } from "../../scenarios/shared/ScDialog";
 import { SC_NUM_CELL, SC_TABLE, SC_TABLE_WRAP } from "../../scenarios/shared/scenario-styles";
