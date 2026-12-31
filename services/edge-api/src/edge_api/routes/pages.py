@@ -44,9 +44,14 @@ PAGE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+LATE_SIZE = (
+    "if(!innerWidth)addEventListener('load',()=>{const f=()=>{innerWidth?dispatchEvent(new Event('resize')):requestAnimationFrame(f)};"
+    "requestAnimationFrame(f)},{once:true});"
+)
 _PRELUDE = (
     "<!doctype html><script>for(const k of Object.getOwnPropertyNames(window))"
     "if(/RTC/.test(k))delete window[k];document.currentScript.remove()</script>"
+    f"<script>{LATE_SIZE}document.currentScript.remove()</script>"
     f"<script>{(Path(__file__).parent / 'page_store.js').read_text()}document.currentScript.remove()</script>"
 )
 

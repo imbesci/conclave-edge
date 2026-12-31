@@ -462,3 +462,20 @@ def test_every_library_works_in_a_sealed_page(client):
         got = json.loads(tab.eval("JSON.stringify(window.__libs)"))
     print(got["blocked"])
     assert got["libraries"] == dict.fromkeys(USES, True), got
+
+
+def test_a_page_that_ran_before_its_frame_had_a_size_hears_of_it(client):
+    """Whether Chrome does so is a race, so the size is made up here."""
+    from edge_api.app import app
+    from edge_api.routes.pages import LATE_SIZE
+
+    require_chrome(need_dist=False)
+    run = """new Promise((done) => { let w = START, n = 0; Object.defineProperty(window, 'innerWidth', {configurable: true, get: () => w});
+      addEventListener('resize', () => n++); SCRIPT; dispatchEvent(new Event('load'));
+      setTimeout(() => { const early = n; w = 900; setTimeout(() => done([early, n]), 300) }, 300) })"""
+    with Served(app, "edge-pages") as server, ChromeSession(f"{server.url}/healthz", need_dist=False) as tab:
+        tab.wait_for("location.pathname === '/healthz' && document.readyState === 'complete'")
+        assert tab.eval(run.replace("START", "0").replace("SCRIPT", LATE_SIZE)) == [0, 1]
+        assert tab.eval(run.replace("START", "900").replace("SCRIPT", LATE_SIZE)) == [0, 0], (
+            "one that had its size is left alone"
+        )
