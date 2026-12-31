@@ -2440,6 +2440,182 @@ function GridScrollArea({
   );
 }
 
+type GridHeaderProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  review: (place?: ReviewPlace | null) => void;
+  setSaveSetOpen: Dispatch<SetStateAction<boolean>>;
+  selected: { rowId: string; columnId: string } | null;
+  setAddFilesOpen: Dispatch<SetStateAction<boolean>>;
+  setAddColOpen: Dispatch<SetStateAction<boolean>>;
+  grid: GridDetail;
+  rows: GridRow[];
+  progress: GridProgress;
+  columns: GridColumn[];
+  renameVal: string;
+  setRenameVal: Dispatch<SetStateAction<string>>;
+  renaming: boolean;
+  setRenaming: Dispatch<SetStateAction<boolean>>;
+  gridActions: ReturnType<typeof useGridActions>;
+  setPickedArtifacts: Dispatch<SetStateAction<string[]>>;
+  setNewColDraft: Dispatch<SetStateAction<GridQuestion>>;
+  gridRemovals: ReturnType<typeof useGridRemovals>;
+  setQuestionSets: Dispatch<SetStateAction<QuestionSet[]>>;
+  exportSaveReason: string;
+  canSaveExport: boolean;
+};
+
+function GridHeader({
+  navigate,
+  review,
+  setSaveSetOpen,
+  selected,
+  setAddFilesOpen,
+  setAddColOpen,
+  grid,
+  rows,
+  progress,
+  columns,
+  renameVal,
+  setRenameVal,
+  renaming,
+  setRenaming,
+  gridActions,
+  setPickedArtifacts,
+  setNewColDraft,
+  gridRemovals,
+  setQuestionSets,
+  exportSaveReason,
+  canSaveExport,
+}: GridHeaderProps) {
+  const { renameDoneRef, handleRename } = gridActions;
+
+  return (
+    <header className="flex items-center justify-between gap-3 max-[680px]:gap-2 px-4 py-2.5 max-[680px]:px-3 max-[680px]:py-2 border-b border-[var(--line)] bg-[var(--card)] flex-wrap max-[680px]:flex-nowrap">
+      <GridTitleBar
+        navigate={navigate}
+        grid={grid}
+        renaming={renaming}
+        setRenaming={setRenaming}
+        renameVal={renameVal}
+        setRenameVal={setRenameVal}
+        renameDoneRef={renameDoneRef}
+        handleRename={handleRename}
+      />
+
+      <GridHeaderActions
+        navigate={navigate}
+        review={review}
+        setSaveSetOpen={setSaveSetOpen}
+        selected={selected}
+        setAddFilesOpen={setAddFilesOpen}
+        setAddColOpen={setAddColOpen}
+        grid={grid}
+        rows={rows}
+        progress={progress}
+        columns={columns}
+        gridActions={gridActions}
+        setPickedArtifacts={setPickedArtifacts}
+        setNewColDraft={setNewColDraft}
+        gridRemovals={gridRemovals}
+        setQuestionSets={setQuestionSets}
+        exportSaveReason={exportSaveReason}
+        canSaveExport={canSaveExport}
+      />
+    </header>
+  );
+}
+
+type GridBodyProps = {
+  gridId: string;
+  review: (place?: ReviewPlace | null) => void;
+  selected: { rowId: string; columnId: string } | null;
+  setSelected: Dispatch<SetStateAction<{ rowId: string; columnId: string } | null>>;
+  setAddFilesOpen: Dispatch<SetStateAction<boolean>>;
+  grid: GridDetail;
+  rows: GridRow[];
+  setColMenu: Dispatch<SetStateAction<{ col: GridColumn; x: number; y: number } | null>>;
+  columns: GridColumn[];
+  sort: SortState;
+  filteredRows: GridRow[];
+  gridTable: ReturnType<typeof useGridTable>;
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+  setPickedArtifacts: Dispatch<SetStateAction<string[]>>;
+  handleRemoveRow: (row: GridRow) => Promise<void>;
+  applyRows: (updated: GridRow[]) => void;
+  selectedCellSig: string;
+  openDoc: (row: GridRow) => void;
+};
+
+function GridBody({
+  gridId,
+  review,
+  selected,
+  setSelected,
+  setAddFilesOpen,
+  grid,
+  rows,
+  setColMenu,
+  columns,
+  sort,
+  filteredRows,
+  gridTable,
+  handleAskAgain,
+  setPickedArtifacts,
+  handleRemoveRow,
+  applyRows,
+  selectedCellSig,
+  openDoc,
+}: GridBodyProps) {
+  return (
+    <div className="flex-1 min-h-0 flex overflow-hidden relative">
+      {rows.length === 0 ? (
+        <GridPhoneRows
+          setAddFilesOpen={setAddFilesOpen}
+          grid={grid}
+          columns={columns}
+          setPickedArtifacts={setPickedArtifacts}
+        />
+      ) : (
+        <GridScrollArea
+          review={review}
+          selected={selected}
+          setSelected={setSelected}
+          grid={grid}
+          setColMenu={setColMenu}
+          columns={columns}
+          sort={sort}
+          filteredRows={filteredRows}
+          gridTable={gridTable}
+          handleAskAgain={handleAskAgain}
+          handleRemoveRow={handleRemoveRow}
+          openDoc={openDoc}
+        />
+      )}
+
+      {selected && (
+        <CellInspector
+          gridId={gridId}
+          spaceId={grid.space_id}
+          rowId={selected.rowId}
+          columnId={selected.columnId}
+          cellSignature={selectedCellSig}
+          canEdit={grid.can_edit}
+          canAsk={grid.can_ask}
+          onClose={() => setSelected(null)}
+          onRowsUpdated={applyRows}
+          onAskAgain={handleAskAgain}
+          onReview={() => review(selected)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function GridView({
   gridId,
   reviewing = false,
@@ -2498,7 +2674,7 @@ export function GridView({
   const [renameVal, setRenameVal] = useState("");
   const [renaming, setRenaming] = useState(false);
   const gridActions = useGridActions({ gridId, gridData, setRenaming, renameVal });
-  const { renameDoneRef, handleRename, handleAskAgain } = gridActions;
+  const { handleAskAgain } = gridActions;
   const [pickedArtifacts, setPickedArtifacts] = useState<string[]>([]);
   const gridEdits = useGridEdits({
     gridId,
@@ -2563,38 +2739,29 @@ export function GridView({
     );
   return (
     <div className="grid-workspace h-full flex flex-col min-h-0 overflow-hidden bg-[var(--bg)]">
-      <header className="flex items-center justify-between gap-3 max-[680px]:gap-2 px-4 py-2.5 max-[680px]:px-3 max-[680px]:py-2 border-b border-[var(--line)] bg-[var(--card)] flex-wrap max-[680px]:flex-nowrap">
-        <GridTitleBar
-          navigate={navigate}
-          grid={grid}
-          renaming={renaming}
-          setRenaming={setRenaming}
-          renameVal={renameVal}
-          setRenameVal={setRenameVal}
-          renameDoneRef={renameDoneRef}
-          handleRename={handleRename}
-        />
-
-        <GridHeaderActions
-          navigate={navigate}
-          review={review}
-          setSaveSetOpen={setSaveSetOpen}
-          selected={selected}
-          setAddFilesOpen={setAddFilesOpen}
-          setAddColOpen={setAddColOpen}
-          grid={grid}
-          rows={rows}
-          progress={progress}
-          columns={columns}
-          gridActions={gridActions}
-          setPickedArtifacts={setPickedArtifacts}
-          setNewColDraft={setNewColDraft}
-          gridRemovals={gridRemovals}
-          setQuestionSets={setQuestionSets}
-          exportSaveReason={exportSaveReason}
-          canSaveExport={canSaveExport}
-        />
-      </header>
+      <GridHeader
+        navigate={navigate}
+        review={review}
+        setSaveSetOpen={setSaveSetOpen}
+        selected={selected}
+        setAddFilesOpen={setAddFilesOpen}
+        setAddColOpen={setAddColOpen}
+        grid={grid}
+        rows={rows}
+        progress={progress}
+        columns={columns}
+        renameVal={renameVal}
+        setRenameVal={setRenameVal}
+        renaming={renaming}
+        setRenaming={setRenaming}
+        gridActions={gridActions}
+        setPickedArtifacts={setPickedArtifacts}
+        setNewColDraft={setNewColDraft}
+        gridRemovals={gridRemovals}
+        setQuestionSets={setQuestionSets}
+        exportSaveReason={exportSaveReason}
+        canSaveExport={canSaveExport}
+      />
 
       {(grid.notice || exportSaveReason) && (
         <div
@@ -2630,47 +2797,26 @@ export function GridView({
         toCheck={toCheck}
       />
 
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {rows.length === 0 ? (
-          <GridPhoneRows
-            setAddFilesOpen={setAddFilesOpen}
-            grid={grid}
-            columns={columns}
-            setPickedArtifacts={setPickedArtifacts}
-          />
-        ) : (
-          <GridScrollArea
-            review={review}
-            selected={selected}
-            setSelected={setSelected}
-            grid={grid}
-            setColMenu={setColMenu}
-            columns={columns}
-            sort={sort}
-            filteredRows={filteredRows}
-            gridTable={gridTable}
-            handleAskAgain={handleAskAgain}
-            handleRemoveRow={handleRemoveRow}
-            openDoc={openDoc}
-          />
-        )}
-
-        {selected && (
-          <CellInspector
-            gridId={gridId}
-            spaceId={grid.space_id}
-            rowId={selected.rowId}
-            columnId={selected.columnId}
-            cellSignature={selectedCellSig}
-            canEdit={grid.can_edit}
-            canAsk={grid.can_ask}
-            onClose={() => setSelected(null)}
-            onRowsUpdated={applyRows}
-            onAskAgain={handleAskAgain}
-            onReview={() => review(selected)}
-          />
-        )}
-      </div>
+      <GridBody
+        gridId={gridId}
+        review={review}
+        selected={selected}
+        setSelected={setSelected}
+        setAddFilesOpen={setAddFilesOpen}
+        grid={grid}
+        rows={rows}
+        setColMenu={setColMenu}
+        columns={columns}
+        sort={sort}
+        filteredRows={filteredRows}
+        gridTable={gridTable}
+        handleAskAgain={handleAskAgain}
+        setPickedArtifacts={setPickedArtifacts}
+        handleRemoveRow={handleRemoveRow}
+        applyRows={applyRows}
+        selectedCellSig={selectedCellSig}
+        openDoc={openDoc}
+      />
 
       {reviewing && rows.length > 0 && columns.length > 0 && (
         <GridReview

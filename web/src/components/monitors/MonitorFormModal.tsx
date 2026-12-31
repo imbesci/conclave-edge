@@ -1262,6 +1262,133 @@ function useMonitorDrafting({
   };
 }
 
+type MonitorFormFieldsProps = {
+  mode: "create" | "edit";
+  fixedSpaceId: string | undefined;
+  sourceMessageId: string | null;
+  memberSpaces: Space[];
+  form: FormState;
+  setForm: Dispatch<SetStateAction<FormState>>;
+  tzChoices: string[];
+  userTouchedRef: RefObject<boolean>;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  error: string;
+  spaceId: string;
+  requestText: string;
+  setRequestText: Dispatch<SetStateAction<string>>;
+  monitorDrafting: ReturnType<typeof useMonitorDrafting>;
+  cleanSubjects: string[];
+  cleanFigures: { name: string; note: string }[];
+  missingName: (c: ConditionDraftRow, field: "subject" | "figure") => string;
+  docOnly: boolean;
+  estimatedMonthly: number;
+  toggleList: <T>(key: "onChanges" | "tellPeople", item: T) => void;
+};
+
+function MonitorFormFields({
+  mode,
+  fixedSpaceId,
+  sourceMessageId,
+  memberSpaces,
+  form,
+  setForm,
+  tzChoices,
+  userTouchedRef,
+  touch,
+  error,
+  spaceId,
+  requestText,
+  setRequestText,
+  monitorDrafting,
+  cleanSubjects,
+  cleanFigures,
+  missingName,
+  docOnly,
+  estimatedMonthly,
+  toggleList,
+}: MonitorFormFieldsProps) {
+  const { draft, draftBusy, draftError, spacePeople, runDraft, changeSpace, renamingRef, followRename } =
+    monitorDrafting;
+
+  return (
+    <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
+      {mode === "create" && !sourceMessageId && (
+        <MonitorSourceField
+          userTouchedRef={userTouchedRef}
+          spaceId={spaceId}
+          requestText={requestText}
+          setRequestText={setRequestText}
+          draftBusy={draftBusy}
+          runDraft={runDraft}
+        />
+      )}
+
+      {draftBusy ? (
+        <DraftingNotice />
+      ) : (
+        (draft || draftError) && (
+          <DraftResultNotice
+            userTouchedRef={userTouchedRef}
+            spaceId={spaceId}
+            monitorDrafting={monitorDrafting}
+          />
+        )
+      )}
+
+      {mode === "create" && !fixedSpaceId && (
+        <MonitorSpaceField memberSpaces={memberSpaces} spaceId={spaceId} changeSpace={changeSpace} />
+      )}
+
+      <FieldRow label="Monitor name" htmlFor="mon-name">
+        <Input
+          id="mon-name"
+          value={form.name}
+          maxLength={120}
+          onChange={(e) => touch({ name: e.target.value })}
+          placeholder="Northwind covenant headroom"
+        />
+      </FieldRow>
+
+      <MonitorSubjectsField form={form} touch={touch} renamingRef={renamingRef} followRename={followRename} />
+
+      <MonitorFiguresField form={form} touch={touch} renamingRef={renamingRef} followRename={followRename} />
+
+      <MonitorConditionsField
+        form={form}
+        touch={touch}
+        cleanSubjects={cleanSubjects}
+        cleanFigures={cleanFigures}
+        missingName={missingName}
+      />
+
+      <MonitorScheduleField
+        form={form}
+        tzChoices={tzChoices}
+        touch={touch}
+        docOnly={docOnly}
+        estimatedMonthly={estimatedMonthly}
+        toggleList={toggleList}
+      />
+
+      <MonitorRecipientsField form={form} touch={touch} spacePeople={spacePeople} toggleList={toggleList} />
+
+      {mode === "edit" && (
+        <CheckItem
+          checked={form.restartBaseline}
+          onChange={(v) => setForm((p) => ({ ...p, restartBaseline: v }))}
+          label='Reset starting baseline (compare "since start" rules from now on)'
+        />
+      )}
+
+      {error && (
+        <div className="alert-box" role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MonitorFormModal({
   open,
   mode,
@@ -1310,8 +1437,7 @@ export function MonitorFormModal({
     setSpaceId,
     setRequestText,
   });
-  const { draft, draftBusy, draftError, spacePeople, runDraft, changeSpace, renamingRef, followRename } =
-    monitorDrafting;
+  const { draft } = monitorDrafting;
   const [saving, setSaving] = useState(false);
   if (!open) return null;
   const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);
@@ -1353,96 +1479,28 @@ export function MonitorFormModal({
       title={mode === "edit" ? "Edit monitor" : "Set up a monitor"}
     >
       <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
-          {mode === "create" && !sourceMessageId && (
-            <MonitorSourceField
-              userTouchedRef={userTouchedRef}
-              spaceId={spaceId}
-              requestText={requestText}
-              setRequestText={setRequestText}
-              draftBusy={draftBusy}
-              runDraft={runDraft}
-            />
-          )}
-
-          {draftBusy ? (
-            <DraftingNotice />
-          ) : (
-            (draft || draftError) && (
-              <DraftResultNotice
-                userTouchedRef={userTouchedRef}
-                spaceId={spaceId}
-                monitorDrafting={monitorDrafting}
-              />
-            )
-          )}
-
-          {mode === "create" && !fixedSpaceId && (
-            <MonitorSpaceField memberSpaces={memberSpaces} spaceId={spaceId} changeSpace={changeSpace} />
-          )}
-
-          <FieldRow label="Monitor name" htmlFor="mon-name">
-            <Input
-              id="mon-name"
-              value={form.name}
-              maxLength={120}
-              onChange={(e) => touch({ name: e.target.value })}
-              placeholder="Northwind covenant headroom"
-            />
-          </FieldRow>
-
-          <MonitorSubjectsField
-            form={form}
-            touch={touch}
-            renamingRef={renamingRef}
-            followRename={followRename}
-          />
-
-          <MonitorFiguresField
-            form={form}
-            touch={touch}
-            renamingRef={renamingRef}
-            followRename={followRename}
-          />
-
-          <MonitorConditionsField
-            form={form}
-            touch={touch}
-            cleanSubjects={cleanSubjects}
-            cleanFigures={cleanFigures}
-            missingName={missingName}
-          />
-
-          <MonitorScheduleField
-            form={form}
-            tzChoices={tzChoices}
-            touch={touch}
-            docOnly={docOnly}
-            estimatedMonthly={estimatedMonthly}
-            toggleList={toggleList}
-          />
-
-          <MonitorRecipientsField
-            form={form}
-            touch={touch}
-            spacePeople={spacePeople}
-            toggleList={toggleList}
-          />
-
-          {mode === "edit" && (
-            <CheckItem
-              checked={form.restartBaseline}
-              onChange={(v) => setForm((p) => ({ ...p, restartBaseline: v }))}
-              label='Reset starting baseline (compare "since start" rules from now on)'
-            />
-          )}
-
-          {error && (
-            <div className="alert-box" role="alert">
-              {error}
-            </div>
-          )}
-        </div>
+        <MonitorFormFields
+          mode={mode}
+          fixedSpaceId={fixedSpaceId}
+          sourceMessageId={sourceMessageId}
+          memberSpaces={memberSpaces}
+          form={form}
+          setForm={setForm}
+          tzChoices={tzChoices}
+          userTouchedRef={userTouchedRef}
+          touch={touch}
+          error={error}
+          spaceId={spaceId}
+          requestText={requestText}
+          setRequestText={setRequestText}
+          monitorDrafting={monitorDrafting}
+          cleanSubjects={cleanSubjects}
+          cleanFigures={cleanFigures}
+          missingName={missingName}
+          docOnly={docOnly}
+          estimatedMonthly={estimatedMonthly}
+          toggleList={toggleList}
+        />
 
         <MonitorFormActions
           mode={mode}

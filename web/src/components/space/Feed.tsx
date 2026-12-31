@@ -62,7 +62,7 @@ import {
   type StreamDraft,
   type ThinkingLevel,
 } from "@/lib/api";
-import { calculationsOf, type Calculation } from "@/lib/calculations";
+import { calculationsOf, type HouseFigure, type Calculation } from "@/lib/calculations";
 import { parseChartSpec } from "@/lib/chart-spec";
 import { type CitationIndex, indexCitations, withSourceList } from "@/lib/citations";
 import { useFeature } from "@/lib/feature-flags";
@@ -1260,15 +1260,52 @@ function AnswerActionBar({
   );
 }
 
-export function AgentCard({
+type AnswerBodyProps = {
+  message: Message;
+  people: Person[];
+  pinnedMemory: RoomMemory | undefined;
+  focused: boolean | undefined;
+  threadUnread: boolean | undefined;
+  inThread: boolean;
+  onInspectCitation: ((target: CitationTarget) => void) | undefined;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onOpenThread: ((message: Message) => void) | undefined;
+  onPin: ((message: Message) => void) | undefined;
+  onUnpin: ((memoryId: string) => void) | undefined;
+  onShare: ((message: Message) => void) | undefined;
+  onDiverge: ((message: Message) => void) | undefined;
+  onLineage: ((message: Message) => void) | undefined;
+  onRerun: ((message: Message) => void) | undefined;
+  showAgentSteps: boolean;
+  canInlineVisuals: boolean;
+  text: string;
+  answerSources: ReturnType<typeof useAnswerSources>;
+  targetOf: (
+    g: GroupedCitation,
+    source?: SourceCitation,
+    claimContext?: string,
+    exact?: boolean,
+  ) => CitationTarget;
+  scenarioArtifacts: Artifact[];
+  diagramArtifacts: Artifact[];
+  answerFiles: {
+    nonScenarioArtifacts: Artifact[];
+    inlineImages: Artifact[];
+    copied: boolean;
+    copyAnswer: () => Promise<void>;
+    turnModelMeta: string;
+  };
+  menuSlot: HTMLElement | null;
+  setMenuSlot: Dispatch<SetStateAction<HTMLElement | null>>;
+};
+
+function AnswerBody({
   message,
-  people = [],
-  files,
-  modelsCatalog,
+  people,
   pinnedMemory,
   focused,
   threadUnread,
-  inThread = false,
+  inThread,
   onInspectCitation,
   onOpenArtifact,
   onOpenThread,
@@ -1278,52 +1315,29 @@ export function AgentCard({
   onDiverge,
   onLineage,
   onRerun,
-}: {
-  message: Message;
-  people?: Person[];
-  files: Artifact[];
-  modelsCatalog?: ModelsCatalog;
-  pinnedMemory?: RoomMemory;
-  focused?: boolean;
-  threadUnread?: boolean;
-  inThread?: boolean;
-  onInspectCitation?: (target: CitationTarget) => void;
-  onOpenArtifact?: (artifactId: string) => void;
-  onOpenThread?: (message: Message) => void;
-  onPin?: (message: Message) => void;
-  onUnpin?: (memoryId: string) => void;
-  onShare?: (message: Message) => void;
-  onDiverge?: (message: Message) => void;
-  onLineage?: (message: Message) => void;
-  onRerun?: (message: Message) => void;
-}) {
-  const showAgentSteps = useShowAgentSteps();
-  const canInlineVisuals = useFeature("inline_visuals");
-  const text = String(message.body?.text ?? "");
-  const answerSources = useAnswerSources({ message, files, onInspectCitation, onOpenArtifact, text });
+  showAgentSteps,
+  canInlineVisuals,
+  text,
+  answerSources,
+  targetOf,
+  scenarioArtifacts,
+  diagramArtifacts,
+  answerFiles,
+  menuSlot,
+  setMenuSlot,
+}: AnswerBodyProps) {
   const {
-    artifacts,
     citations,
     outdatedFiles,
     showCitations,
-    targetOf,
     calculations,
     openRun,
     setOpenRun,
     sourceRef,
     inlineCharts,
   } = answerSources;
-  const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
-  const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
-  const answerFiles = useAnswerFiles({
-    message,
-    files,
-    modelsCatalog,
-    text,
-    answerSources,
-  });
   const { nonScenarioArtifacts, inlineImages } = answerFiles;
-  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
+
   return (
     <MessageVerificationScope message={message} citations={citations} outdatedFiles={outdatedFiles}>
       <MenuSlotContext.Provider value={menuSlot}>
@@ -1425,6 +1439,90 @@ export function AgentCard({
         </article>
       </MenuSlotContext.Provider>
     </MessageVerificationScope>
+  );
+}
+
+export function AgentCard({
+  message,
+  people = [],
+  files,
+  modelsCatalog,
+  pinnedMemory,
+  focused,
+  threadUnread,
+  inThread = false,
+  onInspectCitation,
+  onOpenArtifact,
+  onOpenThread,
+  onPin,
+  onUnpin,
+  onShare,
+  onDiverge,
+  onLineage,
+  onRerun,
+}: {
+  message: Message;
+  people?: Person[];
+  files: Artifact[];
+  modelsCatalog?: ModelsCatalog;
+  pinnedMemory?: RoomMemory;
+  focused?: boolean;
+  threadUnread?: boolean;
+  inThread?: boolean;
+  onInspectCitation?: (target: CitationTarget) => void;
+  onOpenArtifact?: (artifactId: string) => void;
+  onOpenThread?: (message: Message) => void;
+  onPin?: (message: Message) => void;
+  onUnpin?: (memoryId: string) => void;
+  onShare?: (message: Message) => void;
+  onDiverge?: (message: Message) => void;
+  onLineage?: (message: Message) => void;
+  onRerun?: (message: Message) => void;
+}) {
+  const showAgentSteps = useShowAgentSteps();
+  const canInlineVisuals = useFeature("inline_visuals");
+  const text = String(message.body?.text ?? "");
+  const answerSources = useAnswerSources({ message, files, onInspectCitation, onOpenArtifact, text });
+  const { artifacts, targetOf } = answerSources;
+  const scenarioArtifacts = useMemo(() => artifacts.filter(isScenarioArtifact), [artifacts]);
+  const diagramArtifacts = useMemo(() => artifacts.filter(isDiagramArtifact), [artifacts]);
+  const answerFiles = useAnswerFiles({
+    message,
+    files,
+    modelsCatalog,
+    text,
+    answerSources,
+  });
+
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
+  return (
+    <AnswerBody
+      message={message}
+      people={people}
+      pinnedMemory={pinnedMemory}
+      focused={focused}
+      threadUnread={threadUnread}
+      inThread={inThread}
+      onInspectCitation={onInspectCitation}
+      onOpenArtifact={onOpenArtifact}
+      onOpenThread={onOpenThread}
+      onPin={onPin}
+      onUnpin={onUnpin}
+      onShare={onShare}
+      onDiverge={onDiverge}
+      onLineage={onLineage}
+      onRerun={onRerun}
+      showAgentSteps={showAgentSteps}
+      canInlineVisuals={canInlineVisuals}
+      text={text}
+      answerSources={answerSources}
+      targetOf={targetOf}
+      scenarioArtifacts={scenarioArtifacts}
+      diagramArtifacts={diagramArtifacts}
+      answerFiles={answerFiles}
+      menuSlot={menuSlot}
+      setMenuSlot={setMenuSlot}
+    />
   );
 }
 

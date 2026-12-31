@@ -284,75 +284,27 @@ type UseAsideActionsOptions = {
   fileTextStates: Map<string, RoomFileItem>;
 };
 
-function useAsideActions({
+type UseFileRowOptions = {
+  space: SpaceDetail;
+  onOpenArtifact: (artifactId: string) => void;
+  onAttachArtifactToSandbox: (artifact: Artifact) => void;
+  closed: boolean;
+  canSandboxPython: boolean;
+  fileTextStates: Map<string, RoomFileItem>;
+  cancelPrefetchRef: RefObject<((abortInflight?: boolean) => void) | null>;
+  prefetchingIdRef: RefObject<string | null>;
+};
+
+function useFileRow({
   space,
   onOpenArtifact,
   onAttachArtifactToSandbox,
-  onMemoriesChanged,
-  onDeleteMemory,
-  onRemoveScenario,
-  onBindingsChanged,
   closed,
   canSandboxPython,
-  asideScrollRef,
-  calcHeadingRef,
-  removingScenarioId,
-  setRemovingScenarioId,
   fileTextStates,
-}: UseAsideActionsOptions) {
-  const deletePin = async (memoryId: string) => {
-    if (onDeleteMemory) {
-      await onDeleteMemory(memoryId);
-      return;
-    }
-    try {
-      await api.deleteMemory(space.space_id, memoryId);
-      onMemoriesChanged();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not remove pinned note");
-    }
-  };
-
-  const removeScenario = async (sc: Artifact) => {
-    if (removingScenarioId) return;
-    const title = sc.title || sc.name;
-    const ok = await confirmDialog({
-      title: `Remove “${title}” from this room?`,
-      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
-      confirm: "Remove",
-      danger: true,
-    });
-    if (!ok) return;
-    setRemovingScenarioId(sc.artifact_id);
-    try {
-      await onRemoveScenario(sc);
-      window.requestAnimationFrame(() => {
-        const nextCard = asideScrollRef.current?.querySelector<HTMLButtonElement>(
-          ".sidecard-calc-card .link-cover",
-        );
-        (nextCard ?? calcHeadingRef.current)?.focus();
-      });
-    } catch (err) {
-      toast.error((err as Error).message || "Could not remove calculator");
-    } finally {
-      setRemovingScenarioId(null);
-    }
-  };
-
-  const confirmLink = async (bindingId: string, externalUserId: string) => {
-    try {
-      await api.confirmChannelLink(bindingId, externalUserId);
-      toast.success("External channel identity linked");
-      onBindingsChanged();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not confirm link");
-    }
-  };
-
-  const cancelPrefetchRef = useRef<((abortInflight?: boolean) => void) | null>(null);
-  const prefetchingIdRef = useRef<string | null>(null);
-  useEffect(() => () => cancelPrefetchRef.current?.(true), []);
-
+  cancelPrefetchRef,
+  prefetchingIdRef,
+}: UseFileRowOptions) {
   const renderFileRow = (f: Artifact) => {
     const rf = fileTextStates.get(f.artifact_id);
     const state = rf?.text_state;
@@ -442,6 +394,88 @@ function useAsideActions({
       </div>
     );
   };
+  return renderFileRow;
+}
+
+function useAsideActions({
+  space,
+  onOpenArtifact,
+  onAttachArtifactToSandbox,
+  onMemoriesChanged,
+  onDeleteMemory,
+  onRemoveScenario,
+  onBindingsChanged,
+  closed,
+  canSandboxPython,
+  asideScrollRef,
+  calcHeadingRef,
+  removingScenarioId,
+  setRemovingScenarioId,
+  fileTextStates,
+}: UseAsideActionsOptions) {
+  const deletePin = async (memoryId: string) => {
+    if (onDeleteMemory) {
+      await onDeleteMemory(memoryId);
+      return;
+    }
+    try {
+      await api.deleteMemory(space.space_id, memoryId);
+      onMemoriesChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not remove pinned note");
+    }
+  };
+
+  const removeScenario = async (sc: Artifact) => {
+    if (removingScenarioId) return;
+    const title = sc.title || sc.name;
+    const ok = await confirmDialog({
+      title: `Remove “${title}” from this room?`,
+      body: "It will be removed from this room and agents here will no longer be able to use this room copy. Library calculators and exported Excel files are not removed.",
+      confirm: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    setRemovingScenarioId(sc.artifact_id);
+    try {
+      await onRemoveScenario(sc);
+      window.requestAnimationFrame(() => {
+        const nextCard = asideScrollRef.current?.querySelector<HTMLButtonElement>(
+          ".sidecard-calc-card .link-cover",
+        );
+        (nextCard ?? calcHeadingRef.current)?.focus();
+      });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not remove calculator");
+    } finally {
+      setRemovingScenarioId(null);
+    }
+  };
+
+  const confirmLink = async (bindingId: string, externalUserId: string) => {
+    try {
+      await api.confirmChannelLink(bindingId, externalUserId);
+      toast.success("External channel identity linked");
+      onBindingsChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not confirm link");
+    }
+  };
+
+  const cancelPrefetchRef = useRef<((abortInflight?: boolean) => void) | null>(null);
+  const prefetchingIdRef = useRef<string | null>(null);
+  useEffect(() => () => cancelPrefetchRef.current?.(true), []);
+
+  const renderFileRow = useFileRow({
+    space,
+    onOpenArtifact,
+    onAttachArtifactToSandbox,
+    closed,
+    canSandboxPython,
+    fileTextStates,
+    cancelPrefetchRef,
+    prefetchingIdRef,
+  });
   return { deletePin, removeScenario, confirmLink, renderFileRow };
 }
 
@@ -1194,6 +1228,147 @@ function FilesSection({
   );
 }
 
+type AsidePanelProps = {
+  space: SpaceDetail;
+  memories: RoomMemory[];
+  questions: Message[];
+  onShowMessage: ((messageId: string) => void) | undefined;
+  bindings: ChannelBinding[];
+  onOpenTask: (taskId: string) => void;
+  onOpenInvite: () => void;
+  onApprovalsChanged: () => void;
+  closed: boolean;
+  canCalculators: boolean;
+  canPinnedMemory: boolean;
+  canChatBridges: boolean;
+  tab: AsideTab;
+  asideScrollRef: RefObject<HTMLDivElement | null>;
+  highlightedNoteId: string | null;
+  roomScenarios: Artifact[];
+  pendingApprovals: Approval[];
+  onlineIds: Set<string>;
+  activeTasks: SpaceTaskSummary[];
+  allRecentTasks: SpaceTaskSummary[];
+  pinFormOpen: boolean;
+  setPinFormOpen: Dispatch<SetStateAction<boolean>>;
+  newPin: {
+    pinTitle: string;
+    setPinTitle: Dispatch<SetStateAction<string>>;
+    pinBody: string;
+    setPinBody: Dispatch<SetStateAction<string>>;
+    pinning: boolean;
+    createPin: (e: React.FormEvent) => Promise<void>;
+  };
+  calcHeadingRef: RefObject<HTMLSpanElement | null>;
+  removingScenarioId: string | null;
+  asideActions: ReturnType<typeof useAsideActions>;
+  renderFilesSection: (limit?: number) => JSX.Element;
+  setScenarioPickerOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function AsidePanel({
+  space,
+  memories,
+  questions,
+  onShowMessage,
+  bindings,
+  onOpenTask,
+  onOpenInvite,
+  onApprovalsChanged,
+  closed,
+  canCalculators,
+  canPinnedMemory,
+  canChatBridges,
+  tab,
+  asideScrollRef,
+  highlightedNoteId,
+  roomScenarios,
+  pendingApprovals,
+  onlineIds,
+  activeTasks,
+  allRecentTasks,
+  pinFormOpen,
+  setPinFormOpen,
+  newPin,
+  calcHeadingRef,
+  removingScenarioId,
+  asideActions,
+  renderFilesSection,
+  setScenarioPickerOpen,
+}: AsidePanelProps) {
+  const { deletePin, removeScenario, confirmLink } = asideActions;
+
+  return (
+    <div
+      ref={asideScrollRef}
+      id={`aside-panel-${tab}`}
+      className="aside-scroll"
+      role="tabpanel"
+      aria-labelledby={`aside-tab-${tab}`}
+      tabIndex={0}
+    >
+      {tab === "overview" && (
+        <>
+          {pendingApprovals.length > 0 && (
+            <PendingApprovalsSection
+              space={space}
+              onApprovalsChanged={onApprovalsChanged}
+              pendingApprovals={pendingApprovals}
+            />
+          )}
+
+          {questions.length > 0 && (
+            <WaitingQuestionsSection questions={questions} onShowMessage={onShowMessage} />
+          )}
+
+          {renderFilesSection(5)}
+
+          {canCalculators && (
+            <CalculatorsSection
+              closed={closed}
+              calcHeadingRef={calcHeadingRef}
+              setScenarioPickerOpen={setScenarioPickerOpen}
+              removingScenarioId={removingScenarioId}
+              roomScenarios={roomScenarios}
+              removeScenario={removeScenario}
+            />
+          )}
+
+          {canPinnedMemory && (
+            <PinnedMemoriesSection
+              memories={memories}
+              closed={closed}
+              highlightedNoteId={highlightedNoteId}
+              pinFormOpen={pinFormOpen}
+              setPinFormOpen={setPinFormOpen}
+              newPin={newPin}
+              deletePin={deletePin}
+            />
+          )}
+
+          {space.kind !== "personal" && (
+            <PeopleSection space={space} onOpenInvite={onOpenInvite} closed={closed} onlineIds={onlineIds} />
+          )}
+
+          {canChatBridges && bindings.length > 0 && (
+            <LinkedChannelsSection bindings={bindings} closed={closed} confirmLink={confirmLink} />
+          )}
+        </>
+      )}
+
+      {tab === "files" && renderFilesSection()}
+
+      {tab === "runs" && (
+        <RecentRunsSection
+          onOpenTask={onOpenTask}
+          activeTasks={activeTasks}
+          allRecentTasks={allRecentTasks}
+        />
+      )}
+    </div>
+  );
+}
+
 export function SpaceAside({
   space,
   files,
@@ -1280,7 +1455,7 @@ export function SpaceAside({
 
   const calcHeadingRef = useRef<HTMLSpanElement>(null);
   const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
-  const { deletePin, removeScenario, confirmLink, renderFileRow } = useAsideActions({
+  const asideActions = useAsideActions({
     space,
     onOpenArtifact,
     onAttachArtifactToSandbox,
@@ -1296,6 +1471,7 @@ export function SpaceAside({
     setRemovingScenarioId,
     fileTextStates,
   });
+  const { renderFileRow } = asideActions;
   const [compareMode, setCompareMode] = useState(false);
   const [compareLeft, setCompareLeft] = useState("");
   const [compareRight, setCompareRight] = useState("");
@@ -1362,78 +1538,36 @@ export function SpaceAside({
           activeTasks={activeTasks}
         />
 
-        <div
-          ref={asideScrollRef}
-          id={`aside-panel-${tab}`}
-          className="aside-scroll"
-          role="tabpanel"
-          aria-labelledby={`aside-tab-${tab}`}
-          tabIndex={0}
-        >
-          {tab === "overview" && (
-            <>
-              {pendingApprovals.length > 0 && (
-                <PendingApprovalsSection
-                  space={space}
-                  onApprovalsChanged={onApprovalsChanged}
-                  pendingApprovals={pendingApprovals}
-                />
-              )}
-
-              {questions.length > 0 && (
-                <WaitingQuestionsSection questions={questions} onShowMessage={onShowMessage} />
-              )}
-
-              {renderFilesSection(5)}
-
-              {canCalculators && (
-                <CalculatorsSection
-                  closed={closed}
-                  calcHeadingRef={calcHeadingRef}
-                  setScenarioPickerOpen={setScenarioPickerOpen}
-                  removingScenarioId={removingScenarioId}
-                  roomScenarios={roomScenarios}
-                  removeScenario={removeScenario}
-                />
-              )}
-
-              {canPinnedMemory && (
-                <PinnedMemoriesSection
-                  memories={memories}
-                  closed={closed}
-                  highlightedNoteId={highlightedNoteId}
-                  pinFormOpen={pinFormOpen}
-                  setPinFormOpen={setPinFormOpen}
-                  newPin={newPin}
-                  deletePin={deletePin}
-                />
-              )}
-
-              {space.kind !== "personal" && (
-                <PeopleSection
-                  space={space}
-                  onOpenInvite={onOpenInvite}
-                  closed={closed}
-                  onlineIds={onlineIds}
-                />
-              )}
-
-              {canChatBridges && bindings.length > 0 && (
-                <LinkedChannelsSection bindings={bindings} closed={closed} confirmLink={confirmLink} />
-              )}
-            </>
-          )}
-
-          {tab === "files" && renderFilesSection()}
-
-          {tab === "runs" && (
-            <RecentRunsSection
-              onOpenTask={onOpenTask}
-              activeTasks={activeTasks}
-              allRecentTasks={allRecentTasks}
-            />
-          )}
-        </div>
+        <AsidePanel
+          space={space}
+          memories={memories}
+          questions={questions}
+          onShowMessage={onShowMessage}
+          bindings={bindings}
+          onOpenTask={onOpenTask}
+          onOpenInvite={onOpenInvite}
+          onApprovalsChanged={onApprovalsChanged}
+          closed={closed}
+          canCalculators={canCalculators}
+          canPinnedMemory={canPinnedMemory}
+          canChatBridges={canChatBridges}
+          tab={tab}
+          asideScrollRef={asideScrollRef}
+          highlightedNoteId={highlightedNoteId}
+          roomScenarios={roomScenarios}
+          pendingApprovals={pendingApprovals}
+          onlineIds={onlineIds}
+          activeTasks={activeTasks}
+          allRecentTasks={allRecentTasks}
+          pinFormOpen={pinFormOpen}
+          setPinFormOpen={setPinFormOpen}
+          newPin={newPin}
+          calcHeadingRef={calcHeadingRef}
+          removingScenarioId={removingScenarioId}
+          asideActions={asideActions}
+          renderFilesSection={renderFilesSection}
+          setScenarioPickerOpen={setScenarioPickerOpen}
+        />
 
         {!closed && canVerification && (
           <div className="aside-foot">

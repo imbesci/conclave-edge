@@ -2044,27 +2044,33 @@ function NewMemoryForm({
   );
 }
 
-export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }: MemoriesViewProps) {
-  const startTab: MemoriesTab =
-    initialTab && VALID_TABS.has(initialTab as MemoriesTab) ? (initialTab as MemoriesTab) : "personal";
-  const [query, setQuery] = useState("");
-  const { memories, shares, requests, autoEnabled, loading, editAuthority, setEditAuthority, loadAll } =
-    useMemoryLibrary(query);
-  const [tab, setTab] = useState<MemoriesTab>(startTab);
-  const { selectedId, setSelectedId, divisions, people } = useMemorySelection(
-    initialTab,
-    focusMemoryId,
-    setTab,
-  );
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [detail, setDetail] = useState<MemoryDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editBody, setEditBody] = useState("");
-  const [editKeywords, setEditKeywords] = useState("");
-  const [editOptIn, setEditOptIn] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
+type UseMemoryDetailOptions = {
+  setEditAuthority: Dispatch<SetStateAction<MemoryAuthority>>;
+  selectedId: string | null;
+  setPublishOpen: Dispatch<SetStateAction<boolean>>;
+  setDetail: Dispatch<SetStateAction<MemoryDetail | null>>;
+  setDetailLoading: Dispatch<SetStateAction<boolean>>;
+  setEditing: Dispatch<SetStateAction<boolean>>;
+  setEditTitle: Dispatch<SetStateAction<string>>;
+  setEditBody: Dispatch<SetStateAction<string>>;
+  setEditKeywords: Dispatch<SetStateAction<string>>;
+  setEditOptIn: Dispatch<SetStateAction<boolean>>;
+  setShareOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useMemoryDetail({
+  setEditAuthority,
+  selectedId,
+  setPublishOpen,
+  setDetail,
+  setDetailLoading,
+  setEditing,
+  setEditTitle,
+  setEditBody,
+  setEditKeywords,
+  setEditOptIn,
+  setShareOpen,
+}: UseMemoryDetailOptions) {
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     setEditing(false);
@@ -2089,6 +2095,43 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     if (selectedId) void loadDetail(selectedId);
     else setDetail(null);
   }, [selectedId, loadDetail]);
+  return loadDetail;
+}
+
+export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }: MemoriesViewProps) {
+  const startTab: MemoriesTab =
+    initialTab && VALID_TABS.has(initialTab as MemoriesTab) ? (initialTab as MemoriesTab) : "personal";
+  const [query, setQuery] = useState("");
+  const { memories, shares, requests, autoEnabled, loading, editAuthority, setEditAuthority, loadAll } =
+    useMemoryLibrary(query);
+  const [tab, setTab] = useState<MemoriesTab>(startTab);
+  const { selectedId, setSelectedId, divisions, people } = useMemorySelection(
+    initialTab,
+    focusMemoryId,
+    setTab,
+  );
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [detail, setDetail] = useState<MemoryDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editKeywords, setEditKeywords] = useState("");
+  const [editOptIn, setEditOptIn] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const loadDetail = useMemoryDetail({
+    setEditAuthority,
+    selectedId,
+    setPublishOpen,
+    setDetail,
+    setDetailLoading,
+    setEditing,
+    setEditTitle,
+    setEditBody,
+    setEditKeywords,
+    setEditOptIn,
+    setShareOpen,
+  });
   const visibleMemoriesState = useVisibleMemories(memories, requests, tab);
   const { visibleMemories } = visibleMemoriesState;
   const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");

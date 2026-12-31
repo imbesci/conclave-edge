@@ -158,9 +158,6 @@ type UseRunCardOptions = {
   onOpen: (() => void) | undefined;
   onLineage: (() => void) | undefined;
   onStop: (() => void) | undefined;
-  id: string;
-  prompt: string | null | undefined;
-  status: string | undefined;
 };
 
 function useRunCard({
@@ -173,10 +170,9 @@ function useRunCard({
   onOpen,
   onLineage,
   onStop,
-  id,
-  prompt,
-  status,
 }: UseRunCardOptions) {
+  const { id, prompt, status } = run;
+
   const isActive = Boolean(status && !isOver(status));
   const handlers = useRef({ onOpen, onLineage, onStop });
   handlers.current = { onOpen, onLineage, onStop };
@@ -330,14 +326,13 @@ function RunTimelinePanel(props: PanelProps) {
     onChoose,
     approvals,
     files,
-    inThread,
     width,
     maxVisibleLanes,
     onOpen,
     onLineage,
     onStop,
   } = props;
-  const { id, prompt, status } = run;
+  const { id } = run;
   const { isActive, card, canOpen, menuItems, openRun, headerActions } = useRunCard({
     run,
     state,
@@ -348,12 +343,9 @@ function RunTimelinePanel(props: PanelProps) {
     onOpen,
     onLineage,
     onStop,
-    id,
-    prompt,
-    status,
   });
   if (!card) return null;
-  const { statusLabel: _, asks: __, ...shown } = card;
+  const { ...shown } = card;
   return (
     <>
       {active.length > 1 && (

@@ -39,9 +39,6 @@ type BuilderTitleBarProps = {
   draft: ReturnType<typeof useCalculatorDraft>;
   layout: Layout;
   setLayout: Dispatch<SetStateAction<Layout>>;
-  mode: BuilderMode;
-  calc: LibraryCalculatorDetail | null;
-  doc: ScenarioDocument;
   inRoom: boolean;
   tab: Tab;
   setTab: Dispatch<SetStateAction<Tab>>;
@@ -60,9 +57,6 @@ function BuilderTitleBar({
   draft,
   layout,
   setLayout,
-  mode,
-  calc,
-  doc,
   inRoom,
   tab,
   setTab,
@@ -72,6 +66,8 @@ function BuilderTitleBar({
   where,
   tabs,
 }: BuilderTitleBarProps) {
+  const { mode, calc, doc } = draft;
+
   return (
     <Page
       testId="calculator-builder-view"
@@ -250,9 +246,6 @@ export function CalculatorBuilderView({
         draft={draft}
         layout={layout}
         setLayout={setLayout}
-        mode={mode}
-        calc={calc}
-        doc={doc}
         inRoom={inRoom}
         tab={tab}
         setTab={setTab}

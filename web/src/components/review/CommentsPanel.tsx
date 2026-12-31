@@ -1208,6 +1208,145 @@ function CommentReplyBox({
   );
 }
 
+type ReviewCommentProps = {
+  me: string;
+  selectedCommentId: string | null;
+  onSelectComment: (comment: ArtifactComment) => void;
+  onOpenVersion: (artifactId: string) => void;
+  closed: boolean | undefined;
+  otherPeople: Person[];
+  checkedIds: Set<string>;
+  canApply: boolean;
+  postingReply: boolean;
+  replyTargetId: string | null;
+  setReplyTargetId: Dispatch<SetStateAction<string | null>>;
+  replyDraft: string;
+  setReplyDraft: Dispatch<SetStateAction<string>>;
+  commentActions: ReturnType<typeof useCommentActions>;
+  c: ArtifactComment;
+  matchState: "exact" | "matched" | "earlier";
+  label: string;
+  quote: string;
+  settledVer: ArtifactVersion | undefined;
+  isDeleted: boolean;
+  replies: ArtifactComment[];
+};
+
+function ReviewComment({
+  me,
+  selectedCommentId,
+  onSelectComment,
+  onOpenVersion,
+  closed,
+  otherPeople,
+  checkedIds,
+  canApply,
+  postingReply,
+  replyTargetId,
+  setReplyTargetId,
+  replyDraft,
+  setReplyDraft,
+  commentActions,
+  c,
+  matchState,
+  label,
+  quote,
+  settledVer,
+  isDeleted,
+  replies,
+}: ReviewCommentProps) {
+  const { submitReply, editingId, setEditingId, editDraft, setEditDraft, savingEdit, submitEdit } =
+    commentActions;
+
+  return (
+    <div
+      id={`review-cmt-${c.comment_id}`}
+      className={cn(
+        "flex flex-col gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 transition-[border-color] duration-150",
+        selectedCommentId === c.comment_id &&
+          "border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
+        c.status === "resolved" && "opacity-72",
+      )}
+      data-testid={`review-comment-${c.comment_id}`}
+    >
+      <CommentHeader
+        me={me}
+        onSelectComment={onSelectComment}
+        closed={closed}
+        checkedIds={checkedIds}
+        canApply={canApply}
+        commentActions={commentActions}
+        c={c}
+        matchState={matchState}
+        label={label}
+        isDeleted={isDeleted}
+      />
+
+      {quote && (
+        <button
+          type="button"
+          className={cn(QUOTE_CLS, "cursor-pointer border-0 border-l-2 text-left")}
+          onClick={() => onSelectComment(c)}
+        >
+          “{quote.slice(0, 220)}”
+        </button>
+      )}
+
+      {isDeleted ? (
+        <div className="lbl italic">Comment deleted</div>
+      ) : editingId === c.comment_id ? (
+        <InlineEditForm
+          value={editDraft}
+          onChange={setEditDraft}
+          people={otherPeople}
+          placeholder="Edit comment…"
+          ariaLabel="Edit comment"
+          saving={savingEdit}
+          onCancel={() => setEditingId(null)}
+          onSave={() => void submitEdit(c.comment_id)}
+        />
+      ) : (
+        <div className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{c.body}</div>
+      )}
+
+      {settledVer && (
+        <div>
+          <button
+            type="button"
+            className="link-btn text-[11.5px]"
+            onClick={() => onOpenVersion(settledVer.artifact_id)}
+          >
+            Settled in v{settledVer.version}
+          </button>
+        </div>
+      )}
+
+      {replies.length > 0 && (
+        <CommentReplies
+          me={me}
+          closed={closed}
+          otherPeople={otherPeople}
+          commentActions={commentActions}
+          replies={replies}
+        />
+      )}
+
+      {!isDeleted && !closed && (
+        <CommentReplyBox
+          otherPeople={otherPeople}
+          replyTargetId={replyTargetId}
+          setReplyTargetId={setReplyTargetId}
+          replyDraft={replyDraft}
+          setReplyDraft={setReplyDraft}
+          postingReply={postingReply}
+          submitReply={submitReply}
+          c={c}
+        />
+      )}
+    </div>
+  );
+}
+
 export function CommentsPanel({
   spaceId,
   me,
@@ -1287,8 +1426,7 @@ export function CommentsPanel({
     postingReply,
     setPostingReply,
   });
-  const { submitReply, editingId, setEditingId, editDraft, setEditDraft, savingEdit, submitEdit } =
-    commentActions;
+
   const toggleAllOpen = () =>
     setCheckedIds(
       checkedIds.size === openComments.length ? new Set() : new Set(openComments.map((c) => c.comment_id)),
@@ -1407,92 +1545,30 @@ export function CommentsPanel({
           const replies = c.replies ?? [];
 
           return (
-            <div
+            <ReviewComment
               key={c.comment_id}
-              id={`review-cmt-${c.comment_id}`}
-              className={cn(
-                "flex flex-col gap-1.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-3 py-2.5 transition-[border-color] duration-150",
-                selectedCommentId === c.comment_id &&
-                  "border-[var(--brand-accent)] shadow-[0_0_0_1px_var(--brand-accent)]",
-                c.status === "resolved" && "opacity-72",
-              )}
-              data-testid={`review-comment-${c.comment_id}`}
-            >
-              <CommentHeader
-                me={me}
-                onSelectComment={onSelectComment}
-                closed={closed}
-                checkedIds={checkedIds}
-                canApply={canApply}
-                commentActions={commentActions}
-                c={c}
-                matchState={matchState}
-                label={label}
-                isDeleted={isDeleted}
-              />
-
-              {quote && (
-                <button
-                  type="button"
-                  className={cn(QUOTE_CLS, "cursor-pointer border-0 border-l-2 text-left")}
-                  onClick={() => onSelectComment(c)}
-                >
-                  “{quote.slice(0, 220)}”
-                </button>
-              )}
-
-              {isDeleted ? (
-                <div className="lbl italic">Comment deleted</div>
-              ) : editingId === c.comment_id ? (
-                <InlineEditForm
-                  value={editDraft}
-                  onChange={setEditDraft}
-                  people={otherPeople}
-                  placeholder="Edit comment…"
-                  ariaLabel="Edit comment"
-                  saving={savingEdit}
-                  onCancel={() => setEditingId(null)}
-                  onSave={() => void submitEdit(c.comment_id)}
-                />
-              ) : (
-                <div className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{c.body}</div>
-              )}
-
-              {settledVer && (
-                <div>
-                  <button
-                    type="button"
-                    className="link-btn text-[11.5px]"
-                    onClick={() => onOpenVersion(settledVer.artifact_id)}
-                  >
-                    Settled in v{settledVer.version}
-                  </button>
-                </div>
-              )}
-
-              {replies.length > 0 && (
-                <CommentReplies
-                  me={me}
-                  closed={closed}
-                  otherPeople={otherPeople}
-                  commentActions={commentActions}
-                  replies={replies}
-                />
-              )}
-
-              {!isDeleted && !closed && (
-                <CommentReplyBox
-                  otherPeople={otherPeople}
-                  replyTargetId={replyTargetId}
-                  setReplyTargetId={setReplyTargetId}
-                  replyDraft={replyDraft}
-                  setReplyDraft={setReplyDraft}
-                  postingReply={postingReply}
-                  submitReply={submitReply}
-                  c={c}
-                />
-              )}
-            </div>
+              me={me}
+              selectedCommentId={selectedCommentId}
+              onSelectComment={onSelectComment}
+              onOpenVersion={onOpenVersion}
+              closed={closed}
+              otherPeople={otherPeople}
+              checkedIds={checkedIds}
+              canApply={canApply}
+              postingReply={postingReply}
+              replyTargetId={replyTargetId}
+              setReplyTargetId={setReplyTargetId}
+              replyDraft={replyDraft}
+              setReplyDraft={setReplyDraft}
+              commentActions={commentActions}
+              c={c}
+              matchState={matchState}
+              label={label}
+              quote={quote}
+              settledVer={settledVer}
+              isDeleted={isDeleted}
+              replies={replies}
+            />
           );
         })
       )}

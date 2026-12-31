@@ -201,12 +201,12 @@ function useProofState(spaceId: string, canVerification: boolean, canDeskSignoff
 }
 
 type ProofDrawerResizerProps = {
-  width: number;
-  persistWidth: (w: number) => void;
-  startResize: (e: React.PointerEvent) => void;
+  proofState: ReturnType<typeof useProofState>;
 };
 
-function ProofDrawerResizer({ width, persistWidth, startResize }: ProofDrawerResizerProps) {
+function ProofDrawerResizer({ proofState }: ProofDrawerResizerProps) {
+  const { width, persistWidth, startResize } = proofState;
+
   return (
     <div
       className="aside-resizer"
@@ -678,10 +678,7 @@ function PendingClaimsSection({ waitingClaims, activeClaim, selectClaim }: Pendi
 }
 
 type VerifiedClaimsSectionProps = {
-  state: AnswerVerification | undefined;
-  actions: ReturnType<typeof useVerificationActions>;
-  showVerified: boolean;
-  setShowVerified: Dispatch<SetStateAction<boolean>>;
+  proofState: ReturnType<typeof useProofState>;
   flaggedClaims: VerifiedClaim[];
   passingClaims: VerifiedClaim[];
   activeClaim: VerifiedClaim | null;
@@ -690,16 +687,15 @@ type VerifiedClaimsSectionProps = {
 };
 
 function VerifiedClaimsSection({
-  state,
-  actions,
-  showVerified,
-  setShowVerified,
+  proofState,
   flaggedClaims,
   passingClaims,
   activeClaim,
   selectClaim,
   isWorking,
 }: VerifiedClaimsSectionProps) {
+  const { state, actions, showVerified, setShowVerified } = proofState;
+
   return (
     <section className="sidecard-sec" aria-label="Verified claims">
       <div className="sidecard-head">
@@ -835,11 +831,7 @@ type ProofDrawerBodyProps = {
   closed: boolean | undefined;
   message: Message;
   outdatedFiles: OutdatedSourceNotice[] | undefined;
-  state: AnswerVerification | undefined;
-  actions: ReturnType<typeof useVerificationActions>;
-  loadingClaims: boolean;
-  showVerified: boolean;
-  setShowVerified: Dispatch<SetStateAction<boolean>>;
+  proofState: ReturnType<typeof useProofState>;
   claims: VerifiedClaim[];
   flaggedClaims: VerifiedClaim[];
   passingClaims: VerifiedClaim[];
@@ -861,11 +853,7 @@ function ProofDrawerBody({
   closed,
   message,
   outdatedFiles,
-  state,
-  actions,
-  loadingClaims,
-  showVerified,
-  setShowVerified,
+  proofState,
   claims,
   flaggedClaims,
   passingClaims,
@@ -880,6 +868,8 @@ function ProofDrawerBody({
   pendingCount,
   spotlightTone,
 }: ProofDrawerBodyProps) {
+  const { state, actions, loadingClaims } = proofState;
+
   return (
     <>
       {outdatedFiles && outdatedFiles.length > 0 && (
@@ -948,10 +938,7 @@ function ProofDrawerBody({
 
       {passingClaims.length > 0 && (
         <VerifiedClaimsSection
-          state={state}
-          actions={actions}
-          showVerified={showVerified}
-          setShowVerified={setShowVerified}
+          proofState={proofState}
           flaggedClaims={flaggedClaims}
           passingClaims={passingClaims}
           activeClaim={activeClaim}
@@ -970,17 +957,8 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
   const canVerification = useFeature("verification");
   const canDeskSignoff = useFeature("desk_signoff");
   const { message, focusedClaim, citations, outdatedFiles } = target;
-  const {
-    state,
-    actions,
-    loadingClaims,
-    showVerified,
-    setShowVerified,
-    width,
-    persistWidth,
-    resizing,
-    startResize,
-  } = useProofState(spaceId, canVerification, canDeskSignoff, message);
+  const proofState = useProofState(spaceId, canVerification, canDeskSignoff, message);
+  const { state, actions, width, resizing } = proofState;
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const byOrder = (a: VerifiedClaim, b: VerifiedClaim) => a.start - b.start || a.n - b.n;
   const flaggedClaims = useMemo(() => claims.filter((c) => !c.passes && !c.waiting).sort(byOrder), [claims]);
@@ -1031,7 +1009,7 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
       style={{ "--aside-w": `${width}px`, width } as React.CSSProperties}
       aria-label="Answer check"
     >
-      <ProofDrawerResizer width={width} persistWidth={persistWidth} startResize={startResize} />
+      <ProofDrawerResizer proofState={proofState} />
 
       <div className="aside-card-shell">
         <ProofDrawerHeader
@@ -1051,11 +1029,7 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
             closed={closed}
             message={message}
             outdatedFiles={outdatedFiles}
-            state={state}
-            actions={actions}
-            loadingClaims={loadingClaims}
-            showVerified={showVerified}
-            setShowVerified={setShowVerified}
+            proofState={proofState}
             claims={claims}
             flaggedClaims={flaggedClaims}
             passingClaims={passingClaims}

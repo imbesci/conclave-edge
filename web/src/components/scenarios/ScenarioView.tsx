@@ -2086,9 +2086,7 @@ type ScenarioHeaderProps = {
   setTemplateModalOpen: Dispatch<SetStateAction<boolean>>;
   hasChanges: boolean;
   resetToBase: () => void;
-  openSaveModal: (mode: "case" | "base") => void;
-  saving: boolean;
-  caseActions: ReturnType<typeof useCaseActions>;
+  scenarioSaving: ReturnType<typeof useScenarioSaving>;
   canEdit: boolean;
   canRemove: boolean;
   exportSaveReason: string;
@@ -2103,14 +2101,14 @@ function ScenarioHeader({
   setTemplateModalOpen,
   hasChanges,
   resetToBase,
-  openSaveModal,
-  saving,
-  caseActions,
+  scenarioSaving,
   canEdit,
   canRemove,
   exportSaveReason,
   canSaveExport,
 }: ScenarioHeaderProps) {
+  const { openSaveModal, saving, caseActions } = scenarioSaving;
+
   const { handleCopyLink, exporting, handleExportExcel } = caseActions;
 
   return (
@@ -2168,61 +2166,57 @@ function ScenarioHeader({
   );
 }
 
-export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps & { scenarioId: string }) {
-  const canUserAuthor = useFeature("calculators");
-  const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
-  const roomListSeq = useRef(0);
-  const refreshRoomList = useCallback((spaceId: string) => {
-    const seq = ++roomListSeq.current;
-    void scenariosApi
-      .listForSpace(spaceId)
-      .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
-      .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
-  }, []);
-  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
-  const [detail, setDetail] = useState<ScenarioDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [errorKind, setErrorKind] = useState<"none" | "access" | "error">("none");
-  const [errorMsg, setErrorMsg] = useState("");
-  const [values, setValues] = useState<Values>({});
-  const [activeCaseName, setActiveCaseName] = useState("Base case");
-  const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
-  const scenarioLoader = useScenarioLoader({
-    scenarioId,
-    refreshRoomList,
-    detail,
-    setDetail,
-    setLoading,
-    setErrorKind,
-    setErrorMsg,
-    setValues,
-    setActiveCaseName,
-    setDetailTab,
-    saveModalMode,
-    setSaveModalMode,
-  });
-  const {
-    versionConflict,
-    setVersionConflict,
-    copiedLink,
-    setCopiedLink,
-    templateModalOpen,
-    setTemplateModalOpen,
-    loadScenario,
-    engine,
-  } = scenarioLoader;
-  const liveRun = useMemo(() => (engine ? engine.run(values) : null), [engine, values]);
-  const liveResults = useMemo(() => (engine && liveRun ? engine.results(liveRun) : []), [engine, liveRun]);
-  const liveGrid = useMemo(
-    () => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null),
-    [engine, liveRun, detail],
-  );
-  const scenarioInputs = useScenarioInputs(detail, values, setValues, setActiveCaseName);
-  const { changedInputs, hasChanges, applyCase } = scenarioInputs;
-  const resetToBase = () => applyCase("Base case", {});
-  const [postToRoom, setPostToRoom] = useState(false);
-  const [caseName, setCaseName] = useState("");
-  const [saveNote, setSaveNote] = useState("");
+type UseScenarioSavingOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  refreshRoomList: (spaceId: string) => void;
+  saveModalMode: "closed" | "base" | "case";
+  setSaveModalMode: Dispatch<SetStateAction<"closed" | "base" | "case">>;
+  detail: ScenarioDetail | null;
+  setDetail: Dispatch<SetStateAction<ScenarioDetail | null>>;
+  setErrorKind: Dispatch<SetStateAction<"none" | "error" | "access">>;
+  setErrorMsg: Dispatch<SetStateAction<string>>;
+  values: Values;
+  activeCaseName: string;
+  setActiveCaseName: Dispatch<SetStateAction<string>>;
+  scenarioLoader: ReturnType<typeof useScenarioLoader>;
+  liveRun: Run | null;
+  liveResults: Result[];
+  hasChanges: boolean;
+  resetToBase: () => void;
+  postToRoom: boolean;
+  setPostToRoom: Dispatch<SetStateAction<boolean>>;
+  caseName: string;
+  setCaseName: Dispatch<SetStateAction<string>>;
+  saveNote: string;
+  setSaveNote: Dispatch<SetStateAction<string>>;
+};
+
+function useScenarioSaving({
+  navigate,
+  refreshRoomList,
+  saveModalMode,
+  setSaveModalMode,
+  detail,
+  setDetail,
+  setErrorKind,
+  setErrorMsg,
+  values,
+  activeCaseName,
+  setActiveCaseName,
+  scenarioLoader,
+  liveRun,
+  liveResults,
+  hasChanges,
+  resetToBase,
+  postToRoom,
+  setPostToRoom,
+  caseName,
+  setCaseName,
+  saveNote,
+  setSaveNote,
+}: UseScenarioSavingOptions) {
+  const { setVersionConflict, setCopiedLink, engine } = scenarioLoader;
+
   const openSaveModal = (mode: "case" | "base") => {
     setVersionConflict(null);
     setSaveModalMode(mode);
@@ -2268,6 +2262,226 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     saving,
     executeSave,
   });
+  return { openSaveModal, scenarioSave, saving, executeSave, handleSaveVersion, caseActions };
+}
+
+type ScenarioPanelsProps = {
+  detail: ScenarioDetail;
+  values: Values;
+  setValues: Dispatch<SetStateAction<Values>>;
+  activeCaseName: string;
+  setActiveCaseName: Dispatch<SetStateAction<string>>;
+  detailTab: "working" | "periods" | "sources";
+  setDetailTab: Dispatch<SetStateAction<"working" | "periods" | "sources">>;
+  engine: Engine;
+  liveRun: Run;
+  liveResults: Result[];
+  liveGrid: Value[][] | null;
+  scenarioInputs: {
+    changedInputs: Set<string>;
+    hasChanges: boolean;
+    groupedInputs: { name: string; items: ScenarioInputDoc[] }[];
+    applyCase: (name: string, overrides: Values) => void;
+  };
+  resetToBase: () => void;
+  openSaveModal: (mode: "case" | "base") => void;
+  caseActions: ReturnType<typeof useCaseActions>;
+  compareOpen: boolean;
+  setCompareOpen: Dispatch<SetStateAction<boolean>>;
+  doc: ScenarioDocument;
+  canEdit: boolean;
+  sens:
+    | {
+        output: string;
+        rows: { input: string; values: InputValue[] };
+        columns: { input: string; values: InputValue[] };
+      }
+    | undefined;
+  sensRowInput: ScenarioInputDoc | undefined;
+  sensColInput: ScenarioInputDoc | undefined;
+  sensOutput: ScenarioOutputDoc | undefined;
+  periodLabels: string[];
+  perPeriodFormulas: ScenarioFormulaDoc[];
+  toneCellCls: (
+    tone: string | null | undefined,
+  ) =>
+    | ""
+    | "bg-[var(--ok-bg)] text-[var(--ok-ink)] font-semibold"
+    | "bg-[var(--alert-bg)] text-[var(--alert-ink)] font-semibold";
+};
+
+function ScenarioPanels({
+  detail,
+  values,
+  setValues,
+  activeCaseName,
+  setActiveCaseName,
+  detailTab,
+  setDetailTab,
+  engine,
+  liveRun,
+  liveResults,
+  liveGrid,
+  scenarioInputs,
+  resetToBase,
+  openSaveModal,
+  caseActions,
+  compareOpen,
+  setCompareOpen,
+  doc,
+  canEdit,
+  sens,
+  sensRowInput,
+  sensColInput,
+  sensOutput,
+  periodLabels,
+  perPeriodFormulas,
+  toneCellCls,
+}: ScenarioPanelsProps) {
+  const { hasChanges, applyCase } = scenarioInputs;
+
+  return (
+    <div className="grid grid-cols-[minmax(320px,410px)_minmax(0,1fr)] max-[920px]:grid-cols-1 gap-5 items-start">
+      <ScenarioInputsPanel
+        detail={detail}
+        values={values}
+        setValues={setValues}
+        setActiveCaseName={setActiveCaseName}
+        scenarioInputs={scenarioInputs}
+        resetToBase={resetToBase}
+        doc={doc}
+        periodLabels={periodLabels}
+      />
+
+      <div className="flex flex-col gap-[18px] min-w-0">
+        <ScenarioResultsPanel liveResults={liveResults} doc={doc} />
+
+        <SavedCasesPanel
+          activeCaseName={activeCaseName}
+          hasChanges={hasChanges}
+          applyCase={applyCase}
+          resetToBase={resetToBase}
+          openSaveModal={openSaveModal}
+          caseActions={caseActions}
+          compareOpen={compareOpen}
+          setCompareOpen={setCompareOpen}
+          doc={doc}
+          canEdit={canEdit}
+          toneCellCls={toneCellCls}
+        />
+
+        {(doc.charts?.length ?? 0) > 0 && (
+          <section aria-label="Charts">
+            <ScenarioCharts doc={doc} engine={engine} run={liveRun} values={values} />
+          </section>
+        )}
+
+        {sens && sensRowInput && sensColInput && sensOutput && liveGrid && (
+          <SensitivityPanel
+            values={values}
+            liveGrid={liveGrid}
+            sens={sens}
+            sensRowInput={sensRowInput}
+            sensColInput={sensColInput}
+            sensOutput={sensOutput}
+            toneCellCls={toneCellCls}
+          />
+        )}
+
+        <ModelDetailsPanel
+          detail={detail}
+          detailTab={detailTab}
+          setDetailTab={setDetailTab}
+          engine={engine}
+          liveRun={liveRun}
+          doc={doc}
+          periodLabels={periodLabels}
+          perPeriodFormulas={perPeriodFormulas}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps & { scenarioId: string }) {
+  const canUserAuthor = useFeature("calculators");
+  const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
+  const roomListSeq = useRef(0);
+  const refreshRoomList = useCallback((spaceId: string) => {
+    const seq = ++roomListSeq.current;
+    void scenariosApi
+      .listForSpace(spaceId)
+      .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
+      .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
+  }, []);
+  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
+  const [detail, setDetail] = useState<ScenarioDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorKind, setErrorKind] = useState<"none" | "access" | "error">("none");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [values, setValues] = useState<Values>({});
+  const [activeCaseName, setActiveCaseName] = useState("Base case");
+  const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
+  const scenarioLoader = useScenarioLoader({
+    scenarioId,
+    refreshRoomList,
+    detail,
+    setDetail,
+    setLoading,
+    setErrorKind,
+    setErrorMsg,
+    setValues,
+    setActiveCaseName,
+    setDetailTab,
+    saveModalMode,
+    setSaveModalMode,
+  });
+  const {
+    versionConflict,
+    setVersionConflict,
+    copiedLink,
+    templateModalOpen,
+    setTemplateModalOpen,
+    loadScenario,
+    engine,
+  } = scenarioLoader;
+  const liveRun = useMemo(() => (engine ? engine.run(values) : null), [engine, values]);
+  const liveResults = useMemo(() => (engine && liveRun ? engine.results(liveRun) : []), [engine, liveRun]);
+  const liveGrid = useMemo(
+    () => (engine && liveRun && detail?.document.sensitivity ? engine.grid(liveRun) : null),
+    [engine, liveRun, detail],
+  );
+  const scenarioInputs = useScenarioInputs(detail, values, setValues, setActiveCaseName);
+  const { changedInputs, hasChanges, applyCase } = scenarioInputs;
+  const resetToBase = () => applyCase("Base case", {});
+  const [postToRoom, setPostToRoom] = useState(false);
+  const [caseName, setCaseName] = useState("");
+  const [saveNote, setSaveNote] = useState("");
+  const scenarioSaving = useScenarioSaving({
+    navigate,
+    refreshRoomList,
+    saveModalMode,
+    setSaveModalMode,
+    detail,
+    setDetail,
+    setErrorKind,
+    setErrorMsg,
+    values,
+    activeCaseName,
+    setActiveCaseName,
+    scenarioLoader,
+    liveRun,
+    liveResults,
+    hasChanges,
+    resetToBase,
+    postToRoom,
+    setPostToRoom,
+    caseName,
+    setCaseName,
+    saveNote,
+    setSaveNote,
+  });
+  const { openSaveModal, scenarioSave, saving, executeSave, handleSaveVersion, caseActions } = scenarioSaving;
 
   const [compareOpen, setCompareOpen] = useState(true);
   if (loading) {
@@ -2325,9 +2539,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           setTemplateModalOpen={setTemplateModalOpen}
           hasChanges={hasChanges}
           resetToBase={resetToBase}
-          openSaveModal={openSaveModal}
-          saving={saving}
-          caseActions={caseActions}
+          scenarioSaving={scenarioSaving}
           canEdit={canEdit}
           canRemove={canRemove}
           exportSaveReason={exportSaveReason}
@@ -2354,65 +2566,34 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
           />
         )}
 
-        <div className="grid grid-cols-[minmax(320px,410px)_minmax(0,1fr)] max-[920px]:grid-cols-1 gap-5 items-start">
-          <ScenarioInputsPanel
-            detail={detail}
-            values={values}
-            setValues={setValues}
-            setActiveCaseName={setActiveCaseName}
-            scenarioInputs={scenarioInputs}
-            resetToBase={resetToBase}
-            doc={doc}
-            periodLabels={periodLabels}
-          />
-
-          <div className="flex flex-col gap-[18px] min-w-0">
-            <ScenarioResultsPanel liveResults={liveResults} doc={doc} />
-
-            <SavedCasesPanel
-              activeCaseName={activeCaseName}
-              hasChanges={hasChanges}
-              applyCase={applyCase}
-              resetToBase={resetToBase}
-              openSaveModal={openSaveModal}
-              caseActions={caseActions}
-              compareOpen={compareOpen}
-              setCompareOpen={setCompareOpen}
-              doc={doc}
-              canEdit={canEdit}
-              toneCellCls={toneCellCls}
-            />
-
-            {(doc.charts?.length ?? 0) > 0 && (
-              <section aria-label="Charts">
-                <ScenarioCharts doc={doc} engine={engine} run={liveRun} values={values} />
-              </section>
-            )}
-
-            {sens && sensRowInput && sensColInput && sensOutput && liveGrid && (
-              <SensitivityPanel
-                values={values}
-                liveGrid={liveGrid}
-                sens={sens}
-                sensRowInput={sensRowInput}
-                sensColInput={sensColInput}
-                sensOutput={sensOutput}
-                toneCellCls={toneCellCls}
-              />
-            )}
-
-            <ModelDetailsPanel
-              detail={detail}
-              detailTab={detailTab}
-              setDetailTab={setDetailTab}
-              engine={engine}
-              liveRun={liveRun}
-              doc={doc}
-              periodLabels={periodLabels}
-              perPeriodFormulas={perPeriodFormulas}
-            />
-          </div>
-        </div>
+        <ScenarioPanels
+          detail={detail}
+          values={values}
+          setValues={setValues}
+          activeCaseName={activeCaseName}
+          setActiveCaseName={setActiveCaseName}
+          detailTab={detailTab}
+          setDetailTab={setDetailTab}
+          engine={engine}
+          liveRun={liveRun}
+          liveResults={liveResults}
+          liveGrid={liveGrid}
+          scenarioInputs={scenarioInputs}
+          resetToBase={resetToBase}
+          openSaveModal={openSaveModal}
+          caseActions={caseActions}
+          compareOpen={compareOpen}
+          setCompareOpen={setCompareOpen}
+          doc={doc}
+          canEdit={canEdit}
+          sens={sens}
+          sensRowInput={sensRowInput}
+          sensColInput={sensColInput}
+          sensOutput={sensOutput}
+          periodLabels={periodLabels}
+          perPeriodFormulas={perPeriodFormulas}
+          toneCellCls={toneCellCls}
+        />
       </div>
 
       <SaveCaseDialog

@@ -719,10 +719,8 @@ type OfficeBarProps = {
   zoom: number;
   formulasShown: boolean;
   setFormulasShown: Dispatch<SetStateAction<boolean>>;
-  toggleEditMode: () => void;
-  officeSave: ReturnType<typeof useOfficeSave>;
+  officeEditing: ReturnType<typeof useOfficeEditing>;
   saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
-  effectiveCommentAnchor: ReviewAnchor | null;
   ready: boolean;
   anchorPillText: string;
 };
@@ -742,13 +740,13 @@ function OfficeBar({
   zoom,
   formulasShown,
   setFormulasShown,
-  toggleEditMode,
-  officeSave,
+  officeEditing,
   saveNewVersion,
-  effectiveCommentAnchor,
   ready,
   anchorPillText,
 }: OfficeBarProps) {
+  const { toggleEditMode, officeSave, effectiveCommentAnchor } = officeEditing;
+
   const { saving } = officeSave;
 
   return (
@@ -815,6 +813,133 @@ function OfficeBar({
   );
 }
 
+type UseOfficeEditingOptions = {
+  spaceId: string;
+  artifactId: string;
+  fileName: string;
+  kind: OfficeKind;
+  version: number;
+  focusAnchor: ReviewAnchor | null;
+  onSaved: (created: Artifact) => void;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  isDark: boolean;
+  blocksRef: RefObject<DocumentBlock[]>;
+  dirtyState: ReturnType<typeof useDirtyState>;
+  mountRef: RefObject<HTMLDivElement | null>;
+  handleRef: RefObject<MountedHandle | undefined>;
+  loading: boolean;
+  viewerReady: boolean;
+  setSaveError: Dispatch<SetStateAction<string | null>>;
+  setSaveConflict: Dispatch<SetStateAction<{ reason: string; artifactId?: string; version?: number } | null>>;
+  editMode: boolean;
+  setEditMode: Dispatch<SetStateAction<boolean>>;
+  setSaveStatus: Dispatch<SetStateAction<string | null>>;
+  selectedAnchor: ReviewAnchor | null;
+  setSelectedAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  currentSlide: number;
+};
+
+function useOfficeEditing({
+  spaceId,
+  artifactId,
+  fileName,
+  kind,
+  version,
+  focusAnchor,
+  onSaved,
+  onRequestComment,
+  isDark,
+  blocksRef,
+  dirtyState,
+  mountRef,
+  handleRef,
+  loading,
+  viewerReady,
+  setSaveError,
+  setSaveConflict,
+  editMode,
+  setEditMode,
+  setSaveStatus,
+  selectedAnchor,
+  setSelectedAnchor,
+  currentSlide,
+}: UseOfficeEditingOptions) {
+  const { openComments, dirtyRef, updateDirty } = dirtyState;
+
+  const handleCanvasMouseUp = useCanvasMouseUp({
+    kind,
+    focusAnchor,
+    onRequestComment,
+    isDark,
+    blocksRef,
+    openComments,
+    mountRef,
+    handleRef,
+    loading,
+    viewerReady,
+    setSelectedAnchor,
+    currentSlide,
+  });
+  const toggleEditMode = () => {
+    const next = !editMode;
+    const losesEdits = !next && kind === "xlsx";
+    ifDiscardable(
+      () => {
+        if (losesEdits && dirtyRef.current) updateDirty(false);
+        setEditMode(next);
+        setSaveStatus(null);
+        setSaveError(null);
+        setSaveConflict(null);
+        handleRef.current?.setEditable?.(next);
+      },
+      () =>
+        losesEdits && dirtyRef.current
+          ? "Turning off live editing reloads the spreadsheet and loses your unsaved edits."
+          : null,
+    );
+  };
+  const officeSave = useOfficeSave({
+    spaceId,
+    artifactId,
+    fileName,
+    version,
+    onSaved,
+    updateDirty,
+    mountRef,
+    handleRef,
+    setSaveError,
+    setSaveConflict,
+    setEditMode,
+    setSaveStatus,
+  });
+  const { saving, saveNewVersion } = officeSave;
+  const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
+    if (kind === "pptx") {
+      if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
+        return selectedAnchor;
+      }
+      return { kind: "slide", slide: currentSlide };
+    }
+    return selectedAnchor;
+  }, [kind, selectedAnchor, currentSlide]);
+  const currentSlideComments = useMemo(
+    () =>
+      kind === "pptx"
+        ? openComments.filter((c) => c.anchor?.kind === "slide" && Number(c.anchor.slide) === currentSlide)
+        : [],
+    [kind, openComments, currentSlide],
+  );
+  return {
+    handleCanvasMouseUp,
+    toggleEditMode,
+    officeSave,
+    saving,
+    saveNewVersion,
+    effectiveCommentAnchor,
+    currentSlideComments,
+  };
+}
+
 export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(function OfficeViewer(
   {
     spaceId,
@@ -838,7 +963,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const canDocReview = useFeature("document_review");
   const blocksRef = useRef<DocumentBlock[]>(blocks);
   blocksRef.current = blocks;
-  const { openComments, dirtyRef, dirty, updateDirty } = useDirtyState(comments, ref);
+  const dirtyState = useDirtyState(comments, ref);
+  const { dirty, updateDirty } = dirtyState;
   const [cameFrom, setCameFrom] = useState<SheetCell | null>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<MountedHandle | undefined>(undefined);
@@ -1191,69 +1317,33 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
       cleanup();
     };
   }, [artifactId, kind, fileName]);
-  const handleCanvasMouseUp = useCanvasMouseUp({
+  const officeEditing = useOfficeEditing({
+    spaceId,
+    artifactId,
+    fileName,
     kind,
+    version,
     focusAnchor,
+    onSaved,
     onRequestComment,
     isDark,
     blocksRef,
-    openComments,
+    dirtyState,
     mountRef,
     handleRef,
     loading,
     viewerReady,
+    setSaveError,
+    setSaveConflict,
+    editMode,
+    setEditMode,
+    setSaveStatus,
+    selectedAnchor,
     setSelectedAnchor,
     currentSlide,
   });
-  const toggleEditMode = () => {
-    const next = !editMode;
-    const losesEdits = !next && kind === "xlsx";
-    ifDiscardable(
-      () => {
-        if (losesEdits && dirtyRef.current) updateDirty(false);
-        setEditMode(next);
-        setSaveStatus(null);
-        setSaveError(null);
-        setSaveConflict(null);
-        handleRef.current?.setEditable?.(next);
-      },
-      () =>
-        losesEdits && dirtyRef.current
-          ? "Turning off live editing reloads the spreadsheet and loses your unsaved edits."
-          : null,
-    );
-  };
-  const officeSave = useOfficeSave({
-    spaceId,
-    artifactId,
-    fileName,
-    version,
-    onSaved,
-    updateDirty,
-    mountRef,
-    handleRef,
-    setSaveError,
-    setSaveConflict,
-    setEditMode,
-    setSaveStatus,
-  });
-  const { saving, saveNewVersion } = officeSave;
-  const effectiveCommentAnchor: ReviewAnchor | null = useMemo(() => {
-    if (kind === "pptx") {
-      if (selectedAnchor?.kind === "slide" && selectedAnchor.slide === currentSlide) {
-        return selectedAnchor;
-      }
-      return { kind: "slide", slide: currentSlide };
-    }
-    return selectedAnchor;
-  }, [kind, selectedAnchor, currentSlide]);
-  const currentSlideComments = useMemo(
-    () =>
-      kind === "pptx"
-        ? openComments.filter((c) => c.anchor?.kind === "slide" && Number(c.anchor.slide) === currentSlide)
-        : [],
-    [kind, openComments, currentSlide],
-  );
+  const { handleCanvasMouseUp, saving, saveNewVersion, effectiveCommentAnchor, currentSlideComments } =
+    officeEditing;
   const ready = !loading && viewerReady;
   const anchorLabel = formatAnchorLabel(effectiveCommentAnchor);
   const anchorPillText = kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
@@ -1274,10 +1364,8 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
         zoom={zoom}
         formulasShown={formulasShown}
         setFormulasShown={setFormulasShown}
-        toggleEditMode={toggleEditMode}
-        officeSave={officeSave}
+        officeEditing={officeEditing}
         saveNewVersion={saveNewVersion}
-        effectiveCommentAnchor={effectiveCommentAnchor}
         ready={ready}
         anchorPillText={anchorPillText}
       />

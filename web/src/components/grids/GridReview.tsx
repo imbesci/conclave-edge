@@ -740,56 +740,70 @@ function ReviewQuestionList({
   );
 }
 
-export function GridReview({
+type ReviewAnswerPaneProps = {
+  grid: GridDetail;
+  me: string;
+  rows: GridRow[];
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  openEvidence: (evidence: EvidenceRef, context: EvidenceContext) => void;
+  columns: GridColumn[];
+  row: GridRow;
+  column: GridColumn;
+  rowIdx: number;
+  reviewNavigation: ReturnType<typeof useReviewNavigation>;
+  close: () => void;
+  reviewPanel: ReturnType<typeof useReviewPanel>;
+  placeKey: string;
+  setPassage: Dispatch<SetStateAction<Passage | null>>;
+  shown: Passage | null;
+  useSelectionRef: RefObject<((s: PdfSelection) => void) | null>;
+  passageFound: boolean;
+  setPassageFound: Dispatch<SetStateAction<boolean>>;
+  total: number;
+  done: number;
+  isPdf: boolean;
+  following: GridRow | null;
+  fileChecked: number;
+  fileUnchecked: number;
+  fileAttentionCols: GridColumn[];
+  fileHasAlert: boolean;
+  activeAttentionIdx: number;
+};
+
+function ReviewAnswerPane({
   grid,
   me,
   rows,
-  place,
-  onPlace,
-  onClose,
   onRowsUpdated,
   onAskAgain,
-}: GridReviewProps) {
-  const openEvidence = useOpenEvidence();
-  const columns = grid.columns;
-  const row =
-    rows.find((r) => r.row_id === place?.rowId) ?? rows.find((r) => nextInFile(r, columns, null)) ?? rows[0];
-  const column =
-    columns.find((c) => row && place?.rowId === row.row_id && c.column_id === place.columnId) ??
-    columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
-    columns[0];
-  const rowIdx = row ? rows.indexOf(row) : -1;
-  const reviewNavigation = useReviewNavigation(onPlace, columns);
-  const { drawerRef, leave, panelRef, goTo, filterMode, setFilterMode } = reviewNavigation;
-  const close = useCallback(() => leave(onClose), [leave, onClose]);
-  const reviewPanel = useReviewPanel({
-    rows,
-    columns,
-    row,
-    column,
-    rowIdx,
-    reviewNavigation,
-    close,
-  });
+  openEvidence,
+  columns,
+  row,
+  column,
+  rowIdx,
+  reviewNavigation,
+  close,
+  reviewPanel,
+  placeKey,
+  setPassage,
+  shown,
+  useSelectionRef,
+  passageFound,
+  setPassageFound,
+  total,
+  done,
+  isPdf,
+  following,
+  fileChecked,
+  fileUnchecked,
+  fileAttentionCols,
+  fileHasAlert,
+  activeAttentionIdx,
+}: ReviewAnswerPaneProps) {
+  const { drawerRef, panelRef, goTo, filterMode, setFilterMode } = reviewNavigation;
   const { listed, pdfRef, dragging, panelWidth, startDrag } = reviewPanel;
-  useEffect(() => {
-    void preloadPdfViewer().catch(() => undefined);
-  }, []);
-  const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
-  const [passage, setPassage] = useState<Passage | null>(null);
-  const shown = passage?.key === placeKey ? passage : null;
-  const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
-  const [passageFound, setPassageFound] = useState(true);
-  if (!row || !column) return null;
-  const total = rows.length * columns.length;
-  const done = rows.reduce((n, r) => n + checkedCount(r, columns), 0);
-  const isPdf = row.kind.toLowerCase() === "pdf";
-  const following = nextFile(rows, columns, row.row_id);
-  const fileChecked = checkedCount(row, columns);
-  const fileUnchecked = columns.length - fileChecked;
-  const fileAttentionCols = columns.filter((c) => needsAttention(row, c.column_id));
-  const fileHasAlert = fileAttentionCols.some((c) => isAlertCell(row, c.column_id));
-  const activeAttentionIdx = fileAttentionCols.findIndex((c) => c.column_id === column.column_id);
+
   return (
     <section
       className={cn(
@@ -904,6 +918,90 @@ export function GridReview({
         </aside>
       </div>
     </section>
+  );
+}
+
+export function GridReview({
+  grid,
+  me,
+  rows,
+  place,
+  onPlace,
+  onClose,
+  onRowsUpdated,
+  onAskAgain,
+}: GridReviewProps) {
+  const openEvidence = useOpenEvidence();
+  const columns = grid.columns;
+  const row =
+    rows.find((r) => r.row_id === place?.rowId) ?? rows.find((r) => nextInFile(r, columns, null)) ?? rows[0];
+  const column =
+    columns.find((c) => row && place?.rowId === row.row_id && c.column_id === place.columnId) ??
+    columns.find((c) => c.column_id === (row && nextInFile(row, columns, null))) ??
+    columns[0];
+  const rowIdx = row ? rows.indexOf(row) : -1;
+  const reviewNavigation = useReviewNavigation(onPlace, columns);
+  const { leave } = reviewNavigation;
+  const close = useCallback(() => leave(onClose), [leave, onClose]);
+  const reviewPanel = useReviewPanel({
+    rows,
+    columns,
+    row,
+    column,
+    rowIdx,
+    reviewNavigation,
+    close,
+  });
+
+  useEffect(() => {
+    void preloadPdfViewer().catch(() => undefined);
+  }, []);
+  const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
+  const [passage, setPassage] = useState<Passage | null>(null);
+  const shown = passage?.key === placeKey ? passage : null;
+  const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
+  const [passageFound, setPassageFound] = useState(true);
+  if (!row || !column) return null;
+  const total = rows.length * columns.length;
+  const done = rows.reduce((n, r) => n + checkedCount(r, columns), 0);
+  const isPdf = row.kind.toLowerCase() === "pdf";
+  const following = nextFile(rows, columns, row.row_id);
+  const fileChecked = checkedCount(row, columns);
+  const fileUnchecked = columns.length - fileChecked;
+  const fileAttentionCols = columns.filter((c) => needsAttention(row, c.column_id));
+  const fileHasAlert = fileAttentionCols.some((c) => isAlertCell(row, c.column_id));
+  const activeAttentionIdx = fileAttentionCols.findIndex((c) => c.column_id === column.column_id);
+  return (
+    <ReviewAnswerPane
+      grid={grid}
+      me={me}
+      rows={rows}
+      onRowsUpdated={onRowsUpdated}
+      onAskAgain={onAskAgain}
+      openEvidence={openEvidence}
+      columns={columns}
+      row={row}
+      column={column}
+      rowIdx={rowIdx}
+      reviewNavigation={reviewNavigation}
+      close={close}
+      reviewPanel={reviewPanel}
+      placeKey={placeKey}
+      setPassage={setPassage}
+      shown={shown}
+      useSelectionRef={useSelectionRef}
+      passageFound={passageFound}
+      setPassageFound={setPassageFound}
+      total={total}
+      done={done}
+      isPdf={isPdf}
+      following={following}
+      fileChecked={fileChecked}
+      fileUnchecked={fileUnchecked}
+      fileAttentionCols={fileAttentionCols}
+      fileHasAlert={fileHasAlert}
+      activeAttentionIdx={activeAttentionIdx}
+    />
   );
 }
 
@@ -1386,108 +1484,54 @@ function useAnswerEditing({
   return { editing, setEditing, answer, evidence, boxRef, checked, busy, canConfirm, left, goOn, save };
 }
 
-function ActiveAnswer({
-  placeKey,
-  grid,
-  row,
-  column,
-  isPdf,
-  filterMode,
-  passage,
-  passageFound,
-  following,
-  actionsRef,
-  useSelectionRef,
-  onPassage,
-  onFind,
-  onRowsUpdated,
-  onAskAgain,
-  onNext,
-  onNextFile,
-  onDone,
-}: {
+type AnswerBodyPaneProps = {
   placeKey: string;
   grid: GridDetail;
-  row: GridRow;
   column: GridColumn;
   isPdf: boolean;
-  filterMode: "all" | "unchecked" | "attention";
   passage: Passage | null;
   passageFound: boolean;
   following: GridRow | null;
-  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
-  useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
   onPassage: (p: Passage) => void;
   onFind: (words: string) => void;
-  onRowsUpdated: (rows: GridRow[]) => void;
-  onAskAgain: AskAgain;
-  onNext: () => void;
-  onNextFile: () => void;
   onDone: () => void;
-}) {
-  const cell = row.cells[column.column_id];
-  const state = useCellAnswer({
-    gridId: grid.grid_id,
-    spaceId: grid.space_id,
-    rowId: row.row_id,
-    columnId: column.column_id,
-    cellSignature: JSON.stringify([row.text_state, row.text_error, row.notice, cell]),
-    onRowsUpdated,
-    onAskAgain,
-    quiet: true,
-  });
-  const { detail, loading, error, saving } = state;
-  const answerEditing = useAnswerEditing({
-    placeKey,
-    grid,
-    row,
-    column,
-    filterMode,
-    following,
-    actionsRef,
-    useSelectionRef,
-    onPassage,
-    onNext,
-    onNextFile,
-    onDone,
-    state,
-  });
+  state: ReturnType<typeof useCellAnswer>;
+  detail: GridCellDetail;
+  answerEditing: ReturnType<typeof useAnswerEditing>;
+  showNotes: boolean;
+  setShowNotes: Dispatch<SetStateAction<boolean>>;
+  showHistory: boolean;
+  setShowHistory: Dispatch<SetStateAction<boolean>>;
+  proof: CellProofInfo;
+  showReasonsUpfront: boolean;
+  reasons: string[];
+};
+
+function AnswerBodyPane({
+  placeKey,
+  grid,
+  column,
+  isPdf,
+  passage,
+  passageFound,
+  following,
+  onPassage,
+  onFind,
+  onDone,
+  state,
+  detail,
+  answerEditing,
+  showNotes,
+  setShowNotes,
+  showHistory,
+  setShowHistory,
+  proof,
+  showReasonsUpfront,
+  reasons,
+}: AnswerBodyPaneProps) {
+  const { saving } = state;
   const { editing, setEditing, answer, evidence, boxRef, checked, left, save } = answerEditing;
-  const [showNotes, setShowNotes] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  if (loading || error || !detail) {
-    return (
-      <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
-        {error ? (
-          <div className="alert-box">{error}</div>
-        ) : (
-          <div className="lbl">
-            <Loader2 size={13} className="animate-spin inline" /> Loading answer…
-          </div>
-        )}
-      </div>
-    );
-  }
-  const hasMissingEvidence = evidence.some((e) => Boolean(e.missing));
-  const checkFailed = Boolean(answer?.check_flag) || hasMissingEvidence;
-  const proof = describeCellProof({
-    checkedByPerson:
-      answer?.kind === "correction" ? "correction" : answer?.kind === "confirmation" ? "confirmation" : "",
-    createdByName: answer?.created_by_name,
-    flag: detail.flag,
-    flagReason: detail.flag_reason,
-    error: detail.error,
-    state: detail.state,
-    confidence: answer?.confidence ?? null,
-    stated: answer?.stated ?? null,
-    hasAnswer: Boolean(answer),
-    checkFailed,
-    hasMissingEvidence,
-  });
-  const showReasonsUpfront = Boolean(
-    detail.flag || detail.error || hasMissingEvidence || proof.tone === "warn" || proof.tone === "alert",
-  );
-  const reasons = !checked && answer ? answer.reasons : [];
+
   return (
     <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
       <AnswerCard
@@ -1548,6 +1592,134 @@ function ActiveAnswer({
 
       {showHistory && <HistoryList items={detail.history} />}
     </div>
+  );
+}
+
+function ActiveAnswer({
+  placeKey,
+  grid,
+  row,
+  column,
+  isPdf,
+  filterMode,
+  passage,
+  passageFound,
+  following,
+  actionsRef,
+  useSelectionRef,
+  onPassage,
+  onFind,
+  onRowsUpdated,
+  onAskAgain,
+  onNext,
+  onNextFile,
+  onDone,
+}: {
+  placeKey: string;
+  grid: GridDetail;
+  row: GridRow;
+  column: GridColumn;
+  isPdf: boolean;
+  filterMode: "all" | "unchecked" | "attention";
+  passage: Passage | null;
+  passageFound: boolean;
+  following: GridRow | null;
+  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
+  useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
+  onPassage: (p: Passage) => void;
+  onFind: (words: string) => void;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  onNext: () => void;
+  onNextFile: () => void;
+  onDone: () => void;
+}) {
+  const cell = row.cells[column.column_id];
+  const state = useCellAnswer({
+    gridId: grid.grid_id,
+    spaceId: grid.space_id,
+    rowId: row.row_id,
+    columnId: column.column_id,
+    cellSignature: JSON.stringify([row.text_state, row.text_error, row.notice, cell]),
+    onRowsUpdated,
+    onAskAgain,
+    quiet: true,
+  });
+  const { detail, loading, error } = state;
+  const answerEditing = useAnswerEditing({
+    placeKey,
+    grid,
+    row,
+    column,
+    filterMode,
+    following,
+    actionsRef,
+    useSelectionRef,
+    onPassage,
+    onNext,
+    onNextFile,
+    onDone,
+    state,
+  });
+  const { answer, evidence, boxRef, checked } = answerEditing;
+  const [showNotes, setShowNotes] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  if (loading || error || !detail) {
+    return (
+      <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>
+        {error ? (
+          <div className="alert-box">{error}</div>
+        ) : (
+          <div className="lbl">
+            <Loader2 size={13} className="animate-spin inline" /> Loading answer…
+          </div>
+        )}
+      </div>
+    );
+  }
+  const hasMissingEvidence = evidence.some((e) => Boolean(e.missing));
+  const checkFailed = Boolean(answer?.check_flag) || hasMissingEvidence;
+  const proof = describeCellProof({
+    checkedByPerson:
+      answer?.kind === "correction" ? "correction" : answer?.kind === "confirmation" ? "confirmation" : "",
+    createdByName: answer?.created_by_name,
+    flag: detail.flag,
+    flagReason: detail.flag_reason,
+    error: detail.error,
+    state: detail.state,
+    confidence: answer?.confidence ?? null,
+    stated: answer?.stated ?? null,
+    hasAnswer: Boolean(answer),
+    checkFailed,
+    hasMissingEvidence,
+  });
+  const showReasonsUpfront = Boolean(
+    detail.flag || detail.error || hasMissingEvidence || proof.tone === "warn" || proof.tone === "alert",
+  );
+  const reasons = !checked && answer ? answer.reasons : [];
+  return (
+    <AnswerBodyPane
+      placeKey={placeKey}
+      grid={grid}
+      column={column}
+      isPdf={isPdf}
+      passage={passage}
+      passageFound={passageFound}
+      following={following}
+      onPassage={onPassage}
+      onFind={onFind}
+      onDone={onDone}
+      state={state}
+      detail={detail}
+      answerEditing={answerEditing}
+      showNotes={showNotes}
+      setShowNotes={setShowNotes}
+      showHistory={showHistory}
+      setShowHistory={setShowHistory}
+      proof={proof}
+      showReasonsUpfront={showReasonsUpfront}
+      reasons={reasons}
+    />
   );
 }
 

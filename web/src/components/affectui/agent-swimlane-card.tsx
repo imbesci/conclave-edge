@@ -1661,21 +1661,7 @@ type UseTimelineScrollOptions = {
   viewportRef: RefObject<HTMLDivElement | null>;
   targetFollowScroll: number;
   lastAxisSyncedRef: RefObject<number | null>;
-  axisScrollRef: RefObject<HTMLDivElement | null>;
-  syncAxisScrollLeft: (sl: number) => void;
-  userPanned: boolean;
-  setUserPanned: Dispatch<SetStateAction<boolean>>;
-  dragRef: RefObject<{
-    pointerId: number;
-    originClientX: number;
-    startClientX: number;
-    startScrollLeft: number;
-    moved: boolean;
-    fromPill: boolean;
-    captured: boolean;
-    wasPanned: boolean;
-    captureEl: HTMLDivElement;
-  } | null>;
+  timelineRefs: ReturnType<typeof useTimelineRefs>;
 };
 
 function useTimelineScroll({
@@ -1686,12 +1672,10 @@ function useTimelineScroll({
   viewportRef,
   targetFollowScroll,
   lastAxisSyncedRef,
-  axisScrollRef,
-  syncAxisScrollLeft,
-  userPanned,
-  setUserPanned,
-  dragRef,
+  timelineRefs,
 }: UseTimelineScrollOptions) {
+  const { axisScrollRef, syncAxisScrollLeft, userPanned, setUserPanned, dragRef } = timelineRefs;
+
   const prevTimeForLoopRef = useRef<number>(currentTime);
   useEffect(() => {
     if (currentTime < prevTimeForLoopRef.current - 1) {
@@ -1793,22 +1777,7 @@ type UseTimelinePanOptions = {
   viewportRef: RefObject<HTMLDivElement | null>;
   maxScrollLeftRef: RefObject<number>;
   targetFollowScrollRef: RefObject<number>;
-  syncAxisScrollLeft: (sl: number) => void;
-  detachWindowDragListeners: () => void;
-  suppressClickTimerRef: RefObject<number | null>;
-  setUserPanned: Dispatch<SetStateAction<boolean>>;
-  setIsPanning: Dispatch<SetStateAction<boolean>>;
-  dragRef: RefObject<{
-    pointerId: number;
-    originClientX: number;
-    startClientX: number;
-    startScrollLeft: number;
-    moved: boolean;
-    fromPill: boolean;
-    captured: boolean;
-    wasPanned: boolean;
-    captureEl: HTMLDivElement;
-  } | null>;
+  timelineRefs: ReturnType<typeof useTimelineRefs>;
   setScrollLeft: Dispatch<SetStateAction<number>>;
   dragScrollTargetRef: RefObject<number | null>;
 };
@@ -1819,15 +1788,19 @@ function useTimelinePan({
   viewportRef,
   maxScrollLeftRef,
   targetFollowScrollRef,
-  syncAxisScrollLeft,
-  detachWindowDragListeners,
-  suppressClickTimerRef,
-  setUserPanned,
-  setIsPanning,
-  dragRef,
+  timelineRefs,
   setScrollLeft,
   dragScrollTargetRef,
 }: UseTimelinePanOptions) {
+  const {
+    syncAxisScrollLeft,
+    detachWindowDragListeners,
+    suppressClickTimerRef,
+    setUserPanned,
+    setIsPanning,
+    dragRef,
+  } = timelineRefs;
+
   const suppressPillClickRef = useRef(false);
   const finishPanDrag = useCallback(
     (pointerId?: number) => {
@@ -1920,40 +1893,21 @@ function useTimelinePan({
 type UseStagePointerOptions = {
   viewportRef: RefObject<HTMLDivElement | null>;
   canPanTimeline: boolean;
-  windowDragCleanupRef: RefObject<(() => void) | null>;
-  detachWindowDragListeners: () => void;
-  suppressClickTimerRef: RefObject<number | null>;
-  userPanned: boolean;
-  setIsPanning: Dispatch<SetStateAction<boolean>>;
-  dragRef: RefObject<{
-    pointerId: number;
-    originClientX: number;
-    startClientX: number;
-    startScrollLeft: number;
-    moved: boolean;
-    fromPill: boolean;
-    captured: boolean;
-    wasPanned: boolean;
-    captureEl: HTMLDivElement;
-  } | null>;
-  suppressPillClickRef: RefObject<boolean>;
-  finishPanDrag: (pointerId?: number) => void;
-  applyPanMove: (clientX: number, buttons: number, pointerId: number) => void;
+  timelineRefs: ReturnType<typeof useTimelineRefs>;
+  timelinePan: ReturnType<typeof useTimelinePan>;
 };
 
-function useStagePointer({
-  viewportRef,
-  canPanTimeline,
-  windowDragCleanupRef,
-  detachWindowDragListeners,
-  suppressClickTimerRef,
-  userPanned,
-  setIsPanning,
-  dragRef,
-  suppressPillClickRef,
-  finishPanDrag,
-  applyPanMove,
-}: UseStagePointerOptions) {
+function useStagePointer({ viewportRef, canPanTimeline, timelineRefs, timelinePan }: UseStagePointerOptions) {
+  const {
+    windowDragCleanupRef,
+    detachWindowDragListeners,
+    suppressClickTimerRef,
+    userPanned,
+    setIsPanning,
+    dragRef,
+  } = timelineRefs;
+  const { suppressPillClickRef, finishPanDrag, applyPanMove } = timelinePan;
+
   const verticalScrollRef = useRef<HTMLDivElement>(null);
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (dragRef.current) finishPanDrag();
@@ -2134,9 +2088,7 @@ type UsePillLayoutOptions = {
   handoffs: SwimlaneHandoff[];
   progressProp: number | undefined;
   tickIntervalProp: number | undefined;
-  totalDuration: number;
-  currentTime: number;
-  normalizedTasks: NormalizedSwimlaneTask[];
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
   viewportWidth: number;
   effectivePps: number;
   timeToX: (t: number) => number;
@@ -2150,9 +2102,7 @@ function usePillLayout({
   handoffs,
   progressProp,
   tickIntervalProp,
-  totalDuration,
-  currentTime,
-  normalizedTasks,
+  swimlaneTimeline,
   viewportWidth,
   effectivePps,
   timeToX,
@@ -2160,6 +2110,8 @@ function usePillLayout({
   scrollLeft,
   packed,
 }: UsePillLayoutOptions) {
+  const { totalDuration, currentTime, normalizedTasks } = swimlaneTimeline;
+
   const pillBoxes = useMemo(() => {
     const limits = computePillRightLimits(normalizedTasks, packed.taskSubTrack, timeToX);
     const boxes = new Map<string, { left: number; width: number }>();
@@ -2808,9 +2760,7 @@ type LaneRailProps = {
   uid: string;
   tooltipId: string;
   reducedMotion: boolean;
-  labels: SwimlaneLabels;
-  safeLaneHeight: number;
-  hoveredLaneId: string | null;
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
   handleLaneEnter: (lane: SwimlaneAgent) => void;
   handleLaneLeave: () => void;
   packed: PackedLaneLayout;
@@ -2832,9 +2782,7 @@ function LaneRail({
   uid,
   tooltipId,
   reducedMotion,
-  labels,
-  safeLaneHeight,
-  hoveredLaneId,
+  swimlaneTimeline,
   handleLaneEnter,
   handleLaneLeave,
   packed,
@@ -2844,6 +2792,8 @@ function LaneRail({
   layoutDep,
   tooltipVisible,
 }: LaneRailProps) {
+  const { labels, safeLaneHeight, hoveredLaneId } = swimlaneTimeline;
+
   return (
     <div
       role="group"
@@ -3298,18 +3248,8 @@ function useTimelineNavigation({
   const targetFollowScrollRef = useRef(targetFollowScroll);
   targetFollowScrollRef.current = targetFollowScroll;
   const lastAxisSyncedRef = useRef<number | null>(null);
-  const {
-    axisScrollRef,
-    syncAxisScrollLeft,
-    windowDragCleanupRef,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
-    userPanned,
-    setUserPanned,
-    isPanning,
-    setIsPanning,
-    dragRef,
-  } = useTimelineRefs(fitToWidth, isExpanded, lastAxisSyncedRef);
+  const timelineRefs = useTimelineRefs(fitToWidth, isExpanded, lastAxisSyncedRef);
+  const { axisScrollRef, userPanned, setUserPanned, isPanning } = timelineRefs;
   const {
     scrollLeft,
     setScrollLeft,
@@ -3325,27 +3265,19 @@ function useTimelineNavigation({
     viewportRef,
     targetFollowScroll,
     lastAxisSyncedRef,
-    axisScrollRef,
-    syncAxisScrollLeft,
-    userPanned,
-    setUserPanned,
-    dragRef,
+    timelineRefs,
   });
-  const { suppressPillClickRef, finishPanDrag, applyPanMove } = useTimelinePan({
+  const timelinePan = useTimelinePan({
     fitToWidth,
     autoFollowPlayhead,
     viewportRef,
     maxScrollLeftRef,
     targetFollowScrollRef,
-    syncAxisScrollLeft,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
-    setUserPanned,
-    setIsPanning,
-    dragRef,
+    timelineRefs,
     setScrollLeft,
     dragScrollTargetRef,
   });
+
   const {
     verticalScrollRef,
     handleStagePointerDown,
@@ -3355,15 +3287,8 @@ function useTimelineNavigation({
   } = useStagePointer({
     viewportRef,
     canPanTimeline,
-    windowDragCleanupRef,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
-    userPanned,
-    setIsPanning,
-    dragRef,
-    suppressPillClickRef,
-    finishPanDrag,
-    applyPanMove,
+    timelineRefs,
+    timelinePan,
   });
   return {
     axisScrollRef,
@@ -3385,9 +3310,7 @@ function useTimelineNavigation({
 type TimelineAxisProps = {
   formatTick: (seconds: number) => string;
   showPlayhead: boolean;
-  labels: SwimlaneLabels;
-  totalDuration: number;
-  currentTime: number;
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
   timeToX: (t: number) => number;
   canvasWidth: number;
   canPanTimeline: boolean;
@@ -3405,9 +3328,7 @@ type TimelineAxisProps = {
 function TimelineAxis({
   formatTick,
   showPlayhead,
-  labels,
-  totalDuration,
-  currentTime,
+  swimlaneTimeline,
   timeToX,
   canvasWidth,
   canPanTimeline,
@@ -3421,6 +3342,8 @@ function TimelineAxis({
   visibleTicks,
   playheadDotColor,
 }: TimelineAxisProps) {
+  const { labels, totalDuration, currentTime } = swimlaneTimeline;
+
   const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd, handleAxisKeyDown } = axisScrub;
 
   return (
@@ -3479,20 +3402,127 @@ type TimelineStageProps = {
   onTaskClick: ((task: SwimlaneTask) => void) | undefined;
   onTaskHover: ((task: SwimlaneTask | null) => void) | undefined;
   clipId: string;
-  labels: SwimlaneLabels;
-  currentTime: number;
-  normalizedTasks: NormalizedSwimlaneTask[];
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
   timeToX: (t: number) => number;
   canvasWidth: number;
   canPanTimeline: boolean;
   playheadX: number;
   scrollLeft: number;
   fadeLeft: boolean;
-  packed: PackedLaneLayout;
-  laneIndexMap: Map<string, number>;
-  pillLayout: ReturnType<typeof usePillLayout>;
+  swimlaneLayout: ReturnType<typeof useSwimlaneLayout>;
   lanesBodyHeight: number;
 };
+
+type TimelineTaskPillProps = {
+  onTaskClick: ((task: SwimlaneTask) => void) | undefined;
+  onTaskHover: ((task: SwimlaneTask | null) => void) | undefined;
+  canPanTimeline: boolean;
+  task: NormalizedSwimlaneTask;
+  fillRatio: number;
+  effStatus: SwimlaneTaskStatus;
+  tone: SwimlaneTone;
+  left: number;
+  width: number;
+  top: number;
+  isInProgress: boolean;
+  clipRightPct: number;
+  statusWord: string;
+  accessibleTaskName: string;
+  renderPillInner: (muted: boolean) => JSX.Element;
+  interactive: boolean;
+  originalTask: SwimlaneTask;
+};
+
+function TimelineTaskPill({
+  onTaskClick,
+  onTaskHover,
+  canPanTimeline,
+  task,
+  fillRatio,
+  effStatus,
+  tone,
+  left,
+  width,
+  top,
+  isInProgress,
+  clipRightPct,
+  statusWord,
+  accessibleTaskName,
+  renderPillInner,
+  interactive,
+  originalTask,
+}: TimelineTaskPillProps) {
+  return (
+    <div
+      data-task-pill="true"
+      data-testid={`swimlane-task-${task.id}`}
+      data-task-status={effStatus}
+      data-tone={tone}
+      title={task.meta ? `${task.label} — ${task.meta}` : task.label}
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? accessibleTaskName : undefined}
+      onClick={interactive ? () => onTaskClick?.(originalTask) : undefined}
+      onKeyDown={
+        interactive
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onTaskClick?.(originalTask);
+              }
+            }
+          : undefined
+      }
+      onMouseEnter={onTaskHover ? () => onTaskHover(originalTask) : undefined}
+      onMouseLeave={onTaskHover ? () => onTaskHover(null) : undefined}
+      className={cn(
+        "ui-asc-focus absolute z-[6] rounded-[9px]",
+        interactive && "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
+        !interactive && canPanTimeline && "cursor-grab active:cursor-grabbing",
+      )}
+      style={{ left, top, width, height: PILL_HEIGHT }}
+    >
+      {!interactive && (
+        <span className="sr-only">
+          {`, ${statusWord}`}
+          {task.meta ? ` — ${task.meta}` : ""}
+        </span>
+      )}
+
+      <div
+        aria-hidden={interactive ? "true" : undefined}
+        className="absolute inset-0 rounded-[9px]"
+        style={{
+          backgroundColor: "var(--asc-pill-pending-bg)",
+          border: "1px solid var(--asc-pill-pending-border)",
+          color: "var(--asc-pill-pending-ink)",
+        }}
+      >
+        {renderPillInner(true)}
+      </div>
+
+      {fillRatio > 0 && (
+        <PillProgressFill
+          fillRatio={fillRatio}
+          clipRightPct={clipRightPct}
+          renderPillInner={renderPillInner}
+        />
+      )}
+
+      {isInProgress && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[2px] top-[2px] z-[8] w-[2.5px] rounded-full"
+          style={{
+            left: `calc(${(fillRatio * 100).toFixed(3)}% - 1.25px)`,
+            backgroundColor:
+              effStatus === "paused" ? "var(--asc-playhead-paused)" : "var(--asc-tone-pill-edge)",
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 function TimelineStage({
   status,
@@ -3504,20 +3534,19 @@ function TimelineStage({
   onTaskClick,
   onTaskHover,
   clipId,
-  labels,
-  currentTime,
-  normalizedTasks,
+  swimlaneTimeline,
   timeToX,
   canvasWidth,
   canPanTimeline,
   playheadX,
   scrollLeft,
   fadeLeft,
-  packed,
-  laneIndexMap,
-  pillLayout,
+  swimlaneLayout,
   lanesBodyHeight,
 }: TimelineStageProps) {
+  const { labels, currentTime, normalizedTasks } = swimlaneTimeline;
+  const { packed, laneIndexMap, pillLayout } = swimlaneLayout;
+
   const { pillBoxes, connectors, visibleTicks } = pillLayout;
 
   return (
@@ -3592,75 +3621,26 @@ function TimelineStage({
         const originalTask = tasks.find((orig) => orig.id === task.id) ?? task;
 
         return (
-          <div
+          <TimelineTaskPill
             key={task.id}
-            data-task-pill="true"
-            data-testid={`swimlane-task-${task.id}`}
-            data-task-status={effStatus}
-            data-tone={tone}
-            title={task.meta ? `${task.label} — ${task.meta}` : task.label}
-            role={interactive ? "button" : undefined}
-            tabIndex={interactive ? 0 : undefined}
-            aria-label={interactive ? accessibleTaskName : undefined}
-            onClick={interactive ? () => onTaskClick?.(originalTask) : undefined}
-            onKeyDown={
-              interactive
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onTaskClick?.(originalTask);
-                    }
-                  }
-                : undefined
-            }
-            onMouseEnter={onTaskHover ? () => onTaskHover(originalTask) : undefined}
-            onMouseLeave={onTaskHover ? () => onTaskHover(null) : undefined}
-            className={cn(
-              "ui-asc-focus absolute z-[6] rounded-[9px]",
-              interactive && "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
-              !interactive && canPanTimeline && "cursor-grab active:cursor-grabbing",
-            )}
-            style={{ left, top, width, height: PILL_HEIGHT }}
-          >
-            {!interactive && (
-              <span className="sr-only">
-                {`, ${statusWord}`}
-                {task.meta ? ` — ${task.meta}` : ""}
-              </span>
-            )}
-
-            <div
-              aria-hidden={interactive ? "true" : undefined}
-              className="absolute inset-0 rounded-[9px]"
-              style={{
-                backgroundColor: "var(--asc-pill-pending-bg)",
-                border: "1px solid var(--asc-pill-pending-border)",
-                color: "var(--asc-pill-pending-ink)",
-              }}
-            >
-              {renderPillInner(true)}
-            </div>
-
-            {fillRatio > 0 && (
-              <PillProgressFill
-                fillRatio={fillRatio}
-                clipRightPct={clipRightPct}
-                renderPillInner={renderPillInner}
-              />
-            )}
-
-            {isInProgress && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute bottom-[2px] top-[2px] z-[8] w-[2.5px] rounded-full"
-                style={{
-                  left: `calc(${(fillRatio * 100).toFixed(3)}% - 1.25px)`,
-                  backgroundColor:
-                    effStatus === "paused" ? "var(--asc-playhead-paused)" : "var(--asc-tone-pill-edge)",
-                }}
-              />
-            )}
-          </div>
+            onTaskClick={onTaskClick}
+            onTaskHover={onTaskHover}
+            canPanTimeline={canPanTimeline}
+            task={task}
+            fillRatio={fillRatio}
+            effStatus={effStatus}
+            tone={tone}
+            left={left}
+            width={width}
+            top={top}
+            isInProgress={isInProgress}
+            clipRightPct={clipRightPct}
+            statusWord={statusWord}
+            accessibleTaskName={accessibleTaskName}
+            renderPillInner={renderPillInner}
+            interactive={interactive}
+            originalTask={originalTask}
+          />
         );
       })}
 
@@ -3708,10 +3688,7 @@ type RenderCompactRowOptions = {
   reducedMotion: boolean;
   labels: SwimlaneLabels;
   isMorphing: boolean;
-  activeLaneIndex: number;
-  activeLane: SwimlaneAgent;
-  runtimeLabel: string;
-  cardPresentation: ReturnType<typeof useCardPresentation>;
+  swimlaneLayout: ReturnType<typeof useSwimlaneLayout>;
   sharedTransition:
     { type: "spring"; stiffness: number; damping: number; mass: number } | { duration: number };
   layoutDep: string;
@@ -3724,13 +3701,12 @@ function renderCompactRow({
   reducedMotion,
   labels,
   isMorphing,
-  activeLaneIndex,
-  activeLane,
-  runtimeLabel,
-  cardPresentation,
+  swimlaneLayout,
   sharedTransition,
   layoutDep,
 }: RenderCompactRowOptions) {
+  const { activeLaneIndex, activeLane, runtimeLabel, cardPresentation } = swimlaneLayout;
+
   const { renderLaneGlyph, compactAvatars, overflowAvatarCount } = cardPresentation;
 
   return (
@@ -3867,6 +3843,429 @@ function renderCompactRow({
   );
 }
 
+type UseSwimlaneTimelineOptions = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  tasks: SwimlaneTask[];
+  currentTimeProp: number | undefined;
+  totalDurationProp: number | undefined;
+  startedAt: string | number | undefined;
+  live: boolean;
+  playbackRate: number;
+  loop: boolean;
+  loopStart: number;
+  menuItems: SwimlaneMenuItem[] | undefined;
+  onMenuClick: (() => void) | undefined;
+  showMenuProp: boolean | undefined;
+  collapsible: boolean;
+  defaultExpanded: boolean;
+  expandedProp: boolean | undefined;
+  onExpandedChange: ((expanded: boolean) => void) | undefined;
+  laneHeight: number;
+  showFooter: boolean;
+  labelsProp: Partial<SwimlaneLabels> | undefined;
+  hoveredLaneIdProp: string | null | undefined;
+  onLaneHover: ((lane: SwimlaneAgent | null) => void) | undefined;
+};
+
+function useSwimlaneTimeline({
+  status,
+  lanes,
+  tasks,
+  currentTimeProp,
+  totalDurationProp,
+  startedAt,
+  live,
+  playbackRate,
+  loop,
+  loopStart,
+  menuItems,
+  onMenuClick,
+  showMenuProp,
+  collapsible,
+  defaultExpanded,
+  expandedProp,
+  onExpandedChange,
+  laneHeight,
+  showFooter,
+  labelsProp,
+  hoveredLaneIdProp,
+  onLaneHover,
+}: UseSwimlaneTimelineOptions) {
+  const cardSettings = useCardSettings({
+    tasks,
+    totalDurationProp,
+    playbackRate,
+    loopStart,
+    laneHeight,
+    labelsProp,
+  });
+  const { labels, safeLaneHeight, totalDuration } = cardSettings;
+  const [expandedState, setExpandedState] = useState(defaultExpanded);
+  const isExpanded = collapsible ? (expandedProp ?? expandedState) : true;
+  const toggleExpanded = useCallback(() => {
+    if (!collapsible) return;
+    const next = !isExpanded;
+    if (expandedProp === undefined) setExpandedState(next);
+    onExpandedChange?.(next);
+  }, [collapsible, isExpanded, expandedProp, onExpandedChange]);
+  const liveTime = useLiveTime({
+    status,
+    currentTimeProp,
+    startedAt,
+    live,
+    loop,
+    cardSettings,
+    isExpanded,
+  });
+  const currentTime =
+    typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)
+      ? Math.max(0, currentTimeProp)
+      : status === "done"
+        ? Math.max(liveTime, totalDuration)
+        : liveTime;
+  const normalizedTasks = useMemo(
+    () => normalizeSwimlaneTasks(tasks, Math.max(totalDuration, currentTime)),
+    [tasks, totalDuration, currentTime],
+  );
+  const [hoveredLaneState, setHoveredLaneState] = useState<string | null>(null);
+  const hoveredLaneId = hoveredLaneIdProp !== undefined ? hoveredLaneIdProp : hoveredLaneState;
+  const onLaneHoverRef = useRef(onLaneHover);
+  useLayoutEffect(() => {
+    onLaneHoverRef.current = onLaneHover;
+  });
+  const [isMorphing, setIsMorphing] = useState(false);
+  const laneHover = useLaneHover({
+    lanes,
+    tasks,
+    menuItems,
+    onMenuClick,
+    showMenuProp,
+    showFooter,
+    hoveredLaneIdProp,
+    onLaneHover,
+    isExpanded,
+    setHoveredLaneState,
+    onLaneHoverRef,
+    setIsMorphing,
+  });
+  return {
+    labels,
+    safeLaneHeight,
+    totalDuration,
+    isExpanded,
+    toggleExpanded,
+    currentTime,
+    normalizedTasks,
+    hoveredLaneId,
+    isMorphing,
+    laneHover,
+  };
+}
+
+type UseSwimlaneLayoutOptions = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  handoffs: SwimlaneHandoff[];
+  progressProp: number | undefined;
+  activeLaneIdProp: string | undefined;
+  maxCompactAvatars: number;
+  tickIntervalProp: number | undefined;
+  priority: SwimlanePriorityConfig | undefined;
+  runtimeSecondsProp: number | undefined;
+  formatRuntime: (seconds: number) => string;
+  handoffsMetric: string | { completed: number; total: number } | undefined;
+  stepsMetric: string | { completed: number; total: number } | undefined;
+  metrics: SwimlaneMetric[] | undefined;
+  hiddenMetrics: readonly SwimlaneDefaultMetricId[] | undefined;
+  variant: SwimlaneCardVariant;
+  reducedMotion: boolean;
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
+  viewportWidth: number;
+  effectivePps: number;
+  timeToX: (t: number) => number;
+  canvasWidth: number;
+  scrollLeft: number;
+};
+
+function useSwimlaneLayout({
+  status,
+  lanes,
+  handoffs,
+  progressProp,
+  activeLaneIdProp,
+  maxCompactAvatars,
+  tickIntervalProp,
+  priority,
+  runtimeSecondsProp,
+  formatRuntime,
+  handoffsMetric,
+  stepsMetric,
+  metrics,
+  hiddenMetrics,
+  variant,
+  reducedMotion,
+  swimlaneTimeline,
+  viewportWidth,
+  effectivePps,
+  timeToX,
+  canvasWidth,
+  scrollLeft,
+}: UseSwimlaneLayoutOptions) {
+  const { labels, safeLaneHeight, currentTime, normalizedTasks } = swimlaneTimeline;
+
+  const packed = useMemo(
+    () => packLaneSubTracks(lanes, normalizedTasks, safeLaneHeight, effectivePps),
+    [lanes, normalizedTasks, safeLaneHeight, effectivePps],
+  );
+  const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
+  const pillLayout = usePillLayout({
+    status,
+    handoffs,
+    progressProp,
+    tickIntervalProp,
+    swimlaneTimeline,
+    viewportWidth,
+    effectivePps,
+    timeToX,
+    canvasWidth,
+    scrollLeft,
+    packed,
+  });
+  const { visibleTicks, derivedMetrics, resolvedProgress } = pillLayout;
+  const activeLaneId = useMemo(
+    () => resolveActiveLaneId(lanes, normalizedTasks, currentTime, activeLaneIdProp),
+    [lanes, normalizedTasks, currentTime, activeLaneIdProp],
+  );
+  const activeLaneIndex = Math.max(
+    0,
+    lanes.findIndex((l) => l.id === activeLaneId),
+  );
+  const activeLane = lanes[activeLaneIndex] ?? lanes[0];
+  const resolvedRuntimeSec =
+    typeof runtimeSecondsProp === "number" && Number.isFinite(runtimeSecondsProp)
+      ? Math.max(0, Math.floor(runtimeSecondsProp))
+      : Math.max(0, Math.floor(currentTime));
+  const runtimeLabel = formatRuntime(resolvedRuntimeSec);
+  const isLaneActive = useCallback(
+    (lane: SwimlaneAgent): boolean => {
+      if (lane.status) return lane.status === "active";
+      if (status !== "running") return false;
+      return normalizedTasks.some(
+        (t) => t.laneId === lane.id && resolveTaskEffectiveStatus(t, currentTime) === "active",
+      );
+    },
+    [status, normalizedTasks, currentTime],
+  );
+  const cardPresentation = useCardPresentation({
+    status,
+    lanes,
+    maxCompactAvatars,
+    priority,
+    handoffsMetric,
+    stepsMetric,
+    metrics,
+    hiddenMetrics,
+    variant,
+    reducedMotion,
+    labels,
+    derivedMetrics,
+    runtimeLabel,
+  });
+  return {
+    packed,
+    laneIndexMap,
+    pillLayout,
+    visibleTicks,
+    resolvedProgress,
+    activeLaneId,
+    activeLaneIndex,
+    activeLane,
+    runtimeLabel,
+    isLaneActive,
+    cardPresentation,
+  };
+}
+
+type SwimlaneCardHeaderProps = {
+  title: string;
+  subtitle: string | undefined;
+  icon: ReactNode;
+  iconTone: SwimlaneTone;
+  status: SwimlaneCardStatus;
+  progressVariant: SwimlaneProgressVariant;
+  showProgress: boolean;
+  showPercentage: boolean;
+  showStatusBadge: boolean;
+  menuItems: SwimlaneMenuItem[] | undefined;
+  onMenuClick: (() => void) | undefined;
+  headerActions: ReactNode;
+  collapsible: boolean;
+  theme: "auto" | "light" | "dark";
+  bodyId: string;
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
+  shouldShowMenu: boolean;
+  resolvedProgress: number;
+  menuOpen: boolean;
+  setMenuOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function SwimlaneCardHeader({
+  title,
+  subtitle,
+  icon,
+  iconTone,
+  status,
+  progressVariant,
+  showProgress,
+  showPercentage,
+  showStatusBadge,
+  menuItems,
+  onMenuClick,
+  headerActions,
+  collapsible,
+  theme,
+  bodyId,
+  swimlaneTimeline,
+  shouldShowMenu,
+  resolvedProgress,
+  menuOpen,
+  setMenuOpen,
+}: SwimlaneCardHeaderProps) {
+  const { labels, isExpanded, toggleExpanded, laneHover } = swimlaneTimeline;
+
+  return (
+    <div className="flex items-center justify-between gap-2">
+      {collapsible ? (
+        <ExpandToggle
+          title={title}
+          subtitle={subtitle}
+          icon={icon}
+          iconTone={iconTone}
+          status={status}
+          showStatusBadge={showStatusBadge}
+          bodyId={bodyId}
+          isExpanded={isExpanded}
+          toggleExpanded={toggleExpanded}
+        />
+      ) : (
+        <HeaderSummary title={title} subtitle={subtitle} icon={icon} iconTone={iconTone} status={status} />
+      )}
+
+      {(showProgress || showPercentage) && (
+        <HeaderStatus
+          title={title}
+          iconTone={iconTone}
+          progressVariant={progressVariant}
+          showProgress={showProgress}
+          showPercentage={showPercentage}
+          collapsible={collapsible}
+          labels={labels}
+          toggleExpanded={toggleExpanded}
+          resolvedProgress={resolvedProgress}
+        />
+      )}
+
+      {(headerActions || shouldShowMenu) && (
+        <HeaderActionsMenu
+          menuItems={menuItems}
+          onMenuClick={onMenuClick}
+          headerActions={headerActions}
+          theme={theme}
+          labels={labels}
+          laneHover={laneHover}
+          menuOpen={menuOpen}
+          setMenuOpen={setMenuOpen}
+        />
+      )}
+    </div>
+  );
+}
+
+type SwimlaneViewportProps = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  tasks: SwimlaneTask[];
+  fitToWidth: boolean;
+  showPlayhead: boolean;
+  renderSource: ((source: string, state: { muted: boolean }) => ReactNode) | undefined;
+  onTaskClick: ((task: SwimlaneTask) => void) | undefined;
+  onTaskHover: ((task: SwimlaneTask | null) => void) | undefined;
+  clipId: string;
+  swimlaneTimeline: ReturnType<typeof useSwimlaneTimeline>;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  timeToX: (t: number) => number;
+  canvasWidth: number;
+  canPanTimeline: boolean;
+  playheadX: number;
+  scrollLeft: number;
+  handleViewportScroll: () => void;
+  fadeLeft: boolean;
+  fadeRight: boolean;
+  swimlaneLayout: ReturnType<typeof useSwimlaneLayout>;
+  lanesBodyHeight: number;
+};
+
+function SwimlaneViewport({
+  status,
+  lanes,
+  tasks,
+  fitToWidth,
+  showPlayhead,
+  renderSource,
+  onTaskClick,
+  onTaskHover,
+  clipId,
+  swimlaneTimeline,
+  viewportRef,
+  timeToX,
+  canvasWidth,
+  canPanTimeline,
+  playheadX,
+  scrollLeft,
+  handleViewportScroll,
+  fadeLeft,
+  fadeRight,
+  swimlaneLayout,
+  lanesBodyHeight,
+}: SwimlaneViewportProps) {
+  return (
+    <div
+      ref={viewportRef}
+      data-testid="swimlane-timeline-viewport"
+      data-fade-left={fadeLeft ? "true" : "false"}
+      data-fade-right={fadeRight ? "true" : "false"}
+      onScroll={handleViewportScroll}
+      className={cn(
+        "ui-asc-viewport ui-asc-scroll-x relative min-w-0 flex-1",
+        canPanTimeline && "cursor-grab active:cursor-grabbing select-none",
+      )}
+      style={{ height: lanesBodyHeight }}
+    >
+      <TimelineStage
+        status={status}
+        lanes={lanes}
+        tasks={tasks}
+        fitToWidth={fitToWidth}
+        showPlayhead={showPlayhead}
+        renderSource={renderSource}
+        onTaskClick={onTaskClick}
+        onTaskHover={onTaskHover}
+        clipId={clipId}
+        swimlaneTimeline={swimlaneTimeline}
+        timeToX={timeToX}
+        canvasWidth={canvasWidth}
+        canPanTimeline={canPanTimeline}
+        playheadX={playheadX}
+        scrollLeft={scrollLeft}
+        fadeLeft={fadeLeft}
+        swimlaneLayout={swimlaneLayout}
+        lanesBodyHeight={lanesBodyHeight}
+      />
+    </div>
+  );
+}
+
 export function AgentSwimlaneCard({
   title,
   subtitle,
@@ -3934,63 +4333,32 @@ export function AgentSwimlaneCard({
   const tooltipId = `${uid}-lane-tooltip`;
   const clipId = `${uid}-connector-clip`;
   const reducedMotion = Boolean(useReducedMotion());
-  const cardSettings = useCardSettings({
-    tasks,
-    totalDurationProp,
-    playbackRate,
-    loopStart,
-    laneHeight,
-    labelsProp,
-  });
-  const { labels, safeLaneHeight, totalDuration } = cardSettings;
-  const [expandedState, setExpandedState] = useState(defaultExpanded);
-  const isExpanded = collapsible ? (expandedProp ?? expandedState) : true;
-  const toggleExpanded = useCallback(() => {
-    if (!collapsible) return;
-    const next = !isExpanded;
-    if (expandedProp === undefined) setExpandedState(next);
-    onExpandedChange?.(next);
-  }, [collapsible, isExpanded, expandedProp, onExpandedChange]);
-  const liveTime = useLiveTime({
+  const swimlaneTimeline = useSwimlaneTimeline({
     status,
-    currentTimeProp,
-    startedAt,
-    live,
-    loop,
-    cardSettings,
-    isExpanded,
-  });
-  const currentTime =
-    typeof currentTimeProp === "number" && Number.isFinite(currentTimeProp)
-      ? Math.max(0, currentTimeProp)
-      : status === "done"
-        ? Math.max(liveTime, totalDuration)
-        : liveTime;
-  const normalizedTasks = useMemo(
-    () => normalizeSwimlaneTasks(tasks, Math.max(totalDuration, currentTime)),
-    [tasks, totalDuration, currentTime],
-  );
-  const [hoveredLaneState, setHoveredLaneState] = useState<string | null>(null);
-  const hoveredLaneId = hoveredLaneIdProp !== undefined ? hoveredLaneIdProp : hoveredLaneState;
-  const onLaneHoverRef = useRef(onLaneHover);
-  useLayoutEffect(() => {
-    onLaneHoverRef.current = onLaneHover;
-  });
-  const [isMorphing, setIsMorphing] = useState(false);
-  const laneHover = useLaneHover({
     lanes,
     tasks,
+    currentTimeProp,
+    totalDurationProp,
+    startedAt,
+    live,
+    playbackRate,
+    loop,
+    loopStart,
     menuItems,
     onMenuClick,
     showMenuProp,
+    collapsible,
+    defaultExpanded,
+    expandedProp,
+    onExpandedChange,
+    laneHeight,
     showFooter,
+    labelsProp,
     hoveredLaneIdProp,
     onLaneHover,
-    isExpanded,
-    setHoveredLaneState,
-    onLaneHoverRef,
-    setIsMorphing,
   });
+  const { labels, totalDuration, isExpanded, currentTime, hoveredLaneId, isMorphing, laneHover } =
+    swimlaneTimeline;
   const {
     handleLaneEnter,
     handleLaneLeave,
@@ -4056,66 +4424,39 @@ export function AgentSwimlaneCard({
   const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd } = axisScrub;
   const fadeLeft = !fitToWidth && scrollLeft > 2;
   const fadeRight = !fitToWidth && maxScrollLeft - scrollLeft > 2;
-  const packed = useMemo(
-    () => packLaneSubTracks(lanes, normalizedTasks, safeLaneHeight, effectivePps),
-    [lanes, normalizedTasks, safeLaneHeight, effectivePps],
-  );
-  const laneIndexMap = useMemo(() => new Map(lanes.map((l, i) => [l.id, i])), [lanes]);
-  const pillLayout = usePillLayout({
-    status,
-    handoffs,
-    progressProp,
-    tickIntervalProp,
-    totalDuration,
-    currentTime,
-    normalizedTasks,
-    viewportWidth,
-    effectivePps,
-    timeToX,
-    canvasWidth,
-    scrollLeft,
-    packed,
-  });
-  const { visibleTicks, derivedMetrics, resolvedProgress } = pillLayout;
-  const activeLaneId = useMemo(
-    () => resolveActiveLaneId(lanes, normalizedTasks, currentTime, activeLaneIdProp),
-    [lanes, normalizedTasks, currentTime, activeLaneIdProp],
-  );
-  const activeLaneIndex = Math.max(
-    0,
-    lanes.findIndex((l) => l.id === activeLaneId),
-  );
-  const activeLane = lanes[activeLaneIndex] ?? lanes[0];
-  const resolvedRuntimeSec =
-    typeof runtimeSecondsProp === "number" && Number.isFinite(runtimeSecondsProp)
-      ? Math.max(0, Math.floor(runtimeSecondsProp))
-      : Math.max(0, Math.floor(currentTime));
-  const runtimeLabel = formatRuntime(resolvedRuntimeSec);
-  const isLaneActive = useCallback(
-    (lane: SwimlaneAgent): boolean => {
-      if (lane.status) return lane.status === "active";
-      if (status !== "running") return false;
-      return normalizedTasks.some(
-        (t) => t.laneId === lane.id && resolveTaskEffectiveStatus(t, currentTime) === "active",
-      );
-    },
-    [status, normalizedTasks, currentTime],
-  );
-  const cardPresentation = useCardPresentation({
+  const swimlaneLayout = useSwimlaneLayout({
     status,
     lanes,
+    handoffs,
+    progressProp,
+    activeLaneIdProp,
     maxCompactAvatars,
+    tickIntervalProp,
     priority,
+    runtimeSecondsProp,
+    formatRuntime,
     handoffsMetric,
     stepsMetric,
     metrics,
     hiddenMetrics,
     variant,
     reducedMotion,
-    labels,
-    derivedMetrics,
-    runtimeLabel,
+    swimlaneTimeline,
+    viewportWidth,
+    effectivePps,
+    timeToX,
+    canvasWidth,
+    scrollLeft,
   });
+  const {
+    packed,
+    laneIndexMap,
+    visibleTicks,
+    resolvedProgress,
+    activeLaneId,
+    isLaneActive,
+    cardPresentation,
+  } = swimlaneLayout;
   const { renderLaneGlyph, resolvedFooterMetrics, playheadDotColor, surfaceStyle } = cardPresentation;
   const sharedTransition = reducedMotion ? { duration: 0 } : isMorphing ? MORPH_SPRING : { duration: 0 };
   const layoutDep = `${isExpanded ? "e" : "c"}-${activeLaneId ?? ""}`;
@@ -4153,56 +4494,28 @@ export function AgentSwimlaneCard({
         }}
       >
         <div className="px-[18px] py-[16px]">
-          <div className="flex items-center justify-between gap-2">
-            {collapsible ? (
-              <ExpandToggle
-                title={title}
-                subtitle={subtitle}
-                icon={icon}
-                iconTone={iconTone}
-                status={status}
-                showStatusBadge={showStatusBadge}
-                bodyId={bodyId}
-                isExpanded={isExpanded}
-                toggleExpanded={toggleExpanded}
-              />
-            ) : (
-              <HeaderSummary
-                title={title}
-                subtitle={subtitle}
-                icon={icon}
-                iconTone={iconTone}
-                status={status}
-              />
-            )}
-
-            {(showProgress || showPercentage) && (
-              <HeaderStatus
-                title={title}
-                iconTone={iconTone}
-                progressVariant={progressVariant}
-                showProgress={showProgress}
-                showPercentage={showPercentage}
-                collapsible={collapsible}
-                labels={labels}
-                toggleExpanded={toggleExpanded}
-                resolvedProgress={resolvedProgress}
-              />
-            )}
-
-            {(headerActions || shouldShowMenu) && (
-              <HeaderActionsMenu
-                menuItems={menuItems}
-                onMenuClick={onMenuClick}
-                headerActions={headerActions}
-                theme={theme}
-                labels={labels}
-                laneHover={laneHover}
-                menuOpen={menuOpen}
-                setMenuOpen={setMenuOpen}
-              />
-            )}
-          </div>
+          <SwimlaneCardHeader
+            title={title}
+            subtitle={subtitle}
+            icon={icon}
+            iconTone={iconTone}
+            status={status}
+            progressVariant={progressVariant}
+            showProgress={showProgress}
+            showPercentage={showPercentage}
+            showStatusBadge={showStatusBadge}
+            menuItems={menuItems}
+            onMenuClick={onMenuClick}
+            headerActions={headerActions}
+            collapsible={collapsible}
+            theme={theme}
+            bodyId={bodyId}
+            swimlaneTimeline={swimlaneTimeline}
+            shouldShowMenu={shouldShowMenu}
+            resolvedProgress={resolvedProgress}
+            menuOpen={menuOpen}
+            setMenuOpen={setMenuOpen}
+          />
 
           <motion.div
             id={bodyId}
@@ -4278,9 +4591,7 @@ export function AgentSwimlaneCard({
                       <TimelineAxis
                         formatTick={formatTick}
                         showPlayhead={showPlayhead}
-                        labels={labels}
-                        totalDuration={totalDuration}
-                        currentTime={currentTime}
+                        swimlaneTimeline={swimlaneTimeline}
                         timeToX={timeToX}
                         canvasWidth={canvasWidth}
                         canPanTimeline={canPanTimeline}
@@ -4311,9 +4622,7 @@ export function AgentSwimlaneCard({
                           uid={uid}
                           tooltipId={tooltipId}
                           reducedMotion={reducedMotion}
-                          labels={labels}
-                          safeLaneHeight={safeLaneHeight}
-                          hoveredLaneId={hoveredLaneId}
+                          swimlaneTimeline={swimlaneTimeline}
                           handleLaneEnter={handleLaneEnter}
                           handleLaneLeave={handleLaneLeave}
                           packed={packed}
@@ -4324,43 +4633,29 @@ export function AgentSwimlaneCard({
                           tooltipVisible={tooltipVisible}
                         />
 
-                        <div
-                          ref={viewportRef}
-                          data-testid="swimlane-timeline-viewport"
-                          data-fade-left={fadeLeft ? "true" : "false"}
-                          data-fade-right={fadeRight ? "true" : "false"}
-                          onScroll={handleViewportScroll}
-                          className={cn(
-                            "ui-asc-viewport ui-asc-scroll-x relative min-w-0 flex-1",
-                            canPanTimeline && "cursor-grab active:cursor-grabbing select-none",
-                          )}
-                          style={{ height: lanesBodyHeight }}
-                        >
-                          <TimelineStage
-                            status={status}
-                            lanes={lanes}
-                            tasks={tasks}
-                            fitToWidth={fitToWidth}
-                            showPlayhead={showPlayhead}
-                            renderSource={renderSource}
-                            onTaskClick={onTaskClick}
-                            onTaskHover={onTaskHover}
-                            clipId={clipId}
-                            labels={labels}
-                            currentTime={currentTime}
-                            normalizedTasks={normalizedTasks}
-                            timeToX={timeToX}
-                            canvasWidth={canvasWidth}
-                            canPanTimeline={canPanTimeline}
-                            playheadX={playheadX}
-                            scrollLeft={scrollLeft}
-                            fadeLeft={fadeLeft}
-                            packed={packed}
-                            laneIndexMap={laneIndexMap}
-                            pillLayout={pillLayout}
-                            lanesBodyHeight={lanesBodyHeight}
-                          />
-                        </div>
+                        <SwimlaneViewport
+                          status={status}
+                          lanes={lanes}
+                          tasks={tasks}
+                          fitToWidth={fitToWidth}
+                          showPlayhead={showPlayhead}
+                          renderSource={renderSource}
+                          onTaskClick={onTaskClick}
+                          onTaskHover={onTaskHover}
+                          clipId={clipId}
+                          swimlaneTimeline={swimlaneTimeline}
+                          viewportRef={viewportRef}
+                          timeToX={timeToX}
+                          canvasWidth={canvasWidth}
+                          canPanTimeline={canPanTimeline}
+                          playheadX={playheadX}
+                          scrollLeft={scrollLeft}
+                          handleViewportScroll={handleViewportScroll}
+                          fadeLeft={fadeLeft}
+                          fadeRight={fadeRight}
+                          swimlaneLayout={swimlaneLayout}
+                          lanesBodyHeight={lanesBodyHeight}
+                        />
                       </div>
 
                       <AnimatePresence>
@@ -4399,10 +4694,7 @@ export function AgentSwimlaneCard({
                     reducedMotion,
                     labels,
                     isMorphing,
-                    activeLaneIndex,
-                    activeLane,
-                    runtimeLabel,
-                    cardPresentation,
+                    swimlaneLayout,
                     sharedTransition,
                     layoutDep,
                   })

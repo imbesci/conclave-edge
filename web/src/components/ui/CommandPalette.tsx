@@ -809,11 +809,21 @@ type UsePaletteControllerOptions = {
   setScopedSpace: Dispatch<SetStateAction<Space | null>>;
 };
 
-function usePaletteController({
-  open,
-  onOpenChange,
-  spaces,
-  recentSpaceIds,
+type UsePaletteEntriesOptions = {
+  currentSpace: Space | null | undefined;
+  hasAdminRole: boolean;
+  pendingApprovals: number;
+  isDark: boolean;
+  toggle: () => void;
+  features: FeatureFlagMap;
+  cbRef: RefObject<CommandPaletteProps>;
+  inputRef: RefObject<HTMLInputElement | null>;
+  setQuery: Dispatch<SetStateAction<string>>;
+  scopedSpace: Space | null;
+  paletteSearch: ReturnType<typeof usePaletteSearch>;
+};
+
+function usePaletteEntries({
   currentSpace,
   hasAdminRole,
   pendingApprovals,
@@ -821,63 +831,14 @@ function usePaletteController({
   toggle,
   features,
   cbRef,
-  selectedKey,
-  setSelectedKey,
   inputRef,
-  searchSeqRef,
-  peopleSeqRef,
-  query,
   setQuery,
   scopedSpace,
-  setScopedSpace,
-}: UsePaletteControllerOptions): {
-  searching: boolean;
-  searchError: string | null;
-  setRetryTick: Dispatch<SetStateAction<number>>;
-  trimmed: string;
-  closeAnd: (fn: () => void) => void;
-  activeKey: string;
-  grouped: { name: string; items: Entry[] }[];
-  openHrefInNewTab: (href: string) => void;
-  handleInputKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  modal: true;
-  contentProps: {
-    onPointerDownOutside: (e: RadixOutsideEvent) => void;
-    onInteractOutside: (e: RadixOutsideEvent) => void;
-    onFocusOutside: (e: RadixOutsideEvent) => void;
-    onEscapeKeyDown: (e: KeyboardEvent) => void;
-  };
-  noResults: boolean;
-  problemsBanner: string | null;
-  incompleteBanner: "Some sources took too long. Narrow your search for complete results." | null;
-} {
-  const paletteSearch = usePaletteSearch({
-    open,
-    onOpenChange,
-    spaces,
-    recentSpaceIds,
-    inputRef,
-    searchSeqRef,
-    peopleSeqRef,
-    cbRef,
-    query,
-    setQuery,
-    scopedSpace,
-    setScopedSpace,
-    setSelectedKey,
-  });
-  const {
-    response,
-    searching,
-    searchError,
-    setRetryTick,
-    trimmed,
-    activeFilter,
-    filterSuggestions,
-    closeAnd,
-    memberSpaces,
-    recentSpaces,
-  } = paletteSearch;
+  paletteSearch,
+}: UsePaletteEntriesOptions) {
+  const { response, trimmed, activeFilter, filterSuggestions, closeAnd, memberSpaces, recentSpaces } =
+    paletteSearch;
+
   const plainQuery = useMemo(() => stripFilterTokens(trimmed), [trimmed]);
   const qLower = plainQuery.toLowerCase();
   const entries: Entry[] = useMemo(() => {
@@ -1075,6 +1036,89 @@ function usePaletteController({
     features,
     closeAnd,
   ]);
+  return entries;
+}
+
+function usePaletteController({
+  open,
+  onOpenChange,
+  spaces,
+  recentSpaceIds,
+  currentSpace,
+  hasAdminRole,
+  pendingApprovals,
+  isDark,
+  toggle,
+  features,
+  cbRef,
+  selectedKey,
+  setSelectedKey,
+  inputRef,
+  searchSeqRef,
+  peopleSeqRef,
+  query,
+  setQuery,
+  scopedSpace,
+  setScopedSpace,
+}: UsePaletteControllerOptions): {
+  searching: boolean;
+  searchError: string | null;
+  setRetryTick: Dispatch<SetStateAction<number>>;
+  trimmed: string;
+  closeAnd: (fn: () => void) => void;
+  activeKey: string;
+  grouped: { name: string; items: Entry[] }[];
+  openHrefInNewTab: (href: string) => void;
+  handleInputKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  modal: true;
+  contentProps: {
+    onPointerDownOutside: (e: RadixOutsideEvent) => void;
+    onInteractOutside: (e: RadixOutsideEvent) => void;
+    onFocusOutside: (e: RadixOutsideEvent) => void;
+    onEscapeKeyDown: (e: KeyboardEvent) => void;
+  };
+  noResults: boolean;
+  problemsBanner: string | null;
+  incompleteBanner: "Some sources took too long. Narrow your search for complete results." | null;
+} {
+  const paletteSearch = usePaletteSearch({
+    open,
+    onOpenChange,
+    spaces,
+    recentSpaceIds,
+    inputRef,
+    searchSeqRef,
+    peopleSeqRef,
+    cbRef,
+    query,
+    setQuery,
+    scopedSpace,
+    setScopedSpace,
+    setSelectedKey,
+  });
+  const {
+    response,
+    searching,
+    searchError,
+    setRetryTick,
+    trimmed,
+    activeFilter,
+    filterSuggestions,
+    closeAnd,
+  } = paletteSearch;
+  const entries = usePaletteEntries({
+    currentSpace,
+    hasAdminRole,
+    pendingApprovals,
+    isDark,
+    toggle,
+    features,
+    cbRef,
+    inputRef,
+    setQuery,
+    scopedSpace,
+    paletteSearch,
+  });
   const { activeKey, grouped, openHrefInNewTab, handleInputKeyDown } = usePaletteKeyboard({
     onOpenChange,
     currentSpace,

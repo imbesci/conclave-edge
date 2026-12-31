@@ -951,6 +951,111 @@ function EditQuestionSetDialog({ activeSpaces, gridLibraryActions }: EditQuestio
   );
 }
 
+type GridWizardDialogProps = {
+  activeSpaces: Space[];
+  sets: QuestionSet[];
+  peopleList: Person[];
+  wizardOpen: boolean;
+  setWizardOpen: Dispatch<SetStateAction<boolean>>;
+  roomMode: "existing" | "new";
+  setRoomMode: Dispatch<SetStateAction<"existing" | "new">>;
+  memberSearch: string;
+  setMemberSearch: Dispatch<SetStateAction<string>>;
+  selectedFileIds: string[];
+  setSelectedFileIds: Dispatch<SetStateAction<string[]>>;
+  wizardStep: 2 | 1 | 3;
+  setWizardStep: Dispatch<SetStateAction<2 | 1 | 3>>;
+  chosenSpaceId: string;
+  setChosenSpaceId: Dispatch<SetStateAction<string>>;
+  newRoomName: string;
+  setNewRoomName: Dispatch<SetStateAction<string>>;
+  newRoomMembers: string[];
+  setNewRoomMembers: Dispatch<SetStateAction<string[]>>;
+  gridWizard: ReturnType<typeof useGridWizard>;
+  creatingGrid: boolean;
+  handleCreateGrid: () => Promise<void>;
+  filesReload: number;
+  setFilesReload: Dispatch<SetStateAction<number>>;
+};
+
+function GridWizardDialog({
+  activeSpaces,
+  sets,
+  peopleList,
+  wizardOpen,
+  setWizardOpen,
+  roomMode,
+  setRoomMode,
+  memberSearch,
+  setMemberSearch,
+  selectedFileIds,
+  setSelectedFileIds,
+  wizardStep,
+  setWizardStep,
+  chosenSpaceId,
+  setChosenSpaceId,
+  newRoomName,
+  setNewRoomName,
+  newRoomMembers,
+  setNewRoomMembers,
+  gridWizard,
+  creatingGrid,
+  handleCreateGrid,
+  filesReload,
+  setFilesReload,
+}: GridWizardDialogProps) {
+  return (
+    <GridDialog
+      open={wizardOpen}
+      onClose={() => setWizardOpen(false)}
+      title="New data room"
+      ariaLabel="New data room"
+      headerExtra={
+        <WizardSteps wizardStep={wizardStep} setWizardStep={setWizardStep} chosenSpaceId={chosenSpaceId} />
+      }
+      footer={
+        <WizardFooter
+          wizardStep={wizardStep}
+          setWizardStep={setWizardStep}
+          selectedFileIds={selectedFileIds}
+          gridWizard={gridWizard}
+          creatingGrid={creatingGrid}
+          handleCreateGrid={handleCreateGrid}
+        />
+      }
+    >
+      {wizardStep === 1 && (
+        <WizardFilesStep
+          activeSpaces={activeSpaces}
+          roomMode={roomMode}
+          setRoomMode={setRoomMode}
+          memberSearch={memberSearch}
+          setMemberSearch={setMemberSearch}
+          peopleList={peopleList}
+          chosenSpaceId={chosenSpaceId}
+          setChosenSpaceId={setChosenSpaceId}
+          newRoomName={newRoomName}
+          setNewRoomName={setNewRoomName}
+          newRoomMembers={newRoomMembers}
+          setNewRoomMembers={setNewRoomMembers}
+        />
+      )}
+
+      {wizardStep === 2 && chosenSpaceId && (
+        <WizardUploader
+          chosenSpaceId={chosenSpaceId}
+          selectedFileIds={selectedFileIds}
+          setSelectedFileIds={setSelectedFileIds}
+          filesReload={filesReload}
+          setFilesReload={setFilesReload}
+        />
+      )}
+
+      {wizardStep === 3 && <WizardQuestionsStep sets={sets} gridWizard={gridWizard} />}
+    </GridDialog>
+  );
+}
+
 export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
   const [sets, setSets] = useState<QuestionSet[]>([]);
@@ -1071,54 +1176,32 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
         />
       )}
 
-      <GridDialog
-        open={wizardOpen}
-        onClose={() => setWizardOpen(false)}
-        title="New data room"
-        ariaLabel="New data room"
-        headerExtra={
-          <WizardSteps wizardStep={wizardStep} setWizardStep={setWizardStep} chosenSpaceId={chosenSpaceId} />
-        }
-        footer={
-          <WizardFooter
-            wizardStep={wizardStep}
-            setWizardStep={setWizardStep}
-            selectedFileIds={selectedFileIds}
-            gridWizard={gridWizard}
-            creatingGrid={creatingGrid}
-            handleCreateGrid={handleCreateGrid}
-          />
-        }
-      >
-        {wizardStep === 1 && (
-          <WizardFilesStep
-            activeSpaces={activeSpaces}
-            roomMode={roomMode}
-            setRoomMode={setRoomMode}
-            memberSearch={memberSearch}
-            setMemberSearch={setMemberSearch}
-            peopleList={peopleList}
-            chosenSpaceId={chosenSpaceId}
-            setChosenSpaceId={setChosenSpaceId}
-            newRoomName={newRoomName}
-            setNewRoomName={setNewRoomName}
-            newRoomMembers={newRoomMembers}
-            setNewRoomMembers={setNewRoomMembers}
-          />
-        )}
-
-        {wizardStep === 2 && chosenSpaceId && (
-          <WizardUploader
-            chosenSpaceId={chosenSpaceId}
-            selectedFileIds={selectedFileIds}
-            setSelectedFileIds={setSelectedFileIds}
-            filesReload={filesReload}
-            setFilesReload={setFilesReload}
-          />
-        )}
-
-        {wizardStep === 3 && <WizardQuestionsStep sets={sets} gridWizard={gridWizard} />}
-      </GridDialog>
+      <GridWizardDialog
+        activeSpaces={activeSpaces}
+        sets={sets}
+        peopleList={peopleList}
+        wizardOpen={wizardOpen}
+        setWizardOpen={setWizardOpen}
+        roomMode={roomMode}
+        setRoomMode={setRoomMode}
+        memberSearch={memberSearch}
+        setMemberSearch={setMemberSearch}
+        selectedFileIds={selectedFileIds}
+        setSelectedFileIds={setSelectedFileIds}
+        wizardStep={wizardStep}
+        setWizardStep={setWizardStep}
+        chosenSpaceId={chosenSpaceId}
+        setChosenSpaceId={setChosenSpaceId}
+        newRoomName={newRoomName}
+        setNewRoomName={setNewRoomName}
+        newRoomMembers={newRoomMembers}
+        setNewRoomMembers={setNewRoomMembers}
+        gridWizard={gridWizard}
+        creatingGrid={creatingGrid}
+        handleCreateGrid={handleCreateGrid}
+        filesReload={filesReload}
+        setFilesReload={setFilesReload}
+      />
 
       <EditQuestionSetDialog activeSpaces={activeSpaces} gridLibraryActions={gridLibraryActions} />
     </Page>

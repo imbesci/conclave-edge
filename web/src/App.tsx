@@ -51,7 +51,7 @@ import {
 import { clearDrafts } from "@/lib/drafts";
 import { clearPendingSends } from "@/lib/pending-sends";
 import { configureToastDefaults } from "@/lib/toast-config";
-import { parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
+import { type NotificationTab, parseRoute, routePath, type AdminTab, type AppRoute } from "@/lib/router";
 import { loadRecentSpaceIds, recordRecentSpace } from "@/lib/search";
 import { NavigateContext } from "@/lib/navigate-context";
 import { SpaceContext } from "@/lib/space-context";
@@ -803,14 +803,12 @@ type UseNotificationUpdatesOptions = {
   sessionRef: RefObject<number>;
   me: Person | null;
   reauthOverlay: boolean;
-  setRecentSpaceIds: Dispatch<SetStateAction<string[]>>;
-  setModelsCatalog: Dispatch<SetStateAction<ModelsCatalog | undefined>>;
+  shellState: ReturnType<typeof useShellState>;
   showArchived: boolean;
   activeSpaceId: string | null;
   spacesAskedAtRef: RefObject<number>;
   pendingApprovalsState: ReturnType<typeof usePendingApprovals>;
   refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
-  unread: ReturnType<typeof useUnread>;
   bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
 };
 
@@ -818,16 +816,16 @@ function useNotificationUpdates({
   sessionRef,
   me,
   reauthOverlay,
-  setRecentSpaceIds,
-  setModelsCatalog,
+  shellState,
   showArchived,
   activeSpaceId,
   spacesAskedAtRef,
   pendingApprovalsState,
   refreshSpaces,
-  unread,
   bootstrapSession,
 }: UseNotificationUpdatesOptions) {
+  const { setRecentSpaceIds, setModelsCatalog, unread } = shellState;
+
   const { pendingAskedAtRef, pendingFailedRef, refreshPending } = pendingApprovalsState;
 
   useEffect(() => {
@@ -1327,7 +1325,39 @@ type UseSessionBootstrapOptions = {
   forgetPerson: () => void;
 };
 
-function useSessionBootstrap({
+type UseBootstrapSessionOptions = {
+  applyThemeFromServer: (next: ThemePreference) => void;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  setUserFeatures: Dispatch<SetStateAction<FeatureFlagMap>>;
+  setSpaces: Dispatch<SetStateAction<Space[]>>;
+  me: Person | null;
+  setMe: Dispatch<SetStateAction<Person | null>>;
+  historyIdxRef: RefObject<number>;
+  sessionRef: RefObject<number>;
+  refreshPending: () => Promise<void>;
+  setReauthOverlay: Dispatch<SetStateAction<boolean>>;
+  showArchived: boolean;
+  spacesAskedAtRef: RefObject<number>;
+  setUserPrefs: Dispatch<SetStateAction<UserPreferences>>;
+  setUserPrefsLoaded: Dispatch<SetStateAction<boolean>>;
+  setScopedPilots: Dispatch<SetStateAction<string[]>>;
+  setScopedPilotsLoaded: Dispatch<SetStateAction<boolean>>;
+  updateUserPreferences: (patch: UserPreferencesPatch) => Promise<UserPreferences | null>;
+  unread: ReturnType<typeof useUnread>;
+  setSpaceFeatures: Dispatch<SetStateAction<{ spaceId: string; map: FeatureFlagMap } | null>>;
+  setRecentSpaceIds: Dispatch<SetStateAction<string[]>>;
+  setModelsCatalog: Dispatch<SetStateAction<ModelsCatalog | undefined>>;
+  forgetPerson: () => void;
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  setAuthMode: Dispatch<SetStateAction<"dev" | "alb" | "entra">>;
+  setAuthChecked: Dispatch<SetStateAction<boolean>>;
+  setUnreachable: Dispatch<SetStateAction<boolean>>;
+  setSignInCount: Dispatch<SetStateAction<number>>;
+  setAuthError: Dispatch<SetStateAction<string | undefined>>;
+};
+
+function useBootstrapSession({
   applyThemeFromServer,
   setRoute,
   routeRef,
@@ -1351,23 +1381,13 @@ function useSessionBootstrap({
   setRecentSpaceIds,
   setModelsCatalog,
   forgetPerson,
-}: UseSessionBootstrapOptions): {
-  spaceViewRef: RefObject<SpaceViewHandle | null>;
-  authMode: "dev" | "alb" | "entra";
-  authChecked: boolean;
-  setAuthChecked: Dispatch<SetStateAction<boolean>>;
-  unreachable: boolean;
-  signInCount: number;
-  authError: string | undefined;
-  setAuthError: Dispatch<SetStateAction<string | undefined>>;
-  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
-} {
-  const spaceViewRef = useRef<SpaceViewHandle>(null);
-  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
-  const [authChecked, setAuthChecked] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
-  const [signInCount, setSignInCount] = useState(0);
-  const [authError, setAuthError] = useState<string | undefined>(undefined);
+  spaceViewRef,
+  setAuthMode,
+  setAuthChecked,
+  setUnreachable,
+  setSignInCount,
+  setAuthError,
+}: UseBootstrapSessionOptions) {
   const bootstrapSession = useCallback(
     async (isReauthAttempt = false) => {
       let session = ++sessionRef.current;
@@ -1495,6 +1515,81 @@ function useSessionBootstrap({
     },
     [me?.principal_id, showArchived, forgetPerson, refreshPending],
   );
+  return bootstrapSession;
+}
+
+function useSessionBootstrap({
+  applyThemeFromServer,
+  setRoute,
+  routeRef,
+  setUserFeatures,
+  setSpaces,
+  me,
+  setMe,
+  historyIdxRef,
+  sessionRef,
+  refreshPending,
+  setReauthOverlay,
+  showArchived,
+  spacesAskedAtRef,
+  setUserPrefs,
+  setUserPrefsLoaded,
+  setScopedPilots,
+  setScopedPilotsLoaded,
+  updateUserPreferences,
+  unread,
+  setSpaceFeatures,
+  setRecentSpaceIds,
+  setModelsCatalog,
+  forgetPerson,
+}: UseSessionBootstrapOptions): {
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  authMode: "dev" | "alb" | "entra";
+  authChecked: boolean;
+  setAuthChecked: Dispatch<SetStateAction<boolean>>;
+  unreachable: boolean;
+  signInCount: number;
+  authError: string | undefined;
+  setAuthError: Dispatch<SetStateAction<string | undefined>>;
+  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+} {
+  const spaceViewRef = useRef<SpaceViewHandle>(null);
+  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
+  const [authChecked, setAuthChecked] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
+  const [signInCount, setSignInCount] = useState(0);
+  const [authError, setAuthError] = useState<string | undefined>(undefined);
+  const bootstrapSession = useBootstrapSession({
+    applyThemeFromServer,
+    setRoute,
+    routeRef,
+    setUserFeatures,
+    setSpaces,
+    me,
+    setMe,
+    historyIdxRef,
+    sessionRef,
+    refreshPending,
+    setReauthOverlay,
+    showArchived,
+    spacesAskedAtRef,
+    setUserPrefs,
+    setUserPrefsLoaded,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    updateUserPreferences,
+    unread,
+    setSpaceFeatures,
+    setRecentSpaceIds,
+    setModelsCatalog,
+    forgetPerson,
+    spaceViewRef,
+    setAuthMode,
+    setAuthChecked,
+    setUnreachable,
+    setSignInCount,
+    setAuthError,
+  });
   return {
     spaceViewRef,
     authMode,
@@ -1521,14 +1616,7 @@ type SpaceScreenProps = {
   refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
   spaceList: ReturnType<typeof useSpaceList>;
   handleOpenTask: (tid: string) => void;
-  unread: ReturnType<typeof useUnread>;
-  hasUnreadRooms: boolean;
-  activeSpaceFeatures: FeatureFlagMap;
-  pendingPrompt: { id: number; text: string; skill?: Skill; send?: boolean } | null;
-  setPendingPrompt: Dispatch<
-    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
-  >;
-  modelsCatalog: ModelsCatalog | undefined;
+  shellState: ReturnType<typeof useShellState>;
   spaceViewRef: RefObject<SpaceViewHandle | null>;
   handleInboxApprovalsChanged: () => void;
 };
@@ -1544,15 +1632,13 @@ function SpaceScreen({
   refreshSpaces,
   spaceList,
   handleOpenTask,
-  unread,
-  hasUnreadRooms,
-  activeSpaceFeatures,
-  pendingPrompt,
-  setPendingPrompt,
-  modelsCatalog,
+  shellState,
   spaceViewRef,
   handleInboxApprovalsChanged,
 }: SpaceScreenProps) {
+  const { unread, hasUnreadRooms, activeSpaceFeatures, pendingPrompt, setPendingPrompt, modelsCatalog } =
+    shellState;
+
   const { handleAuthExpired, handleRoomsChanged, handleSelectSpace } = spaceList;
 
   return (
@@ -1644,12 +1730,7 @@ type AppScreensProps = {
   handleAuthExpired: () => void;
   handleSelectSpace: (sid: string) => void;
   handleOpenTask: (tid: string) => void;
-  unread: ReturnType<typeof useUnread>;
-  searchDraft: { q: string; opened: number };
-  setPendingPrompt: Dispatch<
-    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
-  >;
-  modelsCatalog: ModelsCatalog | undefined;
+  shellState: ReturnType<typeof useShellState>;
   signInCount: number;
   handleNotificationsChanged: () => void;
   workspaceActions: ReturnType<typeof useWorkspaceActions>;
@@ -1668,14 +1749,13 @@ function AppScreens({
   handleAuthExpired,
   handleSelectSpace,
   handleOpenTask,
-  unread,
-  searchDraft,
-  setPendingPrompt,
-  modelsCatalog,
+  shellState,
   signInCount,
   handleNotificationsChanged,
   workspaceActions,
 }: AppScreensProps) {
+  const { unread, searchDraft, setPendingPrompt, modelsCatalog } = shellState;
+
   const { handleInboxApprovalsChanged, handleAskAgent, handleAskInNewChat } = workspaceActions;
 
   return (
@@ -1903,112 +1983,73 @@ function AppScreens({
   );
 }
 
-export function App() {
-  configureToastDefaults();
-  const {
-    isDark,
-    toggle: toggleTheme,
-    applyFromServer: applyThemeFromServer,
-    setPersistHandler: setThemePersistHandler,
-  } = useTheme();
-  const [route, setRoute] = useState<AppRoute>(() =>
-    parseRoute(window.location.pathname, window.location.search, window.location.hash),
-  );
-  const routeRef = useRef<AppRoute>(route);
-  routeRef.current = route;
-  const calculatorsEnabledRef = useRef(true);
-  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
-  calculatorsEnabledRef.current = userFeatures.calculators !== false;
-  const pagesEnabledRef = useRef(true);
-  pagesEnabledRef.current = userFeatures.pages !== false;
-  const boardEnabledRef = useRef(true);
-  boardEnabledRef.current = userFeatures.board !== false;
-  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
-  const navLayout = useNavLayout(navWidth);
-  const {
-    navCollapsed,
-    setNavCollapsed,
-    effectiveNavWidth,
-    mobileNavOpen,
-    cmdOpen,
-    setCmdOpen,
-    openMobileNav,
-    closeMobileNav,
-  } = navLayout;
-  const activeSpaceId = route.view === "space" ? route.spaceId : null;
-  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
-  useEffect(() => {
-    if (activeSpaceId) setLastSpaceId(activeSpaceId);
-  }, [activeSpaceId]);
-  const [spaces, setSpaces] = useState<Space[]>([]);
-  const activeSpace = useMemo(
-    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
-    [activeSpaceId, spaces],
-  );
-  const [me, setMe] = useState<Person | null>(null);
-  const myId = me?.principal_id ?? "";
-  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
-  const lastSpaceIdRef = useRef<string | null>(null);
-  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
-  const hasAdminRole = seesAdmin(me);
-  const canPlat = seesPlatform(me);
-  const mayManageKeys = can(me, "keys.manage");
-  const { navRef, historyIdxRef, navigate } = useNavHistory({
-    setRoute,
-    routeRef,
-    navLayout,
-  });
-  const sessionRef = useRef(0);
-  const [pendingApprovals, setPendingApprovals] = useState(0);
-  const lastToolApprovalsRef = useRef(0);
-  const lastFeatRequestsRef = useRef(0);
-  const lastCalcPromoRef = useRef(0);
-  const lastPageSharesRef = useRef(0);
-  const lastWidgetSharesRef = useRef(0);
-  const pendingApprovalsState = usePendingApprovals({
-    sessionRef,
-    setPendingApprovals,
-    lastToolApprovalsRef,
-    lastFeatRequestsRef,
-    lastCalcPromoRef,
-    lastPageSharesRef,
-    lastWidgetSharesRef,
-    calculatorsEnabledRef,
-    pagesEnabledRef,
-    boardEnabledRef,
-  });
-  const { pendingAskedAtRef, pendingAskRef, refreshPending } = pendingApprovalsState;
-  const [reauthOverlay, setReauthOverlay] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const spacesAskedAtRef = useRef(0);
-  const spacesAskRef = useRef({ asked: 0, shown: 0 });
-  const spaceList = useSpaceList({
-    sessionRef,
-    me,
-    reauthOverlay,
-    setReauthOverlay,
-    setSpaces,
-    showArchived,
-    navigate,
-    spacesAskedAtRef,
-    spacesAskRef,
-    pendingAskedAtRef,
-    refreshPending,
-  });
-  const {
-    refreshSpaces,
-    handleAuthExpired,
-    handleToldRoomsChanged,
-    handleToldPendingChanged,
-    handleSelectSpace,
-  } = spaceList;
-  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
-  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
-  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
-  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
-  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
-  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
-  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+type UseShellStateOptions = {
+  applyThemeFromServer: (next: ThemePreference) => void;
+  setThemePersistHandler: (fn: ((next: ThemePreference) => void) | null) => void;
+  route: AppRoute;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  userFeatures: FeatureFlagMap;
+  setUserFeatures: Dispatch<SetStateAction<FeatureFlagMap>>;
+  setCmdOpen: Dispatch<SetStateAction<boolean>>;
+  activeSpaceId: string | null;
+  spaces: Space[];
+  setSpaces: Dispatch<SetStateAction<Space[]>>;
+  me: Person | null;
+  setMe: Dispatch<SetStateAction<Person | null>>;
+  lastSpaceIdRef: RefObject<string | null>;
+  historyIdxRef: RefObject<number>;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  sessionRef: RefObject<number>;
+  setPendingApprovals: Dispatch<SetStateAction<number>>;
+  lastToolApprovalsRef: RefObject<number>;
+  lastFeatRequestsRef: RefObject<number>;
+  lastCalcPromoRef: RefObject<number>;
+  pendingAskRef: RefObject<{ asked: number; shown: number }>;
+  refreshPending: () => Promise<void>;
+  reauthOverlay: boolean;
+  setReauthOverlay: Dispatch<SetStateAction<boolean>>;
+  showArchived: boolean;
+  setShowArchived: Dispatch<SetStateAction<boolean>>;
+  spacesAskedAtRef: RefObject<number>;
+  spacesAskRef: RefObject<{ asked: number; shown: number }>;
+  spaceList: ReturnType<typeof useSpaceList>;
+};
+
+function useShellState({
+  applyThemeFromServer,
+  setThemePersistHandler,
+  route,
+  setRoute,
+  routeRef,
+  userFeatures,
+  setUserFeatures,
+  setCmdOpen,
+  activeSpaceId,
+  spaces,
+  setSpaces,
+  me,
+  setMe,
+  lastSpaceIdRef,
+  historyIdxRef,
+  navigate,
+  sessionRef,
+  setPendingApprovals,
+  lastToolApprovalsRef,
+  lastFeatRequestsRef,
+  lastCalcPromoRef,
+  pendingAskRef,
+  refreshPending,
+  reauthOverlay,
+  setReauthOverlay,
+  showArchived,
+  setShowArchived,
+  spacesAskedAtRef,
+  spacesAskRef,
+  spaceList,
+}: UseShellStateOptions) {
+  const { handleAuthExpired, handleToldRoomsChanged, handleToldPendingChanged } = spaceList;
+
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
   const prefWriteSeqRef = useRef(0);
@@ -2114,6 +2155,347 @@ export function App() {
     setModelsCatalog,
     forgetPerson,
   });
+  return {
+    userPrefsValue,
+    unread,
+    hasUnreadRooms,
+    activeSpaceFeatures,
+    recentSpaceIds,
+    setRecentSpaceIds,
+    searchDraft,
+    setSearchDraft,
+    pendingPrompt,
+    setPendingPrompt,
+    modelsCatalog,
+    setModelsCatalog,
+    forgetPerson,
+    sessionBootstrap,
+  };
+}
+
+type AppNavigationProps = {
+  isDark: boolean;
+  toggleTheme: () => void;
+  route: AppRoute;
+  navLayout: ReturnType<typeof useNavLayout>;
+  activeSpaceId: string | null;
+  lastSpaceId: string | null;
+  spaces: Space[];
+  me: Person;
+  hasAdminRole: boolean;
+  canPlat: boolean;
+  mayManageKeys: boolean;
+  navRef: RefObject<HTMLElement | null>;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  pendingApprovals: number;
+  setShowArchived: Dispatch<SetStateAction<boolean>>;
+  handleOpenPreferences: () => void;
+  unread: ReturnType<typeof useUnread>;
+  authMode: "dev" | "alb" | "entra";
+  workspaceActions: ReturnType<typeof useWorkspaceActions>;
+  navResizing: boolean;
+  shellActions: ReturnType<typeof useShellActions>;
+  cancelHoverPrefetch: () => void;
+};
+
+function AppNavigation({
+  isDark,
+  toggleTheme,
+  route,
+  navLayout,
+  activeSpaceId,
+  lastSpaceId,
+  spaces,
+  me,
+  hasAdminRole,
+  canPlat,
+  mayManageKeys,
+  navRef,
+  navigate,
+  pendingApprovals,
+  setShowArchived,
+  handleOpenPreferences,
+  unread,
+  authMode,
+  workspaceActions,
+  navResizing,
+  shellActions,
+  cancelHoverPrefetch,
+}: AppNavigationProps) {
+  const { navCollapsed, setNavCollapsed, effectiveNavWidth, mobileNavOpen, setCmdOpen, closeMobileNav } =
+    navLayout;
+  const { handleNewPersonalSession, handleRenameSession, handleArchiveSession } = workspaceActions;
+  const { handleSignOut, startNavResize, scheduleHoverPrefetch } = shellActions;
+
+  return (
+    <Sidebar
+      me={me}
+      route={route}
+      spaces={spaces}
+      activeSpaceId={activeSpaceId}
+      lastSpaceId={lastSpaceId}
+      unreadBySpace={unread.unreadBySpace}
+      unreadCap={unread.cap}
+      approvals={pendingApprovals}
+      notifications={unread.notificationCount}
+      approvalNotifications={unread.approvalNotificationCount}
+      hasAdmin={hasAdminRole}
+      isDark={isDark}
+      devSignIn={authMode === "dev"}
+      collapsed={navCollapsed}
+      mobileOpen={mobileNavOpen}
+      resizing={navResizing}
+      width={effectiveNavWidth}
+      navRef={navRef}
+      onShowArchived={setShowArchived}
+      onCollapse={setNavCollapsed}
+      onCloseMobile={closeMobileNav}
+      onResizeStart={startNavResize}
+      onNavigate={navigate}
+      onSearch={() => setCmdOpen(true)}
+      onNewChat={() => void handleNewPersonalSession()}
+      onRename={(sp, name) => void handleRenameSession(sp, name)}
+      onArchive={(sp, archived) => void handleArchiveSession(sp, archived)}
+      onToggleTheme={toggleTheme}
+      onPreferences={handleOpenPreferences}
+      onSignOut={() => void handleSignOut()}
+      onHoverSpace={(id) => scheduleHoverPrefetch(() => prefetchSpace(id))}
+      onHoverPlace={(view) => {
+        const fetch =
+          view === "inbox"
+            ? prefetchInbox
+            : view === "compliance"
+              ? prefetchCompliance
+              : view === "admin"
+                ? () => prefetchAdmin(canPlat, mayManageKeys)
+                : null;
+        if (fetch) scheduleHoverPrefetch(fetch);
+      }}
+      onHoverEnd={cancelHoverPrefetch}
+    />
+  );
+}
+
+type AppMainProps = {
+  route: AppRoute;
+  mobileNavOpen: boolean;
+  openMobileNav: () => void;
+  spaces: Space[];
+  me: Person;
+  spaceContext: { spaceId: string; me: string };
+  lastSpaceIdRef: RefObject<string | null>;
+  hasAdminRole: boolean;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  showArchived: boolean;
+  spaceList: ReturnType<typeof useSpaceList>;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+  handleOpenTask: (tid: string) => void;
+  shellState: ReturnType<typeof useShellState>;
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  signInCount: number;
+  handleNotificationsChanged: () => void;
+  workspaceActions: ReturnType<typeof useWorkspaceActions>;
+};
+
+function AppMain({
+  route,
+  mobileNavOpen,
+  openMobileNav,
+  spaces,
+  me,
+  spaceContext,
+  lastSpaceIdRef,
+  hasAdminRole,
+  navigate,
+  showArchived,
+  spaceList,
+  refreshSpaces,
+  handleOpenTask,
+  shellState,
+  spaceViewRef,
+  signInCount,
+  handleNotificationsChanged,
+  workspaceActions,
+}: AppMainProps) {
+  const { handleAuthExpired, handleSelectSpace } = spaceList;
+
+  const { handleInboxApprovalsChanged } = workspaceActions;
+
+  return (
+    <main className="main-stage" inert={mobileNavOpen || undefined}>
+      {route.view === "space" ? (
+        <SpaceScreen
+          route={route}
+          openMobileNav={openMobileNav}
+          spaces={spaces}
+          me={me}
+          spaceContext={spaceContext}
+          navigate={navigate}
+          showArchived={showArchived}
+          refreshSpaces={refreshSpaces}
+          spaceList={spaceList}
+          handleOpenTask={handleOpenTask}
+          shellState={shellState}
+          spaceViewRef={spaceViewRef}
+          handleInboxApprovalsChanged={handleInboxApprovalsChanged}
+        />
+      ) : (
+        <AppScreens
+          route={route}
+          spaces={spaces}
+          me={me}
+          spaceContext={spaceContext}
+          lastSpaceIdRef={lastSpaceIdRef}
+          hasAdminRole={hasAdminRole}
+          navigate={navigate}
+          showArchived={showArchived}
+          refreshSpaces={refreshSpaces}
+          handleAuthExpired={handleAuthExpired}
+          handleSelectSpace={handleSelectSpace}
+          handleOpenTask={handleOpenTask}
+          shellState={shellState}
+          signInCount={signInCount}
+          handleNotificationsChanged={handleNotificationsChanged}
+          workspaceActions={workspaceActions}
+        />
+      )}
+    </main>
+  );
+}
+
+export function App() {
+  configureToastDefaults();
+  const {
+    isDark,
+    toggle: toggleTheme,
+    applyFromServer: applyThemeFromServer,
+    setPersistHandler: setThemePersistHandler,
+  } = useTheme();
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
+  );
+  const routeRef = useRef<AppRoute>(route);
+  routeRef.current = route;
+  const calculatorsEnabledRef = useRef(true);
+  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  calculatorsEnabledRef.current = userFeatures.calculators !== false;
+  const pagesEnabledRef = useRef(true);
+  pagesEnabledRef.current = userFeatures.pages !== false;
+  const boardEnabledRef = useRef(true);
+  boardEnabledRef.current = userFeatures.board !== false;
+  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
+  const navLayout = useNavLayout(navWidth);
+  const { effectiveNavWidth, mobileNavOpen, cmdOpen, setCmdOpen, openMobileNav, closeMobileNav } = navLayout;
+  const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
+  useEffect(() => {
+    if (activeSpaceId) setLastSpaceId(activeSpaceId);
+  }, [activeSpaceId]);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const activeSpace = useMemo(
+    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
+    [activeSpaceId, spaces],
+  );
+  const [me, setMe] = useState<Person | null>(null);
+  const myId = me?.principal_id ?? "";
+  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
+  const lastSpaceIdRef = useRef<string | null>(null);
+  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
+  const hasAdminRole = seesAdmin(me);
+  const canPlat = seesPlatform(me);
+  const mayManageKeys = can(me, "keys.manage");
+  const { navRef, historyIdxRef, navigate } = useNavHistory({
+    setRoute,
+    routeRef,
+    navLayout,
+  });
+  const sessionRef = useRef(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const lastToolApprovalsRef = useRef(0);
+  const lastFeatRequestsRef = useRef(0);
+  const lastCalcPromoRef = useRef(0);
+  const lastPageSharesRef = useRef(0);
+  const lastWidgetSharesRef = useRef(0);
+  const pendingApprovalsState = usePendingApprovals({
+    sessionRef,
+    setPendingApprovals,
+    lastToolApprovalsRef,
+    lastFeatRequestsRef,
+    lastCalcPromoRef,
+    lastPageSharesRef,
+    lastWidgetSharesRef,
+    calculatorsEnabledRef,
+    pagesEnabledRef,
+    boardEnabledRef,
+  });
+  const { pendingAskedAtRef, pendingAskRef, refreshPending } = pendingApprovalsState;
+  const [reauthOverlay, setReauthOverlay] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const spacesAskedAtRef = useRef(0);
+  const spacesAskRef = useRef({ asked: 0, shown: 0 });
+  const spaceList = useSpaceList({
+    sessionRef,
+    me,
+    reauthOverlay,
+    setReauthOverlay,
+    setSpaces,
+    showArchived,
+    navigate,
+    spacesAskedAtRef,
+    spacesAskRef,
+    pendingAskedAtRef,
+    refreshPending,
+  });
+  const { refreshSpaces, handleAuthExpired, handleSelectSpace } = spaceList;
+  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
+  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
+  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
+  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
+  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
+  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+  const shellState = useShellState({
+    applyThemeFromServer,
+    setThemePersistHandler,
+    route,
+    setRoute,
+    routeRef,
+    userFeatures,
+    setUserFeatures,
+    setCmdOpen,
+    activeSpaceId,
+    spaces,
+    setSpaces,
+    me,
+    setMe,
+    lastSpaceIdRef,
+    historyIdxRef,
+    navigate,
+    sessionRef,
+    setPendingApprovals,
+    lastToolApprovalsRef,
+    lastFeatRequestsRef,
+    lastCalcPromoRef,
+    pendingAskRef,
+    refreshPending,
+    reauthOverlay,
+    setReauthOverlay,
+    showArchived,
+    setShowArchived,
+    spacesAskedAtRef,
+    spacesAskRef,
+    spaceList,
+  });
+  const {
+    userPrefsValue,
+    unread,
+    hasUnreadRooms,
+    recentSpaceIds,
+    setSearchDraft,
+    setPendingPrompt,
+    forgetPerson,
+    sessionBootstrap,
+  } = shellState;
   const {
     spaceViewRef,
     authMode,
@@ -2129,14 +2511,12 @@ export function App() {
     sessionRef,
     me,
     reauthOverlay,
-    setRecentSpaceIds,
-    setModelsCatalog,
+    shellState,
     showArchived,
     activeSpaceId,
     spacesAskedAtRef,
     pendingApprovalsState,
     refreshSpaces,
-    unread,
     bootstrapSession,
   });
   const workspaceActions = useWorkspaceActions({
@@ -2152,17 +2532,10 @@ export function App() {
     refreshSpaces,
     unread,
   });
-  const {
-    handleInboxApprovalsChanged,
-    handleOpenSearchPage,
-    handleAskAgent,
-    handleNewPersonalSession,
-    handleRenameSession,
-    handleArchiveSession,
-  } = workspaceActions;
+  const { handleOpenSearchPage, handleAskAgent, handleNewPersonalSession } = workspaceActions;
   const hoverTimerRef = useRef<number | undefined>(undefined);
   const [navResizing, setNavResizing] = useState(false);
-  const { handleSignOut, startNavResize, scheduleHoverPrefetch } = useShellActions({
+  const shellActions = useShellActions({
     hoverTimerRef,
     setMe,
     setAuthError,
@@ -2175,6 +2548,7 @@ export function App() {
     effectiveNavWidth,
     forgetPerson,
   });
+
   const cancelHoverPrefetch = () => window.clearTimeout(hoverTimerRef.current);
   if (!authChecked) {
     return (
@@ -2228,99 +2602,52 @@ export function App() {
               )}
 
               {route.view !== "page" && (
-                <Sidebar
-                  me={me}
+                <AppNavigation
+                  isDark={isDark}
+                  toggleTheme={toggleTheme}
                   route={route}
-                  spaces={spaces}
+                  navLayout={navLayout}
                   activeSpaceId={activeSpaceId}
                   lastSpaceId={lastSpaceId}
-                  unreadBySpace={unread.unreadBySpace}
-                  unreadCap={unread.cap}
-                  approvals={pendingApprovals}
-                  notifications={unread.notificationCount}
-                  approvalNotifications={unread.approvalNotificationCount}
-                  hasAdmin={hasAdminRole}
-                  isDark={isDark}
-                  devSignIn={authMode === "dev"}
-                  collapsed={navCollapsed}
-                  mobileOpen={mobileNavOpen}
-                  resizing={navResizing}
-                  width={effectiveNavWidth}
+                  spaces={spaces}
+                  me={me}
+                  hasAdminRole={hasAdminRole}
+                  canPlat={canPlat}
+                  mayManageKeys={mayManageKeys}
                   navRef={navRef}
-                  onShowArchived={setShowArchived}
-                  onCollapse={setNavCollapsed}
-                  onCloseMobile={closeMobileNav}
-                  onResizeStart={startNavResize}
-                  onNavigate={navigate}
-                  onSearch={() => setCmdOpen(true)}
-                  onNewChat={() => void handleNewPersonalSession()}
-                  onRename={(sp, name) => void handleRenameSession(sp, name)}
-                  onArchive={(sp, archived) => void handleArchiveSession(sp, archived)}
-                  onToggleTheme={toggleTheme}
-                  onPreferences={handleOpenPreferences}
-                  onSignOut={() => void handleSignOut()}
-                  onHoverSpace={(id) => scheduleHoverPrefetch(() => prefetchSpace(id))}
-                  onHoverPlace={(view) => {
-                    const fetch =
-                      view === "inbox"
-                        ? prefetchInbox
-                        : view === "compliance"
-                          ? prefetchCompliance
-                          : view === "admin"
-                            ? () => prefetchAdmin(canPlat, mayManageKeys)
-                            : null;
-                    if (fetch) scheduleHoverPrefetch(fetch);
-                  }}
-                  onHoverEnd={cancelHoverPrefetch}
+                  navigate={navigate}
+                  pendingApprovals={pendingApprovals}
+                  setShowArchived={setShowArchived}
+                  handleOpenPreferences={handleOpenPreferences}
+                  unread={unread}
+                  authMode={authMode}
+                  workspaceActions={workspaceActions}
+                  navResizing={navResizing}
+                  shellActions={shellActions}
+                  cancelHoverPrefetch={cancelHoverPrefetch}
                 />
               )}
 
-              <main className="main-stage" inert={mobileNavOpen || undefined}>
-                {route.view === "space" ? (
-                  <SpaceScreen
-                    route={route}
-                    openMobileNav={openMobileNav}
-                    spaces={spaces}
-                    me={me}
-                    spaceContext={spaceContext}
-                    navigate={navigate}
-                    showArchived={showArchived}
-                    refreshSpaces={refreshSpaces}
-                    spaceList={spaceList}
-                    handleOpenTask={handleOpenTask}
-                    unread={unread}
-                    hasUnreadRooms={hasUnreadRooms}
-                    activeSpaceFeatures={activeSpaceFeatures}
-                    pendingPrompt={pendingPrompt}
-                    setPendingPrompt={setPendingPrompt}
-                    modelsCatalog={modelsCatalog}
-                    spaceViewRef={spaceViewRef}
-                    handleInboxApprovalsChanged={handleInboxApprovalsChanged}
-                  />
-                ) : (
-                  <AppScreens
-                    route={route}
-                    spaces={spaces}
-                    me={me}
-                    spaceContext={spaceContext}
-                    lastSpaceIdRef={lastSpaceIdRef}
-                    hasAdminRole={hasAdminRole}
-                    navigate={navigate}
-                    showArchived={showArchived}
-                    refreshSpaces={refreshSpaces}
-                    handleAuthExpired={handleAuthExpired}
-                    handleSelectSpace={handleSelectSpace}
-                    handleOpenTask={handleOpenTask}
-                    unread={unread}
-                    searchDraft={searchDraft}
-                    setPendingPrompt={setPendingPrompt}
-                    modelsCatalog={modelsCatalog}
-                    signInCount={signInCount}
-                    handleNotificationsChanged={handleNotificationsChanged}
-                    workspaceActions={workspaceActions}
-                  />
-                )}
-              </main>
+              <AppMain
+                route={route}
+                mobileNavOpen={mobileNavOpen}
+                openMobileNav={openMobileNav}
+                spaces={spaces}
+                me={me}
+                spaceContext={spaceContext}
+                lastSpaceIdRef={lastSpaceIdRef}
+                hasAdminRole={hasAdminRole}
+                navigate={navigate}
+                showArchived={showArchived}
+                spaceList={spaceList}
+                refreshSpaces={refreshSpaces}
+                handleOpenTask={handleOpenTask}
+                shellState={shellState}
+                spaceViewRef={spaceViewRef}
+                signInCount={signInCount}
+                handleNotificationsChanged={handleNotificationsChanged}
+                workspaceActions={workspaceActions}
+              />
 
               <CommandPalette
                 open={cmdOpen}

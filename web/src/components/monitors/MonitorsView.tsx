@@ -1138,25 +1138,12 @@ function QuickMonitorForm({
 
 type MonitorFiltersProps = {
   memberSpaces: Space[];
-  counts: { all: number; attention: number; watching: number; paused: number };
-  tab: FilterTab;
-  setTab: Dispatch<SetStateAction<FilterTab>>;
-  spaceFilter: string;
-  setSpaceFilter: Dispatch<SetStateAction<string>>;
-  search: string;
-  setSearch: Dispatch<SetStateAction<string>>;
+  monitorList: ReturnType<typeof useMonitorList>;
 };
 
-function MonitorFilters({
-  memberSpaces,
-  counts,
-  tab,
-  setTab,
-  spaceFilter,
-  setSpaceFilter,
-  search,
-  setSearch,
-}: MonitorFiltersProps) {
+function MonitorFilters({ memberSpaces, monitorList }: MonitorFiltersProps) {
+  const { counts, tab, setTab, spaceFilter, setSpaceFilter, search, setSearch } = monitorList;
+
   return (
     <div className="page-filters">
       <div className="mon-tabs" role="tablist" aria-label="Filter monitors by state">
@@ -1340,8 +1327,8 @@ function MonitorListPage({
   }, [memberSpaces, quickSpace]);
   const [monitors, setMonitors] = useState<MonitorSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const { error, load, counts, tab, setTab, spaceFilter, setSpaceFilter, search, setSearch, filtered } =
-    useMonitorList(monitors, setMonitors, setLoading);
+  const monitorList = useMonitorList(monitors, setMonitors, setLoading);
+  const { error, load, filtered } = monitorList;
   const [modalOpen, setModalOpen] = useState(false);
   const [modalAutoDraft, setModalAutoDraft] = useState(false);
   const [modalRequest, setModalRequest] = useState("");
@@ -1386,16 +1373,7 @@ function MonitorListPage({
         />
       )}
 
-      <MonitorFilters
-        memberSpaces={memberSpaces}
-        counts={counts}
-        tab={tab}
-        setTab={setTab}
-        spaceFilter={spaceFilter}
-        setSpaceFilter={setSpaceFilter}
-        search={search}
-        setSearch={setSearch}
-      />
+      <MonitorFilters memberSpaces={memberSpaces} monitorList={monitorList} />
 
       {loading ? (
         <div className="lbl flex items-center gap-2 py-6">

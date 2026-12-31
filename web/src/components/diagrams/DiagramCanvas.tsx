@@ -553,32 +553,29 @@ function applyRemoteElements({
 type UseCanvasChangeOptions = {
   readOnly: boolean;
   effectiveLive: boolean;
-  loadingApiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  canvasConnection: ReturnType<typeof useCanvasConnection>;
   applyingRemoteRef: RefObject<boolean>;
-  livePausedRef: RefObject<boolean>;
-  pendingSendRef: RefObject<ExcalidrawElementLike[] | null>;
-  sendTimerRef: RefObject<number | undefined>;
-  lastSelectionKeyRef: RefObject<string>;
   cbRef: RefObject<CanvasCallbacks>;
-  isKnownOrInFlight: (el: ExcalidrawElementLike, sig: string) => boolean;
-  flushPendingElements: () => void;
-  openCanvas: (api: ExcalidrawImperativeAPI) => void;
 };
 
 function useCanvasChange({
   readOnly,
   effectiveLive,
-  loadingApiRef,
+  canvasConnection,
   applyingRemoteRef,
-  livePausedRef,
-  pendingSendRef,
-  sendTimerRef,
-  lastSelectionKeyRef,
   cbRef,
-  isKnownOrInFlight,
-  flushPendingElements,
-  openCanvas,
 }: UseCanvasChangeOptions) {
+  const {
+    loadingApiRef,
+    livePausedRef,
+    pendingSendRef,
+    sendTimerRef,
+    lastSelectionKeyRef,
+    isKnownOrInFlight,
+    flushPendingElements,
+    openCanvas,
+  } = canvasConnection;
+
   const handleChange = useCallback(
     (elements: readonly unknown[], appState?: AppState) => {
       if (loadingApiRef.current) {
@@ -616,33 +613,24 @@ type UseExcalidrawApiOptions = {
   initialDocument: DiagramDocument;
   ref: ForwardedRef<DiagramCanvasHandle>;
   isDark: boolean;
-  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
-  loadingApiRef: RefObject<ExcalidrawImperativeAPI | null>;
-  liveRef: RefObject<DiagramLiveHandle | null>;
-  selfClientIdRef: RefObject<string | null>;
+  canvasConnection: ReturnType<typeof useCanvasConnection>;
   dirtyRef: RefObject<boolean>;
   latestDiagramIdRef: RefObject<string>;
-  prevRef: RefObject<{ seriesId: string; diagramId: string; effectiveLive: boolean }>;
   setDirty: (next: boolean) => void;
-  recordAckedBaseline: (els: readonly ExcalidrawElementLike[]) => void;
-  openCanvas: (api: ExcalidrawImperativeAPI) => void;
 };
 
 function useExcalidrawApi({
   initialDocument,
   ref,
   isDark,
-  apiRef,
-  loadingApiRef,
-  liveRef,
-  selfClientIdRef,
+  canvasConnection,
   dirtyRef,
   latestDiagramIdRef,
-  prevRef,
   setDirty,
-  recordAckedBaseline,
-  openCanvas,
 }: UseExcalidrawApiOptions) {
+  const { apiRef, loadingApiRef, liveRef, selfClientIdRef, prevRef, recordAckedBaseline, openCanvas } =
+    canvasConnection;
+
   const exportPayload = useCallback(
     (opaqueBg = false) => {
       const api = apiRef.current;
@@ -829,7 +817,35 @@ type UseCanvasConnectionOptions = {
   runRemote: <T>(fn: () => T) => T;
 };
 
-function useCanvasConnection({
+type UseCanvasSendingOptions = {
+  diagramId: string;
+  seriesId: string;
+  initialDocument: DiagramDocument;
+  reconnectKey: number;
+  effectiveLive: boolean;
+  latestDiagramIdRef: RefObject<string>;
+  readOnlyRef: RefObject<boolean>;
+  cbRef: RefObject<CanvasCallbacks>;
+  setDirty: (next: boolean) => void;
+  runRemote: <T>(fn: () => T) => T;
+  apiRef: RefObject<ExcalidrawImperativeAPI | null>;
+  waitingRef: RefObject<(() => void)[]>;
+  liveRef: RefObject<DiagramLiveHandle | null>;
+  selfClientIdRef: RefObject<string | null>;
+  collabListRef: RefObject<Map<string, DiagramCollaboratorWire>>;
+  ackedSigRef: RefObject<Map<string, string>>;
+  ackedSeqRef: RefObject<Map<string, number>>;
+  inFlightRef: RefObject<Map<string, Map<string, string>>>;
+  rejectedSigRef: RefObject<Map<string, string>>;
+  batchSeqRef: RefObject<number>;
+  livePausedRef: RefObject<boolean>;
+  canvasSync: ReturnType<typeof useCanvasSync>;
+  transmitElements: (els: readonly ExcalidrawElementLike[], resendUnacked?: boolean) => void;
+  pendingSendRef: RefObject<ExcalidrawElementLike[] | null>;
+  sendTimerRef: RefObject<number | undefined>;
+};
+
+function useCanvasSending({
   diagramId,
   seriesId,
   initialDocument,
@@ -840,43 +856,24 @@ function useCanvasConnection({
   cbRef,
   setDirty,
   runRemote,
-}: UseCanvasConnectionOptions) {
-  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
-  const waitingRef = useRef<Array<() => void>>([]);
-  const liveRef = useRef<DiagramLiveHandle | null>(null);
-  const selfClientIdRef = useRef<string | null>(null);
-  const collabListRef = useRef<Map<string, DiagramCollaboratorWire>>(new Map());
-  const ackedSigRef = useRef<Map<string, string>>(new Map());
-  const ackedSeqRef = useRef<Map<string, number>>(new Map());
-  const inFlightRef = useRef<Map<string, Map<string, string>>>(new Map());
-  const rejectedSigRef = useRef<Map<string, string>>(new Map());
-  const batchSeqRef = useRef(0);
-  const livePausedRef = useRef(false);
-  const {
-    whenLoaded,
-    recordAckedBaseline,
-    isKnownOrInFlight,
-    pushCollaborators,
-    pauseLive,
-    transmitElements,
-  } = useCanvasSync({
-    apiRef,
-    waitingRef,
-    liveRef,
-    selfClientIdRef,
-    collabListRef,
-    ackedSigRef,
-    ackedSeqRef,
-    inFlightRef,
-    rejectedSigRef,
-    batchSeqRef,
-    livePausedRef,
-    readOnlyRef,
-    cbRef,
-    setDirty,
-  });
-  const pendingSendRef = useRef<ExcalidrawElementLike[] | null>(null);
-  const sendTimerRef = useRef<number | undefined>(undefined);
+  apiRef,
+  waitingRef,
+  liveRef,
+  selfClientIdRef,
+  collabListRef,
+  ackedSigRef,
+  ackedSeqRef,
+  inFlightRef,
+  rejectedSigRef,
+  batchSeqRef,
+  livePausedRef,
+  canvasSync,
+  transmitElements,
+  pendingSendRef,
+  sendTimerRef,
+}: UseCanvasSendingOptions) {
+  const { whenLoaded, recordAckedBaseline, isKnownOrInFlight, pushCollaborators, pauseLive } = canvasSync;
+
   const { flushPendingElements, reconcileBase } = usePendingElements({
     apiRef,
     ackedSigRef,
@@ -1050,6 +1047,78 @@ function useCanvasConnection({
     transmitElements,
     setDirty,
   ]);
+  return { flushPendingElements, prevRef, lastSelectionKeyRef };
+}
+
+function useCanvasConnection({
+  diagramId,
+  seriesId,
+  initialDocument,
+  reconnectKey,
+  effectiveLive,
+  latestDiagramIdRef,
+  readOnlyRef,
+  cbRef,
+  setDirty,
+  runRemote,
+}: UseCanvasConnectionOptions) {
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const waitingRef = useRef<Array<() => void>>([]);
+  const liveRef = useRef<DiagramLiveHandle | null>(null);
+  const selfClientIdRef = useRef<string | null>(null);
+  const collabListRef = useRef<Map<string, DiagramCollaboratorWire>>(new Map());
+  const ackedSigRef = useRef<Map<string, string>>(new Map());
+  const ackedSeqRef = useRef<Map<string, number>>(new Map());
+  const inFlightRef = useRef<Map<string, Map<string, string>>>(new Map());
+  const rejectedSigRef = useRef<Map<string, string>>(new Map());
+  const batchSeqRef = useRef(0);
+  const livePausedRef = useRef(false);
+  const canvasSync = useCanvasSync({
+    apiRef,
+    waitingRef,
+    liveRef,
+    selfClientIdRef,
+    collabListRef,
+    ackedSigRef,
+    ackedSeqRef,
+    inFlightRef,
+    rejectedSigRef,
+    batchSeqRef,
+    livePausedRef,
+    readOnlyRef,
+    cbRef,
+    setDirty,
+  });
+  const { recordAckedBaseline, isKnownOrInFlight, pushCollaborators, transmitElements } = canvasSync;
+  const pendingSendRef = useRef<ExcalidrawElementLike[] | null>(null);
+  const sendTimerRef = useRef<number | undefined>(undefined);
+  const { flushPendingElements, prevRef, lastSelectionKeyRef } = useCanvasSending({
+    diagramId,
+    seriesId,
+    initialDocument,
+    reconnectKey,
+    effectiveLive,
+    latestDiagramIdRef,
+    readOnlyRef,
+    cbRef,
+    setDirty,
+    runRemote,
+    apiRef,
+    waitingRef,
+    liveRef,
+    selfClientIdRef,
+    collabListRef,
+    ackedSigRef,
+    ackedSeqRef,
+    inFlightRef,
+    rejectedSigRef,
+    batchSeqRef,
+    livePausedRef,
+    canvasSync,
+    transmitElements,
+    pendingSendRef,
+    sendTimerRef,
+  });
   const loadingApiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [ready, setReady] = useState(false);
   const openCanvas = useCallback(
@@ -1118,22 +1187,7 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     dirtyRef,
     applyingRemoteRef,
   });
-  const {
-    apiRef,
-    liveRef,
-    selfClientIdRef,
-    livePausedRef,
-    recordAckedBaseline,
-    isKnownOrInFlight,
-    pendingSendRef,
-    sendTimerRef,
-    flushPendingElements,
-    prevRef,
-    lastSelectionKeyRef,
-    loadingApiRef,
-    ready,
-    openCanvas,
-  } = useCanvasConnection({
+  const canvasConnection = useCanvasConnection({
     diagramId,
     seriesId,
     initialDocument,
@@ -1145,19 +1199,13 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     setDirty,
     runRemote,
   });
+  const { apiRef, liveRef, livePausedRef, ready } = canvasConnection;
   const handleChange = useCanvasChange({
     readOnly,
     effectiveLive,
-    loadingApiRef,
+    canvasConnection,
     applyingRemoteRef,
-    livePausedRef,
-    pendingSendRef,
-    sendTimerRef,
-    lastSelectionKeyRef,
     cbRef,
-    isKnownOrInFlight,
-    flushPendingElements,
-    openCanvas,
   });
   const lastCursorSentRef = useRef(0);
   const handlePointerUpdate = useCallback(
@@ -1179,16 +1227,10 @@ export const DiagramCanvas = forwardRef<DiagramCanvasHandle, DiagramCanvasProps>
     initialDocument,
     ref,
     isDark,
-    apiRef,
-    loadingApiRef,
-    liveRef,
-    selfClientIdRef,
+    canvasConnection,
     dirtyRef,
     latestDiagramIdRef,
-    prevRef,
     setDirty,
-    recordAckedBaseline,
-    openCanvas,
   });
   return (
     <CanvasStage

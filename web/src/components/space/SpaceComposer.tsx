@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   type Dispatch,
+  type ForwardedRef,
   forwardRef,
   type ForwardRefExoticComponent,
   type RefAttributes,
@@ -775,19 +776,13 @@ function useLeadingSkill({
 
 type UseComposerKeyDownOptions = {
   enterToSend: boolean;
-  suggest: { kind: SuggestKind; start: number; query: string } | null;
-  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
-  suggestionPicker: ReturnType<typeof useSuggestionPicker>;
+  composerDraft: ReturnType<typeof useComposerDraft>;
   submitMessage: () => Promise<void>;
 };
 
-function useComposerKeyDown({
-  enterToSend,
-  suggest,
-  setSuggest,
-  suggestionPicker,
-  submitMessage,
-}: UseComposerKeyDownOptions) {
+function useComposerKeyDown({ enterToSend, composerDraft, submitMessage }: UseComposerKeyDownOptions) {
+  const { suggest, setSuggest, suggestionPicker } = composerDraft;
+
   const { suggestIdx, setSuggestIdx, suggestItems, applySuggest } = suggestionPicker;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1377,9 +1372,7 @@ function VerifyToggleItem({
 type RoleMenuProps = {
   canSandboxPython: boolean;
   isCompact: boolean;
-  setRole: Dispatch<SetStateAction<AgentRole>>;
-  modeOpen: boolean;
-  setModeOpen: Dispatch<SetStateAction<boolean>>;
+  composerDraft: ReturnType<typeof useComposerDraft>;
   effectiveRole: AgentRole;
   activeMode: string;
   ActiveModeIcon: ForwardRefExoticComponent<Omit<LucideProps, "ref"> & RefAttributes<SVGSVGElement>>;
@@ -1389,14 +1382,14 @@ type RoleMenuProps = {
 function RoleMenu({
   canSandboxPython,
   isCompact,
-  setRole,
-  modeOpen,
-  setModeOpen,
+  composerDraft,
   effectiveRole,
   activeMode,
   ActiveModeIcon,
   composerPopovers,
 }: RoleMenuProps) {
+  const { setRole, modeOpen, setModeOpen } = composerDraft;
+
   const {
     openedByTouchRef,
     handlePopoverOpenChange,
@@ -1614,9 +1607,7 @@ type UseMessageSubmitOptions = {
   stagedArtifacts: Artifact[];
   checkAnswer: boolean;
   setCheckAnswer: Dispatch<SetStateAction<boolean>>;
-  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
-  signalTyping: (active: boolean) => void;
-  openSkillForm: (skill: Skill) => void;
+  composerDraft: ReturnType<typeof useComposerDraft>;
   willAskAgent: boolean;
   effectiveRole: AgentRole;
   matchLeadingSkill: (trimmed: string) => { skill: Skill; extraNote: string } | undefined;
@@ -1640,14 +1631,14 @@ function useMessageSubmit({
   stagedArtifacts,
   checkAnswer,
   setCheckAnswer,
-  setSuggest,
-  signalTyping,
-  openSkillForm,
+  composerDraft,
   willAskAgent,
   effectiveRole,
   matchLeadingSkill,
   steerMode,
 }: UseMessageSubmitOptions) {
+  const { setSuggest, signalTyping, openSkillForm } = composerDraft;
+
   const [steering, setSteering] = useState(false);
   const submitMessage = async () => {
     const trimmed = draft.trim();
@@ -1906,72 +1897,91 @@ function ComposerRightControls({
   );
 }
 
-export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(
-  {
-    me,
-    roomId,
-    space,
-    skills,
-    files,
-    activeTaskId,
-    sending,
-    uploading,
-    modelsCatalog,
-    modelPref,
-    onModelPrefChange,
-    onTypingChange,
-    onSend,
-    onSteer,
-    onCancelActive,
-    onFilesBrought,
-    onRunSkill,
-  },
+type UseComposerDraftOptions = {
+  me: string;
+  space: SpaceDetail | undefined;
+  skills: Skill[];
+  files: Artifact[];
+  onTypingChange: ((typing: boolean) => void) | undefined;
+  ref: ForwardedRef<SpaceComposerHandle>;
+  canSkills: boolean;
+  isCompact: boolean;
+  isPersonal: boolean;
+  memberCount: number;
+  draftKey: string;
+  audience: AudienceMode;
+  setAudience: Dispatch<SetStateAction<AudienceMode>>;
+  chooseAudience: (next: AudienceMode) => void;
+  draftKeyRef: RefObject<string>;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  setStagedFiles: Dispatch<SetStateAction<File[]>>;
+  setStagedArtifacts: Dispatch<SetStateAction<Artifact[]>>;
+  setSkillNote: Dispatch<SetStateAction<string>>;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  askAgentRef: RefObject<boolean>;
+  setAttachmentNotice: Dispatch<SetStateAction<string>>;
+  hiddenFrom: { principal_id: string; display_name: string }[];
+  setHiddenFrom: Dispatch<SetStateAction<{ principal_id: string; display_name: string }[]>>;
+  prevFilesIdsRef: RefObject<Set<string>>;
+  activeSkill: Skill | null;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
+};
+
+function useComposerDraft({
+  me,
+  space,
+  skills,
+  files,
+  onTypingChange,
   ref,
-) {
-  const { preferences: userPrefs } = useUserPreferences();
-  const enterToSend = userPrefs.enter_to_send;
-  const canExternalSources = useFeature("external_file_sources");
-  const canSandboxPython = useFeature("sandbox_python");
-  const canSkills = useFeature("skills");
-  const canMemory = useFeature("memory");
-  const canVerification = useAnswerChecks();
-  const canModelPicker = useFeature("model_picker");
-  const isCompact = useIsCompactComposer();
-  const { setting: verifySetting } = useRoomVerificationSetting(
-    canVerification ? space?.space_id : undefined,
-  );
-  const autoVerifyOn = verifySetting?.effective === "on" || verifySetting?.effective === "required";
-  const isPersonal = space?.kind === "personal";
-  const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
-  const draftKey = roomDraftKey(me, roomId);
-  const navigate = useContext(NavigateContext);
-  const { sources, reload: reloadSources } = useFileSources();
-  const [audience, setAudience] = useState<AudienceMode>(() =>
-    loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
-  );
-  const chooseAudience = useCallback(
-    (next: AudienceMode) => {
-      if (isPersonal) return;
-      setAudience(next);
-      if (space?.space_id) saveRoomAudience(me, space.space_id, next);
-    },
-    [isPersonal, me, space?.space_id],
-  );
-  const draftKeyRef = useRef(draftKey);
-  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
-  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
-  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
-  useEffect(() => {
-    saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
-  }, [draft, stagedFiles, stagedArtifacts]);
-  const [skillNote, setSkillNote] = useState("");
-  const [checkAnswer, setCheckAnswer] = useState(false);
-  const askAgentRef = useRef(false);
-  const [attachmentNotice, setAttachmentNotice] = useState("");
-  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
-  const prevFilesIdsRef = useRef<Set<string>>(new Set());
-  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
-  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
+  canSkills,
+  isCompact,
+  isPersonal,
+  memberCount,
+  draftKey,
+  audience,
+  setAudience,
+  chooseAudience,
+  draftKeyRef,
+  draft,
+  setDraft,
+  setStagedFiles,
+  setStagedArtifacts,
+  setSkillNote,
+  setCheckAnswer,
+  askAgentRef,
+  setAttachmentNotice,
+  hiddenFrom,
+  setHiddenFrom,
+  prevFilesIdsRef,
+  activeSkill,
+  setActiveSkill,
+  setSkillValues,
+}: UseComposerDraftOptions): {
+  suggest: { kind: SuggestKind; start: number; query: string } | null;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  signalTyping: (active: boolean) => void;
+  stageFiles: (list: FileList | File[]) => void;
+  stageArtifactForSandbox: (artifact: Artifact) => void;
+  role: AgentRole;
+  setRole: Dispatch<SetStateAction<AgentRole>>;
+  openSkillForm: (skill: Skill) => void;
+  skillFormRef: RefObject<HTMLFormElement | null>;
+  toolsOpen: boolean;
+  setToolsOpen: Dispatch<SetStateAction<boolean>>;
+  modeOpen: boolean;
+  setModeOpen: Dispatch<SetStateAction<boolean>>;
+  suggestionPicker: {
+    suggestIdx: number;
+    setSuggestIdx: Dispatch<SetStateAction<number>>;
+    detectSuggest: (value: string, cursor: number) => void;
+    suggestItems: SuggestItem[];
+    applySuggest: (item: SuggestItem) => void;
+  };
+} {
   const { suggest, setSuggest } = useSuggestions({
     files,
     draftKey,
@@ -2060,26 +2070,103 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     stageArtifactForSandbox,
     openSkillForm,
   });
-  const { setSuggestIdx, detectSuggest, suggestItems } = suggestionPicker;
-  const effectiveAudience = useMemo(
-    () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
-    [draft, isPersonal, audience, role, space?.kind, space?.people],
-  );
-  const willAskAgent = effectiveAudience.to === "agent";
-  const rawRole: AgentRole = effectiveAudience.role ?? role;
-  const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
-  const matchLeadingSkill = useLeadingSkill({
-    space,
-    skills,
-    files,
-    canSkills,
-    stagedArtifacts,
-    setAttachmentNotice,
-    setHiddenFrom,
-    willAskAgent,
-    effectiveRole,
-  });
-  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
+  return {
+    suggest,
+    setSuggest,
+    textareaRef,
+    signalTyping,
+    stageFiles,
+    stageArtifactForSandbox,
+    role,
+    setRole,
+    openSkillForm,
+    skillFormRef,
+    toolsOpen,
+    setToolsOpen,
+    modeOpen,
+    setModeOpen,
+    suggestionPicker,
+  };
+}
+
+type UseComposerSubmitOptions = {
+  space: SpaceDetail | undefined;
+  activeTaskId: string | null | undefined;
+  sending: boolean;
+  uploading: boolean;
+  onSend: (payload: {
+    text: string;
+    to: AudienceMode;
+    asAgent: boolean;
+    role: AgentRole;
+    files: File[];
+    stagedArtifacts: Artifact[];
+    existingArtifactIds: string[];
+    checkAnswer?: boolean;
+  }) => Promise<boolean>;
+  onSteer: (
+    text: string,
+    mode: "steer" | "follow_up",
+    fallback: SteerFallbackPayload,
+  ) => Promise<boolean | "ended">;
+  onRunSkill: (payload: {
+    skill: Skill;
+    values: Record<string, string>;
+    extraNote: string;
+    files: File[];
+    existingArtifactIds: string[];
+  }) => Promise<boolean>;
+  isPersonal: boolean;
+  audience: AudienceMode;
+  draftKeyRef: RefObject<string>;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  stagedFiles: File[];
+  stagedArtifacts: Artifact[];
+  skillNote: string;
+  setSkillNote: Dispatch<SetStateAction<string>>;
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  activeSkill: Skill | null;
+  setActiveSkill: Dispatch<SetStateAction<Skill | null>>;
+  skillValues: Record<string, string>;
+  setSkillValues: Dispatch<SetStateAction<Record<string, string>>>;
+  composerDraft: ReturnType<typeof useComposerDraft>;
+  willAskAgent: boolean;
+  effectiveRole: AgentRole;
+  matchLeadingSkill: (trimmed: string) => { skill: Skill; extraNote: string } | undefined;
+  steerMode: "steer" | "follow_up";
+};
+
+function useComposerSubmit({
+  space,
+  activeTaskId,
+  sending,
+  uploading,
+  onSend,
+  onSteer,
+  onRunSkill,
+  isPersonal,
+  audience,
+  draftKeyRef,
+  draft,
+  setDraft,
+  stagedFiles,
+  stagedArtifacts,
+  skillNote,
+  setSkillNote,
+  checkAnswer,
+  setCheckAnswer,
+  activeSkill,
+  setActiveSkill,
+  skillValues,
+  setSkillValues,
+  composerDraft,
+  willAskAgent,
+  effectiveRole,
+  matchLeadingSkill,
+  steerMode,
+}: UseComposerSubmitOptions) {
   const { steering, submitMessage } = useMessageSubmit({
     space,
     activeTaskId,
@@ -2097,9 +2184,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     stagedArtifacts,
     checkAnswer,
     setCheckAnswer,
-    setSuggest,
-    signalTyping,
-    openSkillForm,
+    composerDraft,
     willAskAgent,
     effectiveRole,
     matchLeadingSkill,
@@ -2130,11 +2215,172 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
       setRunningSkill(false);
     }
   };
-  const handleKeyDown = useComposerKeyDown({
-    enterToSend,
+  return { steering, submitMessage, runningSkill, submitActiveSkill };
+}
+
+export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(
+  {
+    me,
+    roomId,
+    space,
+    skills,
+    files,
+    activeTaskId,
+    sending,
+    uploading,
+    modelsCatalog,
+    modelPref,
+    onModelPrefChange,
+    onTypingChange,
+    onSend,
+    onSteer,
+    onCancelActive,
+    onFilesBrought,
+    onRunSkill,
+  },
+  ref,
+) {
+  const { preferences: userPrefs } = useUserPreferences();
+  const enterToSend = userPrefs.enter_to_send;
+  const canExternalSources = useFeature("external_file_sources");
+  const canSandboxPython = useFeature("sandbox_python");
+  const canSkills = useFeature("skills");
+  const canMemory = useFeature("memory");
+  const canVerification = useAnswerChecks();
+  const canModelPicker = useFeature("model_picker");
+  const isCompact = useIsCompactComposer();
+  const { setting: verifySetting } = useRoomVerificationSetting(
+    canVerification ? space?.space_id : undefined,
+  );
+  const autoVerifyOn = verifySetting?.effective === "on" || verifySetting?.effective === "required";
+  const isPersonal = space?.kind === "personal";
+  const memberCount = space?.people?.length ?? space?.members?.length ?? 1;
+  const draftKey = roomDraftKey(me, roomId);
+  const navigate = useContext(NavigateContext);
+  const { sources, reload: reloadSources } = useFileSources();
+  const [audience, setAudience] = useState<AudienceMode>(() =>
+    loadRoomAudience(me, space?.space_id ?? "", space?.kind, memberCount),
+  );
+  const chooseAudience = useCallback(
+    (next: AudienceMode) => {
+      if (isPersonal) return;
+      setAudience(next);
+      if (space?.space_id) saveRoomAudience(me, space.space_id, next);
+    },
+    [isPersonal, me, space?.space_id],
+  );
+  const draftKeyRef = useRef(draftKey);
+  const [draft, setDraft] = useState(() => readDraft(draftKey).text);
+  const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
+  const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
+  useEffect(() => {
+    saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
+  }, [draft, stagedFiles, stagedArtifacts]);
+  const [skillNote, setSkillNote] = useState("");
+  const [checkAnswer, setCheckAnswer] = useState(false);
+  const askAgentRef = useRef(false);
+  const [attachmentNotice, setAttachmentNotice] = useState("");
+  const [hiddenFrom, setHiddenFrom] = useState<{ principal_id: string; display_name: string }[]>([]);
+  const prevFilesIdsRef = useRef<Set<string>>(new Set());
+  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
+  const [skillValues, setSkillValues] = useState<Record<string, string>>({});
+  const composerDraft = useComposerDraft({
+    me,
+    space,
+    skills,
+    files,
+    onTypingChange,
+    ref,
+    canSkills,
+    isCompact,
+    isPersonal,
+    memberCount,
+    draftKey,
+    audience,
+    setAudience,
+    chooseAudience,
+    draftKeyRef,
+    draft,
+    setDraft,
+    setStagedFiles,
+    setStagedArtifacts,
+    setSkillNote,
+    setCheckAnswer,
+    askAgentRef,
+    setAttachmentNotice,
+    hiddenFrom,
+    setHiddenFrom,
+    prevFilesIdsRef,
+    activeSkill,
+    setActiveSkill,
+    setSkillValues,
+  });
+  const {
     suggest,
     setSuggest,
+    textareaRef,
+    signalTyping,
+    stageFiles,
+    stageArtifactForSandbox,
+    role,
+    skillFormRef,
+    toolsOpen,
+    setToolsOpen,
+    setModeOpen,
     suggestionPicker,
+  } = composerDraft;
+  const { setSuggestIdx, detectSuggest, suggestItems } = suggestionPicker;
+  const effectiveAudience = useMemo(
+    () => previewAudience(draft, isPersonal ? "agent" : audience, role, space?.kind, space?.people ?? []),
+    [draft, isPersonal, audience, role, space?.kind, space?.people],
+  );
+  const willAskAgent = effectiveAudience.to === "agent";
+  const rawRole: AgentRole = effectiveAudience.role ?? role;
+  const effectiveRole: AgentRole = rawRole === "analyst" && !canSandboxPython ? "lead" : rawRole;
+  const matchLeadingSkill = useLeadingSkill({
+    space,
+    skills,
+    files,
+    canSkills,
+    stagedArtifacts,
+    setAttachmentNotice,
+    setHiddenFrom,
+    willAskAgent,
+    effectiveRole,
+  });
+  const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
+  const { steering, submitMessage, runningSkill, submitActiveSkill } = useComposerSubmit({
+    space,
+    activeTaskId,
+    sending,
+    uploading,
+    onSend,
+    onSteer,
+    onRunSkill,
+    isPersonal,
+    audience,
+    draftKeyRef,
+    draft,
+    setDraft,
+    stagedFiles,
+    stagedArtifacts,
+    skillNote,
+    setSkillNote,
+    checkAnswer,
+    setCheckAnswer,
+    activeSkill,
+    setActiveSkill,
+    skillValues,
+    setSkillValues,
+    composerDraft,
+    willAskAgent,
+    effectiveRole,
+    matchLeadingSkill,
+    steerMode,
+  });
+  const handleKeyDown = useComposerKeyDown({
+    enterToSend,
+    composerDraft,
     submitMessage,
   });
   const activeMode = modeLabel(effectiveRole);
@@ -2295,9 +2541,7 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
               <RoleMenu
                 canSandboxPython={canSandboxPython}
                 isCompact={isCompact}
-                setRole={setRole}
-                modeOpen={modeOpen}
-                setModeOpen={setModeOpen}
+                composerDraft={composerDraft}
                 effectiveRole={effectiveRole}
                 activeMode={activeMode}
                 ActiveModeIcon={ActiveModeIcon}

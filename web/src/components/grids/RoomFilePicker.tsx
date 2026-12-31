@@ -101,13 +101,8 @@ type RoomFileListProps = {
   spaceId: string;
   onChange: (next: string[] | ((prev: string[]) => string[])) => void;
   emptyText: string;
-  filesRef: RefObject<RoomFileItem[]>;
-  files: RoomFileItem[];
-  total: number;
-  loading: boolean;
-  failed: boolean;
+  roomFiles: ReturnType<typeof useRoomFiles>;
   load: (q: string, count: number, quiet?: boolean) => Promise<RoomFileItem[] | null>;
-  trimmed: string;
   offered: RoomFileItem[];
   more: boolean;
   chosen: Set<string>;
@@ -117,17 +112,14 @@ function RoomFileList({
   spaceId,
   onChange,
   emptyText,
-  filesRef,
-  files,
-  total,
-  loading,
-  failed,
+  roomFiles,
   load,
-  trimmed,
   offered,
   more,
   chosen,
 }: RoomFileListProps) {
+  const { filesRef, files, total, loading, failed, trimmed } = roomFiles;
+
   return (
     <div className={cn(QUEUE_BOX, "max-h-[240px]")}>
       {offered.map((f) => (
@@ -209,10 +201,8 @@ export function RoomFilePicker({
   emptyText,
   reloadKey = 0,
 }: RoomFilePickerProps) {
-  const { filesRef, files, total, loading, failed, load, query, setQuery, trimmed } = useRoomFiles(
-    spaceId,
-    reloadKey,
-  );
+  const roomFiles = useRoomFiles(spaceId, reloadKey);
+  const { files, total, loading, failed, load, query, setQuery, trimmed } = roomFiles;
   const offered = useMemo(() => files.filter((f) => !exclude.has(f.artifact_id)), [files, exclude]);
   const more = files.length < Math.min(total, MAX_FILES);
   useEffect(() => {
@@ -277,13 +267,8 @@ export function RoomFilePicker({
         spaceId={spaceId}
         onChange={onChange}
         emptyText={emptyText}
-        filesRef={filesRef}
-        files={files}
-        total={total}
-        loading={loading}
-        failed={failed}
+        roomFiles={roomFiles}
         load={load}
-        trimmed={trimmed}
         offered={offered}
         more={more}
         chosen={chosen}

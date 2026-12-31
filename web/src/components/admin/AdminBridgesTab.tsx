@@ -191,24 +191,12 @@ function useBridgeActions({
 type BridgeListProps = {
   onChanged: () => void;
   filtered: ChannelBinding[];
-  openEditor: (b?: ChannelBinding) => void;
-  setOneTimeSecret: Dispatch<SetStateAction<{ bindingId: string; secret: string } | null>>;
-  busyId: string | null;
-  runAction: (id: string, fn: () => Promise<void>, fallbackErr: string) => Promise<void>;
-  deliveries: Record<string, ChannelDelivery[]>;
-  toggleDeliveries: (b: ChannelBinding) => Promise<void>;
+  bridgeActions: ReturnType<typeof useBridgeActions>;
 };
 
-function BridgeList({
-  onChanged,
-  filtered,
-  openEditor,
-  setOneTimeSecret,
-  busyId,
-  runAction,
-  deliveries,
-  toggleDeliveries,
-}: BridgeListProps) {
+function BridgeList({ onChanged, filtered, bridgeActions }: BridgeListProps) {
+  const { openEditor, setOneTimeSecret, busyId, runAction, deliveries, toggleDeliveries } = bridgeActions;
+
   return (
     <div className="flex flex-col gap-2.5">
       {filtered.map((b) => {
@@ -361,9 +349,7 @@ type BridgeEditorModalProps = {
       post_approvals: boolean;
     }>
   >;
-  setUser: (i: number, patch: Partial<{ account: string; person: string }>) => void;
-  saving: boolean;
-  saveBinding: (e: React.FormEvent) => Promise<undefined>;
+  bridgeActions: ReturnType<typeof useBridgeActions>;
 };
 
 function BridgeEditorModal({
@@ -373,10 +359,10 @@ function BridgeEditorModal({
   editing,
   form,
   setForm,
-  setUser,
-  saving,
-  saveBinding,
+  bridgeActions,
 }: BridgeEditorModalProps) {
+  const { setUser, saving, saveBinding } = bridgeActions;
+
   return (
     <Modal
       open={modalOpen}
@@ -527,18 +513,16 @@ export function AdminBridgesTab({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ChannelBinding | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const {
-    openEditor,
-    setUser,
-    oneTimeSecret,
-    setOneTimeSecret,
-    saving,
-    saveBinding,
-    busyId,
-    runAction,
-    deliveries,
-    toggleDeliveries,
-  } = useBridgeActions({ spaces, onChanged, setModalOpen, editing, setEditing, form, setForm });
+  const bridgeActions = useBridgeActions({
+    spaces,
+    onChanged,
+    setModalOpen,
+    editing,
+    setEditing,
+    form,
+    setForm,
+  });
+  const { openEditor, oneTimeSecret, setOneTimeSecret } = bridgeActions;
   return (
     <div data-testid="conclave-admin-bridges-tab" className="flex flex-col gap-3">
       {canViewPlatform && <AdminChannelsSection />}
@@ -591,16 +575,7 @@ export function AdminBridgesTab({
           description="Connect a Microsoft Teams channel to a room, and answers and approvals can be posted there."
         />
       ) : (
-        <BridgeList
-          onChanged={onChanged}
-          filtered={filtered}
-          openEditor={openEditor}
-          setOneTimeSecret={setOneTimeSecret}
-          busyId={busyId}
-          runAction={runAction}
-          deliveries={deliveries}
-          toggleDeliveries={toggleDeliveries}
-        />
+        <BridgeList onChanged={onChanged} filtered={filtered} bridgeActions={bridgeActions} />
       )}
 
       <BridgeEditorModal
@@ -610,9 +585,7 @@ export function AdminBridgesTab({
         editing={editing}
         form={form}
         setForm={setForm}
-        setUser={setUser}
-        saving={saving}
-        saveBinding={saveBinding}
+        bridgeActions={bridgeActions}
       />
     </div>
   );

@@ -270,10 +270,7 @@ type UseTextNavigationOptions = {
   ) => Promise<void>;
   pageInput: string;
   findInput: string;
-  activeFind: string;
-  setActiveFind: Dispatch<SetStateAction<string>>;
-  setMatchIdx: Dispatch<SetStateAction<number>>;
-  movedRef: RefObject<boolean>;
+  textFind: ReturnType<typeof useTextFind>;
 };
 
 function useTextNavigation({
@@ -286,10 +283,7 @@ function useTextNavigation({
   loadWindow,
   pageInput,
   findInput,
-  activeFind,
-  setActiveFind,
-  setMatchIdx,
-  movedRef,
+  textFind,
 }: UseTextNavigationOptions): {
   retrying: boolean;
   handleJumpPage: (e: React.FormEvent) => void;
@@ -299,6 +293,8 @@ function useTextNavigation({
   loadEdge: (dir: "before" | "after") => Promise<void>;
   handleReadAgain: () => Promise<void>;
 } {
+  const { activeFind, setActiveFind, setMatchIdx, movedRef } = textFind;
+
   const [retrying, setRetrying] = useState(false);
   const handleJumpPage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -536,18 +532,8 @@ type ExtractedTextBodyProps = {
   setFindInput: Dispatch<SetStateAction<string>>;
   pageInput: string;
   setPageInput: Dispatch<SetStateAction<string>>;
-  activeFind: string;
-  matchIdx: number;
-  activeHighlight: string | null;
-  targetChunkId: string | undefined;
-  targetRef: RefObject<HTMLDivElement | null>;
-  retrying: boolean;
-  handleJumpPage: (e: React.FormEvent) => void;
-  handleFind: (e: React.FormEvent) => void;
-  jumpToMatch: (idx: number) => void;
-  loadingMore: "before" | "after" | null;
-  loadEdge: (dir: "before" | "after") => Promise<void>;
-  handleReadAgain: () => Promise<void>;
+  textFind: ReturnType<typeof useTextFind>;
+  textNavigation: ReturnType<typeof useTextNavigation>;
   maxPage: number | undefined;
 };
 
@@ -563,20 +549,14 @@ function ExtractedTextBody({
   setFindInput,
   pageInput,
   setPageInput,
-  activeFind,
-  matchIdx,
-  activeHighlight,
-  targetChunkId,
-  targetRef,
-  retrying,
-  handleJumpPage,
-  handleFind,
-  jumpToMatch,
-  loadingMore,
-  loadEdge,
-  handleReadAgain,
+  textFind,
+  textNavigation,
   maxPage,
 }: ExtractedTextBodyProps) {
+  const { activeFind, matchIdx, activeHighlight, targetChunkId, targetRef } = textFind;
+  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
+    textNavigation;
+
   return (
     <div className="p-3.5 flex flex-col gap-2.5">
       <ExtractedTextToolbar
@@ -716,16 +696,7 @@ export function ExtractedTextTab({
   });
   const [findInput, setFindInput] = useState("");
   const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
-  const {
-    activeFind,
-    setActiveFind,
-    matchIdx,
-    setMatchIdx,
-    movedRef,
-    activeHighlight,
-    targetChunkId,
-    targetRef,
-  } = useTextFind({
+  const textFind = useTextFind({
     spaceId,
     artifactId,
     initialPage,
@@ -741,22 +712,20 @@ export function ExtractedTextTab({
     setPageInput,
     setFindInput,
   });
-  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
-    useTextNavigation({
-      spaceId,
-      artifactId,
-      win,
-      setWin,
-      chunks,
-      setChunks,
-      loadWindow,
-      pageInput,
-      findInput,
-      activeFind,
-      setActiveFind,
-      setMatchIdx,
-      movedRef,
-    });
+
+  const textNavigation = useTextNavigation({
+    spaceId,
+    artifactId,
+    win,
+    setWin,
+    chunks,
+    setChunks,
+    loadWindow,
+    pageInput,
+    findInput,
+    textFind,
+  });
+
   const maxPage = win?.page_count || win?.last_page_with_text || undefined;
   return (
     <ExtractedTextBody
@@ -771,18 +740,8 @@ export function ExtractedTextTab({
       setFindInput={setFindInput}
       pageInput={pageInput}
       setPageInput={setPageInput}
-      activeFind={activeFind}
-      matchIdx={matchIdx}
-      activeHighlight={activeHighlight}
-      targetChunkId={targetChunkId}
-      targetRef={targetRef}
-      retrying={retrying}
-      handleJumpPage={handleJumpPage}
-      handleFind={handleFind}
-      jumpToMatch={jumpToMatch}
-      loadingMore={loadingMore}
-      loadEdge={loadEdge}
-      handleReadAgain={handleReadAgain}
+      textFind={textFind}
+      textNavigation={textNavigation}
       maxPage={maxPage}
     />
   );

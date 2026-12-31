@@ -100,19 +100,13 @@ function usePdfComments({
 
 type MarkRegionButtonProps = {
   onRequestComment: (anchor: PageAnchor) => void;
-  regionMode: boolean;
-  setRegionMode: Dispatch<SetStateAction<boolean>>;
-  setDrag: Dispatch<SetStateAction<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>>;
+  pdfComments: ReturnType<typeof usePdfComments>;
   page: number;
 };
 
-function MarkRegionButton({
-  onRequestComment,
-  regionMode,
-  setRegionMode,
-  setDrag,
-  page,
-}: MarkRegionButtonProps) {
+function MarkRegionButton({ onRequestComment, pdfComments, page }: MarkRegionButtonProps) {
+  const { regionMode, setRegionMode, setDrag } = pdfComments;
+
   return (
     <>
       <Button
@@ -148,25 +142,13 @@ function MarkRegionButton({
 
 type PageCommentMarksProps = {
   onClickCommentMark: (commentId: string) => void;
-  openHere: ArtifactComment[];
-  regionMode: boolean;
-  drag: { page: number; x0: number; y0: number; x1: number; y1: number } | null;
-  setDrag: Dispatch<SetStateAction<{ page: number; x0: number; y0: number; x1: number; y1: number } | null>>;
-  finishDrag: (page: number, end: { x0: number; y0: number; x1: number; y1: number }) => void;
-  toRel: (e: React.PointerEvent<HTMLDivElement>) => { x: number; y: number };
+  pdfComments: ReturnType<typeof usePdfComments>;
   p: number;
 };
 
-function PageCommentMarks({
-  onClickCommentMark,
-  openHere,
-  regionMode,
-  drag,
-  setDrag,
-  finishDrag,
-  toRel,
-  p,
-}: PageCommentMarksProps) {
+function PageCommentMarks({ onClickCommentMark, pdfComments, p }: PageCommentMarksProps) {
+  const { openHere, regionMode, drag, setDrag, finishDrag, toRel } = pdfComments;
+
   return (
     <>
       {!regionMode &&
@@ -242,8 +224,16 @@ export function PdfReviewViewer({
     quoted: true,
   });
   const goTo = (p: number, quoted = false) => setFocus((f) => ({ page: p, seq: f.seq + 1, quoted }));
-  const { quotes, openHere, commentedPages, regionMode, setRegionMode, drag, setDrag, finishDrag, toRel } =
-    usePdfComments({ initialPage, highlight, comments, focusAnchor, onRequestComment, focus, goTo });
+  const pdfComments = usePdfComments({
+    initialPage,
+    highlight,
+    comments,
+    focusAnchor,
+    onRequestComment,
+    focus,
+    goTo,
+  });
+  const { quotes, commentedPages } = pdfComments;
   const [page, setPage] = useState(1);
   const [notFound, setNotFound] = useState(false);
   return (
@@ -291,26 +281,11 @@ export function PdfReviewViewer({
         }}
         tools={
           onRequestComment && (
-            <MarkRegionButton
-              onRequestComment={onRequestComment}
-              regionMode={regionMode}
-              setRegionMode={setRegionMode}
-              setDrag={setDrag}
-              page={page}
-            />
+            <MarkRegionButton onRequestComment={onRequestComment} pdfComments={pdfComments} page={page} />
           )
         }
         overlay={(p) => (
-          <PageCommentMarks
-            onClickCommentMark={onClickCommentMark}
-            openHere={openHere}
-            regionMode={regionMode}
-            drag={drag}
-            setDrag={setDrag}
-            finishDrag={finishDrag}
-            toRel={toRel}
-            p={p}
-          />
+          <PageCommentMarks onClickCommentMark={onClickCommentMark} pdfComments={pdfComments} p={p} />
         )}
       />
     </div>

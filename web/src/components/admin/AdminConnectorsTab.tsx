@@ -279,9 +279,7 @@ type ConnectorListSectionProps = {
   connSearch: string;
   setConnSearch: Dispatch<SetStateAction<string>>;
   filteredConnectors: ConnectorConfig[];
-  openConnEdit: (c?: ConnectorConfig) => void;
-  refreshingId: string | null;
-  refreshConnectorTools: (serverId: string) => Promise<void>;
+  connectorActions: ReturnType<typeof useConnectorActions>;
 };
 
 function ConnectorListSection({
@@ -292,10 +290,10 @@ function ConnectorListSection({
   connSearch,
   setConnSearch,
   filteredConnectors,
-  openConnEdit,
-  refreshingId,
-  refreshConnectorTools,
+  connectorActions,
 }: ConnectorListSectionProps) {
+  const { openConnEdit, refreshingId, refreshConnectorTools } = connectorActions;
+
   return (
     <section className="page-sec">
       <div className="page-sec-head">
@@ -427,18 +425,12 @@ function ConnectorListSection({
 type DeleteConnectorButtonProps = {
   connModal: { editing?: ConnectorConfig } | null;
   setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
-  connSaving: boolean;
-  deletingId: string | null;
-  deleteConnector: (serverId: string) => Promise<void>;
+  connectorActions: ReturnType<typeof useConnectorActions>;
 };
 
-function DeleteConnectorButton({
-  connModal,
-  setConnModal,
-  connSaving,
-  deletingId,
-  deleteConnector,
-}: DeleteConnectorButtonProps) {
+function DeleteConnectorButton({ connModal, setConnModal, connectorActions }: DeleteConnectorButtonProps) {
+  const { connSaving, deletingId, deleteConnector } = connectorActions;
+
   return (
     <>
       <div>
@@ -725,12 +717,7 @@ type EditConnectorModalProps = {
   setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
   connSecretInput: string;
   setConnSecretInput: Dispatch<SetStateAction<string>>;
-  connSaving: boolean;
-  saveConnector: (e: React.FormEvent) => Promise<undefined>;
-  connSecretBusy: boolean;
-  clearConnectorSecret: (serverId: string) => Promise<void>;
-  deletingId: string | null;
-  deleteConnector: (serverId: string) => Promise<void>;
+  connectorActions: ReturnType<typeof useConnectorActions>;
   set: (patch: Partial<ConnectorForm>) => void;
   editing: ConnectorConfig | undefined;
   losesKey: boolean;
@@ -745,17 +732,14 @@ function EditConnectorModal({
   setConnModal,
   connSecretInput,
   setConnSecretInput,
-  connSaving,
-  saveConnector,
-  connSecretBusy,
-  clearConnectorSecret,
-  deletingId,
-  deleteConnector,
+  connectorActions,
   set,
   editing,
   losesKey,
   itsTools,
 }: EditConnectorModalProps) {
+  const { saveConnector, connSecretBusy, clearConnectorSecret } = connectorActions;
+
   return (
     <Modal
       open={Boolean(connModal)}
@@ -769,9 +753,7 @@ function EditConnectorModal({
         <DeleteConnectorButton
           connModal={connModal}
           setConnModal={setConnModal}
-          connSaving={connSaving}
-          deletingId={deletingId}
-          deleteConnector={deleteConnector}
+          connectorActions={connectorActions}
         />
       }
     >
@@ -884,17 +866,7 @@ export function AdminConnectorsTab({
   const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
   const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
   const [connSecretInput, setConnSecretInput] = useState("");
-  const {
-    openConnEdit,
-    connSaving,
-    saveConnector,
-    connSecretBusy,
-    clearConnectorSecret,
-    refreshingId,
-    refreshConnectorTools,
-    deletingId,
-    deleteConnector,
-  } = useConnectorActions({
+  const connectorActions = useConnectorActions({
     onChanged,
     setConnModal,
     connSecretInput,
@@ -902,6 +874,7 @@ export function AdminConnectorsTab({
     connForm,
     setConnForm,
   });
+
   const set = (patch: Partial<ConnectorForm>) => setConnForm((f) => ({ ...f, ...patch }));
   const editing = connModal?.editing;
   const losesKey =
@@ -929,9 +902,7 @@ export function AdminConnectorsTab({
         connSearch={connSearch}
         setConnSearch={setConnSearch}
         filteredConnectors={filteredConnectors}
-        openConnEdit={openConnEdit}
-        refreshingId={refreshingId}
-        refreshConnectorTools={refreshConnectorTools}
+        connectorActions={connectorActions}
       />
 
       <EditConnectorModal
@@ -942,12 +913,7 @@ export function AdminConnectorsTab({
         setConnModal={setConnModal}
         connSecretInput={connSecretInput}
         setConnSecretInput={setConnSecretInput}
-        connSaving={connSaving}
-        saveConnector={saveConnector}
-        connSecretBusy={connSecretBusy}
-        clearConnectorSecret={clearConnectorSecret}
-        deletingId={deletingId}
-        deleteConnector={deleteConnector}
+        connectorActions={connectorActions}
         set={set}
         editing={editing}
         losesKey={losesKey}

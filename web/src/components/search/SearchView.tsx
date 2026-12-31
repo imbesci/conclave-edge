@@ -218,7 +218,41 @@ type UseSearchResultsOptions = {
   setProblems: Dispatch<SetStateAction<string[]>>;
 };
 
-function useSearchResults({
+type UseLoadMoreResultsOptions = {
+  onAuthExpired: (() => void) | undefined;
+  selectedKind: string;
+  spaceId: string;
+  personId: string;
+  afterDate: string;
+  beforeDate: string;
+  setGroups: Dispatch<SetStateAction<SearchGroup[]>>;
+  trimmed: string;
+  hasAnyCriteria: boolean;
+  buildPayload: (overrides: { kinds?: string[]; limit: number; cursor?: string }) => {
+    kinds?: string[];
+    limit: number;
+    cursor?: string;
+    q: string;
+    space_id: string | null;
+    person_id: string | null;
+    after: string | null;
+    before: string | null;
+    sort: "best" | "newest";
+  };
+  seqRef: RefObject<number>;
+  setAppliedFilters: Dispatch<SetStateAction<SearchFilterApplied[]>>;
+  setProblems: Dispatch<SetStateAction<string[]>>;
+  setIncomplete: Dispatch<SetStateAction<boolean>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  loadingMoreKind: string | null;
+  setLoadingMoreKind: Dispatch<SetStateAction<string | null>>;
+  setError: Dispatch<SetStateAction<string | null>>;
+  setPermissionLost: Dispatch<SetStateAction<"space" | "auth" | "denied" | null>>;
+  setHasSearched: Dispatch<SetStateAction<boolean>>;
+  retryTick: number;
+};
+
+function useLoadMoreResults({
   onAuthExpired,
   selectedKind,
   spaceId,
@@ -232,25 +266,15 @@ function useSearchResults({
   seqRef,
   setAppliedFilters,
   setProblems,
-}: UseSearchResultsOptions): {
-  incomplete: boolean;
-  loading: boolean;
-  loadingMoreKind: string | null;
-  error: string | null;
-  setError: Dispatch<SetStateAction<string | null>>;
-  permissionLost: "space" | "denied" | "auth" | null;
-  setPermissionLost: Dispatch<SetStateAction<"space" | "denied" | "auth" | null>>;
-  hasSearched: boolean;
-  setRetryTick: Dispatch<SetStateAction<number>>;
-  loadMore: (group: SearchGroup) => Promise<void>;
-} {
-  const [incomplete, setIncomplete] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingMoreKind, setLoadingMoreKind] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(null);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [retryTick, setRetryTick] = useState(0);
+  setIncomplete,
+  setLoading,
+  loadingMoreKind,
+  setLoadingMoreKind,
+  setError,
+  setPermissionLost,
+  setHasSearched,
+  retryTick,
+}: UseLoadMoreResultsOptions) {
   useEffect(() => {
     const seq = ++seqRef.current;
     setLoadingMoreKind(null);
@@ -368,6 +392,65 @@ function useSearchResults({
     },
     [buildPayload, loadingMoreKind, onAuthExpired],
   );
+  return loadMore;
+}
+
+function useSearchResults({
+  onAuthExpired,
+  selectedKind,
+  spaceId,
+  personId,
+  afterDate,
+  beforeDate,
+  setGroups,
+  trimmed,
+  hasAnyCriteria,
+  buildPayload,
+  seqRef,
+  setAppliedFilters,
+  setProblems,
+}: UseSearchResultsOptions): {
+  incomplete: boolean;
+  loading: boolean;
+  loadingMoreKind: string | null;
+  error: string | null;
+  setError: Dispatch<SetStateAction<string | null>>;
+  permissionLost: "space" | "denied" | "auth" | null;
+  setPermissionLost: Dispatch<SetStateAction<"space" | "denied" | "auth" | null>>;
+  hasSearched: boolean;
+  setRetryTick: Dispatch<SetStateAction<number>>;
+  loadMore: (group: SearchGroup) => Promise<void>;
+} {
+  const [incomplete, setIncomplete] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMoreKind, setLoadingMoreKind] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [permissionLost, setPermissionLost] = useState<"auth" | "denied" | "space" | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+  const loadMore = useLoadMoreResults({
+    onAuthExpired,
+    selectedKind,
+    spaceId,
+    personId,
+    afterDate,
+    beforeDate,
+    setGroups,
+    trimmed,
+    hasAnyCriteria,
+    buildPayload,
+    seqRef,
+    setAppliedFilters,
+    setProblems,
+    setIncomplete,
+    setLoading,
+    loadingMoreKind,
+    setLoadingMoreKind,
+    setError,
+    setPermissionLost,
+    setHasSearched,
+    retryTick,
+  });
   return {
     incomplete,
     loading,

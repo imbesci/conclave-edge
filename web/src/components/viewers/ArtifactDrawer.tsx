@@ -1775,82 +1775,65 @@ function ArtifactToolbar({
   );
 }
 
-export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(function ArtifactDrawer(
-  {
-    spaceId,
-    me: meProp,
-    artifactId,
-    initialPage = null,
-    initialOrd = null,
-    initialFocusAnchor = null,
-    initialCommentId = null,
-    initialReviewId = null,
-    highlight = null,
-    jump = 0,
-    people,
-    modelPref,
-    liveRefreshTick = 0,
-    escapeDisabled = false,
-    layout = "split",
-    onClose,
-    onSelectArtifact,
-    onCompareVersions,
-    onShowDiffResult,
-    onRevised,
-    onVersionSaved,
-    onLineage,
-    onFullChange,
-  },
-  ref,
-) {
-  const { me: ctxMe, closed: ctxClosed } = useSpace();
-  const me = meProp || ctxMe;
-  const [fetchedClosed, setFetchedClosed] = useState(false);
-  const closed = Boolean(ctxClosed) || fetchedClosed;
-  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
-  const effectivePeople = useEffectivePeople(spaceId, people, setFetchedClosed);
-  const canInlineVisuals = useFeature("inline_visuals");
-  const canDiagrams = useFeature("diagrams");
-  const canInBrowserEditing = useFeature("in_browser_editing");
-  const canDocReview = useFeature("document_review");
-  const canVerification = useFeature("verification");
-  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
-  const detailRef = useRef<ArtifactDetail | undefined>(undefined);
-  detailRef.current = detail;
-  const [loadedText, setLoadedText] = useState<string | null>(null);
-  const textContent = loadedText ?? "";
-  const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
-  useEffect(() => {
-    setSelectedDiagramElements([]);
-  }, [artifactId]);
-  const { officeRef, directEditorRef, embeddedDiagramRef, ifDocDiscardable } = useDirtyGuards();
-  useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
-  const drawerSize = useDrawerSize(layout, onFullChange);
-  const { drawerRef, computeBounds, drawerWidth, persistWidth, overlayMode, resizing, full, setFull } =
-    drawerSize;
-  const requestClose = useCallback(() => {
-    ifDocDiscardable(onClose);
-  }, [ifDocDiscardable, onClose]);
-  const artifactReviews = useArtifactReviews({
-    spaceId,
-    artifactId,
-    escapeDisabled,
-    setDetail,
-    requestClose,
-  });
+type UseDrawerPreviewOptions = {
+  spaceId: string;
+  artifactId: string;
+  initialPage: number | null;
+  initialOrd: number | null;
+  initialFocusAnchor: ReviewAnchor | null;
+  initialCommentId: string | null;
+  initialReviewId: string | null;
+  highlight: string | null;
+  jump: number;
+  liveRefreshTick: number;
+  canDocReview: boolean;
+  detail: ArtifactDetail | undefined;
+  setDetail: Dispatch<SetStateAction<ArtifactDetail | undefined>>;
+  detailRef: RefObject<ArtifactDetail | undefined>;
+  loadedText: string | null;
+  setLoadedText: Dispatch<SetStateAction<string | null>>;
+  artifactReviews: ReturnType<typeof useArtifactReviews>;
+  refreshCommentsRef: RefObject<() => Promise<void>>;
+  refreshReviewsRef: RefObject<() => Promise<void>>;
+  setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string | undefined>>;
+  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  setOfficeAlive: Dispatch<SetStateAction<boolean>>;
+  setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
+};
+
+function useDrawerPreview({
+  spaceId,
+  artifactId,
+  initialPage,
+  initialOrd,
+  initialFocusAnchor,
+  initialCommentId,
+  initialReviewId,
+  highlight,
+  jump,
+  liveRefreshTick,
+  canDocReview,
+  detail,
+  setDetail,
+  detailRef,
+  loadedText,
+  setLoadedText,
+  artifactReviews,
+  refreshCommentsRef,
+  refreshReviewsRef,
+  setFocusAnchor,
+  setLoading,
+  setError,
+  tab,
+  setTab,
+  setOfficeAlive,
+  setDirectEditorAlive,
+}: UseDrawerPreviewOptions) {
   const { loadSeqRef, refreshComments, reviews, refreshReviews } = artifactReviews;
-  const refreshCommentsRef = useRef(refreshComments);
-  refreshCommentsRef.current = refreshComments;
-  const refreshReviewsRef = useRef(refreshReviews);
-  refreshReviewsRef.current = refreshReviews;
-  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
-    "preview",
-  );
-  const [officeAlive, setOfficeAlive] = useState(false);
-  const [directEditorAlive, setDirectEditorAlive] = useState(false);
+
   const [textInexact, setTextInexact] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const {
@@ -1914,6 +1897,288 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
       void refreshComments();
     }, pollMs);
   }, [pollMs, refreshReviews, refreshComments]);
+  return {
+    textInexact,
+    blobUrl,
+    blocks,
+    trackedChanges,
+    trackedLoading,
+    pendingAnchor,
+    setPendingAnchor,
+    selectedCommentId,
+    setSelectedCommentId,
+    showWordsInstead,
+    failedContentId,
+    setContentTry,
+    contentLoading,
+  };
+}
+
+type ArtifactPreviewBodyProps = {
+  spaceId: string;
+  initialPage: number | null;
+  highlight: string | null;
+  onVersionSaved: ((created: Artifact) => void) | undefined;
+  closed: boolean;
+  canInlineVisuals: boolean;
+  canDiagrams: boolean;
+  textContent: string;
+  setSelectedDiagramElements: Dispatch<SetStateAction<SelectedDiagramElement[]>>;
+  embeddedDiagramRef: RefObject<EmbeddedDiagramPanelHandle | null>;
+  focusAnchor: ReviewAnchor | null;
+  drawerPreview: ReturnType<typeof useDrawerPreview>;
+  artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
+  versions: ArtifactVersion[];
+  chunks: ChunkRow[];
+  comments: ArtifactComment[];
+  mode: string;
+  chartSpec: ChartSpec | undefined;
+  handleSwitchVersion: (nextId: string) => void;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  handleClickCommentMark: (commentId: string) => void;
+  setScopeDiagramSelection: Dispatch<SetStateAction<boolean>>;
+  mermaidRef: RefObject<MermaidDiagramHandle | null>;
+};
+
+function ArtifactPreviewBody({
+  spaceId,
+  initialPage,
+  highlight,
+  onVersionSaved,
+  closed,
+  canInlineVisuals,
+  canDiagrams,
+  textContent,
+  setSelectedDiagramElements,
+  embeddedDiagramRef,
+  focusAnchor,
+  drawerPreview,
+  artifact,
+  versions,
+  chunks,
+  comments,
+  mode,
+  chartSpec,
+  handleSwitchVersion,
+  onRequestComment,
+  handleClickCommentMark,
+  setScopeDiagramSelection,
+  mermaidRef,
+}: ArtifactPreviewBodyProps) {
+  const { blobUrl, selectedCommentId, showWordsInstead, contentLoading } = drawerPreview;
+
+  return (
+    <>
+      {contentLoading ? (
+        <div className="office-loading">
+          <span className="dot running" />
+          <span>Loading preview…</span>
+        </div>
+      ) : mode === "chart" ? (
+        <div style={{ padding: 14 }}>
+          {canInlineVisuals && chartSpec ? (
+            <InlineChart
+              spec={chartSpec}
+              comments={comments}
+              activeCommentId={selectedCommentId}
+              onRequestComment={onRequestComment}
+              onClickCommentMark={handleClickCommentMark}
+            />
+          ) : (
+            <pre className="mono">{textContent}</pre>
+          )}
+        </div>
+      ) : mode === "diagram" ? (
+        canDiagrams ? (
+          <ArtifactDiagramPanel
+            onVersionSaved={onVersionSaved}
+            closed={closed}
+            textContent={textContent}
+            setSelectedDiagramElements={setSelectedDiagramElements}
+            embeddedDiagramRef={embeddedDiagramRef}
+            artifact={artifact}
+            versions={versions}
+            handleSwitchVersion={handleSwitchVersion}
+            setScopeDiagramSelection={setScopeDiagramSelection}
+          />
+        ) : (
+          <pre className="mono" style={{ padding: 14 }}>
+            {textContent}
+          </pre>
+        )
+      ) : mode === "mermaid" ? (
+        <MermaidPreview
+          canInlineVisuals={canInlineVisuals}
+          textContent={textContent}
+          artifact={artifact}
+          mermaidRef={mermaidRef}
+        />
+      ) : mode === "html" || mode === "svg" ? (
+        <HtmlPreview
+          canInlineVisuals={canInlineVisuals}
+          textContent={textContent}
+          focusAnchor={focusAnchor}
+          artifact={artifact}
+          comments={comments}
+          mode={mode}
+          onRequestComment={onRequestComment}
+          handleClickCommentMark={handleClickCommentMark}
+        />
+      ) : mode === "markdown" || mode === "text" || mode === "json" || mode === "csv" ? (
+        <TextReviewViewer
+          mode={mode}
+          content={textContent}
+          comments={comments}
+          selectedCommentId={selectedCommentId}
+          focusAnchor={focusAnchor}
+          highlight={mode === "markdown" && highlight ? findable(highlight) : highlight}
+          onQuoteMissing={() => showWordsInstead(artifact)}
+          onRequestComment={onRequestComment}
+          onClickCommentMark={handleClickCommentMark}
+        />
+      ) : mode === "pdf" ? (
+        <PdfReviewViewer
+          blobUrl={api.artifactContentUrl(artifact.artifact_id)}
+          spaceId={spaceId}
+          artifactId={artifact.artifact_id}
+          initialPage={initialPage}
+          highlight={highlight && findable(highlight)}
+          onQuoteMissing={() => showWordsInstead(artifact)}
+          comments={comments}
+          focusAnchor={focusAnchor}
+          onRequestComment={onRequestComment}
+          onClickCommentMark={handleClickCommentMark}
+        />
+      ) : mode === "image" && blobUrl ? (
+        <ImagePreview blobUrl={blobUrl} artifact={artifact} />
+      ) : chunks.length > 0 ? (
+        <ExtractedTextPreview artifact={artifact} chunks={chunks} />
+      ) : (
+        <div style={{ padding: 24, textAlign: "center" }} className="lbl">
+          Preview is not available for this file type. Use Download above to open it locally.
+        </div>
+      )}
+    </>
+  );
+}
+
+export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(function ArtifactDrawer(
+  {
+    spaceId,
+    me: meProp,
+    artifactId,
+    initialPage = null,
+    initialOrd = null,
+    initialFocusAnchor = null,
+    initialCommentId = null,
+    initialReviewId = null,
+    highlight = null,
+    jump = 0,
+    people,
+    modelPref,
+    liveRefreshTick = 0,
+    escapeDisabled = false,
+    layout = "split",
+    onClose,
+    onSelectArtifact,
+    onCompareVersions,
+    onShowDiffResult,
+    onRevised,
+    onVersionSaved,
+    onLineage,
+    onFullChange,
+  },
+  ref,
+) {
+  const { me: ctxMe, closed: ctxClosed } = useSpace();
+  const me = meProp || ctxMe;
+  const [fetchedClosed, setFetchedClosed] = useState(false);
+  const closed = Boolean(ctxClosed) || fetchedClosed;
+  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
+  const effectivePeople = useEffectivePeople(spaceId, people, setFetchedClosed);
+  const canInlineVisuals = useFeature("inline_visuals");
+  const canDiagrams = useFeature("diagrams");
+  const canInBrowserEditing = useFeature("in_browser_editing");
+  const canDocReview = useFeature("document_review");
+  const canVerification = useFeature("verification");
+  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
+  const detailRef = useRef<ArtifactDetail | undefined>(undefined);
+  detailRef.current = detail;
+  const [loadedText, setLoadedText] = useState<string | null>(null);
+  const textContent = loadedText ?? "";
+  const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
+  useEffect(() => {
+    setSelectedDiagramElements([]);
+  }, [artifactId]);
+  const { officeRef, directEditorRef, embeddedDiagramRef, ifDocDiscardable } = useDirtyGuards();
+  useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
+  const drawerSize = useDrawerSize(layout, onFullChange);
+  const { drawerRef, computeBounds, drawerWidth, persistWidth, overlayMode, resizing, full, setFull } =
+    drawerSize;
+  const requestClose = useCallback(() => {
+    ifDocDiscardable(onClose);
+  }, [ifDocDiscardable, onClose]);
+  const artifactReviews = useArtifactReviews({
+    spaceId,
+    artifactId,
+    escapeDisabled,
+    setDetail,
+    requestClose,
+  });
+  const { refreshComments, reviews, refreshReviews } = artifactReviews;
+  const refreshCommentsRef = useRef(refreshComments);
+  refreshCommentsRef.current = refreshComments;
+  const refreshReviewsRef = useRef(refreshReviews);
+  refreshReviewsRef.current = refreshReviews;
+  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
+    "preview",
+  );
+  const [officeAlive, setOfficeAlive] = useState(false);
+  const [directEditorAlive, setDirectEditorAlive] = useState(false);
+  const drawerPreview = useDrawerPreview({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    initialFocusAnchor,
+    initialCommentId,
+    initialReviewId,
+    highlight,
+    jump,
+    liveRefreshTick,
+    canDocReview,
+    detail,
+    setDetail,
+    detailRef,
+    loadedText,
+    setLoadedText,
+    artifactReviews,
+    refreshCommentsRef,
+    refreshReviewsRef,
+    setFocusAnchor,
+    setLoading,
+    setError,
+    tab,
+    setTab,
+    setOfficeAlive,
+    setDirectEditorAlive,
+  });
+  const {
+    textInexact,
+    blocks,
+    trackedChanges,
+    trackedLoading,
+    pendingAnchor,
+    setPendingAnchor,
+    selectedCommentId,
+    setSelectedCommentId,
+    failedContentId,
+    setContentTry,
+    contentLoading,
+  } = drawerPreview;
   const artifact = detail?.artifact;
   const versions = detail?.versions ?? [];
   const chunks = detail?.chunks ?? [];
@@ -2127,97 +2392,31 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
             tab === "preview" &&
             !isOffice &&
             (contentLoading || !textFailed) && (
-              <>
-                {contentLoading ? (
-                  <div className="office-loading">
-                    <span className="dot running" />
-                    <span>Loading preview…</span>
-                  </div>
-                ) : mode === "chart" ? (
-                  <div style={{ padding: 14 }}>
-                    {canInlineVisuals && chartSpec ? (
-                      <InlineChart
-                        spec={chartSpec}
-                        comments={comments}
-                        activeCommentId={selectedCommentId}
-                        onRequestComment={onRequestComment}
-                        onClickCommentMark={handleClickCommentMark}
-                      />
-                    ) : (
-                      <pre className="mono">{textContent}</pre>
-                    )}
-                  </div>
-                ) : mode === "diagram" ? (
-                  canDiagrams ? (
-                    <ArtifactDiagramPanel
-                      onVersionSaved={onVersionSaved}
-                      closed={closed}
-                      textContent={textContent}
-                      setSelectedDiagramElements={setSelectedDiagramElements}
-                      embeddedDiagramRef={embeddedDiagramRef}
-                      artifact={artifact}
-                      versions={versions}
-                      handleSwitchVersion={handleSwitchVersion}
-                      setScopeDiagramSelection={setScopeDiagramSelection}
-                    />
-                  ) : (
-                    <pre className="mono" style={{ padding: 14 }}>
-                      {textContent}
-                    </pre>
-                  )
-                ) : mode === "mermaid" ? (
-                  <MermaidPreview
-                    canInlineVisuals={canInlineVisuals}
-                    textContent={textContent}
-                    artifact={artifact}
-                    mermaidRef={mermaidRef}
-                  />
-                ) : mode === "html" || mode === "svg" ? (
-                  <HtmlPreview
-                    canInlineVisuals={canInlineVisuals}
-                    textContent={textContent}
-                    focusAnchor={focusAnchor}
-                    artifact={artifact}
-                    comments={comments}
-                    mode={mode}
-                    onRequestComment={onRequestComment}
-                    handleClickCommentMark={handleClickCommentMark}
-                  />
-                ) : mode === "markdown" || mode === "text" || mode === "json" || mode === "csv" ? (
-                  <TextReviewViewer
-                    mode={mode}
-                    content={textContent}
-                    comments={comments}
-                    selectedCommentId={selectedCommentId}
-                    focusAnchor={focusAnchor}
-                    highlight={mode === "markdown" && highlight ? findable(highlight) : highlight}
-                    onQuoteMissing={() => showWordsInstead(artifact)}
-                    onRequestComment={onRequestComment}
-                    onClickCommentMark={handleClickCommentMark}
-                  />
-                ) : mode === "pdf" ? (
-                  <PdfReviewViewer
-                    blobUrl={api.artifactContentUrl(artifact.artifact_id)}
-                    spaceId={spaceId}
-                    artifactId={artifact.artifact_id}
-                    initialPage={initialPage}
-                    highlight={highlight && findable(highlight)}
-                    onQuoteMissing={() => showWordsInstead(artifact)}
-                    comments={comments}
-                    focusAnchor={focusAnchor}
-                    onRequestComment={onRequestComment}
-                    onClickCommentMark={handleClickCommentMark}
-                  />
-                ) : mode === "image" && blobUrl ? (
-                  <ImagePreview blobUrl={blobUrl} artifact={artifact} />
-                ) : chunks.length > 0 ? (
-                  <ExtractedTextPreview artifact={artifact} chunks={chunks} />
-                ) : (
-                  <div style={{ padding: 24, textAlign: "center" }} className="lbl">
-                    Preview is not available for this file type. Use Download above to open it locally.
-                  </div>
-                )}
-              </>
+              <ArtifactPreviewBody
+                spaceId={spaceId}
+                initialPage={initialPage}
+                highlight={highlight}
+                onVersionSaved={onVersionSaved}
+                closed={closed}
+                canInlineVisuals={canInlineVisuals}
+                canDiagrams={canDiagrams}
+                textContent={textContent}
+                setSelectedDiagramElements={setSelectedDiagramElements}
+                embeddedDiagramRef={embeddedDiagramRef}
+                focusAnchor={focusAnchor}
+                drawerPreview={drawerPreview}
+                artifact={artifact}
+                versions={versions}
+                chunks={chunks}
+                comments={comments}
+                mode={mode}
+                chartSpec={chartSpec}
+                handleSwitchVersion={handleSwitchVersion}
+                onRequestComment={onRequestComment}
+                handleClickCommentMark={handleClickCommentMark}
+                setScopeDiagramSelection={setScopeDiagramSelection}
+                mermaidRef={mermaidRef}
+              />
             )}
 
           {!loading &&

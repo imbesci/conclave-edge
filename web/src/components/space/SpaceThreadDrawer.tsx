@@ -839,9 +839,7 @@ type PendingReplyRowProps = {
   chooseAudience: (next: AudienceMode) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   setRole: Dispatch<SetStateAction<ReviewRole>>;
-  dispatchReply: (entry: PendingThreadReply) => Promise<void>;
-  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
-  streamingTaskIds: Set<string>;
+  threadReplying: ReturnType<typeof useThreadReplying>;
   p: PendingThreadReply;
 };
 
@@ -853,11 +851,11 @@ function PendingReplyRow({
   chooseAudience,
   inputRef,
   setRole,
-  dispatchReply,
-  setCheckAnswer,
-  streamingTaskIds,
+  threadReplying,
   p,
 }: PendingReplyRowProps) {
+  const { dispatchReply, setCheckAnswer, streamingTaskIds } = threadReplying;
+
   return (
     <div className="thread-msg-slot">
       <OptimisticMessageRow
@@ -1007,9 +1005,7 @@ type ThreadReplyInputProps = {
   signalTyping: (active: boolean) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   threadNotice: string;
-  threadMentions: ReturnType<typeof useThreadMentions>;
-  applyMention: (item: { label: string }) => void;
-  sendReply: () => Promise<void>;
+  threadReplying: ReturnType<typeof useThreadReplying>;
 };
 
 function ThreadReplyInput({
@@ -1018,10 +1014,10 @@ function ThreadReplyInput({
   signalTyping,
   inputRef,
   threadNotice,
-  threadMentions,
-  applyMention,
-  sendReply,
+  threadReplying,
 }: ThreadReplyInputProps) {
+  const { threadMentions, applyMention, sendReply } = threadReplying;
+
   const { willAskAgent, mention, setMention, mentionCandidates, mentionIdx, setMentionIdx, detectMention } =
     threadMentions;
 
@@ -1081,25 +1077,13 @@ function ThreadReplyInput({
 type ReplyActionsProps = {
   spaceId: string;
   text: string;
-  effectiveAudience: {
-    to: AudienceMode;
-    role: ReviewRole | null;
-    triggeredByMention: boolean;
-    mentions: string[];
-  };
+  threadReplying: ReturnType<typeof useThreadReplying>;
   willAskAgent: boolean;
-  checkAnswer: boolean;
-  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
 };
 
-function ReplyActions({
-  spaceId,
-  text,
-  effectiveAudience,
-  willAskAgent,
-  checkAnswer,
-  setCheckAnswer,
-}: ReplyActionsProps) {
+function ReplyActions({ spaceId, text, threadReplying, willAskAgent }: ReplyActionsProps) {
+  const { effectiveAudience, checkAnswer, setCheckAnswer } = threadReplying;
+
   return (
     <div
       style={{
@@ -1427,17 +1411,7 @@ type ThreadReplyFormProps = {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   role: ReviewRole;
   setRole: Dispatch<SetStateAction<ReviewRole>>;
-  effectiveAudience: {
-    to: AudienceMode;
-    role: ReviewRole | null;
-    triggeredByMention: boolean;
-    mentions: string[];
-  };
-  threadMentions: ReturnType<typeof useThreadMentions>;
-  applyMention: (item: { label: string }) => void;
-  checkAnswer: boolean;
-  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
-  sendReply: () => Promise<void>;
+  threadReplying: ReturnType<typeof useThreadReplying>;
 };
 
 function ThreadReplyForm({
@@ -1451,13 +1425,10 @@ function ThreadReplyForm({
   inputRef,
   role,
   setRole,
-  effectiveAudience,
-  threadMentions,
-  applyMention,
-  checkAnswer,
-  setCheckAnswer,
-  sendReply,
+  threadReplying,
 }: ThreadReplyFormProps) {
+  const { effectiveAudience, threadMentions, applyMention, sendReply } = threadReplying;
+
   const { willAskAgent, mention, mentionCandidates, mentionIdx } = threadMentions;
 
   return (
@@ -1500,122 +1471,69 @@ function ThreadReplyForm({
         signalTyping={signalTyping}
         inputRef={inputRef}
         threadNotice={threadNotice}
-        threadMentions={threadMentions}
-        applyMention={applyMention}
-        sendReply={sendReply}
+        threadReplying={threadReplying}
       />
 
       <ReplyActions
         spaceId={spaceId}
         text={text}
-        effectiveAudience={effectiveAudience}
+        threadReplying={threadReplying}
         willAskAgent={willAskAgent}
-        checkAnswer={checkAnswer}
-        setCheckAnswer={setCheckAnswer}
       />
     </form>
   );
 }
 
-export function SpaceThreadDrawer({
+type UseThreadReplyingOptions = {
+  spaceId: string;
+  me: string;
+  spaceKind: "personal" | "private" | "division" | undefined;
+  spaceEpoch: number | undefined;
+  rootMessage: Message;
+  people: Person[];
+  files: Artifact[];
+  modelPref: ThreadModelPref;
+  streams: StreamDraft[];
+  onReplied: () => void;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onInspectCitation: ((target: CitationTarget) => void) | undefined;
+  isPersonal: boolean;
+  draftKey: string;
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  showingOlderRef: RefObject<boolean>;
+  threadAudience: ReturnType<typeof useThreadAudience>;
+  setThreadNotice: Dispatch<SetStateAction<string>>;
+  threadMessages: ReturnType<typeof useThreadMessages>;
+  role: ReviewRole;
+};
+
+function useThreadReplying({
   spaceId,
   me,
   spaceKind,
   spaceEpoch,
   rootMessage,
-  focusMessageId,
-  replyCountHint,
-  liveMessageTick = 0,
-  focusReplyId = null,
   people,
   files,
-  approvals = [],
-  taskStatuses = {},
-  modelsCatalog,
-  pinnedByMessageId,
-  typingInThread = [],
   modelPref,
   streams,
-  startOf,
-  onTypingChange,
-  onClose,
   onReplied,
-  onThreadSeen,
   onOpenArtifact,
   onInspectCitation,
-  onOpenTask,
-  onCancelTask,
-  readOnly = false,
-  onPin,
-  onUnpin,
-  onShare,
-  onLineage,
-  onTaskLineage,
-  onApprovalDecided,
-  onQuestionAnswered,
-}: SpaceThreadDrawerProps) {
-  const isPersonal = spaceKind === "personal";
-  const draftKey = threadDraftKey(me, rootMessage.message_id);
-  const [text, setText] = useState(() => readDraft(draftKey).text);
-  useEffect(() => {
-    saveDraft(draftKey, { text, files: [], artifacts: [] });
-  }, [draftKey, text]);
-  const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
-  const [showingOlder, setShowingOlder] = useState(false);
-  const showingOlderRef = useRef(false);
-  showingOlderRef.current = showingOlder;
-  const threadAudience = useThreadAudience({
-    spaceId,
-    me,
-    spaceKind,
-    rootMessage,
-    people,
-    onTypingChange,
-    isPersonal,
-    draftKey,
-    setText,
-  });
-  const {
-    mountedRef,
-    rootText,
-    rootAuthorName,
-    audience,
-    chooseAudience,
-    signalTyping,
-    scrollRef,
-    scrollToBottom,
-  } = threadAudience;
-  const [threadNotice, setThreadNotice] = useState("");
-  const threadMessages = useThreadMessages({
-    spaceId,
-    me,
-    spaceKind,
-    rootMessage,
-    replyCountHint,
-    liveMessageTick,
-    people,
-    streams,
-    onThreadSeen,
-    isPersonal,
-    effectiveFocusId,
-    setShowingOlder,
-    threadAudience,
-    setThreadNotice,
-  });
-  const {
-    inputRef,
-    replies,
-    loading,
-    loadError,
-    pendingTaskIds,
-    rootExpanded,
-    setRootExpanded,
-    hiddenFrom,
-    setHiddenFrom,
-    focusedReplyId,
-    showNewest,
-  } = threadMessages;
-  const [role, setRole] = useState<ReviewRole>("lead");
+  isPersonal,
+  draftKey,
+  text,
+  setText,
+  showingOlderRef,
+  threadAudience,
+  setThreadNotice,
+  threadMessages,
+  role,
+}: UseThreadReplyingOptions) {
+  const { mountedRef, rootText, audience, signalTyping, scrollToBottom } = threadAudience;
+  const { inputRef, replies, pendingTaskIds, hiddenFrom, setHiddenFrom } = threadMessages;
+
   const effectiveAudience = useMemo(
     () => previewAudience(text, isPersonal ? "agent" : audience, role, spaceKind, people),
     [text, isPersonal, audience, role, spaceKind, people],
@@ -1706,6 +1624,136 @@ export function SpaceThreadDrawer({
     pendingTaskIds,
     pendingReplies,
   });
+  return {
+    effectiveAudience,
+    threadMentions,
+    applyMention,
+    dispatchReply,
+    checkAnswer,
+    setCheckAnswer,
+    sendReply,
+    copyThreadLink,
+    visiblePendingReplies,
+    streamingTaskIds,
+    unstreamedPendingIds,
+    showAgentSteps,
+    showAnswering,
+    isLongRoot,
+    rootRef,
+  };
+}
+
+export function SpaceThreadDrawer({
+  spaceId,
+  me,
+  spaceKind,
+  spaceEpoch,
+  rootMessage,
+  focusMessageId,
+  replyCountHint,
+  liveMessageTick = 0,
+  focusReplyId = null,
+  people,
+  files,
+  approvals = [],
+  taskStatuses = {},
+  modelsCatalog,
+  pinnedByMessageId,
+  typingInThread = [],
+  modelPref,
+  streams,
+  startOf,
+  onTypingChange,
+  onClose,
+  onReplied,
+  onThreadSeen,
+  onOpenArtifact,
+  onInspectCitation,
+  onOpenTask,
+  onCancelTask,
+  readOnly = false,
+  onPin,
+  onUnpin,
+  onShare,
+  onLineage,
+  onTaskLineage,
+  onApprovalDecided,
+  onQuestionAnswered,
+}: SpaceThreadDrawerProps) {
+  const isPersonal = spaceKind === "personal";
+  const draftKey = threadDraftKey(me, rootMessage.message_id);
+  const [text, setText] = useState(() => readDraft(draftKey).text);
+  useEffect(() => {
+    saveDraft(draftKey, { text, files: [], artifacts: [] });
+  }, [draftKey, text]);
+  const effectiveFocusId = focusMessageId ?? focusReplyId ?? null;
+  const [showingOlder, setShowingOlder] = useState(false);
+  const showingOlderRef = useRef(false);
+  showingOlderRef.current = showingOlder;
+  const threadAudience = useThreadAudience({
+    spaceId,
+    me,
+    spaceKind,
+    rootMessage,
+    people,
+    onTypingChange,
+    isPersonal,
+    draftKey,
+    setText,
+  });
+  const { rootText, rootAuthorName, chooseAudience, signalTyping, scrollRef } = threadAudience;
+  const [threadNotice, setThreadNotice] = useState("");
+  const threadMessages = useThreadMessages({
+    spaceId,
+    me,
+    spaceKind,
+    rootMessage,
+    replyCountHint,
+    liveMessageTick,
+    people,
+    streams,
+    onThreadSeen,
+    isPersonal,
+    effectiveFocusId,
+    setShowingOlder,
+    threadAudience,
+    setThreadNotice,
+  });
+  const { inputRef, replies, loading, loadError, rootExpanded, setRootExpanded, focusedReplyId, showNewest } =
+    threadMessages;
+  const [role, setRole] = useState<ReviewRole>("lead");
+  const threadReplying = useThreadReplying({
+    spaceId,
+    me,
+    spaceKind,
+    spaceEpoch,
+    rootMessage,
+    people,
+    files,
+    modelPref,
+    streams,
+    onReplied,
+    onOpenArtifact,
+    onInspectCitation,
+    isPersonal,
+    draftKey,
+    text,
+    setText,
+    showingOlderRef,
+    threadAudience,
+    setThreadNotice,
+    threadMessages,
+    role,
+  });
+  const {
+    copyThreadLink,
+    visiblePendingReplies,
+    unstreamedPendingIds,
+    showAgentSteps,
+    showAnswering,
+    isLongRoot,
+    rootRef,
+  } = threadReplying;
   return (
     <aside className="aside thread-drawer" data-testid="conclave-thread-drawer" aria-label="Message thread">
       <ThreadDrawerHead
@@ -1808,9 +1856,7 @@ export function SpaceThreadDrawer({
             chooseAudience={chooseAudience}
             inputRef={inputRef}
             setRole={setRole}
-            dispatchReply={dispatchReply}
-            setCheckAnswer={setCheckAnswer}
-            streamingTaskIds={streamingTaskIds}
+            threadReplying={threadReplying}
             p={p}
           />
         ))}
@@ -1849,12 +1895,7 @@ export function SpaceThreadDrawer({
           inputRef={inputRef}
           role={role}
           setRole={setRole}
-          effectiveAudience={effectiveAudience}
-          threadMentions={threadMentions}
-          applyMention={applyMention}
-          checkAnswer={checkAnswer}
-          setCheckAnswer={setCheckAnswer}
-          sendReply={sendReply}
+          threadReplying={threadReplying}
         />
       )}
     </aside>

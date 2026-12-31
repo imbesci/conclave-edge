@@ -689,10 +689,7 @@ type RenderThinkingCardOptions = {
   open: boolean;
   toggleOpen: () => void;
   resolvedTitle: string;
-  srAnnouncement: string;
-  headerContent: JSX.Element;
-  bodyAnimating: boolean;
-  setBodyAnimating: Dispatch<SetStateAction<boolean>>;
+  thinkingHeader: ReturnType<typeof useThinkingHeader>;
 };
 
 function renderThinkingCard({
@@ -713,11 +710,10 @@ function renderThinkingCard({
   open,
   toggleOpen,
   resolvedTitle,
-  srAnnouncement,
-  headerContent,
-  bodyAnimating,
-  setBodyAnimating,
+  thinkingHeader,
 }: RenderThinkingCardOptions) {
+  const { srAnnouncement, headerContent, bodyAnimating, setBodyAnimating } = thinkingHeader;
+
   return (
     <div
       role="group"
@@ -869,7 +865,7 @@ export function ThinkingState({
       ? errorLabel
       : title;
   const labelEmbedsDuration = isDone && typeof doneLabel === "function" && completedSeconds !== null;
-  const { srAnnouncement, headerContent, bodyAnimating, setBodyAnimating } = useThinkingHeader({
+  const thinkingHeader = useThinkingHeader({
     steps,
     showTimer,
     headerMeta,
@@ -885,6 +881,7 @@ export function ThinkingState({
     resolvedTitle,
     labelEmbedsDuration,
   });
+
   return renderThinkingCard({
     steps,
     announce,
@@ -903,9 +900,6 @@ export function ThinkingState({
     open,
     toggleOpen,
     resolvedTitle,
-    srAnnouncement,
-    headerContent,
-    bodyAnimating,
-    setBodyAnimating,
+    thinkingHeader,
   });
 }

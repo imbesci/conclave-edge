@@ -616,11 +616,7 @@ function useQuestionAnswer({
 type AnswerQuestionFormProps = {
   spec: QuestionSpec;
   shown: AgentQuestion;
-  form: QuestionForm;
-  problems: { question: string | null; reason: string }[];
-  change: (part: QuestionForm) => void;
-  send: (answer: QuestionAnswer) => Promise<void>;
-  submit: () => void;
+  questionAnswer: ReturnType<typeof useQuestionAnswer>;
   whole: string | undefined;
   blocked: boolean;
   corrected: boolean;
@@ -631,17 +627,15 @@ type AnswerQuestionFormProps = {
 function AnswerQuestionForm({
   spec,
   shown,
-  form,
-  problems,
-  change,
-  send,
-  submit,
+  questionAnswer,
   whole,
   blocked,
   corrected,
   yes,
   sendButton,
 }: AnswerQuestionFormProps) {
+  const { form, problems, change, send, submit } = questionAnswer;
+
   return (
     <form
       noValidate
@@ -766,8 +760,19 @@ export function QuestionCard({
   const open = shown.status === "pending";
   const wasOpenRef = useRef(open);
   const [notSent, setNotSent] = useState(false);
-  const { said, cardRef, settledRef, withinRef, form, problems, change, busy, send, submit } =
-    useQuestionAnswer({ paused, onAnswered, me, id, spec, setSettled, shown, open, wasOpenRef, setNotSent });
+  const questionAnswer = useQuestionAnswer({
+    paused,
+    onAnswered,
+    me,
+    id,
+    spec,
+    setSettled,
+    shown,
+    open,
+    wasOpenRef,
+    setNotSent,
+  });
+  const { said, cardRef, settledRef, withinRef, form, problems, busy } = questionAnswer;
   const whole = problems.find((p) => !p.question)?.reason;
   const blocked = busy || paused;
   const corrected = Object.values(form.items ?? {}).some((i) => i.keep === false);
@@ -814,11 +819,7 @@ export function QuestionCard({
         <AnswerQuestionForm
           spec={spec}
           shown={shown}
-          form={form}
-          problems={problems}
-          change={change}
-          send={send}
-          submit={submit}
+          questionAnswer={questionAnswer}
           whole={whole}
           blocked={blocked}
           corrected={corrected}

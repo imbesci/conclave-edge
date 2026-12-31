@@ -774,6 +774,167 @@ function useNewSlidePack({
   };
 }
 
+type NewSlidePackFieldsProps = {
+  spaces: Space[];
+  groupId: string;
+  setGroupId: Dispatch<SetStateAction<string>>;
+  res: SlidePacksListResponse | null;
+  scope: SlidePackScope;
+  setScope: Dispatch<SetStateAction<SlidePackScope>>;
+  divisionId: string;
+  setDivisionId: Dispatch<SetStateAction<string>>;
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  slug: string;
+  setSlug: Dispatch<SetStateAction<string>>;
+  slugEdited: boolean;
+  setSlugEdited: Dispatch<SetStateAction<boolean>>;
+  spaceId: string;
+  setSpaceId: Dispatch<SetStateAction<string>>;
+  whenToUse: string;
+  setWhenToUse: Dispatch<SetStateAction<string>>;
+  newSlidePack: ReturnType<typeof useNewSlidePack>;
+};
+
+function NewSlidePackFields({
+  spaces,
+  groupId,
+  setGroupId,
+  res,
+  scope,
+  setScope,
+  divisionId,
+  setDivisionId,
+  name,
+  setName,
+  slug,
+  setSlug,
+  slugEdited,
+  setSlugEdited,
+  spaceId,
+  setSpaceId,
+  whenToUse,
+  setWhenToUse,
+  newSlidePack,
+}: NewSlidePackFieldsProps) {
+  const {
+    brandName,
+    setBrandName,
+    footerText,
+    setFooterText,
+    logoPosition,
+    setLogoPosition,
+    setTemplateFile,
+    setLogoLightFile,
+    setLogoDarkFile,
+    setFontFiles,
+  } = newSlidePack;
+
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <PackNameField name={name} setName={setName} setSlug={setSlug} slugEdited={slugEdited} />
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Slug (used by agents) *</span>
+        <input
+          required
+          className="inp font-mono"
+          placeholder="e.g. acme-master"
+          value={slug}
+          onChange={(e) => {
+            setSlugEdited(true);
+            setSlug(e.target.value.toLowerCase());
+          }}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Scope *</span>
+        <select className="inp" value={scope} onChange={(e) => setScope(e.target.value as SlidePackScope)}>
+          {res?.can_manage_global && <option value="global">Firm-wide (Global)</option>}
+          {(res?.manageable_divisions.length ?? 0) > 0 && <option value="division">Division</option>}
+          {(res?.manageable_groups.length ?? 0) > 0 && <option value="group">Group</option>}
+          {spaces.length > 0 && <option value="space">Specific Space</option>}
+        </select>
+      </label>
+
+      {scope === "division" && (
+        <PackDivisionField res={res} divisionId={divisionId} setDivisionId={setDivisionId} />
+      )}
+
+      {scope === "group" && <PackGroupField res={res} groupId={groupId} setGroupId={setGroupId} />}
+
+      {scope === "space" && <PackSpaceField spaces={spaces} spaceId={spaceId} setSpaceId={setSpaceId} />}
+
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
+        <span>When agents should pick this pack</span>
+        <input
+          className="inp"
+          placeholder="e.g. Default for external client pitches and quarterly board updates"
+          value={whenToUse}
+          onChange={(e) => setWhenToUse(e.target.value)}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Brand name (optional)</span>
+        <input
+          className="inp"
+          placeholder="e.g. Acme Capital"
+          value={brandName}
+          onChange={(e) => setBrandName(e.target.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Default slide footer (optional)</span>
+        <input
+          className="inp"
+          placeholder="e.g. ACME CAPITAL — CONFIDENTIAL"
+          value={footerText}
+          onChange={(e) => setFooterText(e.target.value)}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
+        <span>PowerPoint template (.pptx or .potx) *</span>
+        <input
+          type="file"
+          required
+          accept=".pptx,.potx"
+          onChange={(e) => setTemplateFile(e.target.files?.[0] ?? null)}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Light-background logo (.png / .jpg, optional)</span>
+        <input
+          type="file"
+          accept=".png,.jpg,.jpeg"
+          onChange={(e) => setLogoLightFile(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Dark-background logo (.png / .jpg, optional)</span>
+        <input
+          type="file"
+          accept=".png,.jpg,.jpeg"
+          onChange={(e) => setLogoDarkFile(e.target.files?.[0] ?? null)}
+        />
+      </label>
+
+      <LogoPlacementField logoPosition={logoPosition} setLogoPosition={setLogoPosition} />
+      <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
+        <span>Custom chart fonts (.ttf / .otf, up to 4, optional)</span>
+        <input
+          type="file"
+          multiple
+          accept=".ttf,.otf"
+          onChange={(e) => setFontFiles(Array.from(e.target.files ?? []).slice(0, 4))}
+        />
+      </label>
+    </div>
+  );
+}
+
 export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [groupId, setGroupId] = useState("");
   const [res, setRes] = useState<SlidePacksListResponse | null>(null);
@@ -812,21 +973,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [slugEdited, setSlugEdited] = useState(false);
   const [spaceId, setSpaceId] = useState("");
   const [whenToUse, setWhenToUse] = useState("");
-  const {
-    brandName,
-    setBrandName,
-    footerText,
-    setFooterText,
-    logoPosition,
-    setLogoPosition,
-    isDefault,
-    setIsDefault,
-    setTemplateFile,
-    setLogoLightFile,
-    setLogoDarkFile,
-    setFontFiles,
-    handleCreate,
-  } = useNewSlidePack({
+  const newSlidePack = useNewSlidePack({
     groupId,
     setError,
     scope,
@@ -846,6 +993,7 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
     whenToUse,
     setWhenToUse,
   });
+  const { isDefault, setIsDefault, handleCreate } = newSlidePack;
   return (
     <div className="flex flex-col gap-4" data-testid="admin-slide-packs-tab">
       <SlidePacksHeader canCreate={canCreate} showCreate={showCreate} setShowCreate={setShowCreate} />
@@ -869,113 +1017,27 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
               <span>Register Corporate Slide Pack</span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <PackNameField name={name} setName={setName} setSlug={setSlug} slugEdited={slugEdited} />
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Slug (used by agents) *</span>
-                <input
-                  required
-                  className="inp font-mono"
-                  placeholder="e.g. acme-master"
-                  value={slug}
-                  onChange={(e) => {
-                    setSlugEdited(true);
-                    setSlug(e.target.value.toLowerCase());
-                  }}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Scope *</span>
-                <select
-                  className="inp"
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value as SlidePackScope)}
-                >
-                  {res?.can_manage_global && <option value="global">Firm-wide (Global)</option>}
-                  {(res?.manageable_divisions.length ?? 0) > 0 && <option value="division">Division</option>}
-                  {(res?.manageable_groups.length ?? 0) > 0 && <option value="group">Group</option>}
-                  {spaces.length > 0 && <option value="space">Specific Space</option>}
-                </select>
-              </label>
-
-              {scope === "division" && (
-                <PackDivisionField res={res} divisionId={divisionId} setDivisionId={setDivisionId} />
-              )}
-
-              {scope === "group" && <PackGroupField res={res} groupId={groupId} setGroupId={setGroupId} />}
-
-              {scope === "space" && (
-                <PackSpaceField spaces={spaces} spaceId={spaceId} setSpaceId={setSpaceId} />
-              )}
-
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
-                <span>When agents should pick this pack</span>
-                <input
-                  className="inp"
-                  placeholder="e.g. Default for external client pitches and quarterly board updates"
-                  value={whenToUse}
-                  onChange={(e) => setWhenToUse(e.target.value)}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Brand name (optional)</span>
-                <input
-                  className="inp"
-                  placeholder="e.g. Acme Capital"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Default slide footer (optional)</span>
-                <input
-                  className="inp"
-                  placeholder="e.g. ACME CAPITAL — CONFIDENTIAL"
-                  value={footerText}
-                  onChange={(e) => setFooterText(e.target.value)}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)] sm:col-span-2">
-                <span>PowerPoint template (.pptx or .potx) *</span>
-                <input
-                  type="file"
-                  required
-                  accept=".pptx,.potx"
-                  onChange={(e) => setTemplateFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Light-background logo (.png / .jpg, optional)</span>
-                <input
-                  type="file"
-                  accept=".png,.jpg,.jpeg"
-                  onChange={(e) => setLogoLightFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Dark-background logo (.png / .jpg, optional)</span>
-                <input
-                  type="file"
-                  accept=".png,.jpg,.jpeg"
-                  onChange={(e) => setLogoDarkFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-
-              <LogoPlacementField logoPosition={logoPosition} setLogoPosition={setLogoPosition} />
-              <label className="flex flex-col gap-1 text-[12px] text-[var(--muted-text)]">
-                <span>Custom chart fonts (.ttf / .otf, up to 4, optional)</span>
-                <input
-                  type="file"
-                  multiple
-                  accept=".ttf,.otf"
-                  onChange={(e) => setFontFiles(Array.from(e.target.files ?? []).slice(0, 4))}
-                />
-              </label>
-            </div>
+            <NewSlidePackFields
+              spaces={spaces}
+              groupId={groupId}
+              setGroupId={setGroupId}
+              res={res}
+              scope={scope}
+              setScope={setScope}
+              divisionId={divisionId}
+              setDivisionId={setDivisionId}
+              name={name}
+              setName={setName}
+              slug={slug}
+              setSlug={setSlug}
+              slugEdited={slugEdited}
+              setSlugEdited={setSlugEdited}
+              spaceId={spaceId}
+              setSpaceId={setSpaceId}
+              whenToUse={whenToUse}
+              setWhenToUse={setWhenToUse}
+              newSlidePack={newSlidePack}
+            />
 
             <label className="flex items-center gap-2 text-[13px] text-[var(--text)]">
               <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />

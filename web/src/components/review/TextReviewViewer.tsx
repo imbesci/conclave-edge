@@ -98,7 +98,18 @@ type UseTextCommentsOptions = {
   setSelectionAnchor: Dispatch<SetStateAction<CellAnchor | TextAnchor | null>>;
 };
 
-function useTextComments({
+type UseTextMarksOptions = {
+  mode: "markdown" | "text" | "json" | "csv";
+  content: string;
+  selectedCommentId: string | null;
+  focusAnchor: ReviewAnchor | null;
+  highlight: string | null;
+  onQuoteMissing: (() => void) | undefined;
+  openComments: ArtifactComment[];
+  setSelectionAnchor: Dispatch<SetStateAction<CellAnchor | TextAnchor | null>>;
+};
+
+function useTextMarks({
   mode,
   content,
   selectedCommentId,
@@ -107,23 +118,7 @@ function useTextComments({
   onQuoteMissing,
   openComments,
   setSelectionAnchor,
-}: UseTextCommentsOptions) {
-  useEffect(() => {
-    setSelectionAnchor(null);
-  }, [content, mode]);
-  const markdownMarks = useMemo<QuoteMark[]>(() => {
-    if (mode !== "markdown") return [];
-    const out: QuoteMark[] = openComments
-      .filter((c) => typeof c.anchor?.quote === "string" && c.anchor.quote.trim())
-      .map((c) => ({
-        id: c.comment_id,
-        quote: String(c.anchor.quote),
-        title: `${c.author_name || c.author}: ${c.body}`,
-        active: c.comment_id === selectedCommentId,
-      }));
-    if (highlight?.trim()) out.push({ id: "cited", quote: highlight, cited: true });
-    return out;
-  }, [mode, openComments, selectedCommentId, highlight]);
+}: UseTextMarksOptions) {
   const missingRef = useRef(onQuoteMissing);
   missingRef.current = onQuoteMissing;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -206,6 +201,45 @@ function useTextComments({
     if (pos < src.length) out.push({ kind: "plain", text: src.slice(pos) });
     return out;
   }, [mode, content, prettyJson, openComments, highlight]);
+  return { containerRef, handleTextSelection, markedPlainSegments };
+}
+
+function useTextComments({
+  mode,
+  content,
+  selectedCommentId,
+  focusAnchor,
+  highlight,
+  onQuoteMissing,
+  openComments,
+  setSelectionAnchor,
+}: UseTextCommentsOptions) {
+  useEffect(() => {
+    setSelectionAnchor(null);
+  }, [content, mode]);
+  const markdownMarks = useMemo<QuoteMark[]>(() => {
+    if (mode !== "markdown") return [];
+    const out: QuoteMark[] = openComments
+      .filter((c) => typeof c.anchor?.quote === "string" && c.anchor.quote.trim())
+      .map((c) => ({
+        id: c.comment_id,
+        quote: String(c.anchor.quote),
+        title: `${c.author_name || c.author}: ${c.body}`,
+        active: c.comment_id === selectedCommentId,
+      }));
+    if (highlight?.trim()) out.push({ id: "cited", quote: highlight, cited: true });
+    return out;
+  }, [mode, openComments, selectedCommentId, highlight]);
+  const { containerRef, handleTextSelection, markedPlainSegments } = useTextMarks({
+    mode,
+    content,
+    selectedCommentId,
+    focusAnchor,
+    highlight,
+    onQuoteMissing,
+    openComments,
+    setSelectionAnchor,
+  });
   const [csvSortCol, setCsvSortCol] = useState<number | null>(null);
   const [csvSortDir, setCsvSortDir] = useState<"asc" | "desc">("asc");
   const csvData = useMemo(() => {

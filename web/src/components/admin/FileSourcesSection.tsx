@@ -110,15 +110,80 @@ function useFileSourceSettings() {
 type FileSourceModalProps = {
   data: AdminFileSources;
   open: { source?: AdminFileSource; form: FileSourceForm };
-  setOpen: Dispatch<SetStateAction<{ source?: AdminFileSource; form: FileSourceForm } | null>>;
-  set: (patch: Partial<FileSourceForm>) => void;
-  saving: boolean;
-  save: (e: React.FormEvent) => Promise<void>;
-  remove: (s: AdminFileSource) => Promise<void>;
+  fileSourceSettings: ReturnType<typeof useFileSourceSettings>;
   form: FileSourceForm;
 };
 
-function FileSourceModal({ data, open, setOpen, set, saving, save, remove, form }: FileSourceModalProps) {
+type SourceAppFieldsProps = {
+  data: AdminFileSources;
+  open: { source?: AdminFileSource; form: FileSourceForm };
+  set: (patch: Partial<FileSourceForm>) => void;
+  form: FileSourceForm;
+};
+
+function SourceAppFields({ data, open, set, form }: SourceAppFieldsProps) {
+  return (
+    <>
+      <div className="form-field">
+        <span className="lbl">Redirect address</span>
+        <div className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2 text-[12.5px]">
+            {data.redirect_uri}
+          </code>
+          <Button
+            size="icon"
+            variant="outline"
+            title="Copy"
+            aria-label="Copy the redirect address"
+            onClick={() =>
+              void navigator.clipboard.writeText(data.redirect_uri).then(
+                () => toast.success("Copied"),
+                () => toast.error("Couldn’t copy it. Select it instead."),
+              )
+            }
+          >
+            <Copy size={14} />
+          </Button>
+        </div>
+        <span className="lbl">
+          Register an app in Microsoft Entra with this address (type: Web) and the delegated permissions
+          Files.Read.All, Sites.Read.All, User.Read and offline_access. People then see only what they can
+          open there.
+        </span>
+      </div>
+      <div className="form-row-2">
+        <AdminField label="Tenant ID">
+          <input
+            required
+            value={form.tenant_id}
+            onChange={(e) => set({ tenant_id: e.target.value.trim() })}
+          />
+        </AdminField>
+        <AdminField label="Client ID">
+          <input
+            required
+            value={form.client_id}
+            onChange={(e) => set({ client_id: e.target.value.trim() })}
+          />
+        </AdminField>
+      </div>
+      <AdminField label="Client secret">
+        <input
+          type="password"
+          autoComplete="off"
+          required={!open.source?.has_secret}
+          placeholder={open.source?.has_secret ? "Saved. Type a new one to replace it" : ""}
+          value={form.client_secret ?? ""}
+          onChange={(e) => set({ client_secret: e.target.value })}
+        />
+      </AdminField>
+    </>
+  );
+}
+
+function FileSourceModal({ data, open, fileSourceSettings, form }: FileSourceModalProps) {
+  const { setOpen, set, saving, save, remove } = fileSourceSettings;
+
   return (
     <Modal
       open
@@ -160,61 +225,7 @@ function FileSourceModal({ data, open, setOpen, set, saving, save, remove, form 
       </AdminField>
 
       {form.kind === "microsoft" ? (
-        <>
-          <div className="form-field">
-            <span className="lbl">Redirect address</span>
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 select-all truncate rounded-lg border border-[var(--line)] bg-[var(--surface-subtle)] px-2.5 py-2 text-[12.5px]">
-                {data.redirect_uri}
-              </code>
-              <Button
-                size="icon"
-                variant="outline"
-                title="Copy"
-                aria-label="Copy the redirect address"
-                onClick={() =>
-                  void navigator.clipboard.writeText(data.redirect_uri).then(
-                    () => toast.success("Copied"),
-                    () => toast.error("Couldn’t copy it. Select it instead."),
-                  )
-                }
-              >
-                <Copy size={14} />
-              </Button>
-            </div>
-            <span className="lbl">
-              Register an app in Microsoft Entra with this address (type: Web) and the delegated permissions
-              Files.Read.All, Sites.Read.All, User.Read and offline_access. People then see only what they can
-              open there.
-            </span>
-          </div>
-          <div className="form-row-2">
-            <AdminField label="Tenant ID">
-              <input
-                required
-                value={form.tenant_id}
-                onChange={(e) => set({ tenant_id: e.target.value.trim() })}
-              />
-            </AdminField>
-            <AdminField label="Client ID">
-              <input
-                required
-                value={form.client_id}
-                onChange={(e) => set({ client_id: e.target.value.trim() })}
-              />
-            </AdminField>
-          </div>
-          <AdminField label="Client secret">
-            <input
-              type="password"
-              autoComplete="off"
-              required={!open.source?.has_secret}
-              placeholder={open.source?.has_secret ? "Saved. Type a new one to replace it" : ""}
-              value={form.client_secret ?? ""}
-              onChange={(e) => set({ client_secret: e.target.value })}
-            />
-          </AdminField>
-        </>
+        <SourceAppFields data={data} open={open} set={set} form={form} />
       ) : (
         <AdminField
           label="Folder on the server"
@@ -283,7 +294,8 @@ function FileSourceModal({ data, open, setOpen, set, saving, save, remove, form 
 }
 
 export function FileSourcesSection() {
-  const { data, problem, load, open, setOpen, set, saving, save, remove, about } = useFileSourceSettings();
+  const fileSourceSettings = useFileSourceSettings();
+  const { data, problem, load, open, setOpen, about } = fileSourceSettings;
   const form = open?.form;
   return (
     <section className="page-sec" data-testid="conclave-file-sources">
@@ -353,16 +365,7 @@ export function FileSourcesSection() {
       )}
 
       {open && form && data && (
-        <FileSourceModal
-          data={data}
-          open={open}
-          setOpen={setOpen}
-          set={set}
-          saving={saving}
-          save={save}
-          remove={remove}
-          form={form}
-        />
+        <FileSourceModal data={data} open={open} fileSourceSettings={fileSourceSettings} form={form} />
       )}
     </section>
   );

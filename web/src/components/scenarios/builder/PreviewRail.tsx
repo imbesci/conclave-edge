@@ -67,24 +67,15 @@ function TryInput({ input }: { input: ScenarioInputDoc }) {
 type PreviewResultsCardProps = {
   onOpenTests: () => void;
   b: Builder;
-  validation: CalculatorValidateResult | null;
-  issues: Issues;
   invalid: boolean;
   tests: CalculatorTestResults | undefined;
   placed: { ref: ItemRef; label: string; text: string }[];
   warnings: string[];
 };
 
-function PreviewResultsCard({
-  onOpenTests,
-  b,
-  validation,
-  issues,
-  invalid,
-  tests,
-  placed,
-  warnings,
-}: PreviewResultsCardProps) {
+function PreviewResultsCard({ onOpenTests, b, invalid, tests, placed, warnings }: PreviewResultsCardProps) {
+  const { validation, issues } = b;
+
   return (
     <div
       className="cb-card flex flex-col gap-2 text-[13px]"
@@ -224,8 +215,6 @@ export function PreviewRail({ onOpenTests }: { onOpenTests: () => void }) {
       <PreviewResultsCard
         onOpenTests={onOpenTests}
         b={b}
-        validation={validation}
-        issues={issues}
         invalid={invalid}
         tests={tests}
         placed={placed}

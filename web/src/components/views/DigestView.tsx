@@ -125,14 +125,14 @@ function useDigestItems(me: Person): {
 }
 
 type DigestItemsProps = {
-  items: DigestItem[];
-  busyId: string | null;
-  setItemStatus: (item: DigestItem, status: "active" | "saved" | "dismissed" | "acted") => Promise<void>;
+  digestItems: ReturnType<typeof useDigestItems>;
   runSuggestedAction: (item: DigestItem) => Promise<void>;
   scoreTone: (score: number) => "success" | "warning" | "default";
 };
 
-function DigestItems({ items, busyId, setItemStatus, runSuggestedAction, scoreTone }: DigestItemsProps) {
+function DigestItems({ digestItems, runSuggestedAction, scoreTone }: DigestItemsProps) {
+  const { items, busyId, setItemStatus } = digestItems;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {items.map((item) => {
@@ -289,18 +289,8 @@ function DigestItems({ items, busyId, setItemStatus, runSuggestedAction, scoreTo
 }
 
 export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps) {
-  const {
-    sensitivity,
-    items,
-    suppressed,
-    loading,
-    load,
-    tab,
-    setTab,
-    handleSensitivityChange,
-    busyId,
-    setItemStatus,
-  } = useDigestItems(me);
+  const digestItems = useDigestItems(me);
+  const { sensitivity, items, suppressed, loading, load, tab, setTab, handleSensitivityChange } = digestItems;
   const runSuggestedAction = async (item: DigestItem) => {
     const prompt = (item.suggested_prompt || `Follow up on: ${item.title}\n\n${item.summary}`).trim();
     void api.updateDigestItem(item.item_id, "acted").catch(() => undefined);
@@ -401,9 +391,7 @@ export function DigestView({ me, onAskAgent, onOpenWorkflows }: DigestViewProps)
         </div>
       ) : (
         <DigestItems
-          items={items}
-          busyId={busyId}
-          setItemStatus={setItemStatus}
+          digestItems={digestItems}
           runSuggestedAction={runSuggestedAction}
           scoreTone={scoreTone}
         />

@@ -134,14 +134,15 @@ function Periods() {
 
 type ExtraTableCardProps = {
   b: Builder;
-  doc: ScenarioDocument;
   drawable: (over: string) => { value: string; label: string }[];
   overOptions: { value: string; label: string }[];
   setChart: (index: number, patch: Partial<ScenarioChartDoc>) => void;
   addChart: () => void;
 };
 
-function ExtraTableCard({ b, doc, drawable, overOptions, setChart, addChart }: ExtraTableCardProps) {
+function ExtraTableCard({ b, drawable, overOptions, setChart, addChart }: ExtraTableCardProps) {
+  const { doc } = b;
+
   return (
     <div className="cb-card flex flex-col gap-2.5">
       {(doc.charts ?? []).map((chart, index) => (
@@ -292,7 +293,6 @@ function Extras() {
       </div>
       <ExtraTableCard
         b={b}
-        doc={doc}
         drawable={drawable}
         overOptions={overOptions}
         setChart={setChart}

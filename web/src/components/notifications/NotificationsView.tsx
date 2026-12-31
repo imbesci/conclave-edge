@@ -191,12 +191,7 @@ type NotificationListSectionProps = {
   setUnreadOnly: Dispatch<SetStateAction<boolean>>;
   category: string;
   setCategory: Dispatch<SetStateAction<string>>;
-  nextCursor: string | null;
-  loading: boolean;
-  loadingMore: boolean;
-  error: string | null;
-  loadList: (opts?: { append?: boolean; cursor?: string }) => Promise<void>;
-  handleOpen: (item: NotificationItem) => void;
+  notificationList: ReturnType<typeof useNotificationList>;
   mutateOne: (item: NotificationItem, action: "read" | "unread" | "clear") => Promise<void>;
 };
 
@@ -309,14 +304,11 @@ function NotificationListSection({
   setUnreadOnly,
   category,
   setCategory,
-  nextCursor,
-  loading,
-  loadingMore,
-  error,
-  loadList,
-  handleOpen,
+  notificationList,
   mutateOne,
 }: NotificationListSectionProps) {
+  const { nextCursor, loading, loadingMore, error, loadList, handleOpen } = notificationList;
+
   return (
     <div>
       <div className="page-filters">
@@ -430,7 +422,7 @@ export function NotificationsView({
     navigate({ view: "notifications", tab: next, settings: next === "settings" });
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [category, setCategory] = useState("");
-  const { nextCursor, loading, loadingMore, error, loadList, handleOpen } = useNotificationList({
+  const notificationList = useNotificationList({
     navigate,
     liveVersion,
     onChanged,
@@ -440,6 +432,7 @@ export function NotificationsView({
     unreadOnly,
     category,
   });
+
   const mutateOne = async (item: NotificationItem, action: "read" | "unread" | "clear") => {
     try {
       await notificationsApi.mark({ ids: [item.notification_id], action });
@@ -518,12 +511,7 @@ export function NotificationsView({
           setUnreadOnly={setUnreadOnly}
           category={category}
           setCategory={setCategory}
-          nextCursor={nextCursor}
-          loading={loading}
-          loadingMore={loadingMore}
-          error={error}
-          loadList={loadList}
-          handleOpen={handleOpen}
+          notificationList={notificationList}
           mutateOne={mutateOne}
         />
       )}
