@@ -48,9 +48,16 @@ PAGE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+# Chrome can run a sealed frame's scripts before it knows the frame's size, and then never says that it changed. A page that
+# draws to the window's size would stay 0 by 0, so it hears of the size as soon as there is one.
+LATE_SIZE = (
+    "if(!innerWidth)addEventListener('load',()=>{const f=()=>{innerWidth?dispatchEvent(new Event('resize')):requestAnimationFrame(f)};"
+    "requestAnimationFrame(f)},{once:true});"
+)
 _PRELUDE = (
     "<!doctype html><script>for(const k of Object.getOwnPropertyNames(window))"
     "if(/RTC/.test(k))delete window[k];document.currentScript.remove()</script>"
+    f"<script>{LATE_SIZE}document.currentScript.remove()</script>"
     f"<script>{(Path(__file__).parent / 'page_store.js').read_text()}document.currentScript.remove()</script>"
 )
 
