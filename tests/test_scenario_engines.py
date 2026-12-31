@@ -18,7 +18,7 @@ from pathlib import Path
 import duke_sheets
 import pytest
 import session_svc
-from edge_api.scenario_workbook import render
+from edge_api.office.scenario_workbook import render
 from openpyxl import load_workbook
 from openpyxl.utils.datetime import to_excel
 from session_svc.calculators.formula.finance import _FACTORS, _LOG_RATES

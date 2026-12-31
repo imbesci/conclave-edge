@@ -7,10 +7,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import svc
 from edge_api.proxy import ProxySpec, register_proxy_routes
-from edge_api.routes.admin_bridges import _read_capped_body
+from edge_api.routes.admin_bridges.webhooks import _read_capped_body
 
 router = APIRouter()
 

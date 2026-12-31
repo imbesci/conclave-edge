@@ -99,7 +99,7 @@ class MockAppServer:
         self.url = self._served.url
 
     def _register_spa(self) -> None:
-        from edge_api.app import _spa_headers
+        from edge_api.web_files import _spa_headers
 
         @self.app.get("/{full_path:path}")
         def spa(full_path: str, request: Request) -> Response:

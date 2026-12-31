@@ -23,7 +23,7 @@ from conclave_edge_obs import (
     instrument_asgi_app,
     start_span,
 )
-from edge_api.doc_worker import clean_worker_env
+from edge_api.document_worker.process_control import clean_worker_env
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry import trace

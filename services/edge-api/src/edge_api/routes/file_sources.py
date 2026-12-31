@@ -10,12 +10,12 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from edge_api import file_sources
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import _space_for, svc
-from edge_api.middleware import same_host
+from edge_api.file_sources import shared_folders, sources
+from edge_api.middleware.same_site import same_host
 from edge_api.proxy import ProxySpec, register_proxy_routes
-from edge_api.routes.artifacts_files import store_room_file
+from edge_api.routes.artifacts_files.uploading import store_room_file
 
 router = APIRouter()
 
@@ -64,12 +64,12 @@ register_proxy_routes(
 
 @router.post("/api/file-sources/finish")
 async def finish(body: FinishIn, request: Request, user: str = Depends(current_user)) -> dict:
-    return await file_sources.finish_sign_in(user, body.state, body.code, _redirect_uri(request))
+    return await sources.finish_sign_in(user, body.state, body.code, _redirect_uri(request))
 
 
 @router.post("/api/file-sources/{source_id}/connect")
 async def connect(source_id: str, request: Request, user: str = Depends(current_user)) -> dict:
-    return {"url": await file_sources.start_sign_in(source_id, user, _redirect_uri(request))}
+    return {"url": await sources.start_sign_in(source_id, user, _redirect_uri(request))}
 
 
 @router.get("/api/file-sources/{source_id}/items")
@@ -80,7 +80,7 @@ async def items(
     more: Annotated[str, Query(max_length=4000)] = "",
     user: str = Depends(current_user),
 ) -> dict:
-    return await file_sources.browse(source_id, user, at, q, more)
+    return await sources.browse(source_id, user, at, q, more)
 
 
 @router.post("/api/spaces/{space_id}/files/from-source", status_code=201)
@@ -88,7 +88,7 @@ async def bring_in(space_id: str, body: BringIn, user: str = Depends(current_use
     """Copy one file into the room, like an upload of it. Later changes at the source don't reach the copy."""
     await _space_for(space_id, user)
     with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024) as held:
-        name, source_meta = await file_sources.fetch_with_meta(body.source_id, user, body.at, held)
+        name, source_meta = await sources.fetch_with_meta(body.source_id, user, body.at, held)
         held.seek(0)
         return await store_room_file(
             space_id,
@@ -106,10 +106,10 @@ async def bring_in(space_id: str, body: BringIn, user: str = Depends(current_use
 async def all_sources(request: Request, user: str = Depends(current_user)) -> dict:
     rows = await svc.core("GET", "/v1/admin/file-sources", params={"viewer": user})
     for r in rows:
-        r["problem"] = file_sources.folder_problem(r["settings"]["path"]) if r["kind"] == "folder" else ""
+        r["problem"] = shared_folders.folder_problem(r["settings"]["path"]) if r["kind"] == "folder" else ""
     return {
         "sources": rows,
         "groups": await svc.core("GET", "/v1/admin/file-sources/groups", params={"viewer": user}),
         "redirect_uri": _redirect_uri(request),
-        "folders_allowed": bool(file_sources.share_roots()),
+        "folders_allowed": bool(shared_folders.share_roots()),
     }

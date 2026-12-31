@@ -18,14 +18,16 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from edge_api import file_sources
 from edge_api.deps import _ART_ID_RE, _space_for, svc
-from edge_api.doc_worker import DocWorkerError, analyze_workbook_isolated
-from edge_api.generated import save_generated
-from edge_api.grid_excel import build_grid_workbook
-from edge_api.routes.artifacts_files import _load_authorized_artifact_bytes, store_room_file
-from edge_api.scenario_workbook import render as render_scenario_workbook
-from edge_api.uploads import sanitize_filename
+from edge_api.document_worker.frames import DocWorkerError
+from edge_api.document_worker.operations import analyze_workbook_isolated
+from edge_api.file_sources import sources
+from edge_api.office.grid_excel import build_grid_workbook
+from edge_api.office.scenario_workbook import render as render_scenario_workbook
+from edge_api.routes.artifacts_files.access import _load_authorized_artifact_bytes
+from edge_api.routes.artifacts_files.uploading import store_room_file
+from edge_api.uploads.names import sanitize_filename
+from edge_api.uploads.storing import save_generated
 
 router = APIRouter(prefix="/internal/agent-ops")
 
@@ -257,7 +259,7 @@ async def internal_browse_file_source(
     body: BrowseBody,
     _: str = Depends(_require_internal_core),
 ) -> dict[str, Any]:
-    return await file_sources.browse(source_id, body.viewer, body.at, body.q, body.more)
+    return await sources.browse(source_id, body.viewer, body.at, body.q, body.more)
 
 
 @router.post("/file-sources/{source_id}/import")
@@ -268,7 +270,7 @@ async def internal_import_file_source(
 ) -> dict[str, Any]:
     await _space_for(body.space_id, body.viewer)
     with tempfile.SpooledTemporaryFile(max_size=4 * 1024 * 1024) as held:
-        name, source_meta = await file_sources.fetch_with_meta(source_id, body.viewer, body.at, held)
+        name, source_meta = await sources.fetch_with_meta(source_id, body.viewer, body.at, held)
         held.seek(0)
         res = await store_room_file(
             body.space_id,

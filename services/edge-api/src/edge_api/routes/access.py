@@ -9,11 +9,11 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import _space_for, svc
+from edge_api.office.room_record import room_record
 from edge_api.proxy import ProxySpec, register_proxy_routes
-from edge_api.room_record import room_record
-from edge_api.uploads import content_disposition, sanitize_filename
+from edge_api.uploads.names import content_disposition, sanitize_filename
 
 router = APIRouter()
 

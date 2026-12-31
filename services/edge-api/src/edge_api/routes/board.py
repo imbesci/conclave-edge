@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import _require_active_user, svc
 from edge_api.proxy import ProxySpec, register_proxy_routes
 from edge_api.routes.features import require_feature

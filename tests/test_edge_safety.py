@@ -62,7 +62,7 @@ def test_a_path_cannot_be_turned_into_another_core_endpoint(stack, client):
 
 
 async def test_calls_to_core_refuse_an_id_that_changes_the_endpoint():
-    from edge_api.clients import Services, Upstream
+    from edge_api.clients.services import Services, Upstream
 
     sent = []
 
@@ -118,7 +118,7 @@ def test_webhooks_and_email_unsubscribe_still_work_from_outside(client):
 def alb(monkeypatch):
     import jwt
     from cryptography.hazmat.primitives.asymmetric import ec
-    from edge_api import auth
+    from edge_api.auth import service as auth_service
 
     arn = "arn:aws:elasticloadbalancing:us-east-1:123:loadbalancer/app/conclave/abc"
     private = ec.generate_private_key(ec.SECP256R1())
@@ -126,7 +126,7 @@ def alb(monkeypatch):
     async def key(_region, _kid):
         return private.public_key()
 
-    monkeypatch.setattr(auth, "_alb_key", key)
+    monkeypatch.setattr(auth_service, "_alb_key", key)
     monkeypatch.setenv("CONCLAVE_EDGE_AUTH", "alb")
     monkeypatch.setenv("CONCLAVE_ALB_ARN", arn)
 
@@ -135,7 +135,7 @@ def alb(monkeypatch):
         token = jwt.encode(
             {"preferred_username": username}, private, "ES256", headers={"kid": "k", "signer": arn}
         )
-        return (await auth.Auth().authenticate({"x-amzn-oidc-data": token}, {}, None))[0]
+        return (await auth_service.Auth().authenticate({"x-amzn-oidc-data": token}, {}, None))[0]
 
     return sign_in
 
@@ -161,7 +161,8 @@ async def test_only_the_firms_own_accounts_sign_in_behind_the_load_balancer(alb)
 
 
 async def test_an_unknown_load_balancer_key_is_not_fetched_again_and_again(monkeypatch):
-    from edge_api import auth
+    from edge_api.auth import alb as auth_alb
+    from edge_api.auth import http_client
     from fastapi import HTTPException
 
     asked = []
@@ -171,16 +172,16 @@ async def test_an_unknown_load_balancer_key_is_not_fetched_again_and_again(monke
         asked.append(str(request.url))
         return httpx.Response(200, text="PEM") if request.url.path == "/good" else httpx.Response(403)
 
-    monkeypatch.setattr(auth, "_alb_keys", {})
-    monkeypatch.setattr(auth, "_alb_misses", {})
+    monkeypatch.setattr(auth_alb, "_alb_keys", {})
+    monkeypatch.setattr(auth_alb, "_alb_misses", {})
     monkeypatch.setattr(
-        auth.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw)
+        http_client.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer), **kw)
     )
     with pytest.raises(httpx.HTTPStatusError):
-        await auth._alb_key("us-east-1", "junk")
+        await auth_alb._alb_key("us-east-1", "junk")
     with pytest.raises(HTTPException):
-        await auth._alb_key("us-east-1", "junk")
-    assert [await auth._alb_key("us-east-1", "good") for _ in range(2)] == ["PEM", "PEM"]
+        await auth_alb._alb_key("us-east-1", "junk")
+    assert [await auth_alb._alb_key("us-east-1", "good") for _ in range(2)] == ["PEM", "PEM"]
     assert len(asked) == 2
 
 
@@ -238,7 +239,7 @@ def test_run_steps_go_only_to_people_who_may_read_what_the_run_read(stack, clien
 
 
 def test_a_run_whose_card_cannot_be_posted_is_stopped(stack, client, monkeypatch):
-    from edge_api.clients import Upstream
+    from edge_api.clients.services import Upstream
     from edge_api.deps import svc
 
     sid = _room(client, "Cards")
@@ -332,28 +333,28 @@ def test_a_zip_is_read_without_copying_it(client, s3):
 
 
 async def test_only_files_in_the_file_store_are_read_or_deleted(tmp_path, monkeypatch):
-    from edge_api import clients
+    from edge_api.clients import artifact_storage
 
     store, secret = tmp_path / "store", tmp_path / "token"
     store.mkdir()
     (store / "ok.txt").write_text("fine")
     secret.write_text("secret")
     monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", f"file://{store}")
-    assert await clients.read_artifact(f"file://{store}/ok.txt") == b"fine"
+    assert await artifact_storage.read_artifact(f"file://{store}/ok.txt") == b"fine"
     for uri in (f"file://{secret}", f"file://{store}/../token", "s3://bucket/artifacts/x"):
         with pytest.raises(ValueError):
-            await clients.read_artifact(uri)
+            await artifact_storage.read_artifact(uri)
         with pytest.raises(ValueError):
-            await clients.open_artifact(uri)
+            await artifact_storage.open_artifact(uri)
         with pytest.raises(ValueError):
-            async with clients.artifact_file_path(uri):
+            async with artifact_storage.artifact_file_path(uri):
                 pass
-        await clients.delete_artifact(uri)
+        await artifact_storage.delete_artifact(uri)
     assert secret.exists()
     monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", "s3://bucket/artifacts")
     for uri in ("s3://bucket/sandbox-snapshots/x", "s3://other/artifacts/x", "s3://bucket/artifacts-old/x"):
         with pytest.raises(ValueError):
-            await clients.read_artifact(uri)
+            await artifact_storage.read_artifact(uri)
 
 
 @pytest.mark.parametrize(
@@ -369,7 +370,7 @@ async def test_only_files_in_the_file_store_are_read_or_deleted(tmp_path, monkey
     ],
 )
 def test_files_shown_in_the_page_cannot_run_script(media, sandboxed):
-    from edge_api.routes.artifacts_files import _needs_sandbox
+    from edge_api.routes.artifacts_files.access import _needs_sandbox
 
     assert _needs_sandbox(media) is sandboxed
 
@@ -397,7 +398,7 @@ def test_a_large_json_file_is_read_in_little_memory(tmp_path):
 
 
 def test_small_text_files_read_as_before():
-    from edge_api.uploads import parse_upload
+    from edge_api.uploads.extracting import parse_upload
 
     assert parse_upload("a.json", b'{"a":[1,2]}').chunks[0]["text"] == '{\n  "a": [\n    1,\n    2\n  ]\n}'
     assert parse_upload("a.txt", "Größe €5".encode("cp1252")).chunks[0]["text"] == "Größe €5"
@@ -443,7 +444,7 @@ def test_an_open_room_is_quiet_until_something_changes(stack, client, monkeypatc
 
 
 async def test_calls_share_connections_while_the_app_runs():
-    from edge_api.clients import Services
+    from edge_api.clients.services import Services
 
     svc = Services(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ok": True})))
     async with svc.connected():
@@ -454,7 +455,7 @@ async def test_calls_share_connections_while_the_app_runs():
 
 
 def test_the_page_may_only_talk_to_its_own_server():
-    from edge_api.app import _spa_headers
+    from edge_api.web_files import _spa_headers
 
     def policy(host):
         return dict(x.strip().split(" ", 1) for x in _spa_headers(host)["Content-Security-Policy"].split(";"))
@@ -470,7 +471,7 @@ def test_the_page_may_only_talk_to_its_own_server():
 
 
 def test_core_is_told_which_version_a_change_was_made_on(client, monkeypatch):
-    from edge_api.clients import Upstream
+    from edge_api.clients.services import Upstream
     from edge_api.deps import svc
 
     sent = []
@@ -608,8 +609,8 @@ def test_artifact_content_supports_head_and_http_byte_ranges(client):
 
 
 def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
-    from edge_api.app import _static_cache_control
-    from edge_api.middleware import accepts_encoding
+    from edge_api.middleware.compression import accepts_encoding
+    from edge_api.web_files import _static_cache_control
 
     _room(client, name="GZip safety room")
     for i in range(5):
@@ -648,7 +649,7 @@ def test_gzip_middleware_compresses_json_and_skips_content_and_range(client):
 
 
 def test_a_model_list_that_cannot_be_read_is_an_error_not_a_made_up_list(client, monkeypatch):
-    from edge_api.clients import Upstream
+    from edge_api.clients.services import Upstream
     from edge_api.deps import svc
 
     async def away(method, path, **_kw):

@@ -20,7 +20,7 @@ def as_(who: str) -> dict[str, str]:
 
 def test_all_built_in_templates_recalculate_identically_in_excel():
     """Every shipped template renders to .xlsx and recalculates to the same numbers in duke-sheets."""
-    from edge_api.scenario_workbook import render
+    from edge_api.office.scenario_workbook import render
     from session_svc.calculators.workbook.layout import workbook
 
     tpls = scenario_templates.list_templates()
@@ -237,9 +237,9 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
         ).fetchone()[0]
     assert audit_cnt >= 1
 
-    from edge_api import deps as edge_deps
+    from edge_api import deps
 
-    real_core = edge_deps.svc.core
+    real_core = deps.svc.core
 
     async def racing_core(method, path, **kw):
         res = await real_core(method, path, **kw)
@@ -247,7 +247,7 @@ def test_scenario_excel_export_downloads_with_reason_and_audit_on_late_joiner_an
             res = {**res, "can_save": True, "save_reason": ""}
         return res
 
-    monkeypatch.setattr(edge_deps.svc, "core", racing_core)
+    monkeypatch.setattr(deps.svc, "core", racing_core)
     raced = client.post(f"/api/scenarios/{sc_id}/export-excel", json={"values": {}}, headers=as_("ana"))
     assert raced.status_code == 200, raced.text
     assert raced.headers.get("x-conclave-saved") == "false"

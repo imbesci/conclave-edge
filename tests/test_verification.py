@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 
 import openpyxl
 import pytest
-from edge_api.workbook_check import analyze_workbook
+from edge_api.office.workbook_check.analyzing import analyze_workbook
 
 from tests.browser_driver import ChromeSession, require_chrome
 from tests.helpers import as_user, create_room, minimal_xlsx
@@ -220,7 +220,7 @@ def test_workbook_check_rejects_zip_bomb_and_xxe():
 
 def test_workbook_check_clean_on_conclave_exported_workbooks():
     """Every workbook Conclave builds (all 4 calculator templates, LBO sensitivity export, grid export, tool fixture) has zero findings."""
-    from edge_api import grid_excel, scenario_workbook
+    from edge_api.office import grid_excel, scenario_workbook
     from session_svc.calculators import templates as scenario_templates
     from session_svc.calculators.model import normalising
     from session_svc.calculators.workbook import layout

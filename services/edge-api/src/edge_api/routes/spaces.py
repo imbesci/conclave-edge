@@ -9,8 +9,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from edge_api.auth import auth, current_user
-from edge_api.clients import Upstream
+from edge_api.auth.current import auth, current_user
+from edge_api.clients.services import Upstream
 from edge_api.deps import _require_active_user, _space_for, svc
 from edge_api.proxy import ProxySpec, register_proxy_routes
 from edge_api.routes.features import effective_features_for

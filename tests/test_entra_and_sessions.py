@@ -13,7 +13,7 @@ import pytest
 from browser_driver import ChromeSession, require_chrome
 from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import rsa
-from edge_api.auth import reset_auth
+from edge_api.auth.current import reset_auth
 from fastapi import FastAPI, Header, HTTPException
 from helpers import as_user
 from starlette.websockets import WebSocketDisconnect
@@ -605,7 +605,7 @@ def test_entra_id_jwt_acg_groups_overage_barrier_and_revocation(client, stack):
                 ws_forbidden.receive_json()
             assert forb_err.value.code == 4404
 
-        from edge_api.auth import _core_call_fn, bind_core_call
+        from edge_api.auth.current import _core_call_fn, bind_core_call
 
         async def _failing_core(*_a, **_kw):
             raise httpx.ConnectError("core temporarily unavailable")

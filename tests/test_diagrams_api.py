@@ -12,7 +12,7 @@ def as_(who: str) -> dict[str, str]:
 
 def test_spa_csp_restricts_fonts_to_self_and_data_l1(client):
     """L1: CSP must include `font-src 'self' data:` so Excalidraw never falls back to external esm.sh fonts."""
-    from edge_api.app import _spa_headers
+    from edge_api.web_files import _spa_headers
 
     csp = _spa_headers("app.conclave.local")["Content-Security-Policy"]
     directives = {part.strip().split()[0]: part.strip() for part in csp.split(";") if part.strip()}

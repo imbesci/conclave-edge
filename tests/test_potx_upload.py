@@ -8,8 +8,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from edge_api.routes.reviews import _infer_mode
-from edge_api.uploads import ALLOWED_EXTENSIONS, check_upload_head, parse_upload_path
+from edge_api.routes.reviews.id_checks import _infer_mode
+from edge_api.uploads.extracting import parse_upload_path
+from edge_api.uploads.limits import ALLOWED_EXTENSIONS
+from edge_api.uploads.names import check_upload_head
 
 
 def _parse_bytes(tmp_path: Path, name: str, data: bytes):

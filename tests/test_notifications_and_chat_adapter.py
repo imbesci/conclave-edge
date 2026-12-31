@@ -15,7 +15,7 @@ import pytest
 from chat_adapter.app import create_app as create_chat_app
 from conftest import Served
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from edge_api.auth import reset_auth
+from edge_api.auth.current import reset_auth
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -596,7 +596,8 @@ def test_teams_adapter_jwt_validation_proactive_outbox_and_cards(client, stack):
 
 def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
     """Teams connector URLs must be exact Microsoft commercial/gov hosts on https:443, bound to a JWT serviceurl claim, and rechecked before sending."""
-    from chat_adapter.teams import TeamsAdapter, service_url_ok
+    from chat_adapter.teams.adapter import TeamsAdapter
+    from chat_adapter.teams.service_urls import service_url_ok
     from fastapi import HTTPException
 
     for ok_url in (
@@ -719,7 +720,7 @@ def test_teams_service_url_allowlist_jwt_serviceurl_claim_and_outbox_recheck():
 
 def test_teams_adapter_rejects_foreign_tenant_events():
     """Teams rejects foreign/missing tenant activities before contacting core."""
-    from chat_adapter.teams import TeamsAdapter
+    from chat_adapter.teams.adapter import TeamsAdapter
     from fastapi import HTTPException
 
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)

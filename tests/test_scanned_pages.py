@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from edge_api import scanned_pages
-from edge_api.uploads import extract_file_streaming, parse_upload_path
+from edge_api.uploads import scanned_pages
+from edge_api.uploads.extracting import extract_file_streaming, parse_upload_path
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1240, 1754

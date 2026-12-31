@@ -46,7 +46,8 @@ def _make_docx_bytes(text: str = "Covenant leverage cap is 4.5x.") -> bytes:
 
 
 def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monkeypatch):
-    from edge_api import doc_worker
+    from edge_api.document_worker import frames, operations, running
+    from edge_api.document_worker import pool as doc_worker_pool
 
     xlsx_bytes = _make_xlsx_bytes()
     good_path = tmp_path / "good.xlsx"
@@ -56,17 +57,17 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
 
     async def _run():
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
-        await doc_worker.shutdown_doc_worker_pool()
+        await doc_worker_pool.shutdown_doc_worker_pool()
 
-        await doc_worker.warm_doc_worker_pool(1)
-        pool = doc_worker._pool_for_loop()
+        await doc_worker_pool.warm_doc_worker_pool(1)
+        pool = doc_worker_pool._pool_for_loop()
         assert len(pool.idle) == 1
         first_worker = pool.idle[0]
         first_pid = first_worker.proc.pid
         assert pool._spawn_count == 1
         assert pool._warm_hit_count == 0
 
-        labels = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
+        labels = await operations.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
         assert labels == []
         assert pool._warm_hit_count == 1
         if pool._retire_tasks:
@@ -79,7 +80,7 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         second_pid = second_worker.proc.pid
         assert second_pid != first_pid
 
-        blocks, partial = await doc_worker.review_list_blocks_isolated("xlsx", xlsx_bytes)
+        blocks, partial = await operations.review_list_blocks_isolated("xlsx", xlsx_bytes)
         assert not partial and any("EBITDA" in b["text"] for b in blocks)
         assert pool._warm_hit_count == 2
         if pool._retire_tasks:
@@ -92,7 +93,7 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         assert third_pid not in (first_pid, second_pid)
 
         with pytest.raises(ValueError):
-            await doc_worker.validate_ooxml_header_and_labels_isolated(bad_path, "xlsx")
+            await operations.validate_ooxml_header_and_labels_isolated(bad_path, "xlsx")
         if pool._replenish_tasks:
             await asyncio.gather(*list(pool._replenish_tasks), return_exceptions=True)
         assert len(pool.idle) == 1
@@ -102,13 +103,13 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
         dead_worker = pool.idle[0]
         dead_worker.proc.kill()
         await dead_worker.proc.wait()
-        fake_dead = doc_worker._PooledWorker(dead_worker.proc, dead_worker.env_hash)
+        fake_dead = doc_worker_pool._PooledWorker(dead_worker.proc, dead_worker.env_hash)
         pool.idle.clear()
         pool.idle.append(fake_dead)
         orig_is_alive = fake_dead.is_alive
         fake_dead.is_alive = lambda _eh: True
         try:
-            labels_after_dead = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
+            labels_after_dead = await operations.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
             assert labels_after_dead == []
         finally:
             fake_dead.is_alive = orig_is_alive
@@ -139,8 +140,8 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
 
         pool.acquire = _acquire_crashing
         try:
-            with pytest.raises(doc_worker.DocWorkerError, match="failed to process"):
-                await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
+            with pytest.raises(frames.DocWorkerError, match="failed to process"):
+                await running._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert call_attempts == 1, "crashing worker after send must NEVER be retried"
         finally:
             pool.acquire = orig_acquire
@@ -155,7 +156,7 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
             async def call(self, _payload: bytes, timeout: float) -> bytes:
                 nonlocal overflow_attempts
                 overflow_attempts += 1
-                raise doc_worker._FrameOverflowError("Document worker output exceeded size limit.")
+                raise frames._FrameOverflowError("Document worker output exceeded size limit.")
 
             def pop_stderr_text(self) -> str:
                 return ""
@@ -171,26 +172,26 @@ def test_doc_worker_single_use_prewarmed_pool_and_retry_semantics(tmp_path, monk
 
         pool.acquire = _acquire_exit3
         try:
-            with pytest.raises(doc_worker.DocWorkerError, match="exceeded size limit"):
-                await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
+            with pytest.raises(frames.DocWorkerError, match="exceeded size limit"):
+                await running._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert overflow_attempts == 1, "exit-code-3 overflow must NEVER be retried"
         finally:
             pool.acquire = orig_acquire
 
-        await doc_worker.shutdown_doc_worker_pool()
+        await doc_worker_pool.shutdown_doc_worker_pool()
 
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "0")
-        labels_oneshot = await doc_worker.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
+        labels_oneshot = await operations.validate_ooxml_header_and_labels_isolated(good_path, "xlsx")
         assert labels_oneshot == []
-        assert len(doc_worker._pool_for_loop().idle) == 0
+        assert len(doc_worker_pool._pool_for_loop().idle) == 0
 
     asyncio.run(_run())
 
 
 def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client, monkeypatch):
-    from edge_api.routes import reviews
+    from edge_api.routes.reviews import applying, comments, parse_cache, tracked_changes
 
-    reviews.clear_review_parse_cache()
+    parse_cache.clear_review_parse_cache()
     ana, chloe = {"X-Conclave-User": "ana"}, {"X-Conclave-User": "chloe"}
     room = client.post("/api/spaces", headers=ana, json={"name": "LRU Review Room", "members": []})
     assert room.status_code == 201, room.text
@@ -211,7 +212,7 @@ def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client,
     aid = up.json()["artifact_id"]
 
     block_calls = 0
-    real_blocks = reviews.review_list_blocks_isolated
+    real_blocks = comments.review_list_blocks_isolated
 
     async def _counted_blocks(*a, **kw):
         nonlocal block_calls
@@ -219,15 +220,16 @@ def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client,
         return await real_blocks(*a, **kw)
 
     tc_calls = 0
-    real_tc = reviews.docx_read_changes_isolated
+    real_tc = tracked_changes.docx_read_changes_isolated
 
     async def _counted_tc(*a, **kw):
         nonlocal tc_calls
         tc_calls += 1
         return await real_tc(*a, **kw)
 
-    monkeypatch.setattr(reviews, "review_list_blocks_isolated", _counted_blocks)
-    monkeypatch.setattr(reviews, "docx_read_changes_isolated", _counted_tc)
+    monkeypatch.setattr(applying, "review_list_blocks_isolated", _counted_blocks)
+    monkeypatch.setattr(comments, "review_list_blocks_isolated", _counted_blocks)
+    monkeypatch.setattr(tracked_changes, "docx_read_changes_isolated", _counted_tc)
 
     r1 = client.get(f"/api/spaces/{sid}/artifacts/{aid}/blocks", headers=ana)
     assert r1.status_code == 200 and block_calls == 1
@@ -244,7 +246,8 @@ def test_reviews_lru_cache_hits_after_auth_and_still_blocks_unauthorized(client,
 
 
 def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch):
-    from edge_api import auth as auth_mod
+    from edge_api.auth import service as auth_service
+    from edge_api.auth import settings as auth_settings
 
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pub = priv.public_key()
@@ -261,7 +264,7 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
     monkeypatch.setenv("CONCLAVE_ENTRA_SYNC_CACHE_TTL", "60")
     monkeypatch.setenv("CONCLAVE_ENTRA_GROUP_CACHE_TTL", "1200")
 
-    inst = auth_mod.Auth()
+    inst = auth_service.Auth()
     inst._jwks_keys = {"k1": pub}
     inst._jwks_fetched_at = time.monotonic()
 
@@ -286,7 +289,7 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
     )
 
     decode_calls = 0
-    real_decode = auth_mod.jwt.decode
+    real_decode = auth_settings.jwt.decode
 
     def _counted_decode(*a, **kw):
         nonlocal decode_calls
@@ -305,7 +308,7 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
         assert path == "/v1/auth/entra-sync"
         return {"principal_id": "ana"}
 
-    monkeypatch.setattr(auth_mod.jwt, "decode", _counted_decode)
+    monkeypatch.setattr(auth_settings.jwt, "decode", _counted_decode)
     monkeypatch.setattr(inst, "_map_and_validate_groups", _counted_map)
 
     async def _run():
@@ -338,18 +341,18 @@ def test_entra_jwt_cache_hits_eviction_and_l1_skips_group_remapping(monkeypatch)
 
 
 def test_edge_obs_scrub_text_matches_unguarded_regex_parity():
-    from conclave_edge_obs import everything as obs
+    from conclave_edge_obs import safe_keys, scrubbing
 
     def _unguarded_scrub(text: str) -> str:
-        out = obs._DSN_PASSWORD_RE.sub(r"\1[REDACTED]\2", text)
-        out = obs._WEBHOOK_PATH_RE.sub(r"\1/[REDACTED]", out)
-        out = obs._URL_QUERY_IN_TEXT_RE.sub(r"\1?[REDACTED]", out)
-        out = obs._PG_DETAIL_LINE_RE.sub(r"\1[REDACTED]", out)
-        out = obs._PG_KEY_DETAIL_RE.sub(r"\1([REDACTED])=([REDACTED])", out)
-        out = obs._PG_FAILING_ROW_RE.sub(r"\1([REDACTED])", out)
-        out = obs._PYDANTIC_INPUT_RE.sub(r"\1[REDACTED]", out)
-        out = obs._QUERY_SECRET_RE.sub(r"\1[REDACTED]", out)
-        out = obs.SECRET_VALUE_RE.sub("[REDACTED]", out)
+        out = safe_keys._DSN_PASSWORD_RE.sub(r"\1[REDACTED]\2", text)
+        out = safe_keys._WEBHOOK_PATH_RE.sub(r"\1/[REDACTED]", out)
+        out = safe_keys._URL_QUERY_IN_TEXT_RE.sub(r"\1?[REDACTED]", out)
+        out = safe_keys._PG_DETAIL_LINE_RE.sub(r"\1[REDACTED]", out)
+        out = safe_keys._PG_KEY_DETAIL_RE.sub(r"\1([REDACTED])=([REDACTED])", out)
+        out = safe_keys._PG_FAILING_ROW_RE.sub(r"\1([REDACTED])", out)
+        out = safe_keys._PYDANTIC_INPUT_RE.sub(r"\1[REDACTED]", out)
+        out = safe_keys._QUERY_SECRET_RE.sub(r"\1[REDACTED]", out)
+        out = safe_keys.SECRET_VALUE_RE.sub("[REDACTED]", out)
         return out
 
     samples = [
@@ -376,7 +379,7 @@ def test_edge_obs_scrub_text_matches_unguarded_regex_parity():
     ]
     for sample in samples:
         expected = _unguarded_scrub(sample)
-        actual = obs.scrub_text(sample)
+        actual = scrubbing.scrub_text(sample)
         assert actual == expected, f"parity mismatch for {sample!r}: {actual!r} != {expected!r}"
         if sample and sample not in ("", "ok", "123", "GET /api/spaces/sp_1"):
             assert "[REDACTED]" in actual, f"expected redaction for {sample!r}, got {actual!r}"
@@ -498,7 +501,7 @@ def test_json_safety_middleware_rejects_raw_utf8_lone_surrogate(client):
 def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_up_on_cancel(
     monkeypatch, tmp_path
 ):
-    from edge_api import clients
+    from edge_api.clients import artifact_storage
     from fastapi import UploadFile
     from starlette.datastructures import Headers
 
@@ -519,38 +522,40 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
 
     fake_s3 = _FakeS3()
     monkeypatch.setenv("CONCLAVE_ARTIFACT_BASE", "s3://test-bucket/artifacts")
-    monkeypatch.setattr(clients, "_s3_client", lambda: fake_s3)
+    monkeypatch.setattr(artifact_storage, "_s3_client", lambda: fake_s3)
 
     async def _run():
         spool = io.BytesIO(payload)
         upload = UploadFile(
             file=spool, filename="report.pdf", headers=Headers({"content-type": "application/pdf"})
         )
-        uri, size, _sha, _head = await clients.stream_upload_to_storage(
+        uri, size, _sha, _head = await artifact_storage.stream_upload_to_storage(
             "sp_1", 1, "report.pdf", upload, max_bytes=10 * 1024 * 1024
         )
         assert uri.startswith("s3://test-bucket/artifacts/")
         assert size == len(payload)
         assert not spool.closed, "Non-closing proxy must protect upload spool from s3transfer close()"
 
-        async with clients.local_upload_path(uri, upload) as local_path:
+        async with artifact_storage.local_upload_path(uri, upload) as local_path:
             assert local_path.read_bytes() == payload
         assert download_calls == 0, (
             "local_upload_path must NOT fall back to S3 download_file for <8 MB uploads"
         )
 
         before_dirs = {p.name for p in tmp_path.iterdir()}
-        real_mkdtemp = clients.tempfile.mkdtemp
+        real_mkdtemp = artifact_storage.tempfile.mkdtemp
         monkeypatch.setattr(
-            clients.tempfile, "mkdtemp", lambda prefix="": real_mkdtemp(prefix=prefix, dir=str(tmp_path))
+            artifact_storage.tempfile,
+            "mkdtemp",
+            lambda prefix="": real_mkdtemp(prefix=prefix, dir=str(tmp_path)),
         )
 
         def _cancel_copy(_src, _dest):
             raise asyncio.CancelledError()
 
-        monkeypatch.setattr(clients, "_copy_fileobj_to_path", _cancel_copy)
+        monkeypatch.setattr(artifact_storage, "_copy_fileobj_to_path", _cancel_copy)
         with pytest.raises(asyncio.CancelledError):
-            async with clients.local_upload_path(uri, upload):
+            async with artifact_storage.local_upload_path(uri, upload):
                 pass
         after_dirs = {p.name for p in tmp_path.iterdir()}
         assert after_dirs == before_dirs, f"temp dir leaked on CancelledError: {after_dirs - before_dirs}"
@@ -559,7 +564,7 @@ def test_local_upload_path_survives_s3_upload_fileobj_closing_spool_and_cleans_u
 
 
 def test_teams_outbox_preserves_per_conversation_order_and_runs_distinct_groups_concurrently(monkeypatch):
-    from chat_adapter.teams import TeamsAdapter
+    from chat_adapter.teams.adapter import TeamsAdapter
 
     monkeypatch.setenv("CONCLAVE_TEAMS_APP_ID", "app-id")
     monkeypatch.setenv("CONCLAVE_TEAMS_APP_PASSWORD", "secret")
@@ -697,7 +702,8 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
     import json as _json
 
     import httpx
-    from edge_api import auth as auth_mod
+    from edge_api.auth import alb, graph_groups, tokens
+    from edge_api.auth import service as auth_service
 
     priv1 = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     priv2 = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -713,7 +719,7 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
     monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", "firm.example")
     monkeypatch.setenv("CONCLAVE_ENTRA_GROUP_SOURCE", "jwt")
 
-    inst = auth_mod.Auth()
+    inst = auth_service.Auth()
     active_jwks = {"keys": [jwk1]}
 
     def _handler(_req):
@@ -726,7 +732,9 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
         async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as c:
             yield c
 
-    monkeypatch.setattr(auth_mod, "_auth_http_client", _mock_client)
+    monkeypatch.setattr(alb, "_auth_http_client", _mock_client)
+    monkeypatch.setattr(graph_groups, "_auth_http_client", _mock_client)
+    monkeypatch.setattr(tokens, "_auth_http_client", _mock_client)
 
     async def _run():
         await inst._load_jwks(force=False)
@@ -743,10 +751,10 @@ def test_entra_load_jwks_clears_jwt_cache_on_key_rotation(monkeypatch):
 
 
 def test_file_sources_pooled_client_rejects_cookies():
-    from edge_api import file_sources
+    from edge_api.file_sources import microsoft
 
     async def _run():
-        c = file_sources._client()
+        c = microsoft._client()
         try:
             import httpx
 
@@ -755,7 +763,7 @@ def test_file_sources_pooled_client_rejects_cookies():
             c.cookies.extract_cookies(resp)
             assert len(c.cookies) == 0
         finally:
-            await file_sources.close_file_sources_clients()
+            await microsoft.close_file_sources_clients()
 
     asyncio.run(_run())
 
@@ -884,17 +892,18 @@ def test_messages_live_ws_refreshes_thread_approvals_and_full_row_digests(monkey
 
 
 def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_propagates(monkeypatch):
-    from edge_api import doc_worker
+    from edge_api.document_worker import frames, process_control, running
+    from edge_api.document_worker import pool as doc_worker_pool
 
     async def _run():
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
-        await doc_worker.shutdown_doc_worker_pool()
+        await doc_worker_pool.shutdown_doc_worker_pool()
 
         orig_exec = asyncio.create_subprocess_exec
 
         async def _dying_subprocess(*_a, **_kw):
             return await orig_exec(
-                doc_worker.sys.executable,
+                process_control.sys.executable,
                 "-c",
                 "import sys; sys.exit(1)",
                 stdin=asyncio.subprocess.PIPE,
@@ -903,8 +912,8 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
             )
 
         monkeypatch.setattr(asyncio, "create_subprocess_exec", _dying_subprocess)
-        with pytest.raises(doc_worker.DocWorkerError, match="startup handshake"):
-            await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
+        with pytest.raises(frames.DocWorkerError, match="startup handshake"):
+            await running._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
         monkeypatch.undo()
 
         never = asyncio.Event()
@@ -916,7 +925,7 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
             stdout = None
             stderr = None
 
-        w = doc_worker._PooledWorker(_FakeProc(), "hash")
+        w = doc_worker_pool._PooledWorker(_FakeProc(), "hash")
 
         async def _hang_stderr():
             await never.wait()
@@ -928,7 +937,7 @@ def test_doc_worker_startup_errors_wrap_as_doc_worker_error_and_cancellation_pro
         with pytest.raises(asyncio.CancelledError):
             await cleanup_task
         assert cleanup_task.cancelled()
-        await doc_worker.shutdown_doc_worker_pool()
+        await doc_worker_pool.shutdown_doc_worker_pool()
 
     asyncio.run(_run())
 
@@ -1018,7 +1027,7 @@ def test_messages_live_partial_syncs_do_not_starve_periodic_full_refresh(monkeyp
 def test_teams_pooled_client_rejects_cookies():
     import httpx
     from chat_adapter.core_client import CoreChatClient
-    from chat_adapter.teams import TeamsAdapter
+    from chat_adapter.teams.adapter import TeamsAdapter
 
     async def _run():
         adapter = TeamsAdapter(CoreChatClient())
@@ -1037,17 +1046,18 @@ def test_teams_pooled_client_rejects_cookies():
 def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatch, caplog):
     import logging
 
-    from edge_api import doc_worker
+    from edge_api.document_worker import frames, process_control, running
+    from edge_api.document_worker import pool as doc_worker_pool
 
     async def _run():
         monkeypatch.setenv("CONCLAVE_DOC_WORKER_POOL", "1")
-        await doc_worker.shutdown_doc_worker_pool()
+        await doc_worker_pool.shutdown_doc_worker_pool()
 
         orig_exec = asyncio.create_subprocess_exec
 
         async def _stderr_dying_subprocess(*_a, **_kw):
             return await orig_exec(
-                doc_worker.sys.executable,
+                process_control.sys.executable,
                 "-c",
                 "import sys; sys.stderr.write('ImportError: broken image\\n'); sys.stderr.flush(); sys.exit(1)",
                 stdin=asyncio.subprocess.PIPE,
@@ -1058,13 +1068,13 @@ def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatc
         monkeypatch.setattr(asyncio, "create_subprocess_exec", _stderr_dying_subprocess)
         with (
             caplog.at_level(logging.WARNING, logger="conclave.edge.doc_worker"),
-            pytest.raises(doc_worker.DocWorkerError, match="startup handshake"),
+            pytest.raises(frames.DocWorkerError, match="startup handshake"),
         ):
-            await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
+            await running._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
         assert any("ImportError: broken image" in rec.message for rec in caplog.records)
         monkeypatch.undo()
 
-        pool = doc_worker._pool_for_loop()
+        pool = doc_worker_pool._pool_for_loop()
         killed = False
 
         class _DeepJsonWorker:
@@ -1092,13 +1102,13 @@ def test_doc_worker_deep_json_releases_worker_and_startup_logs_stderr(monkeypatc
 
         pool.acquire = _acquire_deep
         try:
-            with pytest.raises(doc_worker.DocWorkerError, match="unreadable response"):
-                await doc_worker._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
+            with pytest.raises(frames.DocWorkerError, match="unreadable response"):
+                await running._run_worker_pooled("validate_ooxml_header", b"{}", timeout=5.0)
             assert killed, "worker must be killed on RecursionError"
             assert deep_worker not in pool.active, "worker must be removed from pool.active on RecursionError"
         finally:
             pool.acquire = orig_acquire
-            await doc_worker.shutdown_doc_worker_pool()
+            await doc_worker_pool.shutdown_doc_worker_pool()
 
     asyncio.run(_run())
 

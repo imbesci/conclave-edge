@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import (
     _require_active_user,
     _require_any_admin,

@@ -9,11 +9,12 @@ from pathlib import Path
 
 import docx
 import pytest
-from edge_api import docx_review as dr
-from edge_api.office_xml import CannotEdit
+from edge_api.office.docx_review import applying, reading, settling, tracked_edits
+from edge_api.office.docx_review import changes as docx_review_changes
+from edge_api.office.office_xml import CannotEdit
 from lxml import etree
 
-W = dr.W
+W = reading.W
 NS = {"w": W}
 COMMENT = {
     "comment_id": "cmt_1",
@@ -29,7 +30,7 @@ def _edit(ref, old, new, cid="cmt_1", **kw):
 
 
 def _apply(data, *edits, comments=(COMMENT,)):
-    return dr.apply_edits(data, list(edits), list(comments), asked_by="Ada Lovelace")
+    return applying.apply_edits(data, list(edits), list(comments), asked_by="Ada Lovelace")
 
 
 def _xml(data, name="word/document.xml"):
@@ -37,11 +38,11 @@ def _xml(data, name="word/document.xml"):
 
 
 def _texts(data):
-    return [b["text"] for b in dr.list_blocks(data)]
+    return [b["text"] for b in reading.list_blocks(data)]
 
 
 def _all(data, accept, **kw):
-    return dr.settle_changes(data, accept=lambda _i: accept, **kw)[0]
+    return settling.settle_changes(data, accept=lambda _i: accept, **kw)[0]
 
 
 _PPR = re.findall(
@@ -163,7 +164,7 @@ def _raw(body: str) -> bytes:
 
 
 def test_blocks_name_paragraphs_and_cells(memo):
-    blocks = {b["ref"]: (b["text"], b["place"]) for b in dr.list_blocks(memo)}
+    blocks = {b["ref"]: (b["text"], b["place"]) for b in reading.list_blocks(memo)}
     assert blocks["p1"] == ("Net leverage was 4.2x at close, below the covenant.", "Paragraph 2")
     assert blocks["t4r1c1p0"] == ("120.4", "Table 1, row 2, column 2")
     assert blocks["p5"][0] == "Closing words."
@@ -245,9 +246,9 @@ def test_several_edits_in_one_paragraph_tables_lists_and_new_paragraphs(memo):
     assert added.find("w:pPr/w:pStyle", NS) is None
     for clean in (_all(data, True), _all(data, False)):
         check_word_rules(clean)
-        assert dr.list_changes(clean) == [] and b"w:ins" not in zipfile.ZipFile(io.BytesIO(clean)).read(
-            "word/document.xml"
-        )
+        assert docx_review_changes.list_changes(clean) == [] and b"w:ins" not in zipfile.ZipFile(
+            io.BytesIO(clean)
+        ).read("word/document.xml")
 
 
 def test_changes_are_listed_in_their_sentence_and_settled_one_by_one(memo):
@@ -256,7 +257,7 @@ def test_changes_are_listed_in_their_sentence_and_settled_one_by_one(memo):
         _edit("p1", "4.2x at close, below", "4.8x at close, above"),
         _edit("p5", "Closing words.", "Final words."),
     )
-    a, b = dr.list_changes(data)
+    a, b = docx_review_changes.list_changes(data)
     assert (a["kind"], a["before"], a["after"], a["place"]) == (
         "replace",
         "4.2xbelow",
@@ -264,11 +265,12 @@ def test_changes_are_listed_in_their_sentence_and_settled_one_by_one(memo):
         "Paragraph 2",
     )
     assert a["lead"].endswith("Net leverage was ") and b["lead"] == "" and "Ada Lovelace" in a["author"]
-    one, counts = dr.settle_changes(data, accept=lambda i: {"c0": True}.get(i))
+    one, counts = settling.settle_changes(data, accept=lambda i: {"c0": True}.get(i))
     assert counts == {"accepted": 1, "rejected": 0, "left": 1, "unsupported": 0}
     check_word_rules(one)
     assert (
-        _texts(one)[1].startswith("Net leverage was 4.8x at close, above") and len(dr.list_changes(one)) == 1
+        _texts(one)[1].startswith("Net leverage was 4.8x at close, above")
+        and len(docx_review_changes.list_changes(one)) == 1
     )
     final = _all(one, False, remove_comments=True)
     check_word_rules(final)
@@ -305,15 +307,18 @@ def test_awkward_runs(memo):
     assert not [
         f for f in root.iter(f"{{{W}}}fldChar") if [a for a in f.iterancestors() if a.tag == f"{{{W}}}del"]
     ]
-    assert {c["author"] for c in dr.list_changes(new)} == {"Cy", "Conclave agent for Ada Lovelace"}
+    assert {c["author"] for c in docx_review_changes.list_changes(new)} == {
+        "Cy",
+        "Conclave agent for Ada Lovelace",
+    }
     assert _texts(_all(new, True)) == [
         "Debt was 4.8x per bank",
         "Rate is about six percent today",
         "14 pages",
         "In the control",
     ]
-    ours = {c["id"] for c in dr.list_changes(new) if c["author"] != "Cy"}
-    back, _ = dr.settle_changes(new, accept=lambda i: False if i in ours else None)
+    ours = {c["id"] for c in docx_review_changes.list_changes(new) if c["author"] != "Cy"}
+    back, _ = settling.settle_changes(new, accept=lambda i: False if i in ours else None)
     check_word_rules(back)
     assert _texts(back) == _texts(data)
     assert _texts(_all(new, False)) == [
@@ -334,16 +339,21 @@ def test_changes_other_people_tracked_in_word():
         f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Row 1</w:t></w:r></w:p></w:tc></w:tr>"
         f'<w:tr><w:trPr><w:ins w:id="9" {by}/></w:trPr><w:tc><w:p><w:r><w:t>Row 2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>'
     )
-    assert [c["kind"] for c in dr.list_changes(data)] == ["delete", "replace", "format", "insert"]
+    assert [c["kind"] for c in docx_review_changes.list_changes(data)] == [
+        "delete",
+        "replace",
+        "format",
+        "insert",
+    ]
     yes, no = _all(data, True), _all(data, False)
     assert _texts(yes) == ["OneTwo", "here", "Moved", "Styled", "Row 1", "Row 2"]
     assert _texts(no) == ["One", "Two", "Movedhere", "Styled", "Row 1"]
     assert _xml(yes).find(".//w:rPr/w:b", NS) is not None and _xml(no).find(".//w:rPr/w:i", NS) is not None
     for x in (yes, no):
         check_word_rules(x)
-        assert dr.list_changes(x) == [] and b"moveFromRange" not in zipfile.ZipFile(io.BytesIO(x)).read(
-            "word/document.xml"
-        )
+        assert docx_review_changes.list_changes(x) == [] and b"moveFromRange" not in zipfile.ZipFile(
+            io.BytesIO(x)
+        ).read("word/document.xml")
 
 
 BY = 'w:author="Cy" w:date="2026-01-01T00:00:00Z"'
@@ -368,12 +378,12 @@ def test_a_tracked_table_column_is_one_change_that_can_be_settled():
     data = _raw(
         _table((("Fee", ""), ("Old", gone), ("New", new)), (("Agency", ""), ("1.25%", gone), ("1.50%", new)))
     )
-    changes = dr.list_changes(data)
+    changes = docx_review_changes.list_changes(data)
     assert [(c["kind"], c["place"], c["before"], c["after"]) for c in changes] == [
         ("delete", "Table 1, column 2", "Old | 1.25%", ""),
         ("insert", "Table 1, column 3", "", "New | 1.50%"),
     ]
-    yes, counts = dr.settle_changes(data, accept=lambda _i: True)
+    yes, counts = settling.settle_changes(data, accept=lambda _i: True)
     assert counts == {"accepted": 2, "rejected": 0, "left": 0, "unsupported": 0}
     assert _texts(yes) == ["Fee", "New", "Agency", "1.50%"]
     assert _texts(_all(data, False)) == ["Fee", "Old", "Agency", "1.25%"]
@@ -399,9 +409,9 @@ def test_changes_only_word_can_settle_are_counted():
     data = _raw(
         _table((("One", merge),)) + f'<w:p><w:ins w:id="2" {BY}><w:r><w:t>New</w:t></w:r></w:ins></w:p>'
     )
-    changes, only_in_word = dr.read_changes(data)
+    changes, only_in_word = docx_review_changes.read_changes(data)
     assert len(changes) == 1 and only_in_word == 1
-    assert dr.settle_changes(data, accept=lambda _i: True)[1] == {
+    assert settling.settle_changes(data, accept=lambda _i: True)[1] == {
         "accepted": 1,
         "rejected": 0,
         "left": 0,
@@ -432,9 +442,9 @@ def test_rejecting_formatting_leaves_an_insertion_beside_it_to_decide():
         f'<w:p><w:pPr><w:rPr><w:ins w:id="1" {BY}/><w:b/><w:rPrChange w:id="2" {BY}><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr></w:pPr>'
         "<w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>"
     )
-    kinds = {c["id"]: c["kind"] for c in dr.list_changes(data)}
-    one, _counts = dr.settle_changes(data, accept=lambda i: False if kinds[i] == "format" else None)
-    assert [c["kind"] for c in dr.list_changes(one)] == ["insert"]
+    kinds = {c["id"]: c["kind"] for c in docx_review_changes.list_changes(data)}
+    one, _counts = settling.settle_changes(data, accept=lambda i: False if kinds[i] == "format" else None)
+    assert [c["kind"] for c in docx_review_changes.list_changes(one)] == ["insert"]
     assert _texts(_all(data, False)) == ["OneTwo"]
 
 
@@ -459,7 +469,7 @@ def test_hostile_and_unsupported_files_are_refused(memo):
         swap("../evil.xml", "x"),
     ):
         with pytest.raises(CannotEdit):
-            dr.list_blocks(bad)
+            reading.list_blocks(bad)
     with pytest.raises(CannotEdit, match="signed"):
         _apply(swap("_xmlsignatures/sig1.xml", "<x/>"), _edit("p1", "4.2x", "4.8x"))
     data, _ = _apply(memo, _edit("p5", "Closing words.", "A \x07<w:b/> & B\ttab\nline"))
@@ -473,14 +483,14 @@ def test_hostile_and_unsupported_files_are_refused(memo):
 def test_documents_from_the_office_tools(path):
     """Files as the sandbox's Office tools and Word write them: every paragraph can be changed, then accepted or rejected."""
     data = path.read_bytes()
-    blocks = dr.list_blocks(data)
+    blocks = reading.list_blocks(data)
     assert len(blocks) > 5
     edits = [_edit(b["ref"], b["text"], b["text"] + " (checked)") for b in blocks]
     new, out = _apply(data, *edits)
     assert {o["status"] for o in out} == {"applied"}
     check_word_rules(new)
-    ours = {c["id"] for c in dr.list_changes(new) if c["author"].startswith(dr.AGENT)}
-    assert _texts(dr.settle_changes(new, accept=lambda i: False if i in ours else None)[0]) == [
+    ours = {c["id"] for c in docx_review_changes.list_changes(new) if c["author"].startswith(reading.AGENT)}
+    assert _texts(settling.settle_changes(new, accept=lambda i: False if i in ours else None)[0]) == [
         b["text"] for b in blocks
     ]
     assert _texts(_all(new, True)) == [b["text"] + " (checked)" for b in blocks]
@@ -488,14 +498,14 @@ def test_documents_from_the_office_tools(path):
 
 def test_bad_edit_in_word_batch_is_refused_without_sinking_the_rest(memo, monkeypatch):
     """Malformed edits, unsupported actions, overlong text, and unexpected single-edit failures leave other edits intact."""
-    real_insert = dr._insert
+    real_insert = tracked_edits._insert
 
     def flaky_insert(p, at, text, mark, after):
         if "BOOM" in text:
             raise ValueError("simulated edit error")
         return real_insert(p, at, text, mark, after)
 
-    monkeypatch.setattr(dr, "_insert", flaky_insert)
+    monkeypatch.setattr(applying, "_insert", flaky_insert)
     new, out = _apply(
         memo,
         "not-a-dict",
@@ -535,7 +545,7 @@ def _assert_no_dangling_comments(data: bytes) -> None:
     check_word_rules(data)
     zf = zipfile.ZipFile(io.BytesIO(data))
     root = etree.fromstring(zf.read("word/document.xml"))
-    starts, ends, refs, with_content = dr._scan_comments(root)
+    starts, ends, refs, with_content = settling._scan_comments(root)
     assert starts == ends == refs
     assert starts == with_content, f"Empty comment range left behind: {starts - with_content}"
     if "word/comments.xml" in zf.namelist():
@@ -552,8 +562,8 @@ def _assert_no_dangling_comments(data: bytes) -> None:
 def test_rejecting_inserted_paragraph_with_comment_leaves_nothing_behind():
     """Rejecting an insert_after paragraph carrying a comment leaves no empty paragraph and no stray comment markers."""
     raw = _docx(lambda d: d.add_paragraph("First paragraph."))
-    blocks = dr.list_blocks(raw)
-    edited, results = dr.apply_edits(
+    blocks = reading.list_blocks(raw)
+    edited, results = applying.apply_edits(
         raw,
         [
             {
@@ -577,12 +587,12 @@ def test_rejecting_inserted_paragraph_with_comment_leaves_nothing_behind():
     assert results[0]["status"] == "applied"
     check_word_rules(edited)
 
-    rejected, _counts = dr.settle_changes(edited, accept=lambda _i: False)
+    rejected, _counts = settling.settle_changes(edited, accept=lambda _i: False)
     assert [p.text for p in docx.Document(io.BytesIO(rejected)).paragraphs] == ["First paragraph."]
     _assert_no_dangling_comments(rejected)
     assert "word/comments.xml" not in zipfile.ZipFile(io.BytesIO(rejected)).namelist()
 
-    accepted, _counts = dr.settle_changes(edited, accept=lambda _i: True)
+    accepted, _counts = settling.settle_changes(edited, accept=lambda _i: True)
     assert [p.text for p in docx.Document(io.BytesIO(accepted)).paragraphs] == [
         "First paragraph.",
         "Inserted second paragraph.",
@@ -615,7 +625,7 @@ def test_accept_and_reject_everything_leaves_exact_text_across_headings_lists_ta
     rej_body, rej_tables = _all_paragraphs(rejected)
     assert rej_body == orig_body
     assert rej_tables == orig_tables
-    assert dr.list_changes(rejected) == []
+    assert docx_review_changes.list_changes(rejected) == []
     _assert_no_dangling_comments(rejected)
 
     accepted = _all(edited, True)
@@ -631,7 +641,7 @@ def test_accept_and_reject_everything_leaves_exact_text_across_headings_lists_ta
         "Postscript.",
     ]
     assert acc_tables == [[["Year"], ["EBITDA"], ["FY25", "Audited"], ["125.0"]]]
-    assert dr.list_changes(accepted) == []
+    assert docx_review_changes.list_changes(accepted) == []
     _assert_no_dangling_comments(accepted)
 
     clean = _all(edited, False, remove_comments=True)
@@ -652,7 +662,7 @@ def test_settling_cleans_orphaned_comment_markers_in_deleted_runs_and_table_rows
         f'<w:commentRangeStart w:id="1"/><w:r><w:t>Row 2</w:t></w:r><w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r>'
         f"</w:p></w:tc></w:tr></w:tbl><w:p/>"
     )
-    pkg = dr.Package(base, "DOCX")
+    pkg = reading.Package(base, "DOCX")
     croot = etree.Element(f"{{{W}}}comments", nsmap={"w": W})
     for cid in ("0", "1"):
         c = etree.SubElement(croot, f"{{{W}}}comment")
@@ -666,7 +676,7 @@ def test_settling_cleans_orphaned_comment_markers_in_deleted_runs_and_table_rows
         croot,
         "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
     )
-    pkg.relate(dr.MAIN, f"{dr._RID}/comments", "comments.xml")
+    pkg.relate(reading.MAIN, f"{reading._RID}/comments", "comments.xml")
     with_comments = pkg.save()
 
     rejected = _all(with_comments, False)
@@ -711,8 +721,10 @@ def test_accepting_deleted_final_paragraph_and_partial_settle_leave_no_blanks():
     _assert_no_dangling_comments(rejected)
     assert len(_xml(rejected, "word/comments.xml")) == 1
 
-    changes = dr.list_changes(edited)
-    mixed, counts = dr.settle_changes(edited, accept=lambda cid: changes[int(cid[1:])]["kind"] == "delete")
+    changes = docx_review_changes.list_changes(edited)
+    mixed, counts = settling.settle_changes(
+        edited, accept=lambda cid: changes[int(cid[1:])]["kind"] == "delete"
+    )
     assert counts == {"accepted": 1, "rejected": 1, "left": 0, "unsupported": 0}
     assert [p.text for p in docx.Document(io.BytesIO(mixed)).paragraphs] == ["Keep this paragraph."]
     _assert_no_dangling_comments(mixed)

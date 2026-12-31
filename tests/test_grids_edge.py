@@ -59,7 +59,7 @@ def _calc_summary(raw: bytes):
 
 
 def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack):
-    from edge_api.file_reader import drain_pending_files
+    from edge_api.background.file_reader import drain_pending_files
 
     room = create_room(client, "ana", "Big Files Room", ["ben"])
 
@@ -176,7 +176,7 @@ def test_background_file_reading_big_pdf_scans_and_corrupt_discard(client, stack
 
 
 def test_zip_expansion_with_limits_and_safety(client):
-    from edge_api.file_reader import drain_pending_files
+    from edge_api.background.file_reader import drain_pending_files
 
     room = create_room(client, "ana", "Zip Room", ["ben"])
 
@@ -480,8 +480,8 @@ def test_review_grid_end_to_end_excel_export_formulas_and_citations(client, stac
 
 def test_grid_excel_and_scenario_workbook_strip_illegal_xml_control_chars():
     """Grid Excel export and scenario workbook renderer must strip XML control chars from unit / number_format."""
-    from edge_api.grid_excel import build_grid_workbook
-    from edge_api.scenario_workbook import render
+    from edge_api.office.grid_excel import build_grid_workbook
+    from edge_api.office.scenario_workbook import render
 
     payload = {
         "title": "Credit Grid",
@@ -760,7 +760,7 @@ def test_chrome_data_rooms_review_grid_and_page_900_source(client, stack):
 
 
 def test_grid_excel_summary_excludes_error_cells_from_answered():
-    from edge_api.grid_excel import build_grid_workbook
+    from edge_api.office.grid_excel import build_grid_workbook
 
     payload = {
         "title": "Error Count Grid",

@@ -14,7 +14,7 @@ import httpx
 import openpyxl
 from browser_driver import ChromeSession, require_chrome
 from conftest import TOKEN, Served
-from edge_api import docx_review as dr
+from edge_api.office.docx_review import changes
 from helpers import as_user, create_room
 
 FIXTURES = Path(__file__).parent / "fixtures" / "office"
@@ -127,7 +127,7 @@ def test_docx_comments_apply_tracked_changes_and_settle_e2e(client, stack):
         rid,
         [{"comment": 1, "edits": [{"ref": target["ref"], "old": "4.2x", "new": "4.8x"}]}],
     )
-    from edge_api.review_worker import drain_reviews_once
+    from edge_api.background.review_worker import drain_reviews_once
 
     processed = asyncio.run(drain_reviews_once())
     assert processed >= 1
@@ -166,7 +166,7 @@ def test_docx_comments_apply_tracked_changes_and_settle_e2e(client, stack):
     raw_v3 = client.get(f"/api/artifacts/{v3_id}", headers=as_user("ana")).content
     parsed = docx.Document(io.BytesIO(raw_v3))
     full_text = "\n".join(p.text for p in parsed.paragraphs)
-    assert "4.8x" in full_text and dr.list_changes(raw_v3) == []
+    assert "4.8x" in full_text and changes.list_changes(raw_v3) == []
 
 
 def test_xlsx_and_pptx_apply_comments_through_worker(client, stack):
@@ -202,7 +202,7 @@ def test_xlsx_and_pptx_apply_comments_through_worker(client, stack):
         json={"comment_ids": [xc]},
         headers=as_user("ana"),
     ).json()["review_id"]
-    from edge_api.review_worker import drain_reviews_once
+    from edge_api.background.review_worker import drain_reviews_once
 
     _answer_review(
         stack["session"],
@@ -379,7 +379,7 @@ def test_send_people_vs_agent_and_thread_deep_link(client, stack):
     assert fetched.status_code == 200 and fetched.json()["thread_root_id"] == root_id
 
     import httpx
-    from edge_api.clients import Upstream
+    from edge_api.clients.services import Upstream
     from edge_api.deps import svc
 
     orig_core = svc.core
@@ -606,7 +606,7 @@ def test_cancel_while_worker_is_saving_deletes_stray_file_and_leaves_comments_op
 ):
     """If the user stops a review while the edge worker is applying it, the worker's newly written bytes are deleted,
     no version is created, and comments remain open."""
-    from edge_api import review_worker
+    from edge_api.background import review_worker
 
     room = create_room(client, "ana", "Cancel Mid-Save", ["ben"])
     doc_bytes = (FIXTURES / "tool-memo.docx").read_bytes()
@@ -677,8 +677,8 @@ def test_cancel_while_worker_is_saving_deletes_stray_file_and_leaves_comments_op
 def test_apply_comments_e2e_for_every_stored_and_inline_file_kind_and_damaged_files(client, stack):
     """Every file kind offering 'Apply comments' (Markdown, text, HTML, SVG, Mermaid, chart, CSV, JSON, Word, Excel,
     PowerPoint — inline and stored) gets all the way to v2, and damaged files fail with a clear error message."""
-    from edge_api.clients import write_artifact
-    from edge_api.review_worker import drain_reviews_once
+    from edge_api.background.review_worker import drain_reviews_once
+    from edge_api.clients.artifact_storage import write_artifact
 
     room = create_room(client, "ana", "All Formats Review", ["ben"])
 
@@ -870,7 +870,7 @@ def test_apply_comments_e2e_for_every_stored_and_inline_file_kind_and_damaged_fi
 
 
 def test_one_broken_review_is_reported_and_the_next_one_still_runs(client, monkeypatch):
-    from edge_api import review_worker as rw
+    from edge_api.background import review_worker as rw
 
     told: list[tuple[str, str]] = []
 

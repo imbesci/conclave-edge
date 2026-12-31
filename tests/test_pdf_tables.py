@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
-from edge_api import pdf_tables, uploads
+from edge_api.uploads import csv_text, extracting, pdf_tables, pdf_text, sections, xlsx_text
 from helpers import minimal_pdf
 
 WIDE = {
@@ -54,7 +54,7 @@ def _cells(rows: list[list[str]], top: int = 700) -> list[tuple[float, float, st
 
 
 def _read(data: bytes) -> tuple[str, str]:
-    parsed = uploads.parse_upload("q.pdf", data)
+    parsed = extracting.parse_upload("q.pdf", data)
     return "\n".join(s["text"] for s in parsed.chunks), parsed.meta.get("notice", "")
 
 
@@ -163,9 +163,12 @@ def test_a_table_that_cannot_be_lined_up_keeps_its_text_and_says_so(monkeypatch,
     if why == "error":
         monkeypatch.setattr(pdf_tables, "_words", lambda page: 1 / 0)
     elif why == "no time":
-        monkeypatch.setattr(uploads, "PDF_TABLE_SECONDS", 0.0)
+        monkeypatch.setattr(pdf_text, "PDF_TABLE_SECONDS", 0.0)
     else:
-        monkeypatch.setattr(uploads, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(csv_text, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(pdf_text, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(sections, "MAX_SECTION_CHARS", 200)
+        monkeypatch.setattr(xlsx_text, "MAX_SECTION_CHARS", 200)
     text, notice = _read(data)
     assert text == _plain(data)
     assert "page 1" in notice and "which column" in notice

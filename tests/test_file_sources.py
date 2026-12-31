@@ -126,12 +126,14 @@ def fake_microsoft() -> tuple[FastAPI, dict]:
 
 @pytest.fixture
 def microsoft(stack, client, monkeypatch):
-    from edge_api import file_sources
+    from edge_api.file_sources import microsoft as file_sources_microsoft
+    from edge_api.file_sources import sources
 
     app, seen = fake_microsoft()
     served = Served(app, "microsoft")
-    monkeypatch.setattr(file_sources, "LOGIN", served.url)
-    monkeypatch.setattr(file_sources, "GRAPH", f"{served.url}/v1.0")
+    monkeypatch.setattr(file_sources_microsoft, "LOGIN", served.url)
+    monkeypatch.setattr(sources, "LOGIN", served.url)
+    monkeypatch.setattr(file_sources_microsoft, "GRAPH", f"{served.url}/v1.0")
     body = {
         "kind": "microsoft",
         "name": "Microsoft 365",
@@ -293,15 +295,15 @@ def test_a_network_folder_never_gives_anything_outside_it(stack, client, tmp_pat
 
 
 def test_a_folder_swapped_for_a_link_after_the_check_is_refused(tmp_path):
-    from edge_api import file_sources
+    from edge_api.file_sources import shared_folders
 
     (tmp_path / "share" / "Falcon").mkdir(parents=True)
     (tmp_path / "outside").mkdir()
     (tmp_path / "outside" / "Notes.md").write_text("secret")
     root = (tmp_path / "share").resolve()
     (root / "Falcon" / "Notes.md").write_text("fine")
-    os.close(file_sources._open_inside(root, root / "Falcon" / "Notes.md"))
+    os.close(shared_folders._open_inside(root, root / "Falcon" / "Notes.md"))
     (root / "Falcon").rename(root / "Old")
     (root / "Falcon").symlink_to(tmp_path / "outside")
     with pytest.raises(OSError):
-        file_sources._open_inside(root, root / "Falcon" / "Notes.md")
+        shared_folders._open_inside(root, root / "Falcon" / "Notes.md")

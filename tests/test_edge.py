@@ -310,7 +310,7 @@ def test_share_to_room_threads_steer_details_and_inbox(client, stack, room):
 async def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     import jwt
     from cryptography.hazmat.primitives.asymmetric import ec
-    from edge_api.auth import Auth
+    from edge_api.auth.service import Auth
     from fastapi import HTTPException
 
     monkeypatch.setenv("CONCLAVE_EDGE_AUTH", "alb")
@@ -349,7 +349,7 @@ async def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     async def key(_region, _kid):
         return pub
 
-    monkeypatch.setattr("edge_api.auth._alb_key", key)
+    monkeypatch.setattr("edge_api.auth.alb._alb_key", key)
     assert await a._verify_alb(tok) == "ana"
 
     monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", "example.com")
@@ -1085,9 +1085,9 @@ def test_presence_typing_pinned_memory_skills_and_diff_viewer(client, stack):
 def test_pass2_upload_truncation_raw_sha_and_edge_limits(client, room, monkeypatch):
     """Pass2-H3, M19 & LOW: CSV/text uploads record raw_sha256 + truncated flags so differing rows past the row cap
     NEVER show as identical; RunIn accepts 12k prompts for skill 'Ask in room'; bridge webhook caps body at 256 KB."""
-    from edge_api import uploads as edge_uploads
+    from edge_api.uploads import csv_text
 
-    monkeypatch.setattr(edge_uploads, "MAX_CSV_ROWS", 300)
+    monkeypatch.setattr(csv_text, "MAX_CSV_ROWS", 300)
     common = "row,value\n" + "".join(f"{i},same\n" for i in range(1, 305))
     f1 = _upload(client, room, "big_v1.csv", (common + "306,4.0x\n").encode(), mime="text/csv")
     f2 = _upload(client, room, "big_v2.csv", (common + "306,6.5x\n").encode(), mime="text/csv")

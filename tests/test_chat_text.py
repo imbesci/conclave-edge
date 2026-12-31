@@ -10,9 +10,9 @@ import time
 import httpx
 import jwt
 import pytest
-from chat_adapter import teams
-from chat_adapter.teams import TeamsAdapter
-from chat_adapter.teams import plain_text as teams_text
+from chat_adapter.teams import sending, tokens
+from chat_adapter.teams.adapter import TeamsAdapter
+from chat_adapter.teams.text import plain_text as teams_text
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 
@@ -73,7 +73,7 @@ def test_a_name_that_cannot_be_looked_up_is_tried_again(monkeypatch):
     def _down(*_a):
         raise socket.gaierror("temporary failure")
 
-    monkeypatch.setattr(teams, "_resolve_pinned_public_ip", _down)
+    monkeypatch.setattr(sending, "_resolve_pinned_public_ip", _down)
     ok, _ref, retry, gone, _err = asyncio.run(adapter._connector_send("POST", URL, "c", {}))
     assert (ok, gone) == (False, False) and retry
 
@@ -102,5 +102,5 @@ def test_a_clock_a_little_off_is_fine(monkeypatch, skew, fine):
     try:
         asyncio.run(adapter.verify_jwt(f"Bearer {token}", URL))
         assert fine
-    except teams.HTTPException as exc:
+    except tokens.HTTPException as exc:
         assert exc.status_code == 401 and not fine

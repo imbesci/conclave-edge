@@ -12,10 +12,11 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from edge_api.auth import current_user
-from edge_api.clients import Upstream
-from edge_api.deps import DecisionIn, RunIn, _launch_room_run, _require_active_user, _task_for, holds, svc
+from edge_api.auth.current import current_user
+from edge_api.clients.services import Upstream
+from edge_api.deps import DecisionIn, RunIn, _require_active_user, _task_for, holds, svc
 from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.room_runs import _launch_room_run
 
 router = APIRouter()
 

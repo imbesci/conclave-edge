@@ -14,8 +14,8 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from edge_api.auth import auth
-from edge_api.clients import Upstream
+from edge_api.auth.current import auth
+from edge_api.clients.services import Upstream
 from edge_api.deps import svc
 from edge_api.proxy import ProxySpec, register_proxy_routes
 from edge_api.ws_relay import open_ws_relay

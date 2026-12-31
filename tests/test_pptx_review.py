@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pptx
 import pytest
-from edge_api import pptx_review as pr
-from edge_api.office_xml import CannotEdit
+from edge_api.office import pptx_review as pr
+from edge_api.office.office_xml import CannotEdit
 from lxml import etree
 
 FIXTURE = Path(__file__).parent / "fixtures" / "office" / "tool-deck.pptx"

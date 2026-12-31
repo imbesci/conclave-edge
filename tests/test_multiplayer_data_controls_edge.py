@@ -54,7 +54,8 @@ def _make_pdf_with_msip(*, guid: str, label_name: str) -> bytes:
 
 
 def test_mip_purview_extraction_for_ooxml_and_pdf(tmp_path):
-    from edge_api.uploads import extract_sensitivity_labels, parse_upload
+    from edge_api.uploads.extracting import parse_upload
+    from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
 
     guid = "11111111-2222-3333-4444-555555555555"
     docx_bytes = _make_docx_with_msip("Deal summary", guid=guid, label_name="Confidential - Falcon")
@@ -204,7 +205,9 @@ def test_edge_deal_room_mip_enforcement_folder_labels_and_promote(stack, client,
 
 def test_audit_regressions_ooxml_label_info_pdf_xmp_and_fail_closed_sentinels(tmp_path):
     """Covers P2-H8 (docMetadata/LabelInfo.xml + removed='1'), P2-M2 (linear XMP), and P2-M9 (fail-closed PDF/XMP)."""
-    from edge_api.uploads import UNREADABLE_MIP_SENTINEL, extract_sensitivity_labels, parse_upload
+    from edge_api.uploads.extracting import parse_upload
+    from edge_api.uploads.patterns import UNREADABLE_MIP_SENTINEL
+    from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
     from pypdf.generic import DecodedStreamObject, NameObject
 
     guid_old = "11111111-2222-3333-4444-555555555555"
@@ -303,7 +306,7 @@ def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypat
     import time
 
     from conftest import Served
-    from edge_api import file_sources
+    from edge_api.file_sources import microsoft
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -332,7 +335,7 @@ def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypat
         return b"%PDF-1.4\n"
 
     served = Served(app, "ms-sl")
-    monkeypatch.setattr(file_sources, "GRAPH", f"{served.url}/v1.0")
+    monkeypatch.setattr(microsoft, "GRAPH", f"{served.url}/v1.0")
     try:
 
         async def _run_ok():
@@ -340,7 +343,7 @@ def test_audit_regression_graph_extract_sensitivity_labels_fail_closed(monkeypat
                 "source_id": "src_test",
                 "token": json.dumps({"access_token": "tok", "expires_at": time.time() + 3600}),
             }
-            ms = file_sources.Microsoft(src, "ana")
+            ms = microsoft.Microsoft(src, "ana")
             name, _blocks, meta = await ms.download_with_meta("drive:b!one:f1")
             return name, meta
 
@@ -366,8 +369,9 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
     import time
 
     from conftest import Served
-    from edge_api import file_sources
-    from edge_api.uploads import extract_sensitivity_labels, parse_upload
+    from edge_api.file_sources import microsoft
+    from edge_api.uploads.extracting import parse_upload
+    from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
     from fastapi import FastAPI
     from fastapi.responses import RedirectResponse
     from pypdf.generic import DecodedStreamObject, NameObject
@@ -467,7 +471,7 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
         return b"hello"
 
     served = Served(app, "ms-val-n5")
-    monkeypatch.setattr(file_sources, "GRAPH", f"{served.url}/v1.0")
+    monkeypatch.setattr(microsoft, "GRAPH", f"{served.url}/v1.0")
     try:
 
         async def _dl(at: str):
@@ -475,7 +479,7 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
                 "source_id": "s1",
                 "token": json.dumps({"access_token": "tok", "expires_at": time.time() + 3600}),
             }
-            ms = file_sources.Microsoft(src, "ana")
+            ms = microsoft.Microsoft(src, "ana")
             return await ms.download_with_meta(at)
 
         n1, _b1, m1 = asyncio.run(_dl("drive:b!one:f_val"))
@@ -490,13 +494,10 @@ def test_round2_edge_regressions_graph_value_shape_utf16_xmp_labelinfo_and_empty
 
 def test_round3_edge_regressions_csv_pdf_xmp_and_docx_xlsx_metadata(tmp_path, monkeypatch):
     """Covers R3-2 (CSV cell truncation, PDF leave_scans & OCR-unavailable), R3-7 (UTF-16BE/UTF-32/corrupt XMP), R3-10 (DOCX headers/comments & XLSX comments)."""
-    from edge_api import scanned_pages
-    from edge_api.uploads import (
-        UNREADABLE_MIP_SENTINEL,
-        extract_file_streaming,
-        extract_sensitivity_labels,
-        parse_upload,
-    )
+    from edge_api.uploads import scanned_pages
+    from edge_api.uploads.extracting import extract_file_streaming, parse_upload
+    from edge_api.uploads.patterns import UNREADABLE_MIP_SENTINEL
+    from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
     from pypdf.generic import DecodedStreamObject, NameObject
 
     csv_bytes = ("col1,col2\nshort," + ("A" * 4200) + "Project TITAN\n").encode("utf-8")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
-from edge_api.clients import Upstream
+from edge_api.clients.services import Upstream
 
 
 def as_(who: str) -> dict:
@@ -126,16 +126,16 @@ def test_thread_root_rejects_reply_prejoin_other_space_and_preserves_5xx(client,
     assert r_unknown.status_code == 404
     assert r_unknown.json() == {"detail": "unknown thread"}
 
-    from edge_api import deps as edge_deps
+    from edge_api import deps
 
-    real_core = edge_deps.svc.core
+    real_core = deps.svc.core
 
     async def core_with_500(method: str, path: str, **kw):
         if method == "GET" and f"/v1/spaces/{space_id}/messages/{visible_root}" in path:
             raise Upstream(500, "database unavailable")
         return await real_core(method, path, **kw)
 
-    with patch.object(edge_deps.svc, "core", new=AsyncMock(side_effect=core_with_500)):
+    with patch.object(deps.svc, "core", new=AsyncMock(side_effect=core_with_500)):
         r_500 = client.post(
             f"/api/spaces/{space_id}/runs",
             json={"prompt": "Upstream error test", "thread_root_id": visible_root},

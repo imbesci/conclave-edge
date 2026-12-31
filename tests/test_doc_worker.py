@@ -33,7 +33,7 @@ def _sample_xlsx(rows: int = 3) -> bytes:
 
 def test_clean_worker_env_strips_credentials_and_passes_real_ocr_settings(monkeypatch):
     """H2 & H3: strip all credentials while passing real OCR settings (CONCLAVE_READ_SCANS, CONCLAVE_SCAN_MINUTES)."""
-    from edge_api import doc_worker
+    from edge_api.document_worker import process_control
 
     monkeypatch.setenv("CONCLAVE_SERVICE_TOKEN", "super-secret-svc-token")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret-123")
@@ -43,7 +43,7 @@ def test_clean_worker_env_strips_credentials_and_passes_real_ocr_settings(monkey
     monkeypatch.setenv("CONCLAVE_READ_SCANS", "0")
     monkeypatch.setenv("CONCLAVE_SCAN_MINUTES", "5")
 
-    env = doc_worker.clean_worker_env()
+    env = process_control.clean_worker_env()
     for secret_key in (
         "CONCLAVE_SERVICE_TOKEN",
         "AWS_SECRET_ACCESS_KEY",
@@ -73,8 +73,8 @@ def test_clean_worker_env_strips_credentials_and_passes_real_ocr_settings(monkey
 
 def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_path):
     """H1 & M4: round-trip parsing, >5000-cell Excel list_blocks with near=None, and single-worker batch OOXML checks."""
-    from edge_api import doc_worker
-    from edge_api.office_xml import CannotEdit
+    from edge_api.document_worker import operations, streaming
+    from edge_api.office.office_xml import CannotEdit
 
     xlsx_bytes = _sample_xlsx()
     p = tmp_path / "model.xlsx"
@@ -85,30 +85,30 @@ def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_p
     big_xlsx = _sample_xlsx(rows=3000)
 
     async def _run():
-        await doc_worker.validate_ooxml_header_isolated(p, "xlsx")
+        await operations.validate_ooxml_header_isolated(p, "xlsx")
 
-        batch_errs = await doc_worker.validate_ooxml_headers_batch_isolated([(p, "xlsx"), (bad_p, "xlsx")])
+        batch_errs = await operations.validate_ooxml_headers_batch_isolated([(p, "xlsx"), (bad_p, "xlsx")])
         assert 0 not in batch_errs
         assert 1 in batch_errs
 
-        parsed, overflowed = await doc_worker.parse_upload_path_isolated(
+        parsed, overflowed = await operations.parse_upload_path_isolated(
             p, "model.xlsx", raw_sha256="sha256:abc", max_sections=50
         )
         assert not overflowed
         assert parsed.kind == "xlsx"
         assert parsed.meta["raw_sha256"] == "sha256:abc"
 
-        report = await doc_worker.analyze_workbook_isolated(xlsx_bytes)
+        report = await operations.analyze_workbook_isolated(xlsx_bytes)
         assert report.sheets == 1
         assert report.formulas == 1
 
-        blocks, partial = await doc_worker.review_list_blocks_isolated("xlsx", xlsx_bytes)
+        blocks, partial = await operations.review_list_blocks_isolated("xlsx", xlsx_bytes)
         assert not partial
         assert any("Revenue" in b["text"] for b in blocks)
 
-        big_blocks, big_partial = await doc_worker.review_list_blocks_isolated("xlsx", big_xlsx, None)
+        big_blocks, big_partial = await operations.review_list_blocks_isolated("xlsx", big_xlsx, None)
         assert big_partial is True and len(big_blocks) > 0
-        big_blocks2, big_partial2 = await doc_worker.review_list_blocks_isolated("xlsx", big_xlsx, [])
+        big_blocks2, big_partial2 = await operations.review_list_blocks_isolated("xlsx", big_xlsx, [])
         assert big_partial2 is True and len(big_blocks2) == len(big_blocks)
 
         batches: list[int] = []
@@ -116,17 +116,17 @@ def test_isolated_worker_round_trips_workbook_large_xlsx_and_batch_headers(tmp_p
         async def _on_batch(_from_ord, sections, _pages_read, _layouts):
             batches.append(len(sections))
 
-        summary = await doc_worker.extract_file_streaming_isolated(p, "model.xlsx", on_batch=_on_batch)
+        summary = await streaming.extract_file_streaming_isolated(p, "model.xlsx", on_batch=_on_batch)
         assert summary.kind == "xlsx"
         assert sum(batches) == summary.sections
 
         with pytest.raises(CannotEdit):
-            await doc_worker.review_list_blocks_isolated("docx", b"not-a-zip")
+            await operations.review_list_blocks_isolated("docx", b"not-a-zip")
         with pytest.raises(ValueError):
-            await doc_worker.analyze_workbook_isolated(b"not-a-zip")
+            await operations.analyze_workbook_isolated(b"not-a-zip")
 
         with pytest.raises(OSError):
-            await doc_worker.extract_file_streaming_isolated(tmp_path / "missing.csv", "missing.csv")
+            await streaming.extract_file_streaming_isolated(tmp_path / "missing.csv", "missing.csv")
 
     asyncio.run(_run())
 
@@ -135,7 +135,8 @@ def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeou
     client, tmp_path, monkeypatch
 ):
     """C1: transient core TimeoutError, worker DocWorkerError (timeout/SIGKILL), and OSError must set retry=True, discard=False."""
-    from edge_api import doc_worker, file_reader
+    from edge_api.background import file_reader
+    from edge_api.document_worker import frames, streaming
 
     sample = tmp_path / "valid.csv"
     sample.write_text("col1,col2\na,1\nb,2\n", encoding="utf-8")
@@ -179,7 +180,7 @@ def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeou
         if mode == "worker_sigkill":
 
             async def _sigkill(*_a, **_kw):
-                raise doc_worker.DocWorkerError("worker killed by OOM")
+                raise frames.DocWorkerError("worker killed by OOM")
 
             monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", _sigkill)
         elif mode == "os_error":
@@ -189,13 +190,13 @@ def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeou
 
             monkeypatch.setattr(file_reader, "extract_file_streaming_isolated", _io_err)
         elif mode == "worker_timeout":
-            monkeypatch.setattr(doc_worker, "_default_stream_timeout", lambda: 0.0001)
+            monkeypatch.setattr(streaming, "_default_stream_timeout", lambda: 0.0001)
             monkeypatch.setattr(
-                file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated
+                file_reader, "extract_file_streaming_isolated", streaming.extract_file_streaming_isolated
             )
         else:
             monkeypatch.setattr(
-                file_reader, "extract_file_streaming_isolated", doc_worker.extract_file_streaming_isolated
+                file_reader, "extract_file_streaming_isolated", streaming.extract_file_streaming_isolated
             )
 
         assert await file_reader.process_one_file() is True
@@ -212,20 +213,21 @@ def test_file_reader_never_discards_bytes_on_worker_crash_timeout_or_core_timeou
 
 def test_read_regular_file_bounded_refuses_symlinks(tmp_path):
     """H3: O_NOFOLLOW prevents a compromised worker from redirecting out.bin via symlink to another file."""
-    from edge_api import doc_worker
+    from edge_api.document_worker import process_control
 
     secret = tmp_path / "secret.txt"
     secret.write_text("TOP_SECRET", encoding="utf-8")
     link = tmp_path / "out.bin"
     os.symlink(secret, link)
     with pytest.raises(OSError):
-        doc_worker._read_regular_file_bounded(str(link), 1024)
+        process_control._read_regular_file_bounded(str(link), 1024)
 
 
 def test_review_worker_retries_on_doc_worker_error_and_hides_os_error_paths(client, monkeypatch):
     """M-A & L-C: DocWorkerError re-raises so core retries; OSError reports generic UNWRITABLE without leaking paths."""
-    from edge_api import doc_worker, generated
-    from edge_api import review_worker as rw
+    from edge_api.background import review_worker as rw
+    from edge_api.document_worker import frames
+    from edge_api.uploads import storing as generated
 
     reported: list[dict] = []
 
@@ -241,10 +243,10 @@ def test_review_worker_retries_on_doc_worker_error_and_hides_os_error_paths(clie
     monkeypatch.setattr(rw, "read_artifact", _read)
 
     async def _busy(*_a, **_kw):
-        raise doc_worker.DocWorkerError("busy")
+        raise frames.DocWorkerError("busy")
 
     monkeypatch.setattr(rw, "review_apply_edits_isolated", _busy)
-    with pytest.raises(doc_worker.DocWorkerError):
+    with pytest.raises(frames.DocWorkerError):
         asyncio.run(
             rw.process_review_job({"review_id": "rvw_1", "attempt": 1, "render_mode": "docx", "uri": "x"})
         )
@@ -262,7 +264,7 @@ def test_review_worker_retries_on_doc_worker_error_and_hides_os_error_paths(clie
     assert "couldn't be written" in reported[0]["error"]
 
     async def _save_boom(**_kw):
-        raise doc_worker.DocWorkerError("worker overloaded")
+        raise frames.DocWorkerError("worker overloaded")
 
     monkeypatch.setattr(generated, "save_generated", _save_boom)
     resp = asyncio.run(

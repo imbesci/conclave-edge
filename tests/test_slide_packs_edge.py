@@ -9,12 +9,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from edge_api.pptx_catalog import (
-    index_slide_pack_path,
-    validate_font_head,
-    validate_logo_head,
-    validate_logo_path,
-)
+from edge_api.office.pptx_catalog.indexing import index_slide_pack_path
+from edge_api.office.pptx_catalog.safe_files import validate_font_head, validate_logo_head, validate_logo_path
 from PIL import Image
 
 
@@ -299,8 +295,8 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
     H4 (corrupt ZIP -> 400, corrupt logo -> 400), M9 (replaced/archived blob cleanup + no URI leak + no delete on 504),
     and M10 (pre-upload /v1/slide-packs/authorize rejects before writing blobs)."""
     from edge_api.app import app
-    from edge_api.clients import Upstream
-    from edge_api.routes import slide_packs as sp_mod
+    from edge_api.clients.services import Upstream
+    from edge_api.routes.slide_packs import browsing
     from fastapi.testclient import TestClient
 
     art_dir = tmp_path / "artifacts"
@@ -360,7 +356,7 @@ def test_edge_slide_pack_routes_real_dev_auth_c1_c2_h4_m9_m10(tmp_path: Path, mo
 
     existing_fonts: list[dict] = []
 
-    monkeypatch.setattr(sp_mod.svc, "core", fake_core)
+    monkeypatch.setattr(browsing.svc, "core", fake_core)
     potx_bytes = _make_icon_pack_potx(tmp_path / "Acme_Brand.potx").read_bytes()
     logo_bytes = _make_png_bytes(64, 24)
     admin_hdr = {"x-conclave-user": "plat_admin"}

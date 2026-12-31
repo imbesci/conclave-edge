@@ -10,19 +10,19 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from edge_api.auth import current_user
+from edge_api.auth.current import current_user
 from edge_api.deps import (
     _MEM_ID_RE,
     _SKILL_ID_RE,
     MAX_ATTACHED_ARTIFACTS,
     ArtifactId,
     ThinkingLevel,
-    _launch_room_run,
     _space_for,
     _task_for,
     svc,
 )
 from edge_api.proxy import ProxySpec, register_proxy_routes
+from edge_api.room_runs import _launch_room_run
 
 router = APIRouter()
 

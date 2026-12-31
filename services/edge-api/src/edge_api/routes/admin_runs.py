@@ -11,8 +11,8 @@ import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from edge_api.auth import current_user
-from edge_api.clients import Upstream
+from edge_api.auth.current import current_user
+from edge_api.clients.services import Upstream
 from edge_api.deps import svc
 
 log = logging.getLogger("conclave.edge.admin_runs")

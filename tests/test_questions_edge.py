@@ -255,7 +255,7 @@ def test_the_record_holds_the_question_the_answer_who_and_when(stack, client, ro
 
 
 def test_the_record_words_every_ending():
-    from edge_api.room_record import _question_words
+    from edge_api.office.room_record import _question_words
 
     spec = {
         "kind": "questionnaire",

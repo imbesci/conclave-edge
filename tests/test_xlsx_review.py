@@ -9,9 +9,10 @@ from pathlib import Path
 
 import openpyxl
 import pytest
-from edge_api import xlsx_formulas as xf
-from edge_api import xlsx_review as xr
-from edge_api.office_xml import CannotEdit
+from edge_api.office import xlsx_formulas as xf
+from edge_api.office.office_xml import CannotEdit
+from edge_api.office.xlsx_review import applying, listing
+from edge_api.office.xlsx_review import numbers as xlsx_review_numbers
 from openpyxl.styles import Font, Protection
 from openpyxl.worksheet.table import Table
 
@@ -73,7 +74,7 @@ def _with_results(data: bytes) -> bytes:
 
 
 def test_cells_are_listed_as_a_person_would_type_them(model):
-    blocks, partial = xr.list_blocks(model)
+    blocks, partial = listing.list_blocks(model)
     got = {b["ref"]: b["text"] for b in blocks}
     assert (
         not partial and got["Model!B2"] == "25" and got["Model!C2"] == "0.18" and got["Model!D2"] == "=B2-10"
@@ -88,7 +89,7 @@ def test_cells_are_listed_as_a_person_would_type_them(model):
 
 def test_edits_keep_kinds_and_formats_and_clear_only_results_that_changed(model):
     data = _with_results(model)
-    new, out = xr.apply_edits(
+    new, out = applying.apply_edits(
         data,
         [
             _edit("Model!B2", "25.0", "$27.5"),
@@ -139,10 +140,10 @@ def test_edits_that_must_not_go_in(model):
         (_edit("Model!D2", "=B2-10", "=B2-Unknown_Name"), "doesn't have"),
     ]
     for edit, why in cases:
-        same, (o,) = xr.apply_edits(model, [edit])
+        same, (o,) = applying.apply_edits(model, [edit])
         assert o["status"] == "refused" and why in o["reason"], (edit, o)
         assert same is model
-    _new, out = xr.apply_edits(
+    _new, out = applying.apply_edits(
         model,
         [
             _edit("Model!B2", "25", "26"),
@@ -206,9 +207,9 @@ def test_shared_and_array_formulas():
                 )
             zf.writestr(n, x)
     data = out.getvalue()
-    got = {b["ref"]: b["text"] for b in xr.list_blocks(data)[0]}
+    got = {b["ref"]: b["text"] for b in listing.list_blocks(data)[0]}
     assert got["Sheet!B2"] == "=A2*$A$4" and got["Sheet!B3"] == "=A3*$A$4"
-    new, res = xr.apply_edits(
+    new, res = applying.apply_edits(
         data,
         [_edit("Sheet!B1", "=A1*$A$4", "=A1*5"), _edit("Sheet!D2", "4", "5"), _edit("Sheet!A1", "1", "9")],
     )
@@ -229,7 +230,7 @@ def test_protected_sheets_and_table_headings():
     locked["A2"].protection = Protection(locked=False)
     locked.protection.sheet = True
     data = _save(wb)
-    _new, out = xr.apply_edits(
+    _new, out = applying.apply_edits(
         data,
         [
             _edit("Sheet!B1", "Value", "Amount"),
@@ -247,16 +248,16 @@ def test_large_workbooks_show_the_rows_around_the_comments():
     for r in range(1, 1201):
         ws.append([f"row {r}", r, r, r, r, r])
     data = _save(wb)
-    blocks, partial = xr.list_blocks(data, near=[("Sheet", "B700:C701")])
+    blocks, partial = listing.list_blocks(data, near=[("Sheet", "B700:C701")])
     rows = {int(b["ref"][7:]) for b in blocks}
     assert partial and {1, 685, 700, 716} <= rows and 500 not in rows
 
 
 def test_files_from_the_office_tool_and_damaged_files():
     data = FIXTURE.read_bytes()
-    blocks, _ = xr.list_blocks(data)
+    blocks, _ = listing.list_blocks(data)
     texts = {b["text"]: b["ref"] for b in blocks}
-    new, out = xr.apply_edits(
+    new, out = applying.apply_edits(
         data, [_edit(texts["25"], "25.0", "30"), _edit(texts["=B7-10"], "=B7-10", "=B7-12")]
     )
     assert {o["status"] for o in out} == {"applied"}
@@ -264,7 +265,7 @@ def test_files_from_the_office_tool_and_damaged_files():
     assert _load(new)[sheet][ref].value == 30
     for bad in (b"", b"PK\x03\x04", data[:400]):
         with pytest.raises(CannotEdit):
-            xr.list_blocks(bad)
+            listing.list_blocks(bad)
 
 
 def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
@@ -278,7 +279,7 @@ def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
     ws["A5"] = "note"
     data = _save(wb)
 
-    new, out = xr.apply_edits(
+    new, out = applying.apply_edits(
         data,
         [
             {"comment_id": "cmt_1", "ref": "Model!B2", "old": "25", "new": "1e500"},
@@ -302,22 +303,25 @@ def test_overflow_number_and_bad_edits_do_not_sink_the_batch(model):
     assert ws_after["B4"].value == pytest.approx(1e20)
     assert ws_after["A5"].value == "updated note"
 
-    same, (single,) = xr.apply_edits(model, [_edit("Model!B2", "25", "-1e500")])
+    same, (single,) = applying.apply_edits(model, [_edit("Model!B2", "25", "-1e500")])
     assert same is model and single["status"] == "refused" and single["reason"]
-    assert xr.parse_number("1e500") is None and xr.parse_number("-1e309") is None
+    assert (
+        xlsx_review_numbers.parse_number("1e500") is None
+        and xlsx_review_numbers.parse_number("-1e309") is None
+    )
 
 
 def test_bad_edit_rollback_preserves_sheet_when_writer_fails(model, monkeypatch):
     """Even an unexpected per-edit write error refuses only that edit and leaves prior and later edits intact."""
-    real_write = xr._write
+    real_write = applying._write
 
     def flaky(book, node, new, was):
         if new == "999":
             raise OverflowError("simulated write failure")
         return real_write(book, node, new, was)
 
-    monkeypatch.setattr(xr, "_write", flaky)
-    new, out = xr.apply_edits(
+    monkeypatch.setattr(applying, "_write", flaky)
+    new, out = applying.apply_edits(
         model,
         [
             _edit("Model!B2", "25", "28"),

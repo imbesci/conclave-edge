@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 
 def test_shared_excel_safety_protects_grids_and_scenarios():
     """Both review grid and scenario workbook exports use `excel_common` to block formula injection and XML controls."""
-    from edge_api import excel_common, grid_excel, scenario_workbook
+    from edge_api.office import excel_common, grid_excel, scenario_workbook
 
     evil_formula = '  =HYPERLINK("http://evil.invalid","click")\x07'
     assert excel_common.needs_formula_escape(evil_formula)
@@ -64,7 +64,7 @@ def test_shared_excel_safety_protects_grids_and_scenarios():
 
 def test_save_generated_defers_large_files_to_background_reader(stack, monkeypatch, tmp_path):
     """Large generated Excel exports register with `text_pending=True` and wake the background file reader."""
-    from edge_api import generated
+    from edge_api.uploads import storing as generated
 
     stored: dict[str, bytes] = {}
     posted: list[dict] = []

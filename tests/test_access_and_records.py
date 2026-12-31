@@ -147,7 +147,7 @@ def test_closing_a_room_and_taking_its_record(stack, client, monkeypatch):
     refused = client.post(f"/api/spaces/{room}/files", files={"file": ("x.md", b"# x")}, headers=u("ana"))
     assert refused.status_code == 409 and "closed" in refused.json()["detail"]
 
-    from edge_api import room_record
+    from edge_api.office import room_record
 
     real, handed = room_record.open_artifact, []
 
@@ -206,7 +206,7 @@ def test_closing_a_room_and_taking_its_record(stack, client, monkeypatch):
 
 
 def test_a_scan_uploaded_to_a_room_is_read_with_its_layout(stack, client, tmp_path):
-    from edge_api.file_reader import drain_pending_files
+    from edge_api.background.file_reader import drain_pending_files
 
     path = tmp_path / "Signed.pdf"
     scan(TERMS).save(path, resolution=150)

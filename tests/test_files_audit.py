@@ -11,10 +11,11 @@ from xml.etree import ElementTree as ET
 
 import openpyxl
 import pytest
-from edge_api import uploads as up
-from edge_api import xlsx_review as xr
-from edge_api.uploads import parse_upload
-from edge_api.workbook_check import analyze_workbook
+from edge_api.office.workbook_check.analyzing import analyze_workbook
+from edge_api.office.xlsx_review import applying
+from edge_api.uploads import extracting
+from edge_api.uploads import names as uploads_names
+from edge_api.uploads.extracting import parse_upload
 from helpers import minimal_docx, minimal_pdf, minimal_xlsx
 from openpyxl.utils import get_column_letter
 from pypdf import PdfWriter
@@ -475,8 +476,8 @@ def test_a32_realistic_clean_models_have_no_alarms(name: str, builder):
 
 
 def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_stale(monkeypatch):
-    from edge_api import workbook_check
-    from edge_api.scenario_workbook import _with_values
+    from edge_api.office.scenario_workbook import _with_values
+    from edge_api.office.workbook_check import analyzing
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -496,7 +497,7 @@ def test_figures_that_depend_on_cells_past_the_reading_limits_are_not_called_sta
         return {(f["kind"], f["cell"]) for f in report.findings}
 
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
-    monkeypatch.setattr(workbook_check, "MAX_CELLS", 6)
+    monkeypatch.setattr(analyzing, "MAX_CELLS", 6)
     assert found() == {("stale_cached_value", "B4"), ("empty_or_text_ref", "B4")}
 
 
@@ -560,7 +561,7 @@ def test_a31_number_over_placeholder_text_is_stored_as_number_unless_text_format
     wb = _rows_wb("Model", [["TBD"], ["n/a"], ["00123"], ["TBD"], ["=SUM(A1:A2)"]])
     wb["Model"]["A4"].number_format = "@"
 
-    new, out = xr.apply_edits(
+    new, out = applying.apply_edits(
         _wb_bytes(wb),
         [
             {"comment_id": "c1", "ref": "Model!A1", "old": "TBD", "new": "42.5"},
@@ -596,7 +597,7 @@ def test_a31_refuses_unit_numbers_text_and_slash_dates_in_number_and_date_cells(
         start=1,
     ):
         edit = {"comment_id": f"c{idx}", "ref": ref, "old": old, "new": new}
-        same, (res,) = xr.apply_edits(data, [edit])
+        same, (res,) = applying.apply_edits(data, [edit])
         assert res["status"] == "refused", (edit, res)
         assert expected_word in res["reason"].lower(), res
         assert same is data
@@ -612,7 +613,7 @@ def test_a31_percentages_and_ids_stay_what_they_look_like():
     data = _wb_bytes(wb)
 
     def put(ref: str, old: str, new: str):
-        changed, (res,) = xr.apply_edits(
+        changed, (res,) = applying.apply_edits(
             data, [{"comment_id": "c", "ref": f"Model!{ref}", "old": old, "new": new}]
         )
         return res, openpyxl.load_workbook(io.BytesIO(changed))["Model"][ref]
@@ -647,32 +648,33 @@ def test_a31_percentages_and_ids_stay_what_they_look_like():
     ],
 )
 def test_file_names_keep_their_letters_and_travel_in_headers(given, kept):
-    name = up.sanitize_filename(given)
+    name = uploads_names.sanitize_filename(given)
     assert name == kept
-    header = up.content_disposition("attachment", name)
+    header = uploads_names.content_disposition("attachment", name)
     header.encode("latin-1")
     assert ("filename*=UTF-8''" in header) == (not name.isascii())
 
 
 def test_a_grid_title_with_a_slash_keeps_all_its_words():
-    assert up.sanitize_filename("Q1/Q2 covenants.xlsx".replace("/", "-")) == "Q1-Q2 covenants.xlsx"
+    assert uploads_names.sanitize_filename("Q1/Q2 covenants.xlsx".replace("/", "-")) == "Q1-Q2 covenants.xlsx"
 
 
 def test_a7_two_additions_after_one_paragraph_keep_their_order():
     import pptx
-    from edge_api import docx_review as dr
-    from edge_api import pptx_review as pr
+    from edge_api.office import pptx_review as pr
+    from edge_api.office.docx_review import applying as docx_review_applying
+    from edge_api.office.docx_review import reading
     from pptx.util import Inches
 
     doc_bytes = minimal_docx(["Intro.", "Close."])
-    ref = next(b["ref"] for b in dr.list_blocks(doc_bytes) if b["text"] == "Intro.")
+    ref = next(b["ref"] for b in reading.list_blocks(doc_bytes) if b["text"] == "Intro.")
     edits = [
         {"comment_id": f"c{i}", "ref": ref, "old": "Intro.", "new": text, "action": "insert_after"}
         for i, text in enumerate(["First.\nFirst, part two.", "Second.", "Third."])
     ]
-    new, out = dr.apply_edits(doc_bytes, edits, [], asked_by="Ana")
+    new, out = docx_review_applying.apply_edits(doc_bytes, edits, [], asked_by="Ana")
     assert [o["status"] for o in out] == ["applied"] * 3, out
-    assert [b["text"] for b in dr.list_blocks(new)] == [
+    assert [b["text"] for b in reading.list_blocks(new)] == [
         "Intro.",
         "First.",
         "First, part two.",
@@ -705,7 +707,10 @@ def test_csv_with_semicolons_between_fields_keeps_its_figures_whole(encoding, tm
     data = 'Name;Amount;Rate\r\nMüller;1.250,50;4,5\r\n"Beta; Co";300;\r\n'.encode(encoding)
     path = tmp_path / "eu.csv"
     path.write_bytes(data)
-    for parsed in (parse_upload("eu.csv", data), up.parse_upload_path(path, "eu.csv", raw_sha256="x")[0]):
+    for parsed in (
+        parse_upload("eu.csv", data),
+        extracting.parse_upload_path(path, "eu.csv", raw_sha256="x")[0],
+    ):
         assert parsed.meta["columns"] == ["Name", "Amount", "Rate"]
         assert _all_text(parsed) == "Name | Amount | Rate\nMüller | 1.250,50 | 4,5\nBeta; Co | 300 | "
 
@@ -744,7 +749,7 @@ def test_a39_text_files_from_windows_keep_their_signs(encoding, tmp_path):
     assert "TLB | £250m\nRCF | €40m" in parsed.chunks[0]["text"]
     path = tmp_path / "debt.csv"
     path.write_bytes(data)
-    streamed, _ = up.parse_upload_path(path, "debt.csv", raw_sha256="x")
+    streamed, _ = extracting.parse_upload_path(path, "debt.csv", raw_sha256="x")
     assert streamed.chunks == parsed.chunks
     note = parse_upload("note.txt", "Zinssatz für Müller: 4,5 % – fällig".encode(encoding))
     assert "Zinssatz für Müller: 4,5 % – fällig" in note.chunks[0]["text"]
@@ -791,23 +796,25 @@ def test_a40_footnotes_and_endnotes_are_read_in_order():
 
 
 def test_a38_a_large_file_being_read_does_not_hold_up_a_small_one():
-    held = [up._BACKGROUND_SEM.acquire(timeout=1) for _ in range(2)]
+    held = [extracting._BACKGROUND_SEM.acquire(timeout=1) for _ in range(2)]
     try:
         start = time.perf_counter()
         assert parse_upload("a.txt", b"hello").chunks
         assert time.perf_counter() - start < 1
     finally:
         for _ in held:
-            up._BACKGROUND_SEM.release()
+            extracting._BACKGROUND_SEM.release()
 
 
 def test_a44_files_with_one_name_get_their_folder():
-    assert up.distinct_names(["A/Credit Agreement.pdf", "B/credit agreement.pdf", "B/Fees.pdf"]) == [
+    assert uploads_names.distinct_names(
+        ["A/Credit Agreement.pdf", "B/credit agreement.pdf", "B/Fees.pdf"]
+    ) == [
         "Credit Agreement (A).pdf",
         "credit agreement (B).pdf",
         "Fees.pdf",
     ]
-    assert up.distinct_names(["2024/Q1/Model.xlsx", "2025/Q1/Model.xlsx", "Model.xlsx"]) == [
+    assert uploads_names.distinct_names(["2024/Q1/Model.xlsx", "2025/Q1/Model.xlsx", "Model.xlsx"]) == [
         "Model (2024 - Q1).xlsx",
         "Model (2025 - Q1).xlsx",
         "Model.xlsx",
@@ -815,7 +822,7 @@ def test_a44_files_with_one_name_get_their_folder():
 
 
 def test_a41_grid_figures_show_every_digit_that_was_read():
-    from edge_api.grid_excel import _number_format as fmt
+    from edge_api.office.grid_excel import _number_format as fmt
 
     assert fmt("%", [5.125, 4.5]) == '0.000"%"'
     assert fmt("$m", [12.25]) == '"$"#,##0.00"m"' and fmt("$m", [12]) == '"$"#,##0.0"m"'
