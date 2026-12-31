@@ -95,24 +95,9 @@ def _source_location(src: dict[str, Any]) -> str:
     return str(src.get("sheet") or "")
 
 
-def build_grid_workbook(payload: dict[str, Any]) -> bytes:
-    """Render core's `/v1/grids/{grid_id}/export` payload as `.xlsx` bytes."""
-    wb = Workbook()
-    ws_summary = wb.active
-    assert ws_summary is not None
-    ws_summary.title = "Summary"
-    ws_answers = wb.create_sheet("Answers")
-    ws_sources = wb.create_sheet("Sources")
-    ws_flags = wb.create_sheet("Flags")
-
-    title = safe_excel_text(payload.get("title") or "Review grid", max_len=200)
-    space_name = safe_excel_text(payload.get("space_name") or "", max_len=160)
-    columns: list[dict[str, Any]] = list(payload.get("columns") or [])
-    rows: list[dict[str, Any]] = list(payload.get("rows") or [])
-    num_cols = len(columns)
-    num_rows = len(rows)
-    last_ans_row = num_rows + 1
-
+def _write_headers(
+    ws_answers, ws_sources, ws_flags, columns: list[dict[str, Any]], rows: list[dict[str, Any]], num_cols
+):
     ws_answers.freeze_panes = "B2"
     ws_flags.freeze_panes = "B2"
     ws_sources.freeze_panes = "A2"
@@ -181,146 +166,134 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
         sc.alignment = Alignment(vertical="center")
         ws_sources.column_dimensions[get_column_letter(ci)].width = width
     ws_sources.row_dimensions[1].height = 24
+    return figures, ans_widths, flag_widths, flags_total_col
 
-    src_row = 2
-    last_q_letter = get_column_letter(num_cols + 1) if num_cols else "B"
 
-    for ri, row in enumerate(rows, start=2):
-        fname = row.get("name") or ""
-        a_file = ws_answers.cell(ri, 1)
-        _write_text_cell(a_file, fname)
-        a_file.font = _FONT_BOLD
-        a_file.border = _BORDER
-        a_file.alignment = Alignment(vertical="top", wrap_text=True)
+def _write_file_row(
+    ws_answers,
+    ws_sources,
+    ws_flags,
+    columns: list[dict[str, Any]],
+    figures,
+    row,
+    ans_widths: dict[int, float],
+    flag_widths: dict[int, float],
+    src_row,
+    ri,
+    fname,
+):
+    f_file = ws_flags.cell(ri, 1)
+    _write_text_cell(f_file, fname)
+    f_file.font = _FONT_BODY
+    f_file.border = _BORDER
 
-        f_file = ws_flags.cell(ri, 1)
-        _write_text_cell(f_file, fname)
-        f_file.font = _FONT_BODY
-        f_file.border = _BORDER
+    ans_widths[1] = max(ans_widths[1], min(44, len(fname) + 3))
+    cells_map: dict[str, dict[str, Any]] = row.get("cells") or {}
 
-        ans_widths[1] = max(ans_widths[1], min(44, len(fname) + 3))
-        cells_map: dict[str, dict[str, Any]] = row.get("cells") or {}
+    for ci, col in enumerate(columns, start=2):
+        cid = col["column_id"]
+        cell_data = cells_map.get(cid) or {}
+        ac = ws_answers.cell(ri, ci)
+        ac.border = _BORDER
+        ac.alignment = Alignment(vertical="top", wrap_text=True)
 
-        for ci, col in enumerate(columns, start=2):
-            cid = col["column_id"]
-            cell_data = cells_map.get(cid) or {}
-            ac = ws_answers.cell(ri, ci)
-            ac.border = _BORDER
-            ac.alignment = Alignment(vertical="top", wrap_text=True)
+        fc = ws_flags.cell(ri, ci)
+        fc.border = _BORDER
 
-            fc = ws_flags.cell(ri, ci)
-            fc.border = _BORDER
+        flag_kind = cell_data.get("flag") or ""
+        flag_reason = cell_data.get("flag_reason") or ""
+        if flag_kind:
+            _write_text_cell(fc, flag_reason or flag_kind)
+            fc.font = _FONT_CHECK_FLAG if flag_kind == "check" else _FONT_FLAG
+            fc.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
+            flag_widths[ci] = max(flag_widths[ci], min(42, len(flag_reason) + 4))
 
-            flag_kind = cell_data.get("flag") or ""
-            flag_reason = cell_data.get("flag_reason") or ""
-            if flag_kind:
-                _write_text_cell(fc, flag_reason or flag_kind)
-                fc.font = _FONT_CHECK_FLAG if flag_kind == "check" else _FONT_FLAG
-                fc.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
-                flag_widths[ci] = max(flag_widths[ci], min(42, len(flag_reason) + 4))
+        stated = cell_data.get("stated")
+        kind = col["answer_type"]
+        unit = col.get("unit") or ""
 
-            stated = cell_data.get("stated")
-            kind = col["answer_type"]
-            unit = col.get("unit") or ""
-
-            if stated is False:
-                _write_text_cell(ac, "Not stated")
-                ac.font = _FONT_MUTED
-            elif stated is True:
-                val = cell_data.get("value")
-                disp = cell_data.get("text") or ""
-                if kind == "number" and isinstance(val, (int, float)) and not isinstance(val, bool):
-                    ac.value = val
-                    ac.number_format = _number_format(unit, figures[cid])
+        if stated is False:
+            _write_text_cell(ac, "Not stated")
+            ac.font = _FONT_MUTED
+        elif stated is True:
+            val = cell_data.get("value")
+            disp = cell_data.get("text") or ""
+            if kind == "number" and isinstance(val, (int, float)) and not isinstance(val, bool):
+                ac.value = val
+                ac.number_format = _number_format(unit, figures[cid])
+                ac.alignment = Alignment(horizontal="right", vertical="top")
+                ac.font = _FONT_BODY
+            elif kind == "date":
+                parsed_d = _parse_iso_date(val)
+                if parsed_d is not None:
+                    ac.value = parsed_d
+                    ac.number_format = "dd mmm yyyy"
                     ac.alignment = Alignment(horizontal="right", vertical="top")
                     ac.font = _FONT_BODY
-                elif kind == "date":
-                    parsed_d = _parse_iso_date(val)
-                    if parsed_d is not None:
-                        ac.value = parsed_d
-                        ac.number_format = "dd mmm yyyy"
-                        ac.alignment = Alignment(horizontal="right", vertical="top")
-                        ac.font = _FONT_BODY
-                    else:
-                        _write_text_cell(ac, disp or str(val or ""))
-                        ac.font = _FONT_BODY
-                elif kind == "yes_no" and isinstance(val, bool):
-                    _write_text_cell(ac, "Yes" if val else "No")
-                    ac.font = _FONT_BODY
                 else:
-                    _write_text_cell(ac, disp)
+                    _write_text_cell(ac, disp or str(val or ""))
                     ac.font = _FONT_BODY
-                    ans_widths[ci] = max(ans_widths[ci], min(44, len(disp) + 3))
-            elif cell_data.get("error"):
-                _write_text_cell(ac, f"Error: {cell_data['error']}")
-                ac.font = _FONT_CHECK_FLAG
+            elif kind == "yes_no" and isinstance(val, bool):
+                _write_text_cell(ac, "Yes" if val else "No")
+                ac.font = _FONT_BODY
+            else:
+                _write_text_cell(ac, disp)
+                ac.font = _FONT_BODY
+                ans_widths[ci] = max(ans_widths[ci], min(44, len(disp) + 3))
+        elif cell_data.get("error"):
+            _write_text_cell(ac, f"Error: {cell_data['error']}")
+            ac.font = _FONT_CHECK_FLAG
 
-            if flag_kind:
-                ac.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
-                if flag_reason:
-                    ac.comment = Comment(safe_excel_text(flag_reason, max_len=600), "Conclave")
+        if flag_kind:
+            ac.fill = _CHECK_FLAG_FILL if flag_kind == "check" else _FLAG_FILL
+            if flag_reason:
+                ac.comment = Comment(safe_excel_text(flag_reason, max_len=600), "Conclave")
 
-            sources: list[dict[str, Any]] = list(cell_data.get("sources") or [])
-            checked_by = cell_data.get("by") or ""
-            correction_reason = cell_data.get("reason") or ""
-            checked_note = (
-                f"{checked_by}: {correction_reason}".strip(": ") if checked_by or correction_reason else ""
-            )
-            conf_txt = (
-                "Confirmed"
-                if cell_data.get("checked_by_person") == "confirmation"
-                else "Corrected"
-                if cell_data.get("checked_by_person") == "correction"
-                else str(cell_data.get("confidence") or "").capitalize()
-            )
-            answer_summary = cell_data.get("text") or ("Not stated" if stated is False else "")
+        sources: list[dict[str, Any]] = list(cell_data.get("sources") or [])
+        checked_by = cell_data.get("by") or ""
+        correction_reason = cell_data.get("reason") or ""
+        checked_note = (
+            f"{checked_by}: {correction_reason}".strip(": ") if checked_by or correction_reason else ""
+        )
+        conf_txt = (
+            "Confirmed"
+            if cell_data.get("checked_by_person") == "confirmation"
+            else "Corrected"
+            if cell_data.get("checked_by_person") == "correction"
+            else str(cell_data.get("confidence") or "").capitalize()
+        )
+        answer_summary = cell_data.get("text") or ("Not stated" if stated is False else "")
 
-            if sources or (stated is not None and (flag_kind or checked_note)):
-                first_src_row = src_row
-                entries = sources or [{"quote": "", "page": None, "sheet": None, "cell": None}]
-                for s in entries:
-                    ref_id = f"S{src_row - 1}"
-                    _write_text_cell(ws_sources.cell(src_row, 1), ref_id)
-                    _write_text_cell(ws_sources.cell(src_row, 2), fname)
-                    _write_text_cell(ws_sources.cell(src_row, 3), col["title"])
-                    _write_text_cell(ws_sources.cell(src_row, 4), answer_summary)
-                    _write_text_cell(ws_sources.cell(src_row, 5), _source_location(s))
-                    _write_text_cell(ws_sources.cell(src_row, 6), s.get("quote") or "")
-                    _write_text_cell(ws_sources.cell(src_row, 7), conf_txt)
-                    _write_text_cell(ws_sources.cell(src_row, 8), flag_reason)
-                    _write_text_cell(ws_sources.cell(src_row, 9), checked_note)
-                    for sc_i in range(1, 10):
-                        sc = ws_sources.cell(src_row, sc_i)
-                        sc.font = _FONT_BODY
-                        sc.border = _BORDER
-                        sc.alignment = Alignment(vertical="top", wrap_text=True)
-                    src_row += 1
-                if stated is not None:
-                    ac.hyperlink = f"#Sources!A{first_src_row}"
-                    if not flag_kind and stated is True:
-                        ac.font = _FONT_LINK
+        if sources or (stated is not None and (flag_kind or checked_note)):
+            first_src_row = src_row
+            entries = sources or [{"quote": "", "page": None, "sheet": None, "cell": None}]
+            for s in entries:
+                ref_id = f"S{src_row - 1}"
+                _write_text_cell(ws_sources.cell(src_row, 1), ref_id)
+                _write_text_cell(ws_sources.cell(src_row, 2), fname)
+                _write_text_cell(ws_sources.cell(src_row, 3), col["title"])
+                _write_text_cell(ws_sources.cell(src_row, 4), answer_summary)
+                _write_text_cell(ws_sources.cell(src_row, 5), _source_location(s))
+                _write_text_cell(ws_sources.cell(src_row, 6), s.get("quote") or "")
+                _write_text_cell(ws_sources.cell(src_row, 7), conf_txt)
+                _write_text_cell(ws_sources.cell(src_row, 8), flag_reason)
+                _write_text_cell(ws_sources.cell(src_row, 9), checked_note)
+                for sc_i in range(1, 10):
+                    sc = ws_sources.cell(src_row, sc_i)
+                    sc.font = _FONT_BODY
+                    sc.border = _BORDER
+                    sc.alignment = Alignment(vertical="top", wrap_text=True)
+                src_row += 1
+            if stated is not None:
+                ac.hyperlink = f"#Sources!A{first_src_row}"
+                if not flag_kind and stated is True:
+                    ac.font = _FONT_LINK
+    return src_row
 
-        rc = ws_answers.cell(ri, flags_total_col)
-        rc.border = _BORDER
-        rc.alignment = Alignment(horizontal="right", vertical="top")
-        rc.font = _FONT_BOLD
-        rc.value = f'=COUNTIF(Flags!B{ri}:{last_q_letter}{ri},"<>")' if num_cols else 0
-        rc.number_format = "#,##0"
 
-    if num_cols:
-        ws_answers.auto_filter.ref = f"A1:{get_column_letter(flags_total_col)}{max(1, last_ans_row)}"
-        ws_flags.auto_filter.ref = f"A1:{last_q_letter}{max(1, last_ans_row)}"
-    ws_sources.auto_filter.ref = f"A1:I{max(1, src_row - 1)}"
-    _set_col_widths(ws_answers, ans_widths)
-    _set_col_widths(ws_flags, flag_widths)
-
-    _write_text_cell(ws_summary.cell(1, 1), title)
-    ws_summary.cell(1, 1).font = _FONT_TITLE
-    meta_line = f"Data room: {space_name}" if space_name else "Conclave review grid"
-    meta_line += f" · Exported {dt.datetime.now(dt.UTC).strftime('%d %b %Y %H:%M UTC')}"
-    _write_text_cell(ws_summary.cell(2, 1), meta_line)
-    ws_summary.cell(2, 1).font = _FONT_SUB
-
+def _write_summary(
+    ws_summary, columns: list[dict[str, Any]], num_cols, num_rows, last_ans_row, figures
+) -> None:
     _write_text_cell(ws_summary.cell(4, 1), "Files in grid")
     ws_summary.cell(4, 1).font = _FONT_BOLD
     c_files = ws_summary.cell(4, 2)
@@ -421,6 +394,77 @@ def build_grid_workbook(payload: dict[str, Any]) -> bytes:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             if idx % 2 == 1:
                 cell.fill = _ZEBRA_FILL
+
+
+def build_grid_workbook(payload: dict[str, Any]) -> bytes:
+    """Render core's `/v1/grids/{grid_id}/export` payload as `.xlsx` bytes."""
+    wb = Workbook()
+    ws_summary = wb.active
+    assert ws_summary is not None
+    ws_summary.title = "Summary"
+    ws_answers = wb.create_sheet("Answers")
+    ws_sources = wb.create_sheet("Sources")
+    ws_flags = wb.create_sheet("Flags")
+
+    title = safe_excel_text(payload.get("title") or "Review grid", max_len=200)
+    space_name = safe_excel_text(payload.get("space_name") or "", max_len=160)
+    columns: list[dict[str, Any]] = list(payload.get("columns") or [])
+    rows: list[dict[str, Any]] = list(payload.get("rows") or [])
+    num_cols = len(columns)
+    num_rows = len(rows)
+    last_ans_row = num_rows + 1
+
+    figures, ans_widths, flag_widths, flags_total_col = _write_headers(
+        ws_answers, ws_sources, ws_flags, columns, rows, num_cols
+    )
+
+    src_row = 2
+    last_q_letter = get_column_letter(num_cols + 1) if num_cols else "B"
+
+    for ri, row in enumerate(rows, start=2):
+        fname = row.get("name") or ""
+        a_file = ws_answers.cell(ri, 1)
+        _write_text_cell(a_file, fname)
+        a_file.font = _FONT_BOLD
+        a_file.border = _BORDER
+        a_file.alignment = Alignment(vertical="top", wrap_text=True)
+
+        src_row = _write_file_row(
+            ws_answers,
+            ws_sources,
+            ws_flags,
+            columns,
+            figures,
+            row,
+            ans_widths,
+            flag_widths,
+            src_row,
+            ri,
+            fname,
+        )
+
+        rc = ws_answers.cell(ri, flags_total_col)
+        rc.border = _BORDER
+        rc.alignment = Alignment(horizontal="right", vertical="top")
+        rc.font = _FONT_BOLD
+        rc.value = f'=COUNTIF(Flags!B{ri}:{last_q_letter}{ri},"<>")' if num_cols else 0
+        rc.number_format = "#,##0"
+
+    if num_cols:
+        ws_answers.auto_filter.ref = f"A1:{get_column_letter(flags_total_col)}{max(1, last_ans_row)}"
+        ws_flags.auto_filter.ref = f"A1:{last_q_letter}{max(1, last_ans_row)}"
+    ws_sources.auto_filter.ref = f"A1:I{max(1, src_row - 1)}"
+    _set_col_widths(ws_answers, ans_widths)
+    _set_col_widths(ws_flags, flag_widths)
+
+    _write_text_cell(ws_summary.cell(1, 1), title)
+    ws_summary.cell(1, 1).font = _FONT_TITLE
+    meta_line = f"Data room: {space_name}" if space_name else "Conclave review grid"
+    meta_line += f" · Exported {dt.datetime.now(dt.UTC).strftime('%d %b %Y %H:%M UTC')}"
+    _write_text_cell(ws_summary.cell(2, 1), meta_line)
+    ws_summary.cell(2, 1).font = _FONT_SUB
+
+    _write_summary(ws_summary, columns, num_cols, num_rows, last_ans_row, figures)
 
     if num_cols:
         tot_row = 7 + num_cols

@@ -65,6 +65,161 @@ def _extract_zip_entry_to_temp(
         raise
 
 
+async def _extract_batch(
+    zf,
+    skipped: list[dict],
+    total_budget,
+    paired_entries,
+    _ZIP_BATCH,
+    batch_start,
+    extracted: list[tuple[str, Path, int, str, str, str]],
+    ooxml_checks: list[tuple[int, Path, str]],
+) -> None:
+    for info, leaf_name in paired_entries[batch_start : batch_start + _ZIP_BATCH]:
+        if _is_zip_symlink(info):
+            skipped.append({"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."})
+            continue
+        leaf = sanitize_filename(leaf_name)
+        ext = Path(leaf).suffix.lower()
+        if ext == ".zip":
+            skipped.append({"name": leaf, "reason": "Nested zip archives are not expanded."})
+            continue
+        if ext not in ALLOWED_EXTENSIONS:
+            skipped.append({"name": leaf, "reason": f"Unsupported file type ({ext or 'none'})."})
+            continue
+        if info.file_size > MAX_UPLOAD_BYTES:
+            skipped.append({"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."})
+            continue
+        try:
+            entry_tmp, entry_size, sha, head = await asyncio.to_thread(
+                _extract_zip_entry_to_temp, zf, info, total_budget
+            )
+        except (ValueError, OverflowError) as exc:
+            skipped.append({"name": leaf, "reason": str(exc)})
+            continue
+        except RuntimeError:
+            skipped.append(
+                {
+                    "name": leaf,
+                    "reason": "Protected by a password, or packed in a way that can't be read.",
+                }
+            )
+            continue
+        except (zipfile.BadZipFile, zlib.error, EOFError):
+            skipped.append({"name": leaf, "reason": "Damaged in the zip."})
+            continue
+        try:
+            clean_name, kind = check_upload_head(leaf, head, entry_size)
+        except ValueError as exc:
+            entry_tmp.unlink(missing_ok=True)
+            skipped.append({"name": leaf, "reason": str(exc)})
+            continue
+        idx = len(extracted)
+        extracted.append((leaf, entry_tmp, entry_size, sha, clean_name, kind))
+        if kind in ("docx", "xlsx", "pptx"):
+            ooxml_checks.append((idx, entry_tmp, kind))
+
+
+async def _upload_batch(
+    space_id: str,
+    skip_known: Annotated[bool, Form()],
+    post_message: Annotated[bool, Form()],
+    user: str,
+    epoch,
+    uploaded: list[dict],
+    already_here: list[dict],
+    skipped: list[dict],
+    extracted: list[tuple[str, Path, int, str, str, str]],
+    ooxml_checks: list[tuple[int, Path, str]],
+) -> None:
+    ooxml_errors: dict[int, str] = {}
+    if ooxml_checks:
+        try:
+            batch_errs = await validate_ooxml_headers_batch_isolated([(p, k) for _, p, k in ooxml_checks])
+        except DocWorkerError as exc:
+            raise HTTPException(503, "Zip files couldn't be validated right now. Please try again.") from exc
+        for pos, err_msg in batch_errs.items():
+            ooxml_errors[ooxml_checks[pos][0]] = err_msg
+
+    known_by_sha: dict[str, dict[str, Any]] = {}
+    if skip_known:
+        batch_shas = list(
+            dict.fromkeys(
+                sha for idx, (_, _, _, sha, _, _) in enumerate(extracted) if idx not in ooxml_errors
+            )
+        )
+        if batch_shas:
+            known_res = await svc.core(
+                "POST",
+                f"/v1/spaces/{space_id}/files/known",
+                json={"viewer": user, "sha256s": batch_shas},
+            )
+            for item in (known_res or {}).get("known") or []:
+                if isinstance(item, dict) and item.get("sha256"):
+                    known_by_sha[str(item["sha256"])] = item
+
+    for idx, (leaf, entry_tmp, entry_size, sha, clean_name, kind) in enumerate(extracted):
+        if idx in ooxml_errors:
+            entry_tmp.unlink(missing_ok=True)
+            skipped.append({"name": leaf, "reason": ooxml_errors[idx]})
+            continue
+        uri = ""
+        try:
+            if skip_known and sha in known_by_sha:
+                known_hit = known_by_sha[sha]
+                entry_tmp.unlink(missing_ok=True)
+                already_here.append(
+                    {
+                        "artifact_id": known_hit["artifact_id"],
+                        "name": known_hit["name"],
+                        "already_here": True,
+                    }
+                )
+                continue
+            uri = await write_artifact_from_path(space_id, epoch, clean_name, entry_tmp)
+            reg = await svc.core(
+                "POST",
+                f"/v1/spaces/{space_id}/uploads",
+                json={
+                    "uploaded_by": user,
+                    "uri": uri,
+                    "name": clean_name,
+                    "kind": kind,
+                    "size_bytes": entry_size,
+                    "meta": {"raw_sha256": sha},
+                    "chunks": [],
+                    "text_pending": True,
+                    "skip_known": skip_known,
+                    "post_message": post_message,
+                },
+            )
+            if isinstance(reg, dict) and reg.get("already_here"):
+                await delete_artifact(uri)
+                already_here.append(reg)
+                if skip_known and reg.get("artifact_id"):
+                    known_by_sha[sha] = {
+                        "artifact_id": reg["artifact_id"],
+                        "name": reg.get("name", clean_name),
+                    }
+            else:
+                uploaded.append(reg)
+                if skip_known and isinstance(reg, dict) and reg.get("artifact_id"):
+                    known_by_sha[sha] = {
+                        "artifact_id": reg["artifact_id"],
+                        "name": reg.get("name", clean_name),
+                    }
+        except ValueError as exc:
+            entry_tmp.unlink(missing_ok=True)
+            if uri:
+                await delete_artifact(uri)
+            skipped.append({"name": leaf, "reason": str(exc)})
+        except BaseException:
+            entry_tmp.unlink(missing_ok=True)
+            if uri:
+                await delete_artifact(uri)
+            raise
+
+
 @router.post("/api/spaces/{space_id}/files/zip", status_code=201)
 async def upload_zip_archive(
     space_id: str,
@@ -113,146 +268,29 @@ async def upload_zip_archive(
             extracted: list[tuple[str, Path, int, str, str, str]] = []
             ooxml_checks: list[tuple[int, Path, str]] = []
             try:
-                for info, leaf_name in paired_entries[batch_start : batch_start + _ZIP_BATCH]:
-                    if _is_zip_symlink(info):
-                        skipped.append(
-                            {"name": Path(info.filename).name, "reason": "Symbolic links are not accepted."}
-                        )
-                        continue
-                    leaf = sanitize_filename(leaf_name)
-                    ext = Path(leaf).suffix.lower()
-                    if ext == ".zip":
-                        skipped.append({"name": leaf, "reason": "Nested zip archives are not expanded."})
-                        continue
-                    if ext not in ALLOWED_EXTENSIONS:
-                        skipped.append({"name": leaf, "reason": f"Unsupported file type ({ext or 'none'})."})
-                        continue
-                    if info.file_size > MAX_UPLOAD_BYTES:
-                        skipped.append(
-                            {"name": leaf, "reason": f"Exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit."}
-                        )
-                        continue
-                    try:
-                        entry_tmp, entry_size, sha, head = await asyncio.to_thread(
-                            _extract_zip_entry_to_temp, zf, info, total_budget
-                        )
-                    except (ValueError, OverflowError) as exc:
-                        skipped.append({"name": leaf, "reason": str(exc)})
-                        continue
-                    except RuntimeError:
-                        skipped.append(
-                            {
-                                "name": leaf,
-                                "reason": "Protected by a password, or packed in a way that can't be read.",
-                            }
-                        )
-                        continue
-                    except (zipfile.BadZipFile, zlib.error, EOFError):
-                        skipped.append({"name": leaf, "reason": "Damaged in the zip."})
-                        continue
-                    try:
-                        clean_name, kind = check_upload_head(leaf, head, entry_size)
-                    except ValueError as exc:
-                        entry_tmp.unlink(missing_ok=True)
-                        skipped.append({"name": leaf, "reason": str(exc)})
-                        continue
-                    idx = len(extracted)
-                    extracted.append((leaf, entry_tmp, entry_size, sha, clean_name, kind))
-                    if kind in ("docx", "xlsx", "pptx"):
-                        ooxml_checks.append((idx, entry_tmp, kind))
+                await _extract_batch(
+                    zf,
+                    skipped,
+                    total_budget,
+                    paired_entries,
+                    _ZIP_BATCH,
+                    batch_start,
+                    extracted,
+                    ooxml_checks,
+                )
 
-                ooxml_errors: dict[int, str] = {}
-                if ooxml_checks:
-                    try:
-                        batch_errs = await validate_ooxml_headers_batch_isolated(
-                            [(p, k) for _, p, k in ooxml_checks]
-                        )
-                    except DocWorkerError as exc:
-                        raise HTTPException(
-                            503, "Zip files couldn't be validated right now. Please try again."
-                        ) from exc
-                    for pos, err_msg in batch_errs.items():
-                        ooxml_errors[ooxml_checks[pos][0]] = err_msg
-
-                known_by_sha: dict[str, dict[str, Any]] = {}
-                if skip_known:
-                    batch_shas = list(
-                        dict.fromkeys(
-                            sha
-                            for idx, (_, _, _, sha, _, _) in enumerate(extracted)
-                            if idx not in ooxml_errors
-                        )
-                    )
-                    if batch_shas:
-                        known_res = await svc.core(
-                            "POST",
-                            f"/v1/spaces/{space_id}/files/known",
-                            json={"viewer": user, "sha256s": batch_shas},
-                        )
-                        for item in (known_res or {}).get("known") or []:
-                            if isinstance(item, dict) and item.get("sha256"):
-                                known_by_sha[str(item["sha256"])] = item
-
-                for idx, (leaf, entry_tmp, entry_size, sha, clean_name, kind) in enumerate(extracted):
-                    if idx in ooxml_errors:
-                        entry_tmp.unlink(missing_ok=True)
-                        skipped.append({"name": leaf, "reason": ooxml_errors[idx]})
-                        continue
-                    uri = ""
-                    try:
-                        if skip_known and sha in known_by_sha:
-                            known_hit = known_by_sha[sha]
-                            entry_tmp.unlink(missing_ok=True)
-                            already_here.append(
-                                {
-                                    "artifact_id": known_hit["artifact_id"],
-                                    "name": known_hit["name"],
-                                    "already_here": True,
-                                }
-                            )
-                            continue
-                        uri = await write_artifact_from_path(space_id, epoch, clean_name, entry_tmp)
-                        reg = await svc.core(
-                            "POST",
-                            f"/v1/spaces/{space_id}/uploads",
-                            json={
-                                "uploaded_by": user,
-                                "uri": uri,
-                                "name": clean_name,
-                                "kind": kind,
-                                "size_bytes": entry_size,
-                                "meta": {"raw_sha256": sha},
-                                "chunks": [],
-                                "text_pending": True,
-                                "skip_known": skip_known,
-                                "post_message": post_message,
-                            },
-                        )
-                        if isinstance(reg, dict) and reg.get("already_here"):
-                            await delete_artifact(uri)
-                            already_here.append(reg)
-                            if skip_known and reg.get("artifact_id"):
-                                known_by_sha[sha] = {
-                                    "artifact_id": reg["artifact_id"],
-                                    "name": reg.get("name", clean_name),
-                                }
-                        else:
-                            uploaded.append(reg)
-                            if skip_known and isinstance(reg, dict) and reg.get("artifact_id"):
-                                known_by_sha[sha] = {
-                                    "artifact_id": reg["artifact_id"],
-                                    "name": reg.get("name", clean_name),
-                                }
-                    except ValueError as exc:
-                        entry_tmp.unlink(missing_ok=True)
-                        if uri:
-                            await delete_artifact(uri)
-                        skipped.append({"name": leaf, "reason": str(exc)})
-                    except BaseException:
-                        entry_tmp.unlink(missing_ok=True)
-                        if uri:
-                            await delete_artifact(uri)
-                        raise
+                await _upload_batch(
+                    space_id,
+                    skip_known,
+                    post_message,
+                    user,
+                    epoch,
+                    uploaded,
+                    already_here,
+                    skipped,
+                    extracted,
+                    ooxml_checks,
+                )
             finally:
                 for _, entry_tmp, *_ in extracted:
                     entry_tmp.unlink(missing_ok=True)

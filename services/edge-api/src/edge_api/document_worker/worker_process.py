@@ -29,65 +29,7 @@ def _input_path(args: dict[str, Any]) -> Path:
     return Path(args["in_path"]) if args.get("in_path") else Path(args["path"])
 
 
-def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
-    if op == "validate_ooxml_header":
-        from edge_api.uploads.archives import validate_ooxml_header
-
-        validate_ooxml_header(_input_path(args), str(args["kind"]))
-        return {"ok": True}
-
-    if op == "extract_sensitivity_labels":
-        from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
-
-        return {"labels": extract_sensitivity_labels(_input_path(args), str(args["kind"]))}
-
-    if op == "validate_ooxml_header_and_labels":
-        from edge_api.uploads.archives import validate_ooxml_header
-        from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
-
-        p = _input_path(args)
-        kind = str(args["kind"])
-        validate_ooxml_header(p, kind)
-        return {"labels": extract_sensitivity_labels(p, kind)}
-
-    if op == "validate_ooxml_headers_batch":
-        from edge_api.uploads.archives import validate_ooxml_header
-
-        errors: dict[str, str] = {}
-        for idx, pair in enumerate(args.get("items") or []):
-            try:
-                validate_ooxml_header(Path(pair[0]), str(pair[1]))
-            except ValueError as exc:
-                errors[str(idx)] = str(exc)
-        return {"errors": errors}
-
-    if op == "parse_upload_path":
-        from edge_api.uploads import csv_text, extracting
-
-        prev_max_csv = csv_text.MAX_CSV_ROWS
-        if args.get("max_csv_rows"):
-            csv_text.MAX_CSV_ROWS = int(args["max_csv_rows"])
-        try:
-            parsed, overflowed = extracting.parse_upload_path(
-                _input_path(args),
-                str(args["filename"]),
-                raw_sha256=str(args["raw_sha256"]),
-                max_sections=int(args["max_sections"]),
-            )
-        finally:
-            csv_text.MAX_CSV_ROWS = prev_max_csv
-        return {
-            "parsed": {
-                "name": parsed.name,
-                "kind": parsed.kind,
-                "page_count": parsed.page_count,
-                "meta": parsed.meta,
-                "chunks": parsed.chunks,
-                "notice": parsed.notice,
-            },
-            "overflowed": overflowed,
-        }
-
+def _dispatch_document_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
     if op == "analyze_workbook":
         from edge_api.office.workbook_check.analyzing import analyze_workbook
 
@@ -189,6 +131,68 @@ def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"outcomes": outcomes}
 
     raise ValueError(f"unknown document worker op: {op}")
+
+
+def _dispatch_worker_op(op: str, args: dict[str, Any]) -> dict[str, Any]:
+    if op == "validate_ooxml_header":
+        from edge_api.uploads.archives import validate_ooxml_header
+
+        validate_ooxml_header(_input_path(args), str(args["kind"]))
+        return {"ok": True}
+
+    if op == "extract_sensitivity_labels":
+        from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
+
+        return {"labels": extract_sensitivity_labels(_input_path(args), str(args["kind"]))}
+
+    if op == "validate_ooxml_header_and_labels":
+        from edge_api.uploads.archives import validate_ooxml_header
+        from edge_api.uploads.sensitivity_labels import extract_sensitivity_labels
+
+        p = _input_path(args)
+        kind = str(args["kind"])
+        validate_ooxml_header(p, kind)
+        return {"labels": extract_sensitivity_labels(p, kind)}
+
+    if op == "validate_ooxml_headers_batch":
+        from edge_api.uploads.archives import validate_ooxml_header
+
+        errors: dict[str, str] = {}
+        for idx, pair in enumerate(args.get("items") or []):
+            try:
+                validate_ooxml_header(Path(pair[0]), str(pair[1]))
+            except ValueError as exc:
+                errors[str(idx)] = str(exc)
+        return {"errors": errors}
+
+    if op == "parse_upload_path":
+        from edge_api.uploads import csv_text, extracting
+
+        prev_max_csv = csv_text.MAX_CSV_ROWS
+        if args.get("max_csv_rows"):
+            csv_text.MAX_CSV_ROWS = int(args["max_csv_rows"])
+        try:
+            parsed, overflowed = extracting.parse_upload_path(
+                _input_path(args),
+                str(args["filename"]),
+                raw_sha256=str(args["raw_sha256"]),
+                max_sections=int(args["max_sections"]),
+            )
+        finally:
+            csv_text.MAX_CSV_ROWS = prev_max_csv
+        return {
+            "parsed": {
+                "name": parsed.name,
+                "kind": parsed.kind,
+                "page_count": parsed.page_count,
+                "meta": parsed.meta,
+                "chunks": parsed.chunks,
+                "notice": parsed.notice,
+            },
+            "overflowed": overflowed,
+        }
+
+    return _dispatch_document_op(op, args)
 
 
 def _read_exact_sync(stream, n: int) -> bytes | None:

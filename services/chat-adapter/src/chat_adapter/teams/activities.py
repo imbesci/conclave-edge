@@ -11,50 +11,9 @@ from chat_adapter.teams.text import plain_text
 
 
 class ActivityHandling:
-    async def handle_activity_http(self, raw_body: bytes, authorization: str | None) -> dict[str, Any]:
-        if not self.configured():
-            raise HTTPException(404, "Teams adapter is not configured")
-        try:
-            activity = json.loads(raw_body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise HTTPException(400, "invalid JSON activity") from exc
-        if not isinstance(activity, dict):
-            raise HTTPException(400, "invalid activity")
-        service_url = str(activity.get("serviceUrl") or "").strip()
-        claims = await self.verify_jwt(authorization, service_url)
-
-        atype = str(activity.get("type") or "")
-        conv = activity.get("conversation") or {}
-        raw_conv_id = str(conv.get("id") or "")
-        conv_type = str(conv.get("conversationType") or "")
-        scope = "personal" if conv_type == "personal" else "channel"
-        channel_data = activity.get("channelData") or {}
-        activity_tenant = str(
-            (channel_data.get("tenant") or {}).get("id") or conv.get("tenantId") or ""
-        ).strip()
-        token_tid = str(claims.get("tid") or "").strip()
-        if self.tenant_id:
-            if token_tid and token_tid.lower() != self.tenant_id.lower():
-                raise HTTPException(403, "untrusted Teams tenant")
-            if not activity_tenant or activity_tenant.lower() != self.tenant_id.lower():
-                raise HTTPException(403, "activity from untrusted Teams tenant")
-            workspace_id = self.tenant_id
-        else:
-            if not activity_tenant:
-                raise HTTPException(403, "missing Teams tenant id")
-            workspace_id = activity_tenant
-        if scope == "channel":
-            conversation_id = str(
-                (channel_data.get("channel") or {}).get("id") or raw_conv_id.split(";messageid=")[0]
-            )
-            thread_ref = (
-                raw_conv_id
-                if ";messageid=" in raw_conv_id
-                else str(activity.get("replyToId") or activity.get("id") or "")
-            )
-        else:
-            conversation_id = raw_conv_id
-            thread_ref = ""
+    async def _handle_known_activity(
+        self, activity, service_url, atype, raw_conv_id, scope, workspace_id, conversation_id, thread_ref
+    ) -> dict[str, Any]:
         from_obj = activity.get("from") or {}
         recipient_obj = activity.get("recipient") or {}
         user_id = str(from_obj.get("aadObjectId") or from_obj.get("id") or "")
@@ -162,3 +121,51 @@ class ActivityHandling:
                 reply=reply,
             )
         return {}
+
+    async def handle_activity_http(self, raw_body: bytes, authorization: str | None) -> dict[str, Any]:
+        if not self.configured():
+            raise HTTPException(404, "Teams adapter is not configured")
+        try:
+            activity = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(400, "invalid JSON activity") from exc
+        if not isinstance(activity, dict):
+            raise HTTPException(400, "invalid activity")
+        service_url = str(activity.get("serviceUrl") or "").strip()
+        claims = await self.verify_jwt(authorization, service_url)
+
+        atype = str(activity.get("type") or "")
+        conv = activity.get("conversation") or {}
+        raw_conv_id = str(conv.get("id") or "")
+        conv_type = str(conv.get("conversationType") or "")
+        scope = "personal" if conv_type == "personal" else "channel"
+        channel_data = activity.get("channelData") or {}
+        activity_tenant = str(
+            (channel_data.get("tenant") or {}).get("id") or conv.get("tenantId") or ""
+        ).strip()
+        token_tid = str(claims.get("tid") or "").strip()
+        if self.tenant_id:
+            if token_tid and token_tid.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "untrusted Teams tenant")
+            if not activity_tenant or activity_tenant.lower() != self.tenant_id.lower():
+                raise HTTPException(403, "activity from untrusted Teams tenant")
+            workspace_id = self.tenant_id
+        else:
+            if not activity_tenant:
+                raise HTTPException(403, "missing Teams tenant id")
+            workspace_id = activity_tenant
+        if scope == "channel":
+            conversation_id = str(
+                (channel_data.get("channel") or {}).get("id") or raw_conv_id.split(";messageid=")[0]
+            )
+            thread_ref = (
+                raw_conv_id
+                if ";messageid=" in raw_conv_id
+                else str(activity.get("replyToId") or activity.get("id") or "")
+            )
+        else:
+            conversation_id = raw_conv_id
+            thread_ref = ""
+        return await self._handle_known_activity(
+            activity, service_url, atype, raw_conv_id, scope, workspace_id, conversation_id, thread_ref
+        )

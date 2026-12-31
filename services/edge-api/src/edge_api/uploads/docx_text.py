@@ -46,6 +46,30 @@ def _docx_notes(
     return out
 
 
+def _stream_extra_part(zf, budget, flush, push_line, extra_member) -> None:
+    part_parts: list[str] = []
+    fb_depth = 0
+    for ev, tg, _at, tx in _iter_zip_xml(zf, extra_member, budget, "DOCX", text_tags=frozenset({"t"})):
+        if tg == "Fallback":
+            fb_depth += 1 if ev == "start" else -1
+        elif fb_depth:
+            continue
+        elif ev == "end" and tg == "t" and tx:
+            part_parts.append(tx)
+        elif ev == "end" and tg in ("tab", "br", "cr"):
+            part_parts.append(" ")
+        elif ev == "end" and tg == "p":
+            line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
+            part_parts.clear()
+            if line:
+                push_line(line)
+    if part_parts:
+        line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
+        if line:
+            push_line(line)
+    flush()
+
+
 def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     """Streaming DOCX parser supporting w:sdt content controls, nested tables, <w:tab/>, and mc:Fallback dedup."""
     zf = _open_ooxml_zip(source, "DOCX")
@@ -237,29 +261,7 @@ def _stream_docx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                     else ("Header" if "header" in extra_member else "Footer")
                 )
                 cur_heading, cur_page = part_label, page
-                part_parts: list[str] = []
-                fb_depth = 0
-                for ev, tg, _at, tx in _iter_zip_xml(
-                    zf, extra_member, budget, "DOCX", text_tags=frozenset({"t"})
-                ):
-                    if tg == "Fallback":
-                        fb_depth += 1 if ev == "start" else -1
-                    elif fb_depth:
-                        continue
-                    elif ev == "end" and tg == "t" and tx:
-                        part_parts.append(tx)
-                    elif ev == "end" and tg in ("tab", "br", "cr"):
-                        part_parts.append(" ")
-                    elif ev == "end" and tg == "p":
-                        line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
-                        part_parts.clear()
-                        if line:
-                            push_line(line)
-                if part_parts:
-                    line = re.sub(r"\s+", " ", "".join(part_parts)).strip()
-                    if line:
-                        push_line(line)
-                flush()
+                _stream_extra_part(zf, budget, flush, push_line, extra_member)
             if sink.capped:
                 truncated = True
                 notices.append(f"Only the first {sink.max_sections:,} sections were read.")

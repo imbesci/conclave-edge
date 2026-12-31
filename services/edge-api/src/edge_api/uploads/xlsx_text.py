@@ -26,6 +26,40 @@ from edge_api.uploads.xlsx_formats import _format_xlsx_numeric, _read_xlsx_style
 from edge_api.uploads.xml_stream import _iter_zip_xml
 
 
+def _read_sheet_list(zf, budget, names, date1904):
+    sheet_meta: list[tuple[str, str]] = []
+    if "xl/workbook.xml" in names:
+        rid_to_target: dict[str, str] = {}
+        if "xl/_rels/workbook.xml.rels" in names:
+            for event, tag, attrs, _txt in _iter_zip_xml(
+                zf, "xl/_rels/workbook.xml.rels", budget, "XLSX", text_tags=frozenset()
+            ):
+                if event == "start" and tag == "Relationship":
+                    rid = attrs.get("Id", "")
+                    tgt = attrs.get("Target", "").lstrip("/")
+                    if rid and tgt:
+                        rid_to_target[rid] = tgt if tgt.startswith("xl/") else f"xl/{tgt}"
+        for event, tag, attrs, _txt in _iter_zip_xml(
+            zf, "xl/workbook.xml", budget, "XLSX", text_tags=frozenset()
+        ):
+            if event == "start":
+                if tag == "workbookPr":
+                    if attrs.get("date1904", "").lower() in ("1", "true"):
+                        date1904 = True
+                elif tag == "sheet":
+                    sname = attrs.get("name", "Sheet")
+                    rid = next((v for k, v in attrs.items() if k.endswith(":id")), "")
+                    tgt = rid_to_target.get(rid, "")
+                    if tgt in names:
+                        sheet_meta.append((sname, tgt))
+    if not sheet_meta:
+        for nm in sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")):
+            sheet_meta.append((Path(nm).stem, nm))
+    if not sheet_meta:
+        raise ValueError("XLSX workbook has no worksheets")
+    return date1904, sheet_meta
+
+
 def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, dict[str, Any], str]:
     """Streaming XLSX parser: handles up to 50,000 rows per sheet with exact cell positions and O(1) XML RAM."""
     zf = _open_ooxml_zip(source, "XLSX")
@@ -79,38 +113,7 @@ def _stream_xlsx(source: Path | io.BytesIO, sink: _SectionSink) -> tuple[int, di
                                 )
                                 break
 
-            sheet_meta: list[tuple[str, str]] = []
-            if "xl/workbook.xml" in names:
-                rid_to_target: dict[str, str] = {}
-                if "xl/_rels/workbook.xml.rels" in names:
-                    for event, tag, attrs, _txt in _iter_zip_xml(
-                        zf, "xl/_rels/workbook.xml.rels", budget, "XLSX", text_tags=frozenset()
-                    ):
-                        if event == "start" and tag == "Relationship":
-                            rid = attrs.get("Id", "")
-                            tgt = attrs.get("Target", "").lstrip("/")
-                            if rid and tgt:
-                                rid_to_target[rid] = tgt if tgt.startswith("xl/") else f"xl/{tgt}"
-                for event, tag, attrs, _txt in _iter_zip_xml(
-                    zf, "xl/workbook.xml", budget, "XLSX", text_tags=frozenset()
-                ):
-                    if event == "start":
-                        if tag == "workbookPr":
-                            if attrs.get("date1904", "").lower() in ("1", "true"):
-                                date1904 = True
-                        elif tag == "sheet":
-                            sname = attrs.get("name", "Sheet")
-                            rid = next((v for k, v in attrs.items() if k.endswith(":id")), "")
-                            tgt = rid_to_target.get(rid, "")
-                            if tgt in names:
-                                sheet_meta.append((sname, tgt))
-            if not sheet_meta:
-                for nm in sorted(
-                    n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")
-                ):
-                    sheet_meta.append((Path(nm).stem, nm))
-            if not sheet_meta:
-                raise ValueError("XLSX workbook has no worksheets")
+            date1904, sheet_meta = _read_sheet_list(zf, budget, names, date1904)
 
             sheet_names: list[str] = []
             total_rows = 0
