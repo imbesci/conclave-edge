@@ -125,7 +125,7 @@ def test_internal_agent_ops_k8s_token_review_success_and_denial(client, tmp_path
     async def _fake_browse(source_id, viewer, at, q, more):
         return {"items": [{"name": "ok.pdf"}], "source_id": source_id, "viewer": viewer}
 
-    monkeypatch.setattr(agent_ops.file_sources, "browse", _fake_browse)
+    monkeypatch.setattr(agent_ops.sources, "browse", _fake_browse)
 
     def _fake_k8s_handler(request: httpx.Request) -> httpx.Response:
         assert request.headers.get("Authorization") == "Bearer edge-sa-jwt"

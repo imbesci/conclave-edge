@@ -350,7 +350,7 @@ async def test_alb_auth_rejects_malformed_token_and_bad_kid(monkeypatch):
     async def key(_region, _kid):
         return pub
 
-    monkeypatch.setattr("edge_api.auth.alb._alb_key", key)
+    monkeypatch.setattr("edge_api.auth.service._alb_key", key)
     assert await a._verify_alb(tok) == "ana"
 
     monkeypatch.setenv("CONCLAVE_EMAIL_DOMAIN", "example.com")

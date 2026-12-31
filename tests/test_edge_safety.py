@@ -386,7 +386,7 @@ def test_a_large_json_file_is_read_in_little_memory(tmp_path):
         f.write(row + "]")
     code = (
         "import resource, sys, pathlib\n"
-        "from edge_api.uploads import extract_file_streaming\n"
+        "from edge_api.uploads.extracting import extract_file_streaming\n"
         "peak = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1 if sys.platform == 'darwin' else 1 / 1024)\n"
         "before = peak()\n"
         "s = extract_file_streaming(pathlib.Path(sys.argv[1]), 'big.json', on_batch=lambda *a: None)\n"
