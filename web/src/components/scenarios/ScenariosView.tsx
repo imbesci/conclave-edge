@@ -934,8 +934,8 @@ export function ScenariosView({
     { id: "rooms", label: "Room calculators", count: items.length, show: true },
     { id: "promotions", label: "Approvals", count: pendingPromotionsCount, show: true },
   ];
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [reviewPromoId, setReviewPromoId] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   return (
     <Page
       title="Calculators"

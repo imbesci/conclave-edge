@@ -1288,9 +1288,9 @@ export function CommentsPanel({
     canApplyToSource,
     canApply,
   } = useApplyTarget({ spaceId, artifact, mode, reviews, selectedCommentId, openComments, setCheckedIds });
+  const [posting, setPosting] = useState(false);
   const [draftBody, setDraftBody] = useState("");
   const [manualAnchorRef, setManualAnchorRef] = useState("");
-  const [posting, setPosting] = useState(false);
   const submitComment = async () => {
     const trimmed = draftBody.trim();
     if (!trimmed || posting) return;
@@ -1309,9 +1309,9 @@ export function CommentsPanel({
       setPosting(false);
     }
   };
+  const [postingReply, setPostingReply] = useState(false);
   const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
-  const [postingReply, setPostingReply] = useState(false);
   const {
     submitReply,
     editingId,

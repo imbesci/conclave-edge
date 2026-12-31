@@ -1625,6 +1625,116 @@ type GridTableProps = {
   openDoc: (row: GridRow) => void;
 };
 
+type GridRowHeaderProps = {
+  review: (place?: ReviewPlace | null) => void;
+  grid: GridDetail;
+  columns: GridColumn[];
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+  handleRemoveRow: (row: GridRow) => Promise<void>;
+  openDoc: (row: GridRow) => void;
+  row: GridRow;
+};
+
+function GridRowHeader({
+  review,
+  grid,
+  columns,
+  handleAskAgain,
+  handleRemoveRow,
+  openDoc,
+  row,
+}: GridRowHeaderProps) {
+  return (
+    <div
+      className="sticky left-0 z-10 h-[47px] flex items-center justify-between gap-1.5 pl-3 pr-2.5 border-r border-[var(--line-strong)] bg-[inherit] min-w-0"
+      role="rowheader"
+      style={{ width: FIRST_COL_WIDTH }}
+    >
+      <div className="min-w-0 flex-1 flex flex-col gap-px">
+        <button
+          type="button"
+          className="block max-w-full p-0 border-0 bg-transparent text-left cursor-pointer text-[12.5px] font-medium text-[var(--text)] truncate hover:underline"
+          title={`Check ${row.name}`}
+          onClick={() =>
+            columns[0] &&
+            review({
+              rowId: row.row_id,
+              columnId: nextInFile(row, columns, null) ?? columns[0].column_id,
+            })
+          }
+        >
+          {row.name}
+        </button>
+        <div className="text-[11px] text-[var(--muted-text)] flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
+          {row.text_state === "waiting" && <span>Waiting to read…</span>}
+          {row.text_state === "reading" && (
+            <span>Reading{row.pages_read ? ` p. ${row.pages_read}` : "…"}</span>
+          )}
+          {row.text_state === "no_text" && <span className="text-[var(--warn-ink)]">No text found</span>}
+          {row.text_state === "failed" && <span className="text-[var(--alert-ink)]">Couldn&apos;t read</span>}
+          {row.text_state === "ready" && (
+            <span>
+              {row.kind.toUpperCase()}
+              {row.page_count ? ` · ${row.page_count.toLocaleString()}p` : ""}
+            </span>
+          )}
+          {checkedCount(row, columns) > 0 && (
+            <span>
+              · {checkedCount(row, columns)}/{columns.length} checked
+            </span>
+          )}
+          {row.notice && (
+            <span title={row.notice} className="text-[var(--warn-ink)]">
+              · Partial
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="hidden group-hover:inline-flex group-focus-within:inline-flex items-center gap-0.5 shrink-0">
+        <Button
+          size="icon"
+          variant="ghost"
+          className="w-6 h-6"
+          title="Open document"
+          aria-label={`Open ${row.name}`}
+          onClick={() => openDoc(row)}
+        >
+          <FileText size={12} />
+        </Button>
+        {grid.can_ask && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="w-6 h-6"
+            title="Ask all questions for this file again"
+            aria-label={`Rerun ${row.name}`}
+            onClick={() => void handleAskAgain({ row_ids: [row.row_id] })}
+          >
+            <RefreshCw size={12} />
+          </Button>
+        )}
+        {grid.can_edit && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="w-6 h-6"
+            title="Remove file from grid"
+            aria-label={`Remove ${row.name}`}
+            onClick={() => void handleRemoveRow(row)}
+          >
+            <Trash2 size={12} />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function GridTable({
   review,
   selected,
@@ -1730,92 +1840,15 @@ function GridTable({
               )}
               style={{ top: vRow.start, width: totalWidth }}
             >
-              <div
-                className="sticky left-0 z-10 h-[47px] flex items-center justify-between gap-1.5 pl-3 pr-2.5 border-r border-[var(--line-strong)] bg-[inherit] min-w-0"
-                role="rowheader"
-                style={{ width: FIRST_COL_WIDTH }}
-              >
-                <div className="min-w-0 flex-1 flex flex-col gap-px">
-                  <button
-                    type="button"
-                    className="block max-w-full p-0 border-0 bg-transparent text-left cursor-pointer text-[12.5px] font-medium text-[var(--text)] truncate hover:underline"
-                    title={`Check ${row.name}`}
-                    onClick={() =>
-                      columns[0] &&
-                      review({
-                        rowId: row.row_id,
-                        columnId: nextInFile(row, columns, null) ?? columns[0].column_id,
-                      })
-                    }
-                  >
-                    {row.name}
-                  </button>
-                  <div className="text-[11px] text-[var(--muted-text)] flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
-                    {row.text_state === "waiting" && <span>Waiting to read…</span>}
-                    {row.text_state === "reading" && (
-                      <span>Reading{row.pages_read ? ` p. ${row.pages_read}` : "…"}</span>
-                    )}
-                    {row.text_state === "no_text" && (
-                      <span className="text-[var(--warn-ink)]">No text found</span>
-                    )}
-                    {row.text_state === "failed" && (
-                      <span className="text-[var(--alert-ink)]">Couldn&apos;t read</span>
-                    )}
-                    {row.text_state === "ready" && (
-                      <span>
-                        {row.kind.toUpperCase()}
-                        {row.page_count ? ` · ${row.page_count.toLocaleString()}p` : ""}
-                      </span>
-                    )}
-                    {checkedCount(row, columns) > 0 && (
-                      <span>
-                        · {checkedCount(row, columns)}/{columns.length} checked
-                      </span>
-                    )}
-                    {row.notice && (
-                      <span title={row.notice} className="text-[var(--warn-ink)]">
-                        · Partial
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="hidden group-hover:inline-flex group-focus-within:inline-flex items-center gap-0.5 shrink-0">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="w-6 h-6"
-                    title="Open document"
-                    aria-label={`Open ${row.name}`}
-                    onClick={() => openDoc(row)}
-                  >
-                    <FileText size={12} />
-                  </Button>
-                  {grid.can_ask && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="w-6 h-6"
-                      title="Ask all questions for this file again"
-                      aria-label={`Rerun ${row.name}`}
-                      onClick={() => void handleAskAgain({ row_ids: [row.row_id] })}
-                    >
-                      <RefreshCw size={12} />
-                    </Button>
-                  )}
-                  {grid.can_edit && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="w-6 h-6"
-                      title="Remove file from grid"
-                      aria-label={`Remove ${row.name}`}
-                      onClick={() => void handleRemoveRow(row)}
-                    >
-                      <Trash2 size={12} />
-                    </Button>
-                  )}
-                </div>
-              </div>
+              <GridRowHeader
+                review={review}
+                grid={grid}
+                columns={columns}
+                handleAskAgain={handleAskAgain}
+                handleRemoveRow={handleRemoveRow}
+                openDoc={openDoc}
+                row={row}
+              />
 
               {virtualCols.map((vCol) => {
                 const col = columns[vCol.index]!;
@@ -2186,6 +2219,299 @@ function SaveQuestionSetDialog({
   );
 }
 
+type GridHeaderActionsProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  review: (place?: ReviewPlace | null) => void;
+  setSaveSetOpen: Dispatch<SetStateAction<boolean>>;
+  selected: { rowId: string; columnId: string } | null;
+  setAddFilesOpen: Dispatch<SetStateAction<boolean>>;
+  setAddColOpen: Dispatch<SetStateAction<boolean>>;
+  grid: GridDetail;
+  rows: GridRow[];
+  progress: GridProgress;
+  columns: GridColumn[];
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+  handleStop: () => Promise<void>;
+  exporting: boolean;
+  handleExport: () => Promise<void>;
+  setPickedArtifacts: Dispatch<SetStateAction<string[]>>;
+  setNewColDraft: Dispatch<SetStateAction<GridQuestion>>;
+  setSaveSetName: Dispatch<SetStateAction<string>>;
+  setSaveSetDesc: Dispatch<SetStateAction<string>>;
+  setSaveSetShare: Dispatch<SetStateAction<boolean>>;
+  setQuestionSets: Dispatch<SetStateAction<QuestionSet[]>>;
+  exportSaveReason: string;
+  canSaveExport: boolean;
+};
+
+function GridHeaderActions({
+  navigate,
+  review,
+  setSaveSetOpen,
+  selected,
+  setAddFilesOpen,
+  setAddColOpen,
+  grid,
+  rows,
+  progress,
+  columns,
+  handleAskAgain,
+  handleStop,
+  exporting,
+  handleExport,
+  setPickedArtifacts,
+  setNewColDraft,
+  setSaveSetName,
+  setSaveSetDesc,
+  setSaveSetShare,
+  setQuestionSets,
+  exportSaveReason,
+  canSaveExport,
+}: GridHeaderActionsProps) {
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
+      {progress.open > 0 && (
+        <Button size="sm" variant="outline" onClick={() => void handleStop()}>
+          <Square size={11} /> Stop
+        </Button>
+      )}
+      {grid.can_ask && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="max-[680px]:hidden"
+          onClick={() => {
+            setPickedArtifacts([]);
+            setAddFilesOpen(true);
+          }}
+        >
+          Add files
+        </Button>
+      )}
+      {grid.can_ask && (
+        <AddQuestionButton
+          setAddColOpen={setAddColOpen}
+          setNewColDraft={setNewColDraft}
+          setQuestionSets={setQuestionSets}
+        />
+      )}
+      <AddFilesButton
+        exporting={exporting}
+        handleExport={handleExport}
+        exportSaveReason={exportSaveReason}
+        canSaveExport={canSaveExport}
+      />
+      <GridOptionsMenu
+        navigate={navigate}
+        setAddFilesOpen={setAddFilesOpen}
+        setAddColOpen={setAddColOpen}
+        setSaveSetOpen={setSaveSetOpen}
+        grid={grid}
+        handleAskAgain={handleAskAgain}
+        exporting={exporting}
+        handleExport={handleExport}
+        setPickedArtifacts={setPickedArtifacts}
+        setNewColDraft={setNewColDraft}
+        setSaveSetName={setSaveSetName}
+        setSaveSetDesc={setSaveSetDesc}
+        setSaveSetShare={setSaveSetShare}
+        setQuestionSets={setQuestionSets}
+        canSaveExport={canSaveExport}
+      />
+      {rows.length > 0 && columns.length > 0 && (
+        <Button
+          size="sm"
+          variant="accent"
+          data-testid="grid-start-review"
+          title="Go through the answers beside their documents"
+          onClick={() => review(selected)}
+        >
+          Check answers
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type GridToolbarRowProps = {
+  rows: GridRow[];
+  progress: GridProgress;
+  columns: GridColumn[];
+  filterColId: string;
+  setFilterColId: Dispatch<SetStateAction<string>>;
+  filterCol: GridColumn | undefined;
+  filterVal: string;
+  setFilterVal: Dispatch<SetStateAction<string>>;
+  valueTest: ValueFilter | null;
+  sort: SortState;
+  setSort: Dispatch<SetStateAction<SortState>>;
+  fileQuery: string;
+  setFileQuery: Dispatch<SetStateAction<string>>;
+  quickFilter: QuickFilter;
+  setQuickFilter: Dispatch<SetStateAction<QuickFilter>>;
+  pct: number;
+  toCheck: number;
+};
+
+function GridToolbarRow({
+  rows,
+  progress,
+  columns,
+  filterColId,
+  setFilterColId,
+  filterCol,
+  filterVal,
+  setFilterVal,
+  valueTest,
+  sort,
+  setSort,
+  fileQuery,
+  setFileQuery,
+  quickFilter,
+  setQuickFilter,
+  pct,
+  toCheck,
+}: GridToolbarRowProps) {
+  return (
+    <div className="flex items-center justify-between gap-2.5 px-4 py-2 max-[680px]:px-3 max-[680px]:py-1.5 max-[680px]:gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] flex-wrap">
+      <GridToolbar
+        rows={rows}
+        progress={progress}
+        columns={columns}
+        filterColId={filterColId}
+        setFilterColId={setFilterColId}
+        filterCol={filterCol}
+        filterVal={filterVal}
+        setFilterVal={setFilterVal}
+        valueTest={valueTest}
+        fileQuery={fileQuery}
+        setFileQuery={setFileQuery}
+        quickFilter={quickFilter}
+        setQuickFilter={setQuickFilter}
+        sort={sort}
+        setSort={setSort}
+        toCheck={toCheck}
+      />
+
+      <div
+        className="flex items-center gap-2 text-xs text-[var(--muted-text)] whitespace-nowrap"
+        data-testid="grid-progress-summary"
+      >
+        {progress.open > 0 && <MatrixLoader size={12} active />}
+        <span>
+          {progress.files === 0
+            ? "No files yet"
+            : `${progress.files_done.toLocaleString()} of ${progress.files.toLocaleString()} files done`}
+          {progress.flagged > 0 ? ` · ${progress.flagged.toLocaleString()} flagged` : ""}
+        </span>
+        {progress.files > 0 && <ProgressBar pct={pct} done={progress.open === 0} className="w-[84px]" />}
+      </div>
+    </div>
+  );
+}
+
+type GridScrollAreaProps = {
+  review: (place?: ReviewPlace | null) => void;
+  selected: { rowId: string; columnId: string } | null;
+  setSelected: Dispatch<SetStateAction<{ rowId: string; columnId: string } | null>>;
+  grid: GridDetail;
+  setColMenu: Dispatch<SetStateAction<{ col: GridColumn; x: number; y: number } | null>>;
+  columns: GridColumn[];
+  sort: SortState;
+  filteredRows: GridRow[];
+  phoneRowIdx: number;
+  setPhoneRowIdx: Dispatch<SetStateAction<number>>;
+  setViewportEl: Dispatch<SetStateAction<HTMLDivElement | null>>;
+  virtualRows: VirtualItem<Key>[];
+  virtualCols: VirtualItem<Key>[];
+  totalHeight: number;
+  totalWidth: number;
+  handleGridKeyDown: (e: React.KeyboardEvent) => void;
+  toggleSort: (key: "file" | string) => void;
+  handleAskAgain: (opts: {
+    row_ids?: string[];
+    column_ids?: string[];
+    only?: "all" | "failed" | "flagged" | "not_stated";
+    replace_corrections?: boolean;
+  }) => Promise<void>;
+  handleRemoveRow: (row: GridRow) => Promise<void>;
+  openDoc: (row: GridRow) => void;
+};
+
+function GridScrollArea({
+  review,
+  selected,
+  setSelected,
+  grid,
+  setColMenu,
+  columns,
+  sort,
+  filteredRows,
+  phoneRowIdx,
+  setPhoneRowIdx,
+  setViewportEl,
+  virtualRows,
+  virtualCols,
+  totalHeight,
+  totalWidth,
+  handleGridKeyDown,
+  toggleSort,
+  handleAskAgain,
+  handleRemoveRow,
+  openDoc,
+}: GridScrollAreaProps) {
+  return (
+    <>
+      <div
+        ref={setViewportEl}
+        className="flex-1 min-w-0 min-h-0 overflow-auto relative outline-none bg-[var(--bg)] max-[680px]:hidden"
+        tabIndex={0}
+        role="grid"
+        aria-label={grid.title}
+        aria-rowcount={filteredRows.length + 1}
+        aria-colcount={columns.length + 1}
+        onKeyDown={handleGridKeyDown}
+      >
+        <GridTable
+          review={review}
+          selected={selected}
+          setSelected={setSelected}
+          grid={grid}
+          setColMenu={setColMenu}
+          columns={columns}
+          sort={sort}
+          filteredRows={filteredRows}
+          virtualRows={virtualRows}
+          virtualCols={virtualCols}
+          totalHeight={totalHeight}
+          totalWidth={totalWidth}
+          toggleSort={toggleSort}
+          handleAskAgain={handleAskAgain}
+          handleRemoveRow={handleRemoveRow}
+          openDoc={openDoc}
+        />
+      </div>
+
+      <GridPhoneView
+        grid={grid}
+        filteredRows={filteredRows}
+        columns={columns}
+        phoneRowIdx={phoneRowIdx}
+        onPhoneRowIdx={setPhoneRowIdx}
+        onSelect={setSelected}
+        onReview={review}
+        onOpenFile={openDoc}
+        onRerunRow={(id) => void handleAskAgain({ row_ids: [id] })}
+      />
+    </>
+  );
+}
+
 export function GridView({
   gridId,
   reviewing = false,
@@ -2207,11 +2533,11 @@ export function GridView({
     if (place) setReviewPlace(place);
     navigate({ view: "grid", gridId, review: true });
   };
+  const [saveSetOpen, setSaveSetOpen] = useState(false);
   const [selected, setSelected] = useState<{ rowId: string; columnId: string } | null>(null);
   const [addFilesOpen, setAddFilesOpen] = useState(false);
   const [addColOpen, setAddColOpen] = useState(false);
   const [editCol, setEditCol] = useState<{ columnId: string; draft: GridQuestion } | null>(null);
-  const [saveSetOpen, setSaveSetOpen] = useState(false);
   useEffect(() => {
     if (selected || addFilesOpen || addColOpen || editCol || saveSetOpen) closeEvidencePanel();
   }, [selected?.rowId, selected?.columnId, addFilesOpen, addColOpen, editCol, saveSetOpen]);
@@ -2226,9 +2552,9 @@ export function GridView({
     () => (filterCol ? valueFilter(filterVal, filterCol) : null),
     [filterCol, filterVal],
   );
+  const [sort, setSort] = useState<SortState>(null);
   const [fileQuery, setFileQuery] = useState("");
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [sort, setSort] = useState<SortState>(null);
   const filteredRows = useFilteredRows({ rows, columns, filterCol, valueTest, fileQuery, quickFilter, sort });
   const {
     reviewRows,
@@ -2242,8 +2568,8 @@ export function GridView({
     handleGridKeyDown,
     toggleSort,
   } = useGridTable({ reviewing, review, selected, setSelected, rows, columns, setSort, filteredRows });
-  const [renaming, setRenaming] = useState(false);
   const [renameVal, setRenameVal] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const { renameDoneRef, handleRename, handleAskAgain, handleStop, exporting, handleExport } = useGridActions(
     { gridId, grid, setGrid, refreshChanges, setRenaming, renameVal },
   );
@@ -2283,8 +2609,8 @@ export function GridView({
     savingSet,
     handleSaveQuestionsAsSet,
   } = useGridRemovals({ gridId, selected, setSelected, setSaveSetOpen, grid, loadFull, columns });
-  const [filesReload, setFilesReload] = useState(0);
   const [questionSets, setQuestionSets] = useState<QuestionSet[]>([]);
+  const [filesReload, setFilesReload] = useState(0);
   if (accessLost) {
     return <GridAccessLost navigate={navigate} />;
   }
@@ -2334,67 +2660,30 @@ export function GridView({
           handleRename={handleRename}
         />
 
-        <div className="flex items-center gap-1.5 flex-wrap max-[680px]:flex-nowrap max-[680px]:shrink-0">
-          {progress.open > 0 && (
-            <Button size="sm" variant="outline" onClick={() => void handleStop()}>
-              <Square size={11} /> Stop
-            </Button>
-          )}
-          {grid.can_ask && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-[680px]:hidden"
-              onClick={() => {
-                setPickedArtifacts([]);
-                setAddFilesOpen(true);
-              }}
-            >
-              Add files
-            </Button>
-          )}
-          {grid.can_ask && (
-            <AddQuestionButton
-              setAddColOpen={setAddColOpen}
-              setNewColDraft={setNewColDraft}
-              setQuestionSets={setQuestionSets}
-            />
-          )}
-          <AddFilesButton
-            exporting={exporting}
-            handleExport={handleExport}
-            exportSaveReason={exportSaveReason}
-            canSaveExport={canSaveExport}
-          />
-          <GridOptionsMenu
-            navigate={navigate}
-            setAddFilesOpen={setAddFilesOpen}
-            setAddColOpen={setAddColOpen}
-            setSaveSetOpen={setSaveSetOpen}
-            grid={grid}
-            handleAskAgain={handleAskAgain}
-            exporting={exporting}
-            handleExport={handleExport}
-            setPickedArtifacts={setPickedArtifacts}
-            setNewColDraft={setNewColDraft}
-            setSaveSetName={setSaveSetName}
-            setSaveSetDesc={setSaveSetDesc}
-            setSaveSetShare={setSaveSetShare}
-            setQuestionSets={setQuestionSets}
-            canSaveExport={canSaveExport}
-          />
-          {rows.length > 0 && columns.length > 0 && (
-            <Button
-              size="sm"
-              variant="accent"
-              data-testid="grid-start-review"
-              title="Go through the answers beside their documents"
-              onClick={() => review(selected)}
-            >
-              Check answers
-            </Button>
-          )}
-        </div>
+        <GridHeaderActions
+          navigate={navigate}
+          review={review}
+          setSaveSetOpen={setSaveSetOpen}
+          selected={selected}
+          setAddFilesOpen={setAddFilesOpen}
+          setAddColOpen={setAddColOpen}
+          grid={grid}
+          rows={rows}
+          progress={progress}
+          columns={columns}
+          handleAskAgain={handleAskAgain}
+          handleStop={handleStop}
+          exporting={exporting}
+          handleExport={handleExport}
+          setPickedArtifacts={setPickedArtifacts}
+          setNewColDraft={setNewColDraft}
+          setSaveSetName={setSaveSetName}
+          setSaveSetDesc={setSaveSetDesc}
+          setSaveSetShare={setSaveSetShare}
+          setQuestionSets={setQuestionSets}
+          exportSaveReason={exportSaveReason}
+          canSaveExport={canSaveExport}
+        />
       </header>
 
       {(grid.notice || exportSaveReason) && (
@@ -2411,40 +2700,25 @@ export function GridView({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2.5 px-4 py-2 max-[680px]:px-3 max-[680px]:py-1.5 max-[680px]:gap-1.5 border-b border-[var(--line)] bg-[var(--panel)] flex-wrap">
-        <GridToolbar
-          rows={rows}
-          progress={progress}
-          columns={columns}
-          filterColId={filterColId}
-          setFilterColId={setFilterColId}
-          filterCol={filterCol}
-          filterVal={filterVal}
-          setFilterVal={setFilterVal}
-          valueTest={valueTest}
-          fileQuery={fileQuery}
-          setFileQuery={setFileQuery}
-          quickFilter={quickFilter}
-          setQuickFilter={setQuickFilter}
-          sort={sort}
-          setSort={setSort}
-          toCheck={toCheck}
-        />
-
-        <div
-          className="flex items-center gap-2 text-xs text-[var(--muted-text)] whitespace-nowrap"
-          data-testid="grid-progress-summary"
-        >
-          {progress.open > 0 && <MatrixLoader size={12} active />}
-          <span>
-            {progress.files === 0
-              ? "No files yet"
-              : `${progress.files_done.toLocaleString()} of ${progress.files.toLocaleString()} files done`}
-            {progress.flagged > 0 ? ` · ${progress.flagged.toLocaleString()} flagged` : ""}
-          </span>
-          {progress.files > 0 && <ProgressBar pct={pct} done={progress.open === 0} className="w-[84px]" />}
-        </div>
-      </div>
+      <GridToolbarRow
+        rows={rows}
+        progress={progress}
+        columns={columns}
+        filterColId={filterColId}
+        setFilterColId={setFilterColId}
+        filterCol={filterCol}
+        filterVal={filterVal}
+        setFilterVal={setFilterVal}
+        valueTest={valueTest}
+        sort={sort}
+        setSort={setSort}
+        fileQuery={fileQuery}
+        setFileQuery={setFileQuery}
+        quickFilter={quickFilter}
+        setQuickFilter={setQuickFilter}
+        pct={pct}
+        toCheck={toCheck}
+      />
 
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {rows.length === 0 ? (
@@ -2455,49 +2729,28 @@ export function GridView({
             setPickedArtifacts={setPickedArtifacts}
           />
         ) : (
-          <>
-            <div
-              ref={setViewportEl}
-              className="flex-1 min-w-0 min-h-0 overflow-auto relative outline-none bg-[var(--bg)] max-[680px]:hidden"
-              tabIndex={0}
-              role="grid"
-              aria-label={grid.title}
-              aria-rowcount={filteredRows.length + 1}
-              aria-colcount={columns.length + 1}
-              onKeyDown={handleGridKeyDown}
-            >
-              <GridTable
-                review={review}
-                selected={selected}
-                setSelected={setSelected}
-                grid={grid}
-                setColMenu={setColMenu}
-                columns={columns}
-                sort={sort}
-                filteredRows={filteredRows}
-                virtualRows={virtualRows}
-                virtualCols={virtualCols}
-                totalHeight={totalHeight}
-                totalWidth={totalWidth}
-                toggleSort={toggleSort}
-                handleAskAgain={handleAskAgain}
-                handleRemoveRow={handleRemoveRow}
-                openDoc={openDoc}
-              />
-            </div>
-
-            <GridPhoneView
-              grid={grid}
-              filteredRows={filteredRows}
-              columns={columns}
-              phoneRowIdx={phoneRowIdx}
-              onPhoneRowIdx={setPhoneRowIdx}
-              onSelect={setSelected}
-              onReview={review}
-              onOpenFile={openDoc}
-              onRerunRow={(id) => void handleAskAgain({ row_ids: [id] })}
-            />
-          </>
+          <GridScrollArea
+            review={review}
+            selected={selected}
+            setSelected={setSelected}
+            grid={grid}
+            setColMenu={setColMenu}
+            columns={columns}
+            sort={sort}
+            filteredRows={filteredRows}
+            phoneRowIdx={phoneRowIdx}
+            setPhoneRowIdx={setPhoneRowIdx}
+            setViewportEl={setViewportEl}
+            virtualRows={virtualRows}
+            virtualCols={virtualCols}
+            totalHeight={totalHeight}
+            totalWidth={totalWidth}
+            handleGridKeyDown={handleGridKeyDown}
+            toggleSort={toggleSort}
+            handleAskAgain={handleAskAgain}
+            handleRemoveRow={handleRemoveRow}
+            openDoc={openDoc}
+          />
         )}
 
         {selected && (

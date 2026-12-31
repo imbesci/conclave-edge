@@ -826,6 +826,145 @@ function ProofDrawerFooter({ closed, message, actions, approvals, canSignOff }: 
   );
 }
 
+type ProofDrawerBodyProps = {
+  onOpenArtifact: (
+    artifactId: string,
+    opts?: { page?: number | null; highlight?: string | null; ord?: number | null },
+  ) => void;
+  spaceId: string;
+  closed: boolean | undefined;
+  message: Message;
+  outdatedFiles: OutdatedSourceNotice[] | undefined;
+  state: AnswerVerification | undefined;
+  actions: ReturnType<typeof useVerificationActions>;
+  loadingClaims: boolean;
+  showVerified: boolean;
+  setShowVerified: Dispatch<SetStateAction<boolean>>;
+  claims: VerifiedClaim[];
+  flaggedClaims: VerifiedClaim[];
+  passingClaims: VerifiedClaim[];
+  waitingClaims: VerifiedClaim[];
+  activeClaim: VerifiedClaim | null;
+  flaggedIdx: number;
+  selectClaim: (n: number) => void;
+  stepIssue: (delta: number) => void;
+  citedGroups: GroupedCitation[];
+  isWorking: boolean;
+  reports: CitationReport[];
+  pendingCount: number;
+  spotlightTone: string;
+};
+
+function ProofDrawerBody({
+  onOpenArtifact,
+  spaceId,
+  closed,
+  message,
+  outdatedFiles,
+  state,
+  actions,
+  loadingClaims,
+  showVerified,
+  setShowVerified,
+  claims,
+  flaggedClaims,
+  passingClaims,
+  waitingClaims,
+  activeClaim,
+  flaggedIdx,
+  selectClaim,
+  stepIssue,
+  citedGroups,
+  isWorking,
+  reports,
+  pendingCount,
+  spotlightTone,
+}: ProofDrawerBodyProps) {
+  return (
+    <>
+      {outdatedFiles && outdatedFiles.length > 0 && (
+        <ProofErrorNotice onOpenArtifact={onOpenArtifact} outdatedFiles={outdatedFiles} />
+      )}
+
+      {isWorking && <VerifyingAnswer state={state!} citedGroups={citedGroups} pendingCount={pendingCount} />}
+
+      {(state?.status === "failed" || state?.status === "stale") && (
+        <CheckStatusBanner state={state} actions={actions} />
+      )}
+
+      {!state ? (
+        <div className="lbl flex items-center gap-1.5">
+          <MatrixLoader size={12} active /> <ShimmerText active>Loading verification…</ShimmerText>
+        </div>
+      ) : state.status === "none" ? (
+        <NotVerifiedCard closed={closed} state={state} actions={actions} />
+      ) : state.status === "done" && state.total === 0 ? (
+        <div className={EMPTY_CARD_CLS}>
+          <CheckCircle2 size={18} className="text-emerald-500" />
+          <strong>Checked — no checkable claims</strong>
+          <p className="lbl">
+            This reply didn&apos;t contain specific figures, dates, or quotes requiring source verification.
+          </p>
+        </div>
+      ) : null}
+
+      {loadingClaims && claims.length === 0 && (
+        <div className="lbl flex items-center gap-1.5">
+          <MatrixLoader size={12} active /> <ShimmerText active>Loading claim proof…</ShimmerText>
+        </div>
+      )}
+
+      {flaggedClaims.length > 0 && (
+        <FlaggedClaimsHeader flaggedClaims={flaggedClaims} flaggedIdx={flaggedIdx} stepIssue={stepIssue} />
+      )}
+
+      {activeClaim && (
+        <ClaimSpotlight
+          spaceId={spaceId}
+          closed={closed}
+          message={message}
+          actions={actions}
+          activeClaim={activeClaim}
+          reports={reports}
+          spotlightTone={spotlightTone}
+        />
+      )}
+
+      {flaggedClaims.length > 0 && (
+        <FlaggedClaimsSection
+          flaggedClaims={flaggedClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+        />
+      )}
+
+      {waitingClaims.length > 0 && (
+        <PendingClaimsSection
+          waitingClaims={waitingClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+        />
+      )}
+
+      {passingClaims.length > 0 && (
+        <VerifiedClaimsSection
+          state={state}
+          actions={actions}
+          showVerified={showVerified}
+          setShowVerified={setShowVerified}
+          flaggedClaims={flaggedClaims}
+          passingClaims={passingClaims}
+          activeClaim={activeClaim}
+          selectClaim={selectClaim}
+          isWorking={isWorking}
+        />
+      )}
+
+      {state?.finished_at && passingClaims.length === 0 && <CheckedAtRow state={state} actions={actions} />}
+    </>
+  );
+}
+
 export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: ProofDrawerProps) {
   const { spaceId, closed } = useSpace();
   const canVerification = useFeature("verification");
@@ -906,96 +1045,31 @@ export function ProofDrawer({ target, onClose, onSelectClaim, onOpenArtifact }: 
         />
 
         <div className="aside-scroll verif-panel proof-panel" tabIndex={0}>
-          <>
-            {outdatedFiles && outdatedFiles.length > 0 && (
-              <ProofErrorNotice onOpenArtifact={onOpenArtifact} outdatedFiles={outdatedFiles} />
-            )}
-
-            {isWorking && (
-              <VerifyingAnswer state={state} citedGroups={citedGroups} pendingCount={pendingCount} />
-            )}
-
-            {(state?.status === "failed" || state?.status === "stale") && (
-              <CheckStatusBanner state={state} actions={actions} />
-            )}
-
-            {!state ? (
-              <div className="lbl flex items-center gap-1.5">
-                <MatrixLoader size={12} active /> <ShimmerText active>Loading verification…</ShimmerText>
-              </div>
-            ) : state.status === "none" ? (
-              <NotVerifiedCard closed={closed} state={state} actions={actions} />
-            ) : state.status === "done" && state.total === 0 ? (
-              <div className={EMPTY_CARD_CLS}>
-                <CheckCircle2 size={18} className="text-emerald-500" />
-                <strong>Checked — no checkable claims</strong>
-                <p className="lbl">
-                  This reply didn&apos;t contain specific figures, dates, or quotes requiring source
-                  verification.
-                </p>
-              </div>
-            ) : null}
-
-            {loadingClaims && claims.length === 0 && (
-              <div className="lbl flex items-center gap-1.5">
-                <MatrixLoader size={12} active /> <ShimmerText active>Loading claim proof…</ShimmerText>
-              </div>
-            )}
-
-            {flaggedClaims.length > 0 && (
-              <FlaggedClaimsHeader
-                flaggedClaims={flaggedClaims}
-                flaggedIdx={flaggedIdx}
-                stepIssue={stepIssue}
-              />
-            )}
-
-            {activeClaim && (
-              <ClaimSpotlight
-                spaceId={spaceId}
-                closed={closed}
-                message={message}
-                actions={actions}
-                activeClaim={activeClaim}
-                reports={reports}
-                spotlightTone={spotlightTone}
-              />
-            )}
-
-            {flaggedClaims.length > 0 && (
-              <FlaggedClaimsSection
-                flaggedClaims={flaggedClaims}
-                activeClaim={activeClaim}
-                selectClaim={selectClaim}
-              />
-            )}
-
-            {waitingClaims.length > 0 && (
-              <PendingClaimsSection
-                waitingClaims={waitingClaims}
-                activeClaim={activeClaim}
-                selectClaim={selectClaim}
-              />
-            )}
-
-            {passingClaims.length > 0 && (
-              <VerifiedClaimsSection
-                state={state}
-                actions={actions}
-                showVerified={showVerified}
-                setShowVerified={setShowVerified}
-                flaggedClaims={flaggedClaims}
-                passingClaims={passingClaims}
-                activeClaim={activeClaim}
-                selectClaim={selectClaim}
-                isWorking={isWorking}
-              />
-            )}
-
-            {state?.finished_at && passingClaims.length === 0 && (
-              <CheckedAtRow state={state} actions={actions} />
-            )}
-          </>
+          <ProofDrawerBody
+            onOpenArtifact={onOpenArtifact}
+            spaceId={spaceId}
+            closed={closed}
+            message={message}
+            outdatedFiles={outdatedFiles}
+            state={state}
+            actions={actions}
+            loadingClaims={loadingClaims}
+            showVerified={showVerified}
+            setShowVerified={setShowVerified}
+            claims={claims}
+            flaggedClaims={flaggedClaims}
+            passingClaims={passingClaims}
+            waitingClaims={waitingClaims}
+            activeClaim={activeClaim}
+            flaggedIdx={flaggedIdx}
+            selectClaim={selectClaim}
+            stepIssue={stepIssue}
+            citedGroups={citedGroups}
+            isWorking={isWorking}
+            reports={reports}
+            pendingCount={pendingCount}
+            spotlightTone={spotlightTone}
+          />
         </div>
 
         {(approvals.length > 0 || canSignOff) && (

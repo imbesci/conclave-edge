@@ -1684,6 +1684,180 @@ function SimulatorModal({
   );
 }
 
+type ToolApprovalPanelProps = {
+  toolRows: ToolApprovalEntry[];
+  toolsLoading: boolean;
+  toolCounts: { all: number; required: number; none: number; overridden: number };
+  toolModeFilter: "required" | "none" | "all" | "overridden";
+  setToolModeFilter: Dispatch<SetStateAction<"required" | "none" | "all" | "overridden">>;
+  toolSearch: string;
+  setToolSearch: Dispatch<SetStateAction<string>>;
+  groupedTools: { server_id: string; server_label: string; items: ToolApprovalEntry[] }[];
+  busyTool: string | null;
+  toggleToolApproval: (row: ToolApprovalEntry) => Promise<void>;
+  resetToolApproval: (row: ToolApprovalEntry) => Promise<void>;
+};
+
+function ToolApprovalPanel({
+  toolRows,
+  toolsLoading,
+  toolCounts,
+  toolModeFilter,
+  setToolModeFilter,
+  toolSearch,
+  setToolSearch,
+  groupedTools,
+  busyTool,
+  toggleToolApproval,
+  resetToolApproval,
+}: ToolApprovalPanelProps) {
+  return (
+    <div data-testid="conclave-tool-approval-modes" className="flex flex-col gap-3">
+      <ToolFilterBar
+        toolCounts={toolCounts}
+        toolModeFilter={toolModeFilter}
+        setToolModeFilter={setToolModeFilter}
+        toolSearch={toolSearch}
+        setToolSearch={setToolSearch}
+      />
+
+      {toolsLoading && toolRows.length === 0 ? (
+        <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">
+          Loading tool approval settings…
+        </div>
+      ) : groupedTools.length === 0 ? (
+        <AdminEmptyState
+          icon={<ShieldCheck size={22} />}
+          title="No tools match these filters"
+          description="Try clearing the search query or switching to All tools."
+        />
+      ) : (
+        <ToolApprovalGroups
+          groupedTools={groupedTools}
+          busyTool={busyTool}
+          toggleToolApproval={toggleToolApproval}
+          resetToolApproval={resetToolApproval}
+        />
+      )}
+    </div>
+  );
+}
+
+type RuleEditorModalProps = {
+  divisions: Division[];
+  spaces: Space[];
+  isPlatform: boolean;
+  isCompliance: boolean;
+  adminDivisions: string[];
+  noCatalog: boolean;
+  servers: CatalogServer[];
+  groupOptions: (chosen: string[]) => { id: string; label: string }[];
+  roles: ApprovalRole[] | null;
+  form: PolicyFormState;
+  setForm: Dispatch<SetStateAction<PolicyFormState>>;
+  setRule: (key: string, value: unknown) => void;
+  domain: {} | undefined;
+  modalOpen: boolean;
+  setModalOpen: Dispatch<SetStateAction<boolean>>;
+  editing: ApprovalPolicy | null;
+  saving: boolean;
+  savePolicy: (e: React.FormEvent) => Promise<undefined>;
+  heldBy: (st: StageDraft) => number | undefined;
+  plainEnglishPreview: string;
+};
+
+function RuleEditorModal({
+  divisions,
+  spaces,
+  isPlatform,
+  isCompliance,
+  adminDivisions,
+  noCatalog,
+  servers,
+  groupOptions,
+  roles,
+  form,
+  setForm,
+  setRule,
+  domain,
+  modalOpen,
+  setModalOpen,
+  editing,
+  saving,
+  savePolicy,
+  heldBy,
+  plainEnglishPreview,
+}: RuleEditorModalProps) {
+  return (
+    <Modal
+      open={modalOpen}
+      onOpenChange={setModalOpen}
+      portal={false}
+      className="admin-modal"
+      title={editing ? `Edit ${editing.name}` : "New approval rule"}
+      ariaLabel="Approval rule editor"
+      formId="policy-editor-form"
+      onSubmit={(e) => void savePolicy(e)}
+      footer={
+        <>
+          <Button variant="outline" onClick={() => setModalOpen(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="accent" disabled={saving}>
+            {saving ? "Saving…" : editing ? "Save changes" : "Save approval rule"}
+          </Button>
+        </>
+      }
+    >
+      <AdminAlertBanner tone="info" className="text-[12.5px] leading-relaxed">
+        {plainEnglishPreview}
+      </AdminAlertBanner>
+      <RuleNameFields
+        divisions={divisions}
+        isPlatform={isPlatform}
+        isCompliance={isCompliance}
+        adminDivisions={adminDivisions}
+        form={form}
+        setForm={setForm}
+      />
+      <AdminField label="Description">
+        <input
+          value={form.description}
+          onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+          placeholder="Why this guardrail exists…"
+        />
+      </AdminField>
+      <RuleTargetFieldset
+        divisions={divisions}
+        spaces={spaces}
+        isPlatform={isPlatform}
+        isCompliance={isCompliance}
+        adminDivisions={adminDivisions}
+        noCatalog={noCatalog}
+        servers={servers}
+        form={form}
+        setForm={setForm}
+      />
+
+      <RuleConditionsFieldset
+        groupOptions={groupOptions}
+        form={form}
+        setForm={setForm}
+        setRule={setRule}
+        domain={domain}
+      />
+
+      <RuleApproversFieldset
+        divisions={divisions}
+        roles={roles}
+        form={form}
+        setForm={setForm}
+        heldBy={heldBy}
+      />
+    </Modal>
+  );
+}
+
 export function AdminApprovalsTab({
   policies,
   divisions,
@@ -1752,11 +1926,11 @@ export function AdminApprovalsTab({
     isCompliance,
     servers,
   );
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState<"active" | "paused" | "all">("active");
   const [tierFilter, setTierFilter] = useState<"all" | "platform" | "compliance" | "division">("all");
   const [divFilter, setDivFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   useEffect(() => setVisibleLimit(PAGE_SIZE), [statusFilter, tierFilter, divFilter, search]);
   const { counts, filtered, shown, form, setForm, setRule } = useRuleFilters({
     policies,
@@ -1821,34 +1995,19 @@ export function AdminApprovalsTab({
       <ApprovalsViewTabs toolCounts={toolCounts} counts={counts} section={section} setSection={setSection} />
 
       {section === "tools" ? (
-        <div data-testid="conclave-tool-approval-modes" className="flex flex-col gap-3">
-          <ToolFilterBar
-            toolCounts={toolCounts}
-            toolModeFilter={toolModeFilter}
-            setToolModeFilter={setToolModeFilter}
-            toolSearch={toolSearch}
-            setToolSearch={setToolSearch}
-          />
-
-          {toolsLoading && toolRows.length === 0 ? (
-            <div className="py-8 text-center text-sm text-[var(--muted-foreground)]">
-              Loading tool approval settings…
-            </div>
-          ) : groupedTools.length === 0 ? (
-            <AdminEmptyState
-              icon={<ShieldCheck size={22} />}
-              title="No tools match these filters"
-              description="Try clearing the search query or switching to All tools."
-            />
-          ) : (
-            <ToolApprovalGroups
-              groupedTools={groupedTools}
-              busyTool={busyTool}
-              toggleToolApproval={toggleToolApproval}
-              resetToolApproval={resetToolApproval}
-            />
-          )}
-        </div>
+        <ToolApprovalPanel
+          toolRows={toolRows}
+          toolsLoading={toolsLoading}
+          toolCounts={toolCounts}
+          toolModeFilter={toolModeFilter}
+          setToolModeFilter={setToolModeFilter}
+          toolSearch={toolSearch}
+          setToolSearch={setToolSearch}
+          groupedTools={groupedTools}
+          busyTool={busyTool}
+          toggleToolApproval={toggleToolApproval}
+          resetToolApproval={resetToolApproval}
+        />
       ) : (
         <>
           <RuleFilterBar
@@ -1914,72 +2073,28 @@ export function AdminApprovalsTab({
         </>
       )}
 
-      <Modal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        portal={false}
-        className="admin-modal"
-        title={editing ? `Edit ${editing.name}` : "New approval rule"}
-        ariaLabel="Approval rule editor"
-        formId="policy-editor-form"
-        onSubmit={(e) => void savePolicy(e)}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="accent" disabled={saving}>
-              {saving ? "Saving…" : editing ? "Save changes" : "Save approval rule"}
-            </Button>
-          </>
-        }
-      >
-        <AdminAlertBanner tone="info" className="text-[12.5px] leading-relaxed">
-          {plainEnglishPreview}
-        </AdminAlertBanner>
-        <RuleNameFields
-          divisions={divisions}
-          isPlatform={isPlatform}
-          isCompliance={isCompliance}
-          adminDivisions={adminDivisions}
-          form={form}
-          setForm={setForm}
-        />
-        <AdminField label="Description">
-          <input
-            value={form.description}
-            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-            placeholder="Why this guardrail exists…"
-          />
-        </AdminField>
-        <RuleTargetFieldset
-          divisions={divisions}
-          spaces={spaces}
-          isPlatform={isPlatform}
-          isCompliance={isCompliance}
-          adminDivisions={adminDivisions}
-          noCatalog={noCatalog}
-          servers={servers}
-          form={form}
-          setForm={setForm}
-        />
-
-        <RuleConditionsFieldset
-          groupOptions={groupOptions}
-          form={form}
-          setForm={setForm}
-          setRule={setRule}
-          domain={domain}
-        />
-
-        <RuleApproversFieldset
-          divisions={divisions}
-          roles={roles}
-          form={form}
-          setForm={setForm}
-          heldBy={heldBy}
-        />
-      </Modal>
+      <RuleEditorModal
+        divisions={divisions}
+        spaces={spaces}
+        isPlatform={isPlatform}
+        isCompliance={isCompliance}
+        adminDivisions={adminDivisions}
+        noCatalog={noCatalog}
+        servers={servers}
+        groupOptions={groupOptions}
+        roles={roles}
+        form={form}
+        setForm={setForm}
+        setRule={setRule}
+        domain={domain}
+        modalOpen={modalOpen}
+        setModalOpen={setModalOpen}
+        editing={editing}
+        saving={saving}
+        savePolicy={savePolicy}
+        heldBy={heldBy}
+        plainEnglishPreview={plainEnglishPreview}
+      />
 
       <SimulatorModal
         divisions={divisions}

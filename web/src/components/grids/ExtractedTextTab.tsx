@@ -521,71 +521,62 @@ function ExtractedPassage({
   );
 }
 
-export function ExtractedTextTab({
-  spaceId,
-  artifactId,
+type ExtractedTextBodyProps = {
+  mode: string | undefined;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  chunks: FileTextChunk[];
+  win: FileTextWindow | null;
+  loading: boolean;
+  error: string | null;
+  loadWindow: (
+    opts?: { page?: number; from_ord?: number; find?: string },
+    fallbackOrd?: number | null,
+  ) => Promise<void>;
+  findInput: string;
+  setFindInput: Dispatch<SetStateAction<string>>;
+  pageInput: string;
+  setPageInput: Dispatch<SetStateAction<string>>;
+  activeFind: string;
+  matchIdx: number;
+  activeHighlight: string | null;
+  targetChunkId: string | undefined;
+  targetRef: RefObject<HTMLDivElement | null>;
+  retrying: boolean;
+  handleJumpPage: (e: React.FormEvent) => void;
+  handleFind: (e: React.FormEvent) => void;
+  jumpToMatch: (idx: number) => void;
+  loadingMore: "before" | "after" | null;
+  loadEdge: (dir: "before" | "after") => Promise<void>;
+  handleReadAgain: () => Promise<void>;
+  maxPage: number | undefined;
+};
+
+function ExtractedTextBody({
   mode,
-  initialPage = null,
-  initialOrd = null,
-  highlight = null,
-  fallbackChunks = [],
   onRequestComment,
-}: ExtractedTextTabProps) {
-  const [win, setWin] = useState<FileTextWindow | null>(null);
-  const [chunks, setChunks] = useState<FileTextChunk[]>(fallbackChunks);
-  const { loading, error, reqSeqRef, loadWindow, initialWindowOpts } = useTextWindow({
-    spaceId,
-    artifactId,
-    initialPage,
-    initialOrd,
-    highlight,
-    setWin,
-    setChunks,
-  });
-  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
-  const [findInput, setFindInput] = useState("");
-  const {
-    activeFind,
-    setActiveFind,
-    matchIdx,
-    setMatchIdx,
-    movedRef,
-    activeHighlight,
-    targetChunkId,
-    targetRef,
-  } = useTextFind({
-    spaceId,
-    artifactId,
-    initialPage,
-    initialOrd,
-    highlight,
-    win,
-    setWin,
-    chunks,
-    reqSeqRef,
-    loadWindow,
-    initialWindowOpts,
-    pageInput,
-    setPageInput,
-    setFindInput,
-  });
-  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
-    useTextNavigation({
-      spaceId,
-      artifactId,
-      win,
-      setWin,
-      chunks,
-      setChunks,
-      loadWindow,
-      pageInput,
-      findInput,
-      activeFind,
-      setActiveFind,
-      setMatchIdx,
-      movedRef,
-    });
-  const maxPage = win?.page_count || win?.last_page_with_text || undefined;
+  chunks,
+  win,
+  loading,
+  error,
+  loadWindow,
+  findInput,
+  setFindInput,
+  pageInput,
+  setPageInput,
+  activeFind,
+  matchIdx,
+  activeHighlight,
+  targetChunkId,
+  targetRef,
+  retrying,
+  handleJumpPage,
+  handleFind,
+  jumpToMatch,
+  loadingMore,
+  loadEdge,
+  handleReadAgain,
+  maxPage,
+}: ExtractedTextBodyProps) {
   return (
     <div className="p-3.5 flex flex-col gap-2.5">
       <ExtractedTextToolbar
@@ -699,5 +690,100 @@ export function ExtractedTextTab({
         <div className="lbl">No extracted text sections available for this file.</div>
       )}
     </div>
+  );
+}
+
+export function ExtractedTextTab({
+  spaceId,
+  artifactId,
+  mode,
+  initialPage = null,
+  initialOrd = null,
+  highlight = null,
+  fallbackChunks = [],
+  onRequestComment,
+}: ExtractedTextTabProps) {
+  const [chunks, setChunks] = useState<FileTextChunk[]>(fallbackChunks);
+  const [win, setWin] = useState<FileTextWindow | null>(null);
+  const { loading, error, reqSeqRef, loadWindow, initialWindowOpts } = useTextWindow({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    highlight,
+    setWin,
+    setChunks,
+  });
+  const [findInput, setFindInput] = useState("");
+  const [pageInput, setPageInput] = useState(initialPage ? String(initialPage) : "");
+  const {
+    activeFind,
+    setActiveFind,
+    matchIdx,
+    setMatchIdx,
+    movedRef,
+    activeHighlight,
+    targetChunkId,
+    targetRef,
+  } = useTextFind({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    highlight,
+    win,
+    setWin,
+    chunks,
+    reqSeqRef,
+    loadWindow,
+    initialWindowOpts,
+    pageInput,
+    setPageInput,
+    setFindInput,
+  });
+  const { retrying, handleJumpPage, handleFind, jumpToMatch, loadingMore, loadEdge, handleReadAgain } =
+    useTextNavigation({
+      spaceId,
+      artifactId,
+      win,
+      setWin,
+      chunks,
+      setChunks,
+      loadWindow,
+      pageInput,
+      findInput,
+      activeFind,
+      setActiveFind,
+      setMatchIdx,
+      movedRef,
+    });
+  const maxPage = win?.page_count || win?.last_page_with_text || undefined;
+  return (
+    <ExtractedTextBody
+      mode={mode}
+      onRequestComment={onRequestComment}
+      chunks={chunks}
+      win={win}
+      loading={loading}
+      error={error}
+      loadWindow={loadWindow}
+      findInput={findInput}
+      setFindInput={setFindInput}
+      pageInput={pageInput}
+      setPageInput={setPageInput}
+      activeFind={activeFind}
+      matchIdx={matchIdx}
+      activeHighlight={activeHighlight}
+      targetChunkId={targetChunkId}
+      targetRef={targetRef}
+      retrying={retrying}
+      handleJumpPage={handleJumpPage}
+      handleFind={handleFind}
+      jumpToMatch={jumpToMatch}
+      loadingMore={loadingMore}
+      loadEdge={loadEdge}
+      handleReadAgain={handleReadAgain}
+      maxPage={maxPage}
+    />
   );
 }

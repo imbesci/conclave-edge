@@ -717,6 +717,145 @@ function ConnectorAdvancedDetails({ connForm, set, itsTools }: ConnectorAdvanced
   );
 }
 
+type EditConnectorModalProps = {
+  divisions: Division[];
+  spaces: Space[];
+  connForm: ConnectorForm;
+  connModal: { editing?: ConnectorConfig } | null;
+  setConnModal: Dispatch<SetStateAction<{ editing?: ConnectorConfig } | null>>;
+  connSecretInput: string;
+  setConnSecretInput: Dispatch<SetStateAction<string>>;
+  connSaving: boolean;
+  saveConnector: (e: React.FormEvent) => Promise<undefined>;
+  connSecretBusy: boolean;
+  clearConnectorSecret: (serverId: string) => Promise<void>;
+  deletingId: string | null;
+  deleteConnector: (serverId: string) => Promise<void>;
+  set: (patch: Partial<ConnectorForm>) => void;
+  editing: ConnectorConfig | undefined;
+  losesKey: boolean;
+  itsTools: { id: string; label: string; about: string | undefined }[];
+};
+
+function EditConnectorModal({
+  divisions,
+  spaces,
+  connForm,
+  connModal,
+  setConnModal,
+  connSecretInput,
+  setConnSecretInput,
+  connSaving,
+  saveConnector,
+  connSecretBusy,
+  clearConnectorSecret,
+  deletingId,
+  deleteConnector,
+  set,
+  editing,
+  losesKey,
+  itsTools,
+}: EditConnectorModalProps) {
+  return (
+    <Modal
+      open={Boolean(connModal)}
+      onOpenChange={(v) => !v && setConnModal(null)}
+      title={editing ? `Edit ${editing.display_name}` : "Add a connector"}
+      ariaLabel="Connector editor"
+      formId="conn-editor-form"
+      onSubmit={(e) => void saveConnector(e)}
+      footerClassName="justify-between"
+      footer={
+        <DeleteConnectorButton
+          connModal={connModal}
+          setConnModal={setConnModal}
+          connSaving={connSaving}
+          deletingId={deletingId}
+          deleteConnector={deleteConnector}
+        />
+      }
+    >
+      <ConnectorNameFields connForm={connForm} set={set} editing={editing} />
+      <AdminField label="Address" hint="An MCP server over HTTP.">
+        <input
+          required
+          value={connForm.url}
+          onChange={(e) => set({ url: e.target.value })}
+          placeholder="https://mcp.example.com/mcp"
+        />
+      </AdminField>
+      <AdminField label="What it is for" hint="Agents read this when they decide which tools to use.">
+        <input
+          value={connForm.description}
+          onChange={(e) => set({ description: e.target.value })}
+          placeholder="Vendor invoices, purchase orders and balances"
+        />
+      </AdminField>
+
+      <ConnectorSignInFields
+        connSecretInput={connSecretInput}
+        setConnSecretInput={setConnSecretInput}
+        connForm={connForm}
+        connSecretBusy={connSecretBusy}
+        clearConnectorSecret={clearConnectorSecret}
+        set={set}
+        editing={editing}
+      />
+      {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) &&
+        (connForm.access_mode === "read_only" ||
+          (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
+          <AdminField
+            label={
+              connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads
+                ? "Read-only tool allowlist * (comma-separated, required for shared rooms)"
+                : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
+            }
+          >
+            <input
+              value={connForm.read_only_tools}
+              onChange={(e) => set({ read_only_tools: e.target.value })}
+              placeholder="search, get, list_items"
+            />
+          </AdminField>
+        )}
+      {connForm.auth_type !== "user_oauth" &&
+        !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
+          <ConnectorClassification connForm={connForm} set={set} />
+        )}
+      {losesKey && !connSecretInput.trim() && (
+        <span role="status" className="lbl text-[var(--warn-ink)]">
+          Saving this deletes the saved key, so it can’t be sent to another place.
+        </span>
+      )}
+
+      <ConnectorPermissionFields connForm={connForm} set={set} />
+      {connForm.rollout_scope === "divisions" && (
+        <PickList
+          label="Divisions"
+          options={divisions.map((d) => ({ id: d.division_id, label: d.display_name }))}
+          value={connForm.allowed_divisions}
+          onChange={(allowed_divisions) => set({ allowed_divisions })}
+        />
+      )}
+      {connForm.rollout_scope === "spaces" && (
+        <PickList
+          label="Rooms"
+          options={spaces.map((s) => ({ id: s.space_id, label: s.name }))}
+          value={connForm.allowed_spaces}
+          onChange={(allowed_spaces) => set({ allowed_spaces })}
+        />
+      )}
+      <AdminToggle
+        checked={connForm.enabled}
+        onChange={(enabled) => set({ enabled })}
+        label="Agents can use it now"
+      />
+
+      <ConnectorAdvancedDetails connForm={connForm} set={set} itsTools={itsTools} />
+    </Modal>
+  );
+}
+
 export function AdminConnectorsTab({
   connectors,
   divisions,
@@ -742,9 +881,9 @@ export function AdminConnectorsTab({
         )
       : visibleConnectors;
   }, [visibleConnectors, connSearch]);
+  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
   const [connModal, setConnModal] = useState<{ editing?: ConnectorConfig } | null>(null);
   const [connSecretInput, setConnSecretInput] = useState("");
-  const [connForm, setConnForm] = useState<ConnectorForm>(EMPTY_CONN);
   const {
     openConnEdit,
     connSaving,
@@ -795,102 +934,25 @@ export function AdminConnectorsTab({
         refreshConnectorTools={refreshConnectorTools}
       />
 
-      <Modal
-        open={Boolean(connModal)}
-        onOpenChange={(v) => !v && setConnModal(null)}
-        title={editing ? `Edit ${editing.display_name}` : "Add a connector"}
-        ariaLabel="Connector editor"
-        formId="conn-editor-form"
-        onSubmit={(e) => void saveConnector(e)}
-        footerClassName="justify-between"
-        footer={
-          <DeleteConnectorButton
-            connModal={connModal}
-            setConnModal={setConnModal}
-            connSaving={connSaving}
-            deletingId={deletingId}
-            deleteConnector={deleteConnector}
-          />
-        }
-      >
-        <ConnectorNameFields connForm={connForm} set={set} editing={editing} />
-        <AdminField label="Address" hint="An MCP server over HTTP.">
-          <input
-            required
-            value={connForm.url}
-            onChange={(e) => set({ url: e.target.value })}
-            placeholder="https://mcp.example.com/mcp"
-          />
-        </AdminField>
-        <AdminField label="What it is for" hint="Agents read this when they decide which tools to use.">
-          <input
-            value={connForm.description}
-            onChange={(e) => set({ description: e.target.value })}
-            placeholder="Vendor invoices, purchase orders and balances"
-          />
-        </AdminField>
-
-        <ConnectorSignInFields
-          connSecretInput={connSecretInput}
-          setConnSecretInput={setConnSecretInput}
-          connForm={connForm}
-          connSecretBusy={connSecretBusy}
-          clearConnectorSecret={clearConnectorSecret}
-          set={set}
-          editing={editing}
-        />
-        {!KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) &&
-          (connForm.access_mode === "read_only" ||
-            (connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads)) && (
-            <AdminField
-              label={
-                connForm.auth_type === "user_oauth" && connForm.allow_shared_room_reads
-                  ? "Read-only tool allowlist * (comma-separated, required for shared rooms)"
-                  : "Read-only tool allowlist (optional, comma-separated; leave blank to allow all tools)"
-              }
-            >
-              <input
-                value={connForm.read_only_tools}
-                onChange={(e) => set({ read_only_tools: e.target.value })}
-                placeholder="search, get, list_items"
-              />
-            </AdminField>
-          )}
-        {connForm.auth_type !== "user_oauth" &&
-          !KNOWN_SERVERS.includes(connForm.server_id.trim().toLowerCase()) && (
-            <ConnectorClassification connForm={connForm} set={set} />
-          )}
-        {losesKey && !connSecretInput.trim() && (
-          <span role="status" className="lbl text-[var(--warn-ink)]">
-            Saving this deletes the saved key, so it can’t be sent to another place.
-          </span>
-        )}
-
-        <ConnectorPermissionFields connForm={connForm} set={set} />
-        {connForm.rollout_scope === "divisions" && (
-          <PickList
-            label="Divisions"
-            options={divisions.map((d) => ({ id: d.division_id, label: d.display_name }))}
-            value={connForm.allowed_divisions}
-            onChange={(allowed_divisions) => set({ allowed_divisions })}
-          />
-        )}
-        {connForm.rollout_scope === "spaces" && (
-          <PickList
-            label="Rooms"
-            options={spaces.map((s) => ({ id: s.space_id, label: s.name }))}
-            value={connForm.allowed_spaces}
-            onChange={(allowed_spaces) => set({ allowed_spaces })}
-          />
-        )}
-        <AdminToggle
-          checked={connForm.enabled}
-          onChange={(enabled) => set({ enabled })}
-          label="Agents can use it now"
-        />
-
-        <ConnectorAdvancedDetails connForm={connForm} set={set} itsTools={itsTools} />
-      </Modal>
+      <EditConnectorModal
+        divisions={divisions}
+        spaces={spaces}
+        connForm={connForm}
+        connModal={connModal}
+        setConnModal={setConnModal}
+        connSecretInput={connSecretInput}
+        setConnSecretInput={setConnSecretInput}
+        connSaving={connSaving}
+        saveConnector={saveConnector}
+        connSecretBusy={connSecretBusy}
+        clearConnectorSecret={clearConnectorSecret}
+        deletingId={deletingId}
+        deleteConnector={deleteConnector}
+        set={set}
+        editing={editing}
+        losesKey={losesKey}
+        itsTools={itsTools}
+      />
     </div>
   );
 }

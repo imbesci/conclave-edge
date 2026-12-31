@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Quote } from "lucide-react";
@@ -104,67 +105,37 @@ type UseEvidencePanelOptions = {
   setOpened: Dispatch<SetStateAction<Opened | null>>;
 };
 
-function useEvidencePanel({ me, routeKey, escapeDisabled, opened, setOpened }: UseEvidencePanelOptions) {
-  const seqRef = useRef(0);
-  const artifactRef = useRef<ArtifactDrawerHandle>(null);
-  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [lineageReq, setLineageReq] = useState<{ artifactId?: string; messageId?: string } | null>(null);
-  const [jumpPage, setJumpPage] = useState<number | null>(null);
-  const open = useCallback(
-    (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
-      const show = () => {
-        setDiffReq(null);
-        setLineageReq(null);
-        setJumpPage(null);
-        setOpened((prev) => ({
-          evidence,
-          context,
-          anchor,
-          seq: ++seqRef.current,
-          overDialog: prev ? prev.overDialog : hasOpenRadixDialog(),
-        }));
-      };
-      if (artifactRef.current) artifactRef.current.ifDiscardable(show);
-      else show();
-    },
-    [],
-  );
-  const closeImmediate = useCallback(() => {
-    setDiffReq(null);
-    setLineageReq(null);
-    setJumpPage(null);
-    setOpened(null);
-  }, []);
-  const close = useCallback(() => {
-    if (artifactRef.current) artifactRef.current.ifDiscardable(closeImmediate);
-    else closeImmediate();
-  }, [closeImmediate]);
-  const prevRouteRef = useRef(routeKey);
-  useEffect(() => {
-    if (prevRouteRef.current !== routeKey) {
-      prevRouteRef.current = routeKey;
-      closeImmediate();
-    }
-  }, [routeKey, closeImmediate]);
-  useEffect(() => {
-    const onCloseEvent = (ev: Event) => {
-      const force = Boolean((ev as CustomEvent<{ force?: boolean }>).detail?.force);
-      if (force || !artifactRef.current) {
-        closeImmediate();
-        return;
-      }
-      let closed = false;
-      artifactRef.current.ifDiscardable(() => {
-        closed = true;
-        closeImmediate();
-      });
-      if (!closed) ev.preventDefault();
-    };
-    window.addEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
-    return () => {
-      window.removeEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
-    };
-  }, [closeImmediate]);
+type UseEvidencePanelBodyOptions = {
+  me: string;
+  escapeDisabled: boolean;
+  opened: Opened | null;
+  jumpPage: number | null;
+  setJumpPage: Dispatch<SetStateAction<number | null>>;
+  artifactRef: RefObject<ArtifactDrawerHandle | null>;
+  diffReq: DiffRequest | null;
+  setDiffReq: Dispatch<SetStateAction<DiffRequest | null>>;
+  lineageReq: { artifactId?: string; messageId?: string } | null;
+  setLineageReq: Dispatch<SetStateAction<{ artifactId?: string; messageId?: string } | null>>;
+  open: (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => void;
+  closeImmediate: () => void;
+  close: () => void;
+};
+
+function useEvidencePanelBody({
+  me,
+  escapeDisabled,
+  opened,
+  jumpPage,
+  setJumpPage,
+  artifactRef,
+  diffReq,
+  setDiffReq,
+  lineageReq,
+  setLineageReq,
+  open,
+  closeImmediate,
+  close,
+}: UseEvidencePanelBodyOptions) {
   useEffect(() => {
     if (!opened || escapeDisabled) return;
     const onKey = (e: KeyboardEvent) => {
@@ -285,6 +256,85 @@ function useEvidencePanel({ me, routeKey, escapeDisabled, opened, setOpened }: U
       )}
     </>
   );
+  return { panelSpaceContext, panelBody };
+}
+
+function useEvidencePanel({ me, routeKey, escapeDisabled, opened, setOpened }: UseEvidencePanelOptions) {
+  const [jumpPage, setJumpPage] = useState<number | null>(null);
+  const seqRef = useRef(0);
+  const artifactRef = useRef<ArtifactDrawerHandle>(null);
+  const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
+  const [lineageReq, setLineageReq] = useState<{ artifactId?: string; messageId?: string } | null>(null);
+  const open = useCallback(
+    (evidence: EvidenceRef, context: EvidenceContext, anchor?: ReviewAnchor | null) => {
+      const show = () => {
+        setDiffReq(null);
+        setLineageReq(null);
+        setJumpPage(null);
+        setOpened((prev) => ({
+          evidence,
+          context,
+          anchor,
+          seq: ++seqRef.current,
+          overDialog: prev ? prev.overDialog : hasOpenRadixDialog(),
+        }));
+      };
+      if (artifactRef.current) artifactRef.current.ifDiscardable(show);
+      else show();
+    },
+    [],
+  );
+  const closeImmediate = useCallback(() => {
+    setDiffReq(null);
+    setLineageReq(null);
+    setJumpPage(null);
+    setOpened(null);
+  }, []);
+  const close = useCallback(() => {
+    if (artifactRef.current) artifactRef.current.ifDiscardable(closeImmediate);
+    else closeImmediate();
+  }, [closeImmediate]);
+  const prevRouteRef = useRef(routeKey);
+  useEffect(() => {
+    if (prevRouteRef.current !== routeKey) {
+      prevRouteRef.current = routeKey;
+      closeImmediate();
+    }
+  }, [routeKey, closeImmediate]);
+  useEffect(() => {
+    const onCloseEvent = (ev: Event) => {
+      const force = Boolean((ev as CustomEvent<{ force?: boolean }>).detail?.force);
+      if (force || !artifactRef.current) {
+        closeImmediate();
+        return;
+      }
+      let closed = false;
+      artifactRef.current.ifDiscardable(() => {
+        closed = true;
+        closeImmediate();
+      });
+      if (!closed) ev.preventDefault();
+    };
+    window.addEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
+    return () => {
+      window.removeEventListener(CLOSE_EVIDENCE_EVENT, onCloseEvent);
+    };
+  }, [closeImmediate]);
+  const { panelSpaceContext, panelBody } = useEvidencePanelBody({
+    me,
+    escapeDisabled,
+    opened,
+    jumpPage,
+    setJumpPage,
+    artifactRef,
+    diffReq,
+    setDiffReq,
+    lineageReq,
+    setLineageReq,
+    open,
+    closeImmediate,
+    close,
+  });
   return { diffReq, lineageReq, open, close, panelSpaceContext, panelBody };
 }
 

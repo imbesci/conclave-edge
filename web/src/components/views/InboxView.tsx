@@ -541,6 +541,65 @@ function AlertsSection({ onOpenSpace, alerts, filter, setDiffReq, setLineageId }
   );
 }
 
+type InboxTruncatedNoteProps = {
+  settledNotice: string;
+  setSettledNotice: Dispatch<SetStateAction<string | null>>;
+};
+
+function InboxTruncatedNote({ settledNotice, setSettledNotice }: InboxTruncatedNoteProps) {
+  return (
+    <div
+      className="safe-note"
+      role="status"
+      style={{
+        marginBottom: 14,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 10,
+      }}
+    >
+      <span>{settledNotice}</span>
+      <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
+        Dismiss
+      </Button>
+    </div>
+  );
+}
+
+type MentionsSectionProps = {
+  onOpenSpace: (spaceId: string) => void;
+  mentions: {
+    message_id: string;
+    space_id: string;
+    space_name: string;
+    author: string;
+    author_name: string;
+    text: string;
+    created_at: string;
+  }[];
+  filter: "all" | "mentions";
+};
+
+function MentionsSection({ onOpenSpace, mentions, filter }: MentionsSectionProps) {
+  return (
+    <section className="inbox-section">
+      {filter === "all" && <h2 className="page-sec-title">Mentions</h2>}
+      <div className="row-list">
+        {mentions.map((m) => (
+          <Row
+            key={m.message_id}
+            title={m.author_name || m.author}
+            meta={[m.space_name, dateTime(m.created_at)]}
+            text={m.text}
+            onOpen={() => onOpenSpace(m.space_id)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function InboxView({
   focusApprovalId,
   onOpenSpace,
@@ -586,9 +645,9 @@ export function InboxView({
   const showQuestions = filter === "all" || filter === "questions";
   const showAlerts = filter === "all" || filter === "alerts";
   const showMentions = filter === "all" || filter === "mentions";
+  const [citation, setCitation] = useState<CitationTarget | null>(null);
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
   const [lineageId, setLineageId] = useState<string | null>(null);
-  const [citation, setCitation] = useState<CitationTarget | null>(null);
   return (
     <Page hub="inbox">
       {totalCount > 0 && (
@@ -604,22 +663,7 @@ export function InboxView({
       )}
 
       {settledNotice && (
-        <div
-          className="safe-note"
-          role="status"
-          style={{
-            marginBottom: 14,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-          }}
-        >
-          <span>{settledNotice}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSettledNotice(null)}>
-            Dismiss
-          </Button>
-        </div>
+        <InboxTruncatedNote settledNotice={settledNotice} setSettledNotice={setSettledNotice} />
       )}
 
       {loading && !data && <div className="lbl">Loading inbox…</div>}
@@ -677,20 +721,7 @@ export function InboxView({
       )}
 
       {showMentions && mentions.length > 0 && (
-        <section className="inbox-section">
-          {filter === "all" && <h2 className="page-sec-title">Mentions</h2>}
-          <div className="row-list">
-            {mentions.map((m) => (
-              <Row
-                key={m.message_id}
-                title={m.author_name || m.author}
-                meta={[m.space_name, dateTime(m.created_at)]}
-                text={m.text}
-                onOpen={() => onOpenSpace(m.space_id)}
-              />
-            ))}
-          </div>
-        </section>
+        <MentionsSection onOpenSpace={onOpenSpace} mentions={mentions} filter={filter} />
       )}
 
       {citation && <CitationDrawer target={citation} onClose={() => setCitation(null)} />}

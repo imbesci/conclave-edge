@@ -1581,6 +1581,335 @@ function ComposerSubmitGroup({
   );
 }
 
+type UseMessageSubmitOptions = {
+  space: SpaceDetail | undefined;
+  activeTaskId: string | null | undefined;
+  sending: boolean;
+  uploading: boolean;
+  onSend: (payload: {
+    text: string;
+    to: AudienceMode;
+    asAgent: boolean;
+    role: AgentRole;
+    files: File[];
+    stagedArtifacts: Artifact[];
+    existingArtifactIds: string[];
+    checkAnswer?: boolean;
+  }) => Promise<boolean>;
+  onSteer: (
+    text: string,
+    mode: "steer" | "follow_up",
+    fallback: SteerFallbackPayload,
+  ) => Promise<boolean | "ended">;
+  onRunSkill: (payload: {
+    skill: Skill;
+    values: Record<string, string>;
+    extraNote: string;
+    files: File[];
+    existingArtifactIds: string[];
+  }) => Promise<boolean>;
+  isPersonal: boolean;
+  audience: AudienceMode;
+  draftKeyRef: RefObject<string>;
+  draft: string;
+  setDraft: Dispatch<SetStateAction<string>>;
+  stagedFiles: File[];
+  stagedArtifacts: Artifact[];
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  setSuggest: Dispatch<SetStateAction<{ kind: SuggestKind; start: number; query: string } | null>>;
+  signalTyping: (active: boolean) => void;
+  openSkillForm: (skill: Skill) => void;
+  willAskAgent: boolean;
+  effectiveRole: AgentRole;
+  matchLeadingSkill: (trimmed: string) => { skill: Skill; extraNote: string } | undefined;
+  steerMode: "steer" | "follow_up";
+};
+
+function useMessageSubmit({
+  space,
+  activeTaskId,
+  sending,
+  uploading,
+  onSend,
+  onSteer,
+  onRunSkill,
+  isPersonal,
+  audience,
+  draftKeyRef,
+  draft,
+  setDraft,
+  stagedFiles,
+  stagedArtifacts,
+  checkAnswer,
+  setCheckAnswer,
+  setSuggest,
+  signalTyping,
+  openSkillForm,
+  willAskAgent,
+  effectiveRole,
+  matchLeadingSkill,
+  steerMode,
+}: UseMessageSubmitOptions) {
+  const [steering, setSteering] = useState(false);
+  const submitMessage = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed && stagedFiles.length === 0) return;
+    if (!space || sending || uploading || steering) return;
+    const key = draftKeyRef.current;
+    const sent: Draft = { text: draft, files: stagedFiles, artifacts: stagedArtifacts };
+    const selectedTo: AudienceMode = isPersonal ? "agent" : audience;
+    const skillMatch = matchLeadingSkill(trimmed);
+
+    if (activeTaskId && willAskAgent && trimmed && stagedFiles.length === 0) {
+      setSteering(true);
+      try {
+        const ok = await onSteer(trimmed, steerMode, {
+          to: selectedTo,
+          asAgent: true,
+          role: effectiveRole,
+          stagedArtifacts,
+          checkAnswer: willAskAgent && checkAnswer,
+          skillMatch:
+            skillMatch && !(skillMatch.skill.parameters.length > 0 && !skillMatch.extraNote)
+              ? skillMatch
+              : undefined,
+        });
+        if (ok === true) {
+          removeSent(key, { ...sent, artifacts: [] });
+          signalTyping(false);
+        }
+        if (ok !== "ended") return;
+      } finally {
+        setSteering(false);
+      }
+    }
+
+    if (skillMatch) {
+      const { skill: matched, extraNote } = skillMatch;
+      if (matched.parameters.length > 0 && !extraNote) {
+        openSkillForm(matched);
+        setDraft("");
+        return;
+      }
+      const ok = await onRunSkill({
+        skill: matched,
+        values: {},
+        extraNote,
+        files: stagedFiles,
+        existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
+      });
+      if (ok) {
+        removeSent(key, sent);
+        signalTyping(false);
+      }
+      return;
+    }
+
+    signalTyping(false);
+    const ok = await onSend({
+      text: trimmed,
+      to: selectedTo,
+      asAgent: willAskAgent,
+      role: effectiveRole,
+      files: stagedFiles,
+      stagedArtifacts,
+      existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
+      checkAnswer: willAskAgent && checkAnswer,
+    });
+    if (ok) removeSent(key, sent);
+    if (ok && draftKeyRef.current === key) {
+      setSuggest(null);
+      setCheckAnswer(false);
+    }
+  };
+  return { steering, submitMessage };
+}
+
+type AttachMenuProps = {
+  activeTaskId: string | null | undefined;
+  sending: boolean;
+  uploading: boolean;
+  canExternalSources: boolean;
+  canVerification: boolean;
+  autoVerifyOn: boolean;
+  sources: FileSource[];
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  toolsOpen: boolean;
+  setToolsOpen: Dispatch<SetStateAction<boolean>>;
+  willAskAgent: boolean;
+  hasEnabledSkills: boolean;
+  openedByTouchRef: RefObject<boolean>;
+  skipFocusRestoreRef: RefObject<boolean>;
+  handlePopoverOpenChange: (setter: (open: boolean) => void) => (next: boolean) => void;
+  handlePopoverOpenAutoFocus: (e: Event) => void;
+  handlePopoverCloseAutoFocus: (e: Event) => void;
+  openSlashSkills: () => void;
+  setPicking: Dispatch<SetStateAction<boolean>>;
+  fileInputRef: RefObject<HTMLInputElement | null>;
+};
+
+function AttachMenu({
+  activeTaskId,
+  sending,
+  uploading,
+  canExternalSources,
+  canVerification,
+  autoVerifyOn,
+  sources,
+  checkAnswer,
+  setCheckAnswer,
+  toolsOpen,
+  setToolsOpen,
+  willAskAgent,
+  hasEnabledSkills,
+  openedByTouchRef,
+  skipFocusRestoreRef,
+  handlePopoverOpenChange,
+  handlePopoverOpenAutoFocus,
+  handlePopoverCloseAutoFocus,
+  openSlashSkills,
+  setPicking,
+  fileInputRef,
+}: AttachMenuProps) {
+  return (
+    <Popover.Root open={toolsOpen} onOpenChange={handlePopoverOpenChange(setToolsOpen)}>
+      <AttachMenuTrigger
+        autoVerifyOn={autoVerifyOn}
+        checkAnswer={checkAnswer}
+        toolsOpen={toolsOpen}
+        willAskAgent={willAskAgent}
+        openedByTouchRef={openedByTouchRef}
+      />
+      <Popover.Portal>
+        <Popover.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={10}
+          aria-label="Composer tools"
+          className="composer-sheet-pop"
+          data-testid="composer-mobile-tools"
+          onOpenAutoFocus={handlePopoverOpenAutoFocus}
+          onCloseAutoFocus={handlePopoverCloseAutoFocus}
+        >
+          <button
+            type="button"
+            className="composer-sheet-item"
+            onClick={() => {
+              skipFocusRestoreRef.current = true;
+              setToolsOpen(false);
+              fileInputRef.current?.click();
+            }}
+          >
+            <Paperclip size={15} />
+            <span className="composer-sheet-lbl">Attach file</span>
+          </button>
+          {canExternalSources && sources.length > 0 && (
+            <AttachFromComputerItem
+              sources={sources}
+              setToolsOpen={setToolsOpen}
+              skipFocusRestoreRef={skipFocusRestoreRef}
+              setPicking={setPicking}
+            />
+          )}
+          {willAskAgent && hasEnabledSkills && (
+            <button
+              type="button"
+              className="composer-sheet-item"
+              onClick={() => {
+                skipFocusRestoreRef.current = true;
+                setToolsOpen(false);
+                openSlashSkills();
+              }}
+            >
+              <Wand2 size={15} />
+              <span className="composer-sheet-lbl">Browse skills</span>
+              <span className="composer-sheet-meta">/</span>
+            </button>
+          )}
+          {willAskAgent && canVerification && !activeTaskId && (
+            <VerifyToggleItem
+              sending={sending}
+              uploading={uploading}
+              autoVerifyOn={autoVerifyOn}
+              checkAnswer={checkAnswer}
+              setCheckAnswer={setCheckAnswer}
+            />
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+type ComposerRightControlsProps = {
+  space: SpaceDetail | undefined;
+  activeTaskId: string | null | undefined;
+  sending: boolean;
+  uploading: boolean;
+  onCancelActive: (() => void) | undefined;
+  canVerification: boolean;
+  isCompact: boolean;
+  autoVerifyOn: boolean;
+  checkAnswer: boolean;
+  setCheckAnswer: Dispatch<SetStateAction<boolean>>;
+  willAskAgent: boolean;
+  steerMode: "steer" | "follow_up";
+  setSteerMode: Dispatch<SetStateAction<"steer" | "follow_up">>;
+  steering: boolean;
+  hasInput: boolean;
+};
+
+function ComposerRightControls({
+  space,
+  activeTaskId,
+  sending,
+  uploading,
+  onCancelActive,
+  canVerification,
+  isCompact,
+  autoVerifyOn,
+  checkAnswer,
+  setCheckAnswer,
+  willAskAgent,
+  steerMode,
+  setSteerMode,
+  steering,
+  hasInput,
+}: ComposerRightControlsProps) {
+  return (
+    <div className="composer-compact-right">
+      {willAskAgent && canVerification && !activeTaskId && checkAnswer && !autoVerifyOn && (
+        <button
+          type="button"
+          className="compact-verify-pill"
+          title="Checking this answer — click to turn off"
+          aria-label="Check this answer enabled"
+          onClick={() => setCheckAnswer(false)}
+        >
+          <ShieldCheck size={13} />
+        </button>
+      )}
+
+      <ComposerSubmitGroup
+        space={space}
+        activeTaskId={activeTaskId}
+        sending={sending}
+        uploading={uploading}
+        onCancelActive={onCancelActive}
+        isCompact={isCompact}
+        willAskAgent={willAskAgent}
+        steering={steering}
+        steerMode={steerMode}
+        setSteerMode={setSteerMode}
+        hasInput={hasInput}
+      />
+    </div>
+  );
+}
+
 export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>(function SpaceComposer(
   {
     me,
@@ -1632,13 +1961,14 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     },
     [isPersonal, me, space?.space_id],
   );
+  const draftKeyRef = useRef(draftKey);
   const [draft, setDraft] = useState(() => readDraft(draftKey).text);
   const [stagedFiles, setStagedFiles] = useState<File[]>(() => readDraft(draftKey).files);
   const [stagedArtifacts, setStagedArtifacts] = useState<Artifact[]>(() => readDraft(draftKey).artifacts);
-  const draftKeyRef = useRef(draftKey);
   useEffect(() => {
     saveDraft(draftKeyRef.current, { text: draft, files: stagedFiles, artifacts: stagedArtifacts });
   }, [draft, stagedFiles, stagedArtifacts]);
+  const [skillNote, setSkillNote] = useState("");
   const [checkAnswer, setCheckAnswer] = useState(false);
   const askAgentRef = useRef(false);
   const [attachmentNotice, setAttachmentNotice] = useState("");
@@ -1646,7 +1976,6 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
   const prevFilesIdsRef = useRef<Set<string>>(new Set());
   const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
   const [skillValues, setSkillValues] = useState<Record<string, string>>({});
-  const [skillNote, setSkillNote] = useState("");
   const { suggest, setSuggest } = useSuggestions({
     files,
     draftKey,
@@ -1753,79 +2082,32 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     willAskAgent,
     effectiveRole,
   });
-  const [steering, setSteering] = useState(false);
   const [steerMode, setSteerMode] = useState<"steer" | "follow_up">("steer");
-  const submitMessage = async () => {
-    const trimmed = draft.trim();
-    if (!trimmed && stagedFiles.length === 0) return;
-    if (!space || sending || uploading || steering) return;
-    const key = draftKeyRef.current;
-    const sent: Draft = { text: draft, files: stagedFiles, artifacts: stagedArtifacts };
-    const selectedTo: AudienceMode = isPersonal ? "agent" : audience;
-    const skillMatch = matchLeadingSkill(trimmed);
-
-    if (activeTaskId && willAskAgent && trimmed && stagedFiles.length === 0) {
-      setSteering(true);
-      try {
-        const ok = await onSteer(trimmed, steerMode, {
-          to: selectedTo,
-          asAgent: true,
-          role: effectiveRole,
-          stagedArtifacts,
-          checkAnswer: willAskAgent && checkAnswer,
-          skillMatch:
-            skillMatch && !(skillMatch.skill.parameters.length > 0 && !skillMatch.extraNote)
-              ? skillMatch
-              : undefined,
-        });
-        if (ok === true) {
-          removeSent(key, { ...sent, artifacts: [] });
-          signalTyping(false);
-        }
-        if (ok !== "ended") return;
-      } finally {
-        setSteering(false);
-      }
-    }
-
-    if (skillMatch) {
-      const { skill: matched, extraNote } = skillMatch;
-      if (matched.parameters.length > 0 && !extraNote) {
-        openSkillForm(matched);
-        setDraft("");
-        return;
-      }
-      const ok = await onRunSkill({
-        skill: matched,
-        values: {},
-        extraNote,
-        files: stagedFiles,
-        existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
-      });
-      if (ok) {
-        removeSent(key, sent);
-        signalTyping(false);
-      }
-      return;
-    }
-
-    signalTyping(false);
-    const ok = await onSend({
-      text: trimmed,
-      to: selectedTo,
-      asAgent: willAskAgent,
-      role: effectiveRole,
-      files: stagedFiles,
-      stagedArtifacts,
-      existingArtifactIds: stagedArtifacts.map((a) => a.artifact_id),
-      checkAnswer: willAskAgent && checkAnswer,
-    });
-    if (ok) removeSent(key, sent);
-    if (ok && draftKeyRef.current === key) {
-      setSuggest(null);
-      setCheckAnswer(false);
-    }
-  };
+  const { steering, submitMessage } = useMessageSubmit({
+    space,
+    activeTaskId,
+    sending,
+    uploading,
+    onSend,
+    onSteer,
+    onRunSkill,
+    isPersonal,
+    audience,
+    draftKeyRef,
+    draft,
+    setDraft,
+    stagedFiles,
+    stagedArtifacts,
+    checkAnswer,
+    setCheckAnswer,
+    setSuggest,
+    signalTyping,
+    openSkillForm,
+    willAskAgent,
+    effectiveRole,
+    matchLeadingSkill,
+    steerMode,
+  });
   const [runningSkill, setRunningSkill] = useState(false);
   const submitActiveSkill = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1900,9 +2182,9 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
     steerMode,
     activeMode,
   });
+  const [picking, setPicking] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [memoryPreflightOpen, setMemoryPreflightOpen] = useState(false);
-  const [picking, setPicking] = useState(false);
   return (
     <div className="composer-wrap" data-testid="conclave-composer">
       {activeSkill && (
@@ -1995,73 +2277,29 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
 
           <div className="composer-compact-left">
             {hasCompactMenuExtras ? (
-              <Popover.Root open={toolsOpen} onOpenChange={handlePopoverOpenChange(setToolsOpen)}>
-                <AttachMenuTrigger
-                  autoVerifyOn={autoVerifyOn}
-                  checkAnswer={checkAnswer}
-                  toolsOpen={toolsOpen}
-                  willAskAgent={willAskAgent}
-                  openedByTouchRef={openedByTouchRef}
-                />
-                <Popover.Portal>
-                  <Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={8}
-                    collisionPadding={10}
-                    aria-label="Composer tools"
-                    className="composer-sheet-pop"
-                    data-testid="composer-mobile-tools"
-                    onOpenAutoFocus={handlePopoverOpenAutoFocus}
-                    onCloseAutoFocus={handlePopoverCloseAutoFocus}
-                  >
-                    <button
-                      type="button"
-                      className="composer-sheet-item"
-                      onClick={() => {
-                        skipFocusRestoreRef.current = true;
-                        setToolsOpen(false);
-                        fileInputRef.current?.click();
-                      }}
-                    >
-                      <Paperclip size={15} />
-                      <span className="composer-sheet-lbl">Attach file</span>
-                    </button>
-                    {canExternalSources && sources.length > 0 && (
-                      <AttachFromComputerItem
-                        sources={sources}
-                        setToolsOpen={setToolsOpen}
-                        skipFocusRestoreRef={skipFocusRestoreRef}
-                        setPicking={setPicking}
-                      />
-                    )}
-                    {willAskAgent && hasEnabledSkills && (
-                      <button
-                        type="button"
-                        className="composer-sheet-item"
-                        onClick={() => {
-                          skipFocusRestoreRef.current = true;
-                          setToolsOpen(false);
-                          openSlashSkills();
-                        }}
-                      >
-                        <Wand2 size={15} />
-                        <span className="composer-sheet-lbl">Browse skills</span>
-                        <span className="composer-sheet-meta">/</span>
-                      </button>
-                    )}
-                    {willAskAgent && canVerification && !activeTaskId && (
-                      <VerifyToggleItem
-                        sending={sending}
-                        uploading={uploading}
-                        autoVerifyOn={autoVerifyOn}
-                        checkAnswer={checkAnswer}
-                        setCheckAnswer={setCheckAnswer}
-                      />
-                    )}
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
+              <AttachMenu
+                activeTaskId={activeTaskId}
+                sending={sending}
+                uploading={uploading}
+                canExternalSources={canExternalSources}
+                canVerification={canVerification}
+                autoVerifyOn={autoVerifyOn}
+                sources={sources}
+                checkAnswer={checkAnswer}
+                setCheckAnswer={setCheckAnswer}
+                toolsOpen={toolsOpen}
+                setToolsOpen={setToolsOpen}
+                willAskAgent={willAskAgent}
+                hasEnabledSkills={hasEnabledSkills}
+                openedByTouchRef={openedByTouchRef}
+                skipFocusRestoreRef={skipFocusRestoreRef}
+                handlePopoverOpenChange={handlePopoverOpenChange}
+                handlePopoverOpenAutoFocus={handlePopoverOpenAutoFocus}
+                handlePopoverCloseAutoFocus={handlePopoverCloseAutoFocus}
+                openSlashSkills={openSlashSkills}
+                setPicking={setPicking}
+                fileInputRef={fileInputRef}
+              />
             ) : (
               <button
                 type="button"
@@ -2116,33 +2354,23 @@ export const SpaceComposer = forwardRef<SpaceComposerHandle, SpaceComposerProps>
             )}
           </div>
 
-          <div className="composer-compact-right">
-            {willAskAgent && canVerification && !activeTaskId && checkAnswer && !autoVerifyOn && (
-              <button
-                type="button"
-                className="compact-verify-pill"
-                title="Checking this answer — click to turn off"
-                aria-label="Check this answer enabled"
-                onClick={() => setCheckAnswer(false)}
-              >
-                <ShieldCheck size={13} />
-              </button>
-            )}
-
-            <ComposerSubmitGroup
-              space={space}
-              activeTaskId={activeTaskId}
-              sending={sending}
-              uploading={uploading}
-              onCancelActive={onCancelActive}
-              isCompact={isCompact}
-              willAskAgent={willAskAgent}
-              steering={steering}
-              steerMode={steerMode}
-              setSteerMode={setSteerMode}
-              hasInput={hasInput}
-            />
-          </div>
+          <ComposerRightControls
+            space={space}
+            activeTaskId={activeTaskId}
+            sending={sending}
+            uploading={uploading}
+            onCancelActive={onCancelActive}
+            canVerification={canVerification}
+            isCompact={isCompact}
+            autoVerifyOn={autoVerifyOn}
+            checkAnswer={checkAnswer}
+            setCheckAnswer={setCheckAnswer}
+            willAskAgent={willAskAgent}
+            steerMode={steerMode}
+            setSteerMode={setSteerMode}
+            steering={steering}
+            hasInput={hasInput}
+          />
         </div>
       </form>
       {canMemory && memoryPreflightOpen && space && (

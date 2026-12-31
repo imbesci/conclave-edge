@@ -1502,93 +1502,64 @@ function DirectEditPane({
   );
 }
 
-export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(function ArtifactDrawer(
-  {
-    spaceId,
-    me: meProp,
-    artifactId,
-    initialPage = null,
-    initialOrd = null,
-    initialFocusAnchor = null,
-    initialCommentId = null,
-    initialReviewId = null,
-    highlight = null,
-    jump = 0,
-    people,
-    modelPref,
-    liveRefreshTick = 0,
-    escapeDisabled = false,
-    layout = "split",
-    onClose,
-    onSelectArtifact,
-    onCompareVersions,
-    onShowDiffResult,
-    onRevised,
-    onVersionSaved,
-    onLineage,
-    onFullChange,
-  },
-  ref,
-) {
-  const { me: ctxMe, closed: ctxClosed } = useSpace();
-  const me = meProp || ctxMe;
-  const [fetchedClosed, setFetchedClosed] = useState(false);
-  const closed = Boolean(ctxClosed) || fetchedClosed;
-  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
-  const effectivePeople = useEffectivePeople(spaceId, people, setFetchedClosed);
-  const canInlineVisuals = useFeature("inline_visuals");
-  const canDiagrams = useFeature("diagrams");
-  const canInBrowserEditing = useFeature("in_browser_editing");
-  const canDocReview = useFeature("document_review");
-  const canVerification = useFeature("verification");
-  const detailRef = useRef<ArtifactDetail | undefined>(undefined);
-  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
-  detailRef.current = detail;
-  const [loadedText, setLoadedText] = useState<string | null>(null);
-  const textContent = loadedText ?? "";
-  const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
-  useEffect(() => {
-    setSelectedDiagramElements([]);
-  }, [artifactId]);
-  const { officeRef, directEditorRef, embeddedDiagramRef, ifDocDiscardable } = useDirtyGuards();
-  useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
-  const {
-    drawerRef,
-    computeBounds,
-    drawerWidth,
-    maxDrawerWidth,
-    persistWidth,
-    overlayMode,
-    resizing,
-    startResize,
-    full,
-    setFull,
-  } = useDrawerSize(layout, onFullChange);
-  const requestClose = useCallback(() => {
-    ifDocDiscardable(onClose);
-  }, [ifDocDiscardable, onClose]);
-  const { loadSeqRef, refreshComments, reviews, setReviews, reviewsRef, refreshReviews } = useArtifactReviews(
-    { spaceId, artifactId, escapeDisabled, setDetail, requestClose },
-  );
-  const refreshCommentsRef = useRef(refreshComments);
-  refreshCommentsRef.current = refreshComments;
-  const refreshReviewsRef = useRef(refreshReviews);
-  refreshReviewsRef.current = refreshReviews;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
-    "preview",
-  );
-  const [officeAlive, setOfficeAlive] = useState(false);
-  const [directEditorAlive, setDirectEditorAlive] = useState(false);
-  const [textInexact, setTextInexact] = useState(false);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+type UseDrawerContentOptions = {
+  spaceId: string;
+  artifactId: string;
+  initialPage: number | null;
+  initialOrd: number | null;
+  initialFocusAnchor: ReviewAnchor | null;
+  initialCommentId: string | null;
+  initialReviewId: string | null;
+  highlight: string | null;
+  jump: number;
+  canDocReview: boolean;
+  setDetail: Dispatch<SetStateAction<ArtifactDetail | undefined>>;
+  detailRef: RefObject<ArtifactDetail | undefined>;
+  setLoadedText: Dispatch<SetStateAction<string | null>>;
+  loadSeqRef: RefObject<number>;
+  setReviews: Dispatch<SetStateAction<ArtifactReview[]>>;
+  reviewsRef: RefObject<ArtifactReview[]>;
+  setFocusAnchor: Dispatch<SetStateAction<ReviewAnchor | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setError: Dispatch<SetStateAction<string | undefined>>;
+  setTab: Dispatch<SetStateAction<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">>;
+  setOfficeAlive: Dispatch<SetStateAction<boolean>>;
+  setDirectEditorAlive: Dispatch<SetStateAction<boolean>>;
+  setTextInexact: Dispatch<SetStateAction<boolean>>;
+  setBlobUrl: Dispatch<SetStateAction<string | null>>;
+};
+
+function useDrawerContent({
+  spaceId,
+  artifactId,
+  initialPage,
+  initialOrd,
+  initialFocusAnchor,
+  initialCommentId,
+  initialReviewId,
+  highlight,
+  jump,
+  canDocReview,
+  setDetail,
+  detailRef,
+  setLoadedText,
+  loadSeqRef,
+  setReviews,
+  reviewsRef,
+  setFocusAnchor,
+  setLoading,
+  setError,
+  setTab,
+  setOfficeAlive,
+  setDirectEditorAlive,
+  setTextInexact,
+  setBlobUrl,
+}: UseDrawerContentOptions) {
   const [blocks, setBlocks] = useState<DocumentBlock[]>([]);
   const [trackedChanges, setTrackedChanges] = useState<TrackedChange[]>([]);
   const [trackedLoading, setTrackedLoading] = useState(false);
   const [pendingAnchor, setPendingAnchor] = useState<ReviewAnchor | null>(null);
   const [selectedCommentId, setSelectedCommentId] = useState<string | null>(initialCommentId ?? null);
-  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
   useEffect(() => {
     if (!spaceId || !artifactId) return;
     const seq = ++loadSeqRef.current;
@@ -1725,6 +1696,220 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
   };
   const showWordsInsteadRef = useRef(showWordsInstead);
   showWordsInsteadRef.current = showWordsInstead;
+  return {
+    blocks,
+    trackedChanges,
+    trackedLoading,
+    pendingAnchor,
+    setPendingAnchor,
+    selectedCommentId,
+    setSelectedCommentId,
+    showWordsInstead,
+  };
+}
+
+type ArtifactToolbarProps = {
+  onCompareVersions: ((pair: { leftId: string; rightId: string }) => void) | undefined;
+  onLineage: ((artifactId: string) => void) | undefined;
+  closed: boolean;
+  canDiagrams: boolean;
+  canDocReview: boolean;
+  canVerification: boolean;
+  selectedDiagramElements: SelectedDiagramElement[];
+  tab: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments";
+  trackedChanges: TrackedChange[];
+  artifact: Artifact & { space_id: string; epoch: number; label_ids: number[] };
+  versions: ArtifactVersion[];
+  chunks: ChunkRow[];
+  openComments: ArtifactComment[];
+  mode: string;
+  canDirectEdit: boolean;
+  prevVersion: ArtifactVersion | undefined;
+  handleSwitchTab: (
+    next: "preview" | "edit" | "changes" | "extracted" | "formulas" | "comments",
+    then?: () => void,
+  ) => void;
+  handleSwitchVersion: (nextId: string) => void;
+  reviseOpen: boolean;
+  setReviseOpen: Dispatch<SetStateAction<boolean>>;
+  handleDownloadVisual: (fmt: "png" | "jpeg") => Promise<void>;
+};
+
+function ArtifactToolbar({
+  onCompareVersions,
+  onLineage,
+  closed,
+  canDiagrams,
+  canDocReview,
+  canVerification,
+  selectedDiagramElements,
+  tab,
+  trackedChanges,
+  artifact,
+  versions,
+  chunks,
+  openComments,
+  mode,
+  canDirectEdit,
+  prevVersion,
+  handleSwitchTab,
+  handleSwitchVersion,
+  reviseOpen,
+  setReviseOpen,
+  handleDownloadVisual,
+}: ArtifactToolbarProps) {
+  return (
+    <div className="artifact-toolbar max-sm:!flex-nowrap max-sm:!gap-1.5 max-sm:!px-2.5 max-sm:!py-1.5">
+      <ArtifactTabs
+        canDocReview={canDocReview}
+        canVerification={canVerification}
+        tab={tab}
+        trackedChanges={trackedChanges}
+        artifact={artifact}
+        versions={versions}
+        chunks={chunks}
+        openComments={openComments}
+        mode={mode}
+        canDirectEdit={canDirectEdit}
+        handleSwitchTab={handleSwitchTab}
+        handleSwitchVersion={handleSwitchVersion}
+      />
+
+      <ArtifactActions
+        onCompareVersions={onCompareVersions}
+        onLineage={onLineage}
+        closed={closed}
+        canDiagrams={canDiagrams}
+        canDocReview={canDocReview}
+        selectedDiagramElements={selectedDiagramElements}
+        artifact={artifact}
+        mode={mode}
+        prevVersion={prevVersion}
+        reviseOpen={reviseOpen}
+        setReviseOpen={setReviseOpen}
+        handleDownloadVisual={handleDownloadVisual}
+      />
+    </div>
+  );
+}
+
+export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerProps>(function ArtifactDrawer(
+  {
+    spaceId,
+    me: meProp,
+    artifactId,
+    initialPage = null,
+    initialOrd = null,
+    initialFocusAnchor = null,
+    initialCommentId = null,
+    initialReviewId = null,
+    highlight = null,
+    jump = 0,
+    people,
+    modelPref,
+    liveRefreshTick = 0,
+    escapeDisabled = false,
+    layout = "split",
+    onClose,
+    onSelectArtifact,
+    onCompareVersions,
+    onShowDiffResult,
+    onRevised,
+    onVersionSaved,
+    onLineage,
+    onFullChange,
+  },
+  ref,
+) {
+  const { me: ctxMe, closed: ctxClosed } = useSpace();
+  const me = meProp || ctxMe;
+  const [fetchedClosed, setFetchedClosed] = useState(false);
+  const closed = Boolean(ctxClosed) || fetchedClosed;
+  const roomContext = useMemo(() => ({ spaceId, me, closed }), [spaceId, me, closed]);
+  const effectivePeople = useEffectivePeople(spaceId, people, setFetchedClosed);
+  const canInlineVisuals = useFeature("inline_visuals");
+  const canDiagrams = useFeature("diagrams");
+  const canInBrowserEditing = useFeature("in_browser_editing");
+  const canDocReview = useFeature("document_review");
+  const canVerification = useFeature("verification");
+  const [detail, setDetail] = useState<ArtifactDetail | undefined>(undefined);
+  const detailRef = useRef<ArtifactDetail | undefined>(undefined);
+  detailRef.current = detail;
+  const [loadedText, setLoadedText] = useState<string | null>(null);
+  const textContent = loadedText ?? "";
+  const [selectedDiagramElements, setSelectedDiagramElements] = useState<SelectedDiagramElement[]>([]);
+  useEffect(() => {
+    setSelectedDiagramElements([]);
+  }, [artifactId]);
+  const { officeRef, directEditorRef, embeddedDiagramRef, ifDocDiscardable } = useDirtyGuards();
+  useImperativeHandle(ref, () => ({ ifDiscardable: ifDocDiscardable }), [ifDocDiscardable]);
+  const {
+    drawerRef,
+    computeBounds,
+    drawerWidth,
+    maxDrawerWidth,
+    persistWidth,
+    overlayMode,
+    resizing,
+    startResize,
+    full,
+    setFull,
+  } = useDrawerSize(layout, onFullChange);
+  const requestClose = useCallback(() => {
+    ifDocDiscardable(onClose);
+  }, [ifDocDiscardable, onClose]);
+  const { loadSeqRef, refreshComments, reviews, setReviews, reviewsRef, refreshReviews } = useArtifactReviews(
+    { spaceId, artifactId, escapeDisabled, setDetail, requestClose },
+  );
+  const refreshCommentsRef = useRef(refreshComments);
+  refreshCommentsRef.current = refreshComments;
+  const refreshReviewsRef = useRef(refreshReviews);
+  refreshReviewsRef.current = refreshReviews;
+  const [focusAnchor, setFocusAnchor] = useState<ReviewAnchor | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [tab, setTab] = useState<"preview" | "edit" | "changes" | "extracted" | "formulas" | "comments">(
+    "preview",
+  );
+  const [officeAlive, setOfficeAlive] = useState(false);
+  const [directEditorAlive, setDirectEditorAlive] = useState(false);
+  const [textInexact, setTextInexact] = useState(false);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const {
+    blocks,
+    trackedChanges,
+    trackedLoading,
+    pendingAnchor,
+    setPendingAnchor,
+    selectedCommentId,
+    setSelectedCommentId,
+    showWordsInstead,
+  } = useDrawerContent({
+    spaceId,
+    artifactId,
+    initialPage,
+    initialOrd,
+    initialFocusAnchor,
+    initialCommentId,
+    initialReviewId,
+    highlight,
+    jump,
+    canDocReview,
+    setDetail,
+    detailRef,
+    setLoadedText,
+    loadSeqRef,
+    setReviews,
+    reviewsRef,
+    setFocusAnchor,
+    setLoading,
+    setError,
+    setTab,
+    setOfficeAlive,
+    setDirectEditorAlive,
+    setTextInexact,
+    setBlobUrl,
+  });
   const { failedContentId, setContentTry, contentLoading } = useArtifactContent({
     artifactId,
     detail,
@@ -1797,10 +1982,10 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
     setFocusAnchor,
     handleSwitchTab,
   });
+  const [includeComments, setIncludeComments] = useState(true);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [revisePrompt, setRevisePrompt] = useState("");
   const [reviseRole, setReviseRole] = useState<ReviewRole>("lead");
-  const [includeComments, setIncludeComments] = useState(true);
   const {
     revising,
     scopeDiagramSelection,
@@ -1871,37 +2056,29 @@ export const ArtifactDrawer = forwardRef<ArtifactDrawerHandle, ArtifactDrawerPro
         )}
 
         {artifact && (
-          <div className="artifact-toolbar max-sm:!flex-nowrap max-sm:!gap-1.5 max-sm:!px-2.5 max-sm:!py-1.5">
-            <ArtifactTabs
-              canDocReview={canDocReview}
-              canVerification={canVerification}
-              tab={tab}
-              trackedChanges={trackedChanges}
-              artifact={artifact}
-              versions={versions}
-              chunks={chunks}
-              openComments={openComments}
-              mode={mode}
-              canDirectEdit={canDirectEdit}
-              handleSwitchTab={handleSwitchTab}
-              handleSwitchVersion={handleSwitchVersion}
-            />
-
-            <ArtifactActions
-              onCompareVersions={onCompareVersions}
-              onLineage={onLineage}
-              closed={closed}
-              canDiagrams={canDiagrams}
-              canDocReview={canDocReview}
-              selectedDiagramElements={selectedDiagramElements}
-              artifact={artifact}
-              mode={mode}
-              prevVersion={prevVersion}
-              reviseOpen={reviseOpen}
-              setReviseOpen={setReviseOpen}
-              handleDownloadVisual={handleDownloadVisual}
-            />
-          </div>
+          <ArtifactToolbar
+            onCompareVersions={onCompareVersions}
+            onLineage={onLineage}
+            closed={closed}
+            canDiagrams={canDiagrams}
+            canDocReview={canDocReview}
+            canVerification={canVerification}
+            selectedDiagramElements={selectedDiagramElements}
+            tab={tab}
+            trackedChanges={trackedChanges}
+            artifact={artifact}
+            versions={versions}
+            chunks={chunks}
+            openComments={openComments}
+            mode={mode}
+            canDirectEdit={canDirectEdit}
+            prevVersion={prevVersion}
+            handleSwitchTab={handleSwitchTab}
+            handleSwitchVersion={handleSwitchVersion}
+            reviseOpen={reviseOpen}
+            setReviseOpen={setReviseOpen}
+            handleDownloadVisual={handleDownloadVisual}
+          />
         )}
 
         {reviseOpen && !closed && artifact && (

@@ -659,6 +659,102 @@ function ReviewShortcuts({ isPdf }: ReviewShortcutsProps) {
   );
 }
 
+type ReviewQuestionListProps = {
+  grid: GridDetail;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  columns: GridColumn[];
+  row: GridRow;
+  column: GridColumn;
+  goTo: (rowId: string, columnId: string, opts?: { focusQuestion?: boolean }) => void;
+  filterMode: "all" | "unchecked" | "attention";
+  openFile: (r: GridRow | null | undefined) => void;
+  close: () => void;
+  listed: GridColumn[];
+  pdfRef: RefObject<PdfDocumentHandle | null>;
+  actionsRef: RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
+  placeKey: string;
+  setPassage: Dispatch<SetStateAction<Passage | null>>;
+  shown: Passage | null;
+  useSelectionRef: RefObject<((s: PdfSelection) => void) | null>;
+  passageFound: boolean;
+  isPdf: boolean;
+  following: GridRow | null;
+};
+
+function ReviewQuestionList({
+  grid,
+  onRowsUpdated,
+  onAskAgain,
+  columns,
+  row,
+  column,
+  goTo,
+  filterMode,
+  openFile,
+  close,
+  listed,
+  pdfRef,
+  actionsRef,
+  placeKey,
+  setPassage,
+  shown,
+  useSelectionRef,
+  passageFound,
+  isPdf,
+  following,
+}: ReviewQuestionListProps) {
+  return (
+    <ol className="flex-1 min-h-0 m-0 p-2 max-[820px]:pb-0 overflow-y-auto list-none">
+      {listed.map((c) => (
+        <li
+          key={c.column_id}
+          className={cn(
+            "rounded-xl",
+            c === column && "my-1 bg-[var(--surface-subtle)] shadow-[inset_0_0_0_1px_var(--line)]",
+          )}
+        >
+          <QuestionRow
+            row={row}
+            column={c}
+            active={c === column}
+            onOpen={() => goTo(row.row_id, c.column_id)}
+          />
+          {c === column && (
+            <ActiveAnswer
+              key={placeKey}
+              placeKey={placeKey}
+              grid={grid}
+              row={row}
+              column={c}
+              isPdf={isPdf}
+              filterMode={filterMode}
+              passage={shown}
+              passageFound={passageFound}
+              following={following}
+              actionsRef={actionsRef}
+              useSelectionRef={useSelectionRef}
+              onPassage={setPassage}
+              onFind={(words) => pdfRef.current?.find(words)}
+              onRowsUpdated={onRowsUpdated}
+              onAskAgain={onAskAgain}
+              onNext={() => {
+                const next =
+                  filterMode === "attention"
+                    ? nextAttentionInFile(row, columns, c.column_id)
+                    : nextInFile(row, columns, c.column_id);
+                if (next) goTo(row.row_id, next);
+              }}
+              onNextFile={() => openFile(following)}
+              onDone={close}
+            />
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function GridReview({
   grid,
   me,
@@ -700,8 +796,8 @@ export function GridReview({
   const placeKey = row && column ? `${row.row_id}:${column.column_id}` : "";
   const [passage, setPassage] = useState<Passage | null>(null);
   const shown = passage?.key === placeKey ? passage : null;
-  const [passageFound, setPassageFound] = useState(true);
   const useSelectionRef = useRef<((s: PdfSelection) => void) | null>(null);
+  const [passageFound, setPassageFound] = useState(true);
   if (!row || !column) return null;
   const total = rows.length * columns.length;
   const done = rows.reduce((n, r) => n + checkedCount(r, columns), 0);
@@ -806,53 +902,28 @@ export function GridReview({
               </Button>
             </div>
           ) : (
-            <ol className="flex-1 min-h-0 m-0 p-2 max-[820px]:pb-0 overflow-y-auto list-none">
-              {listed.map((c) => (
-                <li
-                  key={c.column_id}
-                  className={cn(
-                    "rounded-xl",
-                    c === column && "my-1 bg-[var(--surface-subtle)] shadow-[inset_0_0_0_1px_var(--line)]",
-                  )}
-                >
-                  <QuestionRow
-                    row={row}
-                    column={c}
-                    active={c === column}
-                    onOpen={() => goTo(row.row_id, c.column_id)}
-                  />
-                  {c === column && (
-                    <ActiveAnswer
-                      key={placeKey}
-                      placeKey={placeKey}
-                      grid={grid}
-                      row={row}
-                      column={c}
-                      isPdf={isPdf}
-                      filterMode={filterMode}
-                      passage={shown}
-                      passageFound={passageFound}
-                      following={following}
-                      actionsRef={actionsRef}
-                      useSelectionRef={useSelectionRef}
-                      onPassage={setPassage}
-                      onFind={(words) => pdfRef.current?.find(words)}
-                      onRowsUpdated={onRowsUpdated}
-                      onAskAgain={onAskAgain}
-                      onNext={() => {
-                        const next =
-                          filterMode === "attention"
-                            ? nextAttentionInFile(row, columns, c.column_id)
-                            : nextInFile(row, columns, c.column_id);
-                        if (next) goTo(row.row_id, next);
-                      }}
-                      onNextFile={() => openFile(following)}
-                      onDone={close}
-                    />
-                  )}
-                </li>
-              ))}
-            </ol>
+            <ReviewQuestionList
+              grid={grid}
+              onRowsUpdated={onRowsUpdated}
+              onAskAgain={onAskAgain}
+              columns={columns}
+              row={row}
+              column={column}
+              goTo={goTo}
+              filterMode={filterMode}
+              openFile={openFile}
+              close={close}
+              listed={listed}
+              pdfRef={pdfRef}
+              actionsRef={actionsRef}
+              placeKey={placeKey}
+              setPassage={setPassage}
+              shown={shown}
+              useSelectionRef={useSelectionRef}
+              passageFound={passageFound}
+              isPdf={isPdf}
+              following={following}
+            />
           )}
 
           <ReviewShortcuts isPdf={isPdf} />
@@ -1260,57 +1331,43 @@ function ConfirmedNotice({ following, onDone }: ConfirmedNoticeProps) {
   );
 }
 
-function ActiveAnswer({
-  placeKey,
-  grid,
-  row,
-  column,
-  isPdf,
-  filterMode,
-  passage,
-  passageFound,
-  following,
-  actionsRef,
-  useSelectionRef,
-  onPassage,
-  onFind,
-  onRowsUpdated,
-  onAskAgain,
-  onNext,
-  onNextFile,
-  onDone,
-}: {
+type UseAnswerEditingOptions = {
   placeKey: string;
   grid: GridDetail;
   row: GridRow;
   column: GridColumn;
-  isPdf: boolean;
   filterMode: "all" | "unchecked" | "attention";
-  passage: Passage | null;
-  passageFound: boolean;
   following: GridRow | null;
   actionsRef: React.RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
   useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
   onPassage: (p: Passage) => void;
-  onFind: (words: string) => void;
-  onRowsUpdated: (rows: GridRow[]) => void;
-  onAskAgain: AskAgain;
   onNext: () => void;
   onNextFile: () => void;
   onDone: () => void;
-}) {
-  const cell = row.cells[column.column_id];
-  const state = useCellAnswer({
-    gridId: grid.grid_id,
-    spaceId: grid.space_id,
-    rowId: row.row_id,
-    columnId: column.column_id,
-    cellSignature: JSON.stringify([row.text_state, row.text_error, row.notice, cell]),
-    onRowsUpdated,
-    onAskAgain,
-    quiet: true,
-  });
-  const { detail, loading, error, justChanged, saving, rerunning } = state;
+  state: ReturnType<typeof useCellAnswer>;
+  detail: GridCellDetail | null;
+  justChanged: boolean;
+  saving: boolean;
+};
+
+function useAnswerEditing({
+  placeKey,
+  grid,
+  row,
+  column,
+  filterMode,
+  following,
+  actionsRef,
+  useSelectionRef,
+  onPassage,
+  onNext,
+  onNextFile,
+  onDone,
+  state,
+  detail,
+  justChanged,
+  saving,
+}: UseAnswerEditingOptions) {
   const { editing, setEditing } = state.form;
   const answer = detail?.answer ?? null;
   const evidence = useMemo(
@@ -1369,8 +1426,81 @@ function ActiveAnswer({
       state.startCorrect({ value: value ?? kept, quote: s.text, page: s.page });
     }
   };
-  const [showHistory, setShowHistory] = useState(false);
+  return { editing, setEditing, answer, evidence, boxRef, checked, busy, canConfirm, left, goOn, save };
+}
+
+function ActiveAnswer({
+  placeKey,
+  grid,
+  row,
+  column,
+  isPdf,
+  filterMode,
+  passage,
+  passageFound,
+  following,
+  actionsRef,
+  useSelectionRef,
+  onPassage,
+  onFind,
+  onRowsUpdated,
+  onAskAgain,
+  onNext,
+  onNextFile,
+  onDone,
+}: {
+  placeKey: string;
+  grid: GridDetail;
+  row: GridRow;
+  column: GridColumn;
+  isPdf: boolean;
+  filterMode: "all" | "unchecked" | "attention";
+  passage: Passage | null;
+  passageFound: boolean;
+  following: GridRow | null;
+  actionsRef: React.RefObject<{ confirm: () => void; correct: () => void; cancelEdit: () => boolean } | null>;
+  useSelectionRef: React.RefObject<((s: PdfSelection) => void) | null>;
+  onPassage: (p: Passage) => void;
+  onFind: (words: string) => void;
+  onRowsUpdated: (rows: GridRow[]) => void;
+  onAskAgain: AskAgain;
+  onNext: () => void;
+  onNextFile: () => void;
+  onDone: () => void;
+}) {
+  const cell = row.cells[column.column_id];
+  const state = useCellAnswer({
+    gridId: grid.grid_id,
+    spaceId: grid.space_id,
+    rowId: row.row_id,
+    columnId: column.column_id,
+    cellSignature: JSON.stringify([row.text_state, row.text_error, row.notice, cell]),
+    onRowsUpdated,
+    onAskAgain,
+    quiet: true,
+  });
+  const { detail, loading, error, justChanged, saving, rerunning } = state;
+  const { editing, setEditing, answer, evidence, boxRef, checked, busy, canConfirm, left, goOn, save } =
+    useAnswerEditing({
+      placeKey,
+      grid,
+      row,
+      column,
+      filterMode,
+      following,
+      actionsRef,
+      useSelectionRef,
+      onPassage,
+      onNext,
+      onNextFile,
+      onDone,
+      state,
+      detail,
+      justChanged,
+      saving,
+    });
   const [showNotes, setShowNotes] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   if (loading || error || !detail) {
     return (
       <div className="flex flex-col gap-[11px] px-3 pt-0.5 pb-[13px]" ref={boxRef}>

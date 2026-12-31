@@ -1006,6 +1006,67 @@ type PublishRequestsListProps = {
   handleDecideRequest: (req: MemoryChangeRequest, allow: boolean) => Promise<void>;
 };
 
+type PublishRequestActionsProps = {
+  me: Person;
+  loadAll: () => Promise<void>;
+  attestedReqs: Record<string, boolean>;
+  handleDecideRequest: (req: MemoryChangeRequest, allow: boolean) => Promise<void>;
+  req: MemoryChangeRequest;
+};
+
+function PublishRequestActions({
+  me,
+  loadAll,
+  attestedReqs,
+  handleDecideRequest,
+  req,
+}: PublishRequestActionsProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        gap: 8,
+        justifyContent: "flex-end",
+        paddingTop: 8,
+        borderTop: "1px solid var(--line)",
+      }}
+    >
+      {req.can_decide && (
+        <>
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={req.request_kind !== "remove_active" && !attestedReqs[req.request_id]}
+            onClick={() => void handleDecideRequest(req, true)}
+          >
+            <Check size={13} /> Approve
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void handleDecideRequest(req, false)}>
+            Decline
+          </Button>
+        </>
+      )}
+      {req.requested_by === me.principal_id && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={async () => {
+            try {
+              await memoriesApi.cancelChangeRequest(req.request_id);
+              toast.success("Request cancelled");
+              await loadAll();
+            } catch (err) {
+              toast.error((err as Error).message || "Could not cancel request");
+            }
+          }}
+        >
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function PublishRequestsList({
   me,
   requests,
@@ -1125,52 +1186,13 @@ function PublishRequestsList({
                 </label>
               )}
               {req.status === "pending" && (
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 8,
-                    justifyContent: "flex-end",
-                    paddingTop: 8,
-                    borderTop: "1px solid var(--line)",
-                  }}
-                >
-                  {req.can_decide && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="accent"
-                        disabled={req.request_kind !== "remove_active" && !attestedReqs[req.request_id]}
-                        onClick={() => void handleDecideRequest(req, true)}
-                      >
-                        <Check size={13} /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleDecideRequest(req, false)}
-                      >
-                        Decline
-                      </Button>
-                    </>
-                  )}
-                  {req.requested_by === me.principal_id && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={async () => {
-                        try {
-                          await memoriesApi.cancelChangeRequest(req.request_id);
-                          toast.success("Request cancelled");
-                          await loadAll();
-                        } catch (err) {
-                          toast.error((err as Error).message || "Could not cancel request");
-                        }
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  )}
-                </div>
+                <PublishRequestActions
+                  me={me}
+                  loadAll={loadAll}
+                  attestedReqs={attestedReqs}
+                  handleDecideRequest={handleDecideRequest}
+                  req={req}
+                />
               )}
             </div>
           );
@@ -1191,6 +1213,121 @@ type MemoryListProps = {
   handleUndo: (m: GovernedMemory) => Promise<void>;
   handleDelete: (m: GovernedMemory) => Promise<void>;
 };
+
+type MemoryRowHeaderProps = { m: GovernedMemory; derived: boolean; clippedBody: string };
+
+function MemoryRowHeader({ m, derived, clippedBody }: MemoryRowHeaderProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: 12,
+      }}
+    >
+      <div style={{ minWidth: 0, flex: 1 }}>
+        {derived ? (
+          <div
+            style={{
+              fontSize: 13.5,
+              fontWeight: 550,
+              lineHeight: 1.48,
+              color: "var(--text)",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {clippedBody}
+          </div>
+        ) : (
+          <>
+            <div
+              style={{
+                fontSize: 14,
+                fontWeight: 600,
+                lineHeight: 1.38,
+                color: "var(--text)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {m.title}
+            </div>
+            <div
+              style={{
+                marginTop: 4,
+                fontSize: 12.5,
+                lineHeight: 1.5,
+                color: "var(--muted-text)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {clippedBody}
+            </div>
+          </>
+        )}
+      </div>
+      <span
+        className="lbl"
+        style={{
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
+          padding: "2px 7px",
+          borderRadius: 999,
+          background: "var(--surface-subtle)",
+          border: "1px solid var(--line)",
+          flexShrink: 0,
+        }}
+      >
+        Used {m.hit_count}×
+      </span>
+    </div>
+  );
+}
+
+type MemoryRowFooterProps = {
+  handleConfirmCandidate: (m: GovernedMemory) => Promise<void>;
+  handleUndo: (m: GovernedMemory) => Promise<void>;
+  handleDelete: (m: GovernedMemory) => Promise<void>;
+  m: GovernedMemory;
+};
+
+function MemoryRowFooter({ handleConfirmCandidate, handleUndo, handleDelete, m }: MemoryRowFooterProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 8,
+        flexWrap: "wrap",
+        paddingTop: 8,
+        borderTop: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
+      }}
+    >
+      <span className="lbl" style={{ overflowWrap: "anywhere" }}>
+        {m.space_name ? `${m.space_name} · ` : m.division_name ? `${m.division_name} · ` : ""}
+        {m.subject_key ? `${m.subject_key} · ` : ""}v{m.version} · {dateTime(m.updated_at)}
+      </span>
+      <div style={{ display: "flex", gap: 4, alignItems: "center" }} onClick={(e) => e.stopPropagation()}>
+        {m.status === "candidate" && (
+          <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(m)}>
+            <Check size={12} /> Save across sessions
+          </Button>
+        )}
+        {(m.origin === "agent" || m.origin === "extractor" || Boolean(m.supersedes_id)) && m.can_edit && (
+          <Button size="sm" variant="ghost" title="Undo save" onClick={() => void handleUndo(m)}>
+            <Undo2 size={12} /> Undo
+          </Button>
+        )}
+        {m.can_delete && (
+          <Button size="sm" variant="ghost" title="Delete memory" onClick={() => void handleDelete(m)}>
+            <Trash2 size={12} />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function MemoryList({
   memories,
@@ -1265,69 +1402,7 @@ function MemoryList({
                 transition: "border-color 140ms ease, background-color 140ms ease",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 12,
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  {derived ? (
-                    <div
-                      style={{
-                        fontSize: 13.5,
-                        fontWeight: 550,
-                        lineHeight: 1.48,
-                        color: "var(--text)",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {clippedBody}
-                    </div>
-                  ) : (
-                    <>
-                      <div
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 600,
-                          lineHeight: 1.38,
-                          color: "var(--text)",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        {m.title}
-                      </div>
-                      <div
-                        style={{
-                          marginTop: 4,
-                          fontSize: 12.5,
-                          lineHeight: 1.5,
-                          color: "var(--muted-text)",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        {clippedBody}
-                      </div>
-                    </>
-                  )}
-                </div>
-                <span
-                  className="lbl"
-                  style={{
-                    whiteSpace: "nowrap",
-                    fontVariantNumeric: "tabular-nums",
-                    padding: "2px 7px",
-                    borderRadius: 999,
-                    background: "var(--surface-subtle)",
-                    border: "1px solid var(--line)",
-                    flexShrink: 0,
-                  }}
-                >
-                  Used {m.hit_count}×
-                </span>
-              </div>
+              <MemoryRowHeader m={m} derived={derived} clippedBody={clippedBody} />
 
               <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                 <Badge variant={sc.variant} title={sc.hint}>
@@ -1344,48 +1419,12 @@ function MemoryList({
                 {m.untrusted && <Badge variant="warning">Untrusted data</Badge>}
               </div>
 
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                  flexWrap: "wrap",
-                  paddingTop: 8,
-                  borderTop: "1px solid color-mix(in srgb, var(--line) 70%, transparent)",
-                }}
-              >
-                <span className="lbl" style={{ overflowWrap: "anywhere" }}>
-                  {m.space_name ? `${m.space_name} · ` : m.division_name ? `${m.division_name} · ` : ""}
-                  {m.subject_key ? `${m.subject_key} · ` : ""}v{m.version} · {dateTime(m.updated_at)}
-                </span>
-                <div
-                  style={{ display: "flex", gap: 4, alignItems: "center" }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {m.status === "candidate" && (
-                    <Button size="sm" variant="accent" onClick={() => void handleConfirmCandidate(m)}>
-                      <Check size={12} /> Save across sessions
-                    </Button>
-                  )}
-                  {(m.origin === "agent" || m.origin === "extractor" || Boolean(m.supersedes_id)) &&
-                    m.can_edit && (
-                      <Button size="sm" variant="ghost" title="Undo save" onClick={() => void handleUndo(m)}>
-                        <Undo2 size={12} /> Undo
-                      </Button>
-                    )}
-                  {m.can_delete && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      title="Delete memory"
-                      onClick={() => void handleDelete(m)}
-                    >
-                      <Trash2 size={12} />
-                    </Button>
-                  )}
-                </div>
-              </div>
+              <MemoryRowFooter
+                handleConfirmCandidate={handleConfirmCandidate}
+                handleUndo={handleUndo}
+                handleDelete={handleDelete}
+                m={m}
+              />
             </div>
           );
         })
@@ -1987,6 +2026,96 @@ function MemoryTechnicalDetails({ detail }: MemoryTechnicalDetailsProps) {
   );
 }
 
+type NewMemoryFormProps = {
+  newAuthority: MemoryAuthority;
+  setNewAuthority: Dispatch<SetStateAction<MemoryAuthority>>;
+  setCreating: Dispatch<SetStateAction<boolean>>;
+  newTitle: string;
+  setNewTitle: Dispatch<SetStateAction<string>>;
+  newBody: string;
+  setNewBody: Dispatch<SetStateAction<string>>;
+  newKind: MemoryKind;
+  setNewKind: Dispatch<SetStateAction<MemoryKind>>;
+  newSubjectKey: string;
+  setNewSubjectKey: Dispatch<SetStateAction<string>>;
+  newKeywords: string;
+  setNewKeywords: Dispatch<SetStateAction<string>>;
+  newOptIn: boolean;
+  setNewOptIn: Dispatch<SetStateAction<boolean>>;
+  savingNew: boolean;
+  handleCreate: (e: React.FormEvent) => Promise<void>;
+};
+
+function NewMemoryForm({
+  newAuthority,
+  setNewAuthority,
+  setCreating,
+  newTitle,
+  setNewTitle,
+  newBody,
+  setNewBody,
+  newKind,
+  setNewKind,
+  newSubjectKey,
+  setNewSubjectKey,
+  newKeywords,
+  setNewKeywords,
+  newOptIn,
+  setNewOptIn,
+  savingNew,
+  handleCreate,
+}: NewMemoryFormProps) {
+  return (
+    <form
+      onSubmit={(e) => void handleCreate(e)}
+      style={{
+        border: "1px solid var(--line-strong)",
+        borderRadius: 12,
+        padding: "18px 20px",
+        background: "var(--card)",
+        boxShadow: "var(--shadow-card)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        maxWidth: 740,
+      }}
+    >
+      <NewMemoryHeader setCreating={setCreating} />
+      <Input
+        value={newTitle}
+        onChange={(e) => setNewTitle(e.target.value)}
+        placeholder="Short title (e.g. Report currency in USD millions)"
+      />
+      <textarea
+        rows={3}
+        required
+        value={newBody}
+        onChange={(e) => setNewBody(e.target.value)}
+        placeholder="Rule, preference, or reference note for agents to follow…"
+        className="sidecard-textarea"
+        style={{ background: "var(--surface-subtle)", borderRadius: 8, padding: "10px 12px" }}
+      />
+      <NewMemoryDetails
+        newKind={newKind}
+        setNewKind={setNewKind}
+        newAuthority={newAuthority}
+        setNewAuthority={setNewAuthority}
+        newSubjectKey={newSubjectKey}
+        setNewSubjectKey={setNewSubjectKey}
+        newKeywords={newKeywords}
+        setNewKeywords={setNewKeywords}
+      />
+      {newAuthority === "directive" && (
+        <label className="lbl" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+          <input type="checkbox" checked={newOptIn} onChange={(e) => setNewOptIn(e.target.checked)} />
+          Allow in shared rooms (unlabelled style directives only; always suppressed in Teams-bridged rooms)
+        </label>
+      )}
+      <NewMemoryActions setCreating={setCreating} savingNew={savingNew} />
+    </form>
+  );
+}
+
 export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }: MemoriesViewProps) {
   const startTab: MemoriesTab =
     initialTab && VALID_TABS.has(initialTab as MemoriesTab) ? (initialTab as MemoriesTab) : "personal";
@@ -1999,6 +2128,7 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     focusMemoryId,
     setTab,
   );
+  const [publishOpen, setPublishOpen] = useState(false);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -2007,7 +2137,6 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
   const [editKeywords, setEditKeywords] = useState("");
   const [editOptIn, setEditOptIn] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [publishOpen, setPublishOpen] = useState(false);
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     setEditing(false);
@@ -2044,11 +2173,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     setScopeFilter,
     visibleMemories,
   } = useVisibleMemories(memories, requests, tab);
+  const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
   const [newKind, setNewKind] = useState<MemoryKind>("preference");
-  const [newAuthority, setNewAuthority] = useState<MemoryAuthority>("directive");
   const {
     newSubjectKey,
     setNewSubjectKey,
@@ -2093,11 +2222,11 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
     sharing,
     handleShareSubmit,
   } = useMemoryActions({ loadAll, selectedId, setSelectedId, detail, setShareOpen, loadDetail });
+  const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
   const [publishKind, setPublishKind] = useState<
     "publish_division" | "publish_space" | "upgrade_room_directive"
   >("publish_division");
   const [publishTargetId, setPublishTargetId] = useState("");
-  const [publishAuthority, setPublishAuthority] = useState<MemoryAuthority>("directive");
   const {
     publishRationale,
     setPublishRationale,
@@ -2159,57 +2288,25 @@ export function MemoriesView({ me, spaces, initialTab, focusMemoryId, navigate }
         />
 
         {creating && (
-          <form
-            onSubmit={(e) => void handleCreate(e)}
-            style={{
-              border: "1px solid var(--line-strong)",
-              borderRadius: 12,
-              padding: "18px 20px",
-              background: "var(--card)",
-              boxShadow: "var(--shadow-card)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              maxWidth: 740,
-            }}
-          >
-            <NewMemoryHeader setCreating={setCreating} />
-            <Input
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Short title (e.g. Report currency in USD millions)"
-            />
-            <textarea
-              rows={3}
-              required
-              value={newBody}
-              onChange={(e) => setNewBody(e.target.value)}
-              placeholder="Rule, preference, or reference note for agents to follow…"
-              className="sidecard-textarea"
-              style={{ background: "var(--surface-subtle)", borderRadius: 8, padding: "10px 12px" }}
-            />
-            <NewMemoryDetails
-              newKind={newKind}
-              setNewKind={setNewKind}
-              newAuthority={newAuthority}
-              setNewAuthority={setNewAuthority}
-              newSubjectKey={newSubjectKey}
-              setNewSubjectKey={setNewSubjectKey}
-              newKeywords={newKeywords}
-              setNewKeywords={setNewKeywords}
-            />
-            {newAuthority === "directive" && (
-              <label
-                className="lbl"
-                style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}
-              >
-                <input type="checkbox" checked={newOptIn} onChange={(e) => setNewOptIn(e.target.checked)} />
-                Allow in shared rooms (unlabelled style directives only; always suppressed in Teams-bridged
-                rooms)
-              </label>
-            )}
-            <NewMemoryActions setCreating={setCreating} savingNew={savingNew} />
-          </form>
+          <NewMemoryForm
+            newAuthority={newAuthority}
+            setNewAuthority={setNewAuthority}
+            setCreating={setCreating}
+            newTitle={newTitle}
+            setNewTitle={setNewTitle}
+            newBody={newBody}
+            setNewBody={setNewBody}
+            newKind={newKind}
+            setNewKind={setNewKind}
+            newSubjectKey={newSubjectKey}
+            setNewSubjectKey={setNewSubjectKey}
+            newKeywords={newKeywords}
+            setNewKeywords={setNewKeywords}
+            newOptIn={newOptIn}
+            setNewOptIn={setNewOptIn}
+            savingNew={savingNew}
+            handleCreate={handleCreate}
+          />
         )}
 
         {tab === "shared" && (

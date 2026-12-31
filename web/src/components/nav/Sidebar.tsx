@@ -145,75 +145,31 @@ type UseSidebarContentOptions = {
   reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
 };
 
-function useSidebarContent({
+type UseSidebarListsOptions = {
+  p: SidebarProps;
+  activeSpaceId: string | null;
+  chats: Space[];
+  closed: Space[];
+  open: { archived: boolean; closed: boolean };
+  reveal: (next: Partial<{ archived: boolean; closed: boolean }>) => void;
+  archived: Space[];
+  shared: Space[];
+  isUnread: (s: Space) => boolean;
+  row: (s: Space) => JSX.Element;
+};
+
+function useSidebarLists({
   p,
-  route,
   activeSpaceId,
-  visiblePlaces,
-  mine,
   chats,
   closed,
   open,
   reveal,
-}: UseSidebarContentOptions) {
-  const archived = useMemo(() => mine.filter((s) => s.kind === "personal" && s.archived_at), [mine]);
-  const shared = useMemo(
-    () => [
-      ...mine.filter((s) => s.kind === "division" && !s.archived_at),
-      ...mine.filter((s) => s.kind === "private" && !s.archived_at),
-    ],
-    [mine],
-  );
-  const otherNotifications = Math.max(0, p.notifications - (p.approvalNotifications ?? 0));
-  const waiting = p.approvals + otherNotifications;
-  const unreadOf = (s: Space) => p.unreadBySpace[s.space_id];
-  const isUnread = (s: Space) => {
-    const r = unreadOf(s);
-    return Boolean(r && (r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread))));
-  };
-  const homePlace = visiblePlaces.find((pl) => pl.label === "Home");
-  const inboxPlace = visiblePlaces.find((pl) => pl.label === "Inbox");
-  const toolPlaces = visiblePlaces.filter((pl) => pl !== homePlace && pl !== inboxPlace);
-  const homeRoute: AppRoute = homePlace?.route ?? { view: "inbox" };
-  const hasUnreadOtherChats = useMemo(
-    () =>
-      mine.some(
-        (s) =>
-          !s.archived_at &&
-          s.space_id !== activeSpaceId &&
-          (s.activity_state === "needs_input" || isUnread(s)),
-      ),
-    [mine, activeSpaceId, p.unreadBySpace],
-  );
-  const handleChatsRailClick = () => {
-    if (route.view === "space") {
-      p.onCollapse(!p.collapsed);
-      return;
-    }
-    if (p.collapsed) p.onCollapse(false);
-    const preferredId = activeSpaceId || p.lastSpaceId;
-    const target =
-      (preferredId && mine.find((s) => s.space_id === preferredId && !s.archived_at)) ||
-      chats[0] ||
-      shared[0];
-    if (target) p.onNavigate({ view: "space", spaceId: target.space_id });
-    else p.onNewChat();
-  };
-  const row = (s: Space) => (
-    <SpaceRow
-      key={s.space_id}
-      space={s}
-      active={s.space_id === activeSpaceId}
-      unread={isUnread(s)}
-      room={unreadOf(s)}
-      cap={p.unreadCap}
-      onOpen={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
-      onHover={() => p.onHoverSpace(s.space_id)}
-      onHoverEnd={p.onHoverEnd}
-      onRename={s.kind === "personal" ? (name) => p.onRename(s, name) : undefined}
-      onArchive={s.kind === "personal" ? () => p.onArchive(s, !s.archived_at) : undefined}
-    />
-  );
+  archived,
+  shared,
+  isUnread,
+  row,
+}: UseSidebarListsOptions) {
   const mustShow = (s: Space) =>
     s.space_id === activeSpaceId ||
     isUnread(s) ||
@@ -304,6 +260,90 @@ function useSidebarContent({
       />
     </div>
   );
+  return chatAndSpaceLists;
+}
+
+function useSidebarContent({
+  p,
+  route,
+  activeSpaceId,
+  visiblePlaces,
+  mine,
+  chats,
+  closed,
+  open,
+  reveal,
+}: UseSidebarContentOptions) {
+  const archived = useMemo(() => mine.filter((s) => s.kind === "personal" && s.archived_at), [mine]);
+  const shared = useMemo(
+    () => [
+      ...mine.filter((s) => s.kind === "division" && !s.archived_at),
+      ...mine.filter((s) => s.kind === "private" && !s.archived_at),
+    ],
+    [mine],
+  );
+  const otherNotifications = Math.max(0, p.notifications - (p.approvalNotifications ?? 0));
+  const waiting = p.approvals + otherNotifications;
+  const unreadOf = (s: Space) => p.unreadBySpace[s.space_id];
+  const isUnread = (s: Space) => {
+    const r = unreadOf(s);
+    return Boolean(r && (r.mentions > 0 || (!r.muted && (r.unread > 0 || r.marked_unread))));
+  };
+  const homePlace = visiblePlaces.find((pl) => pl.label === "Home");
+  const inboxPlace = visiblePlaces.find((pl) => pl.label === "Inbox");
+  const toolPlaces = visiblePlaces.filter((pl) => pl !== homePlace && pl !== inboxPlace);
+  const homeRoute: AppRoute = homePlace?.route ?? { view: "inbox" };
+  const hasUnreadOtherChats = useMemo(
+    () =>
+      mine.some(
+        (s) =>
+          !s.archived_at &&
+          s.space_id !== activeSpaceId &&
+          (s.activity_state === "needs_input" || isUnread(s)),
+      ),
+    [mine, activeSpaceId, p.unreadBySpace],
+  );
+  const handleChatsRailClick = () => {
+    if (route.view === "space") {
+      p.onCollapse(!p.collapsed);
+      return;
+    }
+    if (p.collapsed) p.onCollapse(false);
+    const preferredId = activeSpaceId || p.lastSpaceId;
+    const target =
+      (preferredId && mine.find((s) => s.space_id === preferredId && !s.archived_at)) ||
+      chats[0] ||
+      shared[0];
+    if (target) p.onNavigate({ view: "space", spaceId: target.space_id });
+    else p.onNewChat();
+  };
+  const row = (s: Space) => (
+    <SpaceRow
+      key={s.space_id}
+      space={s}
+      active={s.space_id === activeSpaceId}
+      unread={isUnread(s)}
+      room={unreadOf(s)}
+      cap={p.unreadCap}
+      onOpen={() => p.onNavigate({ view: "space", spaceId: s.space_id })}
+      onHover={() => p.onHoverSpace(s.space_id)}
+      onHoverEnd={p.onHoverEnd}
+      onRename={s.kind === "personal" ? (name) => p.onRename(s, name) : undefined}
+      onArchive={s.kind === "personal" ? () => p.onArchive(s, !s.archived_at) : undefined}
+    />
+  );
+  const chatAndSpaceLists = useSidebarLists({
+    p,
+    activeSpaceId,
+    chats,
+    closed,
+    open,
+    reveal,
+    archived,
+    shared,
+    isUnread,
+    row,
+  });
   return {
     archived,
     otherNotifications,
@@ -362,6 +402,171 @@ type ExpandedSidebarProps = {
   chatAndSpaceLists: JSX.Element;
 };
 
+type SidebarRailProps = {
+  p: SidebarProps;
+  me: Person;
+  route: AppRoute;
+  rail: boolean;
+  otherNotifications: number;
+  waiting: number;
+  homePlace:
+    | {
+        route: AppRoute;
+        label: string;
+        icon: LucideIcon;
+        views: AppRoute["view"][];
+        flag?: string;
+        anyFlags?: { flag: string; route: AppRoute }[];
+      }
+    | undefined;
+  inboxPlace:
+    | {
+        route: AppRoute;
+        label: string;
+        icon: LucideIcon;
+        views: AppRoute["view"][];
+        flag?: string;
+        anyFlags?: { flag: string; route: AppRoute }[];
+      }
+    | undefined;
+  toolPlaces: {
+    route: AppRoute;
+    label: string;
+    icon: LucideIcon;
+    views: AppRoute["view"][];
+    flag?: string;
+    anyFlags?: { flag: string; route: AppRoute }[];
+  }[];
+  homeRoute: AppRoute;
+  hasUnreadOtherChats: boolean;
+  handleChatsRailClick: () => void;
+};
+
+function SidebarRail({
+  p,
+  me,
+  route,
+  rail,
+  otherNotifications,
+  waiting,
+  homePlace,
+  inboxPlace,
+  toolPlaces,
+  homeRoute,
+  hasUnreadOtherChats,
+  handleChatsRailClick,
+}: SidebarRailProps) {
+  return (
+    <div className="whisper-rail">
+      <div className="whisper-rail-icons">
+        <button
+          type="button"
+          className="whisper-brand"
+          title={rail ? "Expand chat list (⌘\\)" : "Conclave"}
+          aria-label={rail ? "Expand sidebar" : "Conclave home"}
+          onClick={() => (rail ? p.onCollapse(false) : p.onNavigate(homeRoute))}
+        >
+          <Sparkles size={16} />
+        </button>
+
+        <button
+          type="button"
+          className="whisper-btn"
+          data-testid="sidebar-search-btn"
+          title="Search or run a command (⌘K)"
+          aria-label="Search everything"
+          onClick={p.onSearch}
+        >
+          <Search size={17} />
+          <span className="sr-only">Search</span>
+        </button>
+
+        {homePlace && (
+          <button
+            type="button"
+            className={cn("whisper-btn", route.view === "board" && "on")}
+            aria-current={route.view === "board" ? "page" : undefined}
+            title={homePlace.label}
+            onClick={() => p.onNavigate(homePlace.route)}
+          >
+            <House size={17} />
+            <span className="sr-only">{homePlace.label}</span>
+          </button>
+        )}
+
+        {inboxPlace && (
+          <button
+            type="button"
+            className={cn("whisper-btn", inboxPlace.views.includes(route.view) && "on")}
+            aria-current={inboxPlace.views.includes(route.view) ? "page" : undefined}
+            title={
+              waiting > 0
+                ? `Inbox (${[p.approvals && `${p.approvals} to approve`, otherNotifications && `${otherNotifications} unread`].filter(Boolean).join(", ")})`
+                : "Inbox"
+            }
+            onMouseEnter={() => p.onHoverPlace(inboxPlace.route.view)}
+            onMouseLeave={p.onHoverEnd}
+            onClick={() => p.onNavigate(inboxPlace.route)}
+          >
+            <Inbox size={17} />
+            <span className="sr-only">{inboxPlace.label}</span>
+            {waiting > 0 && (
+              <span
+                className={cn("nav-rail-badge", p.approvals > 0 && "is-warn")}
+                aria-label={`${waiting} waiting`}
+              >
+                {formatBadgeCount(waiting, p.unreadCap)}
+              </span>
+            )}
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={cn("whisper-btn", route.view === "space" && "on")}
+          aria-current={route.view === "space" ? "page" : undefined}
+          aria-expanded={route.view === "space" ? !rail : undefined}
+          aria-label={rail && hasUnreadOtherChats ? "Chats and spaces, unread updates" : "Chats and spaces"}
+          title={
+            route.view === "space"
+              ? rail
+                ? "Show chat list (⌘\\)"
+                : "Hide chat list (⌘\\)"
+              : "Chats & Spaces"
+          }
+          onClick={handleChatsRailClick}
+        >
+          <MessageSquare size={17} />
+          {rail && hasUnreadOtherChats && <span className="nav-rail-dot" aria-hidden="true" />}
+        </button>
+
+        {toolPlaces.length > 0 && <div className="whisper-sep" role="separator" />}
+
+        {toolPlaces.map((place) => {
+          const on = place.views.includes(route.view);
+          return (
+            <button
+              key={place.label}
+              type="button"
+              className={cn("whisper-btn", on && "on")}
+              aria-current={on ? "page" : undefined}
+              title={place.label}
+              onMouseEnter={() => p.onHoverPlace(place.route.view)}
+              onMouseLeave={p.onHoverEnd}
+              onClick={() => p.onNavigate(place.route)}
+            >
+              <place.icon size={17} />
+              <span className="sr-only">{place.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <AccountMenu {...p} rail={true} me={me} />
+    </div>
+  );
+}
+
 function ExpandedSidebar({
   p,
   me,
@@ -397,113 +602,20 @@ function ExpandedSidebar({
         />
       )}
 
-      <div className="whisper-rail">
-        <div className="whisper-rail-icons">
-          <button
-            type="button"
-            className="whisper-brand"
-            title={rail ? "Expand chat list (⌘\\)" : "Conclave"}
-            aria-label={rail ? "Expand sidebar" : "Conclave home"}
-            onClick={() => (rail ? p.onCollapse(false) : p.onNavigate(homeRoute))}
-          >
-            <Sparkles size={16} />
-          </button>
-
-          <button
-            type="button"
-            className="whisper-btn"
-            data-testid="sidebar-search-btn"
-            title="Search or run a command (⌘K)"
-            aria-label="Search everything"
-            onClick={p.onSearch}
-          >
-            <Search size={17} />
-            <span className="sr-only">Search</span>
-          </button>
-
-          {homePlace && (
-            <button
-              type="button"
-              className={cn("whisper-btn", route.view === "board" && "on")}
-              aria-current={route.view === "board" ? "page" : undefined}
-              title={homePlace.label}
-              onClick={() => p.onNavigate(homePlace.route)}
-            >
-              <House size={17} />
-              <span className="sr-only">{homePlace.label}</span>
-            </button>
-          )}
-
-          {inboxPlace && (
-            <button
-              type="button"
-              className={cn("whisper-btn", inboxPlace.views.includes(route.view) && "on")}
-              aria-current={inboxPlace.views.includes(route.view) ? "page" : undefined}
-              title={
-                waiting > 0
-                  ? `Inbox (${[p.approvals && `${p.approvals} to approve`, otherNotifications && `${otherNotifications} unread`].filter(Boolean).join(", ")})`
-                  : "Inbox"
-              }
-              onMouseEnter={() => p.onHoverPlace(inboxPlace.route.view)}
-              onMouseLeave={p.onHoverEnd}
-              onClick={() => p.onNavigate(inboxPlace.route)}
-            >
-              <Inbox size={17} />
-              <span className="sr-only">{inboxPlace.label}</span>
-              {waiting > 0 && (
-                <span
-                  className={cn("nav-rail-badge", p.approvals > 0 && "is-warn")}
-                  aria-label={`${waiting} waiting`}
-                >
-                  {formatBadgeCount(waiting, p.unreadCap)}
-                </span>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={cn("whisper-btn", route.view === "space" && "on")}
-            aria-current={route.view === "space" ? "page" : undefined}
-            aria-expanded={route.view === "space" ? !rail : undefined}
-            aria-label={rail && hasUnreadOtherChats ? "Chats and spaces, unread updates" : "Chats and spaces"}
-            title={
-              route.view === "space"
-                ? rail
-                  ? "Show chat list (⌘\\)"
-                  : "Hide chat list (⌘\\)"
-                : "Chats & Spaces"
-            }
-            onClick={handleChatsRailClick}
-          >
-            <MessageSquare size={17} />
-            {rail && hasUnreadOtherChats && <span className="nav-rail-dot" aria-hidden="true" />}
-          </button>
-
-          {toolPlaces.length > 0 && <div className="whisper-sep" role="separator" />}
-
-          {toolPlaces.map((place) => {
-            const on = place.views.includes(route.view);
-            return (
-              <button
-                key={place.label}
-                type="button"
-                className={cn("whisper-btn", on && "on")}
-                aria-current={on ? "page" : undefined}
-                title={place.label}
-                onMouseEnter={() => p.onHoverPlace(place.route.view)}
-                onMouseLeave={p.onHoverEnd}
-                onClick={() => p.onNavigate(place.route)}
-              >
-                <place.icon size={17} />
-                <span className="sr-only">{place.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <AccountMenu {...p} rail={true} me={me} />
-      </div>
+      <SidebarRail
+        p={p}
+        me={me}
+        route={route}
+        rail={rail}
+        otherNotifications={otherNotifications}
+        waiting={waiting}
+        homePlace={homePlace}
+        inboxPlace={inboxPlace}
+        toolPlaces={toolPlaces}
+        homeRoute={homeRoute}
+        hasUnreadOtherChats={hasUnreadOtherChats}
+        handleChatsRailClick={handleChatsRailClick}
+      />
 
       {!rail && (
         <div className="whisper-drawer">

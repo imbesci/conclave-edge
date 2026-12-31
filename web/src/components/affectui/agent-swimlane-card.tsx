@@ -626,7 +626,19 @@ type RouteConnectorOptions = {
   to: NormalizedSwimlaneTask | undefined;
 };
 
-function routeConnector({
+type RouteStartHandoffOptions = {
+  taskCenterY: Map<string, number>;
+  timeToX: (t: number) => number;
+  halfPill: number;
+  rightOf: (t: NormalizedSwimlaneTask) => number;
+  out: ComputedConnector[];
+  h: SwimlaneHandoff;
+  idx: number;
+  from: NormalizedSwimlaneTask | undefined;
+  to: NormalizedSwimlaneTask | undefined;
+};
+
+function routeStartHandoff({
   taskCenterY,
   timeToX,
   halfPill,
@@ -636,11 +648,21 @@ function routeConnector({
   idx,
   from,
   to,
-}: RouteConnectorOptions) {
-  if (!from || !to) return undefined;
+}: RouteStartHandoffOptions) {
+  if (!from || !to)
+    return {
+      done: true as const,
+      outcome: undefined satisfies
+        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+    };
   const fromY = taskCenterY.get(from.id);
   const toY = taskCenterY.get(to.id);
-  if (fromY === undefined || toY === undefined) return undefined;
+  if (fromY === undefined || toY === undefined)
+    return {
+      done: true as const,
+      outcome: undefined satisfies
+        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+    };
 
   const fromStartX = timeToX(from.start);
   const fromEndX = rightOf(from);
@@ -679,7 +701,11 @@ function routeConnector({
         7,
       );
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
-      return undefined;
+      return {
+        done: true as const,
+        outcome: undefined satisfies
+          { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      };
     }
 
     if (toStartX >= anchorX + 4) {
@@ -692,7 +718,11 @@ function routeConnector({
         8,
       );
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
-      return undefined;
+      return {
+        done: true as const,
+        outcome: undefined satisfies
+          { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+      };
     }
 
     const midY = (anchorY + toY) / 2;
@@ -708,7 +738,11 @@ function routeConnector({
       6,
     );
     out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
-    return undefined;
+    return {
+      done: true as const,
+      outcome: undefined satisfies
+        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+    };
   }
 
   if (sameRow) {
@@ -738,15 +772,46 @@ function routeConnector({
       );
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
     }
-    return undefined;
+    return {
+      done: true as const,
+      outcome: undefined satisfies
+        { toY: number; toStartX: number; key: string; anchorX: number; anchorY: number } | undefined,
+    };
   }
 
   const anchorX = fromEndX;
+  return { done: false as const, fromY, toY, toStartX, key, anchorX };
+}
+
+function routeConnector({
+  taskCenterY,
+  timeToX,
+  halfPill,
+  rightOf,
+  out,
+  h,
+  idx,
+  from,
+  to,
+}: RouteConnectorOptions) {
+  const routeStartHandoffResult = routeStartHandoff({
+    taskCenterY,
+    timeToX,
+    halfPill,
+    rightOf,
+    out,
+    h,
+    idx,
+    from,
+    to,
+  });
+  if (routeStartHandoffResult.done) return routeStartHandoffResult.outcome;
+  const { fromY, toY, toStartX, key, anchorX } = routeStartHandoffResult;
   const anchorY = fromY;
 
   if (h.targetAnchor === "edge") {
     const lo = toStartX + 12;
-    const hi = Math.max(lo, rightOf(to) - 12);
+    const hi = Math.max(lo, rightOf(to!) - 12);
     const entryX = clampValue(anchorX + 12, lo, hi);
     const entryY = toY < fromY ? toY + halfPill : toY - halfPill;
     if (entryX >= anchorX + 4) {
@@ -761,7 +826,7 @@ function routeConnector({
       out.push({ key, path, anchorX, anchorY, statusOverride: h.status });
       return undefined;
     }
-    if (rightOf(to) >= anchorX - 2) {
+    if (rightOf(to!) >= anchorX - 2) {
       const outX = anchorX + 8;
       const midY = entryY + (toY < fromY ? 6 : -6);
       const path = buildRoundedOrthoPath(
@@ -2182,7 +2247,27 @@ type UseCardPresentationOptions = {
   runtimeLabel: string;
 };
 
-function useCardPresentation({
+type UseCardMetricsOptions = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  maxCompactAvatars: number;
+  priority: SwimlanePriorityConfig | undefined;
+  handoffsMetric: string | { completed: number; total: number } | undefined;
+  stepsMetric: string | { completed: number; total: number } | undefined;
+  metrics: SwimlaneMetric[] | undefined;
+  hiddenMetrics: readonly SwimlaneDefaultMetricId[] | undefined;
+  variant: SwimlaneCardVariant;
+  labels: SwimlaneLabels;
+  derivedMetrics: {
+    stepsCompleted: number;
+    stepsTotal: number;
+    handoffsCompleted: number;
+    handoffsTotal: number;
+  };
+  runtimeLabel: string;
+};
+
+function useCardMetrics({
   status,
   lanes,
   maxCompactAvatars,
@@ -2192,16 +2277,10 @@ function useCardPresentation({
   metrics,
   hiddenMetrics,
   variant,
-  reducedMotion,
   labels,
   derivedMetrics,
   runtimeLabel,
-}: UseCardPresentationOptions): {
-  renderLaneGlyph: (
-    lane: SwimlaneAgent,
-    index: number,
-    options?: { size?: number; animate?: boolean },
-  ) => JSX.Element;
+}: UseCardMetricsOptions): {
   resolvedFooterMetrics: SwimlaneMetric[];
   compactAvatars: SwimlaneAgent[];
   overflowAvatarCount: number;
@@ -2210,45 +2289,6 @@ function useCardPresentation({
     | { backgroundColor: string; boxShadow: string; border?: undefined }
     | { backgroundColor: string; border: string; boxShadow?: undefined };
 } {
-  const renderLaneGlyph = (
-    lane: SwimlaneAgent,
-    index: number,
-    options: { size?: number; animate?: boolean } = {},
-  ) => {
-    const { size = 16, animate = false } = options;
-    const tone = resolveLaneTone(lane, index);
-
-    if (lane.glyph === undefined) {
-      const pattern = DEFAULT_GLYPH_ORDER[index % DEFAULT_GLYPH_ORDER.length]!;
-      return (
-        <span data-tone={tone} style={{ color: "var(--asc-tone-glyph)" }} className="inline-flex">
-          <AgentMatrixGlyph pattern={pattern} size={size} active={animate && !reducedMotion} />
-        </span>
-      );
-    }
-
-    if (isAgentGlyphPreset(lane.glyph) || Array.isArray(lane.glyph)) {
-      return (
-        <span data-tone={tone} style={{ color: "var(--asc-tone-glyph)" }} className="inline-flex">
-          <AgentMatrixGlyph
-            pattern={lane.glyph as AgentGlyphPreset | readonly boolean[]}
-            size={size}
-            active={animate && !reducedMotion}
-          />
-        </span>
-      );
-    }
-
-    return (
-      <span
-        data-tone={tone}
-        className="inline-flex shrink-0 items-center justify-center leading-none"
-        style={{ width: size, height: size, color: "var(--asc-tone-glyph)", fontSize: size * 0.85 }}
-      >
-        {lane.glyph}
-      </span>
-    );
-  };
   const resolvedFooterMetrics = useMemo<SwimlaneMetric[]>(() => {
     if (metrics) return metrics;
     const list: SwimlaneMetric[] = [];
@@ -2338,6 +2378,91 @@ function useCardPresentation({
             backgroundColor: "var(--asc-surface-subtle)",
             border: "1px solid var(--asc-border)",
           };
+  return { resolvedFooterMetrics, compactAvatars, overflowAvatarCount, playheadDotColor, surfaceStyle };
+}
+
+function useCardPresentation({
+  status,
+  lanes,
+  maxCompactAvatars,
+  priority,
+  handoffsMetric,
+  stepsMetric,
+  metrics,
+  hiddenMetrics,
+  variant,
+  reducedMotion,
+  labels,
+  derivedMetrics,
+  runtimeLabel,
+}: UseCardPresentationOptions): {
+  renderLaneGlyph: (
+    lane: SwimlaneAgent,
+    index: number,
+    options?: { size?: number; animate?: boolean },
+  ) => JSX.Element;
+  resolvedFooterMetrics: SwimlaneMetric[];
+  compactAvatars: SwimlaneAgent[];
+  overflowAvatarCount: number;
+  playheadDotColor: "var(--asc-playhead-error)" | "var(--asc-playhead-paused)" | "var(--asc-playhead)";
+  surfaceStyle:
+    | { backgroundColor: string; boxShadow: string; border?: undefined }
+    | { backgroundColor: string; border: string; boxShadow?: undefined };
+} {
+  const renderLaneGlyph = (
+    lane: SwimlaneAgent,
+    index: number,
+    options: { size?: number; animate?: boolean } = {},
+  ) => {
+    const { size = 16, animate = false } = options;
+    const tone = resolveLaneTone(lane, index);
+
+    if (lane.glyph === undefined) {
+      const pattern = DEFAULT_GLYPH_ORDER[index % DEFAULT_GLYPH_ORDER.length]!;
+      return (
+        <span data-tone={tone} style={{ color: "var(--asc-tone-glyph)" }} className="inline-flex">
+          <AgentMatrixGlyph pattern={pattern} size={size} active={animate && !reducedMotion} />
+        </span>
+      );
+    }
+
+    if (isAgentGlyphPreset(lane.glyph) || Array.isArray(lane.glyph)) {
+      return (
+        <span data-tone={tone} style={{ color: "var(--asc-tone-glyph)" }} className="inline-flex">
+          <AgentMatrixGlyph
+            pattern={lane.glyph as AgentGlyphPreset | readonly boolean[]}
+            size={size}
+            active={animate && !reducedMotion}
+          />
+        </span>
+      );
+    }
+
+    return (
+      <span
+        data-tone={tone}
+        className="inline-flex shrink-0 items-center justify-center leading-none"
+        style={{ width: size, height: size, color: "var(--asc-tone-glyph)", fontSize: size * 0.85 }}
+      >
+        {lane.glyph}
+      </span>
+    );
+  };
+  const { resolvedFooterMetrics, compactAvatars, overflowAvatarCount, playheadDotColor, surfaceStyle } =
+    useCardMetrics({
+      status,
+      lanes,
+      maxCompactAvatars,
+      priority,
+      handoffsMetric,
+      stepsMetric,
+      metrics,
+      hiddenMetrics,
+      variant,
+      labels,
+      derivedMetrics,
+      runtimeLabel,
+    });
   return {
     renderLaneGlyph,
     resolvedFooterMetrics,
@@ -3146,6 +3271,620 @@ function MetricsFooter({
   );
 }
 
+type UseTimelineNavigationOptions = {
+  fitToWidth: boolean;
+  autoFollowPlayhead: boolean;
+  isExpanded: boolean;
+  currentTime: number;
+  viewportRef: RefObject<HTMLDivElement | null>;
+  viewportWidth: number;
+  maxScrollLeft: number;
+  canPanTimeline: boolean;
+  playheadX: number;
+};
+
+function useTimelineNavigation({
+  fitToWidth,
+  autoFollowPlayhead,
+  isExpanded,
+  currentTime,
+  viewportRef,
+  viewportWidth,
+  maxScrollLeft,
+  canPanTimeline,
+  playheadX,
+}: UseTimelineNavigationOptions) {
+  const targetFollowScroll = useMemo(() => {
+    if (fitToWidth || !autoFollowPlayhead) return 0;
+    const focalX = viewportWidth * 0.68;
+    return clampValue(playheadX - focalX, 0, maxScrollLeft);
+  }, [fitToWidth, autoFollowPlayhead, viewportWidth, playheadX, maxScrollLeft]);
+  const maxScrollLeftRef = useRef(maxScrollLeft);
+  maxScrollLeftRef.current = maxScrollLeft;
+  const targetFollowScrollRef = useRef(targetFollowScroll);
+  targetFollowScrollRef.current = targetFollowScroll;
+  const lastAxisSyncedRef = useRef<number | null>(null);
+  const {
+    axisScrollRef,
+    syncAxisScrollLeft,
+    windowDragCleanupRef,
+    detachWindowDragListeners,
+    suppressClickTimerRef,
+    userPanned,
+    setUserPanned,
+    isPanning,
+    setIsPanning,
+    dragRef,
+  } = useTimelineRefs(fitToWidth, isExpanded, lastAxisSyncedRef);
+  const {
+    scrollLeft,
+    setScrollLeft,
+    dragScrollTargetRef,
+    handleViewportScroll,
+    handleAxisScroll,
+    jumpToPlayhead,
+  } = useTimelineScroll({
+    fitToWidth,
+    autoFollowPlayhead,
+    isExpanded,
+    currentTime,
+    viewportRef,
+    targetFollowScroll,
+    lastAxisSyncedRef,
+    axisScrollRef,
+    syncAxisScrollLeft,
+    userPanned,
+    setUserPanned,
+    dragRef,
+  });
+  const { suppressPillClickRef, finishPanDrag, applyPanMove } = useTimelinePan({
+    fitToWidth,
+    autoFollowPlayhead,
+    viewportRef,
+    maxScrollLeftRef,
+    targetFollowScrollRef,
+    syncAxisScrollLeft,
+    detachWindowDragListeners,
+    suppressClickTimerRef,
+    setUserPanned,
+    setIsPanning,
+    dragRef,
+    setScrollLeft,
+    dragScrollTargetRef,
+  });
+  const {
+    verticalScrollRef,
+    handleStagePointerDown,
+    handleStagePointerMove,
+    handleStagePointerEnd,
+    handleStageClickCapture,
+  } = useStagePointer({
+    viewportRef,
+    canPanTimeline,
+    windowDragCleanupRef,
+    detachWindowDragListeners,
+    suppressClickTimerRef,
+    userPanned,
+    setIsPanning,
+    dragRef,
+    suppressPillClickRef,
+    finishPanDrag,
+    applyPanMove,
+  });
+  return {
+    axisScrollRef,
+    userPanned,
+    setUserPanned,
+    isPanning,
+    scrollLeft,
+    handleViewportScroll,
+    handleAxisScroll,
+    jumpToPlayhead,
+    verticalScrollRef,
+    handleStagePointerDown,
+    handleStagePointerMove,
+    handleStagePointerEnd,
+    handleStageClickCapture,
+  };
+}
+
+type TimelineAxisProps = {
+  formatTick: (seconds: number) => string;
+  showPlayhead: boolean;
+  labels: SwimlaneLabels;
+  totalDuration: number;
+  currentTime: number;
+  timeToX: (t: number) => number;
+  canvasWidth: number;
+  canPanTimeline: boolean;
+  playheadX: number;
+  axisScrollRef: RefObject<HTMLDivElement | null>;
+  handleAxisScroll: () => void;
+  isScrubActive: boolean;
+  handleAxisPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
+  handleAxisPointerMove: (e: PointerEvent<HTMLDivElement>) => void;
+  handleAxisPointerEnd: (e: PointerEvent<HTMLDivElement>) => void;
+  handleAxisKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+  fadeLeft: boolean;
+  fadeRight: boolean;
+  visibleTicks: number[];
+  playheadDotColor: "var(--asc-playhead-error)" | "var(--asc-playhead-paused)" | "var(--asc-playhead)";
+};
+
+function TimelineAxis({
+  formatTick,
+  showPlayhead,
+  labels,
+  totalDuration,
+  currentTime,
+  timeToX,
+  canvasWidth,
+  canPanTimeline,
+  playheadX,
+  axisScrollRef,
+  handleAxisScroll,
+  isScrubActive,
+  handleAxisPointerDown,
+  handleAxisPointerMove,
+  handleAxisPointerEnd,
+  handleAxisKeyDown,
+  fadeLeft,
+  fadeRight,
+  visibleTicks,
+  playheadDotColor,
+}: TimelineAxisProps) {
+  return (
+    <div className="flex items-stretch" style={{ height: AXIS_HEIGHT }}>
+      <div className="w-[36px] shrink-0" aria-hidden="true" data-lane-rail="true" />
+      <div
+        ref={axisScrollRef}
+        data-testid="swimlane-axis"
+        data-scrub-axis={isScrubActive ? "true" : undefined}
+        data-fade-left={fadeLeft ? "true" : "false"}
+        data-fade-right={fadeRight ? "true" : "false"}
+        role={isScrubActive ? "slider" : undefined}
+        tabIndex={isScrubActive ? 0 : undefined}
+        aria-label={isScrubActive ? labels.timelineScrubber : undefined}
+        aria-valuemin={isScrubActive ? 0 : undefined}
+        aria-valuemax={isScrubActive ? totalDuration : undefined}
+        aria-valuenow={isScrubActive ? Math.round(currentTime * 10) / 10 : undefined}
+        aria-valuetext={isScrubActive ? formatTick(currentTime) : undefined}
+        onScroll={handleAxisScroll}
+        onPointerDown={isScrubActive ? handleAxisPointerDown : undefined}
+        onPointerMove={isScrubActive ? handleAxisPointerMove : undefined}
+        onPointerUp={isScrubActive ? handleAxisPointerEnd : undefined}
+        onPointerCancel={isScrubActive ? handleAxisPointerEnd : undefined}
+        onLostPointerCapture={isScrubActive ? handleAxisPointerEnd : undefined}
+        onKeyDown={isScrubActive ? handleAxisKeyDown : undefined}
+        className={cn(
+          "ui-asc-viewport ui-asc-scroll-x ui-asc-focus relative min-w-0 flex-1 select-none rounded-[6px]",
+          isScrubActive ? "cursor-ew-resize" : canPanTimeline && "cursor-grab active:cursor-grabbing",
+        )}
+        style={{
+          height: AXIS_HEIGHT,
+          pointerEvents: isScrubActive || canPanTimeline ? "auto" : "none",
+        }}
+      >
+        <TimeAxisTicks
+          formatTick={formatTick}
+          showPlayhead={showPlayhead}
+          timeToX={timeToX}
+          canvasWidth={canvasWidth}
+          playheadX={playheadX}
+          visibleTicks={visibleTicks}
+          playheadDotColor={playheadDotColor}
+        />
+      </div>
+    </div>
+  );
+}
+
+type TimelineStageProps = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  tasks: SwimlaneTask[];
+  fitToWidth: boolean;
+  showPlayhead: boolean;
+  renderSource: ((source: string, state: { muted: boolean }) => ReactNode) | undefined;
+  onTaskClick: ((task: SwimlaneTask) => void) | undefined;
+  onTaskHover: ((task: SwimlaneTask | null) => void) | undefined;
+  clipId: string;
+  labels: SwimlaneLabels;
+  currentTime: number;
+  normalizedTasks: NormalizedSwimlaneTask[];
+  timeToX: (t: number) => number;
+  canvasWidth: number;
+  canPanTimeline: boolean;
+  playheadX: number;
+  scrollLeft: number;
+  fadeLeft: boolean;
+  packed: PackedLaneLayout;
+  laneIndexMap: Map<string, number>;
+  pillBoxes: Map<string, { left: number; width: number }>;
+  connectors: ComputedConnector[];
+  visibleTicks: number[];
+  lanesBodyHeight: number;
+};
+
+function TimelineStage({
+  status,
+  lanes,
+  tasks,
+  fitToWidth,
+  showPlayhead,
+  renderSource,
+  onTaskClick,
+  onTaskHover,
+  clipId,
+  labels,
+  currentTime,
+  normalizedTasks,
+  timeToX,
+  canvasWidth,
+  canPanTimeline,
+  playheadX,
+  scrollLeft,
+  fadeLeft,
+  packed,
+  laneIndexMap,
+  pillBoxes,
+  connectors,
+  visibleTicks,
+  lanesBodyHeight,
+}: TimelineStageProps) {
+  return (
+    <div className="relative h-full" style={{ width: canvasWidth }}>
+      {visibleTicks.map((t) => (
+        <div
+          key={`grid-${t}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[4px] top-0 w-px"
+          style={{
+            left: timeToX(t),
+            backgroundColor: "var(--asc-gridline)",
+          }}
+        />
+      ))}
+
+      <HandoffConnectors
+        clipId={clipId}
+        canvasWidth={canvasWidth}
+        playheadX={playheadX}
+        connectors={connectors}
+        lanesBodyHeight={lanesBodyHeight}
+      />
+
+      <ActiveConnectors
+        clipId={clipId}
+        canvasWidth={canvasWidth}
+        playheadX={playheadX}
+        connectors={connectors}
+        lanesBodyHeight={lanesBodyHeight}
+      />
+
+      {normalizedTasks.map((task) => {
+        const rowIdx = laneIndexMap.get(task.laneId);
+        const centerY = packed.taskCenterY.get(task.id);
+        if (rowIdx === undefined || centerY === undefined) return null;
+        const lane = lanes[rowIdx]!;
+        const fillRatio = computeTaskFillRatio(task, currentTime);
+        const effStatus = resolveTaskEffectiveStatus(task, currentTime);
+        const isError = effStatus === "error";
+        const tone: SwimlaneTone = isError ? "rose" : (task.tone ?? resolveLaneTone(lane, rowIdx));
+
+        const box = pillBoxes.get(task.id);
+        const left = box?.left ?? timeToX(task.start);
+        const width = box?.width ?? Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
+        const top = centerY - PILL_HEIGHT / 2;
+        const hiddenLeft = fitToWidth ? 0 : scrollLeft + (fadeLeft ? 22 : 0) - left;
+        const labelRoom = 30 + (task.icon || task.source ? 21 : 0) + task.label.length * LABEL_CHAR_WIDTH;
+        const labelShift = clampValue(hiddenLeft, 0, Math.max(0, width - labelRoom));
+        const isInProgress = fillRatio > 0.005 && fillRatio < 0.995;
+        const clipRightPct = (1 - fillRatio) * 100;
+        const statusWord = labels.statusSuffix[effStatus];
+        const accessibleTaskName = task.meta
+          ? `${task.label}, ${statusWord} — ${task.meta}`
+          : `${task.label}, ${statusWord}`;
+
+        const hasMark = Boolean(task.icon || task.source);
+        const showLabel = width - 20 - (hasMark ? 21 : 0) >= MIN_LABEL_ROOM;
+        const showMark = hasMark && (showLabel || width >= MIN_TASK_WIDTH);
+        const renderPillInner = (muted: boolean) => (
+          <PillContent
+            renderSource={renderSource}
+            task={task}
+            labelShift={labelShift}
+            showLabel={showLabel}
+            showMark={showMark}
+            muted={muted}
+          />
+        );
+
+        const interactive = Boolean(onTaskClick);
+        const originalTask = tasks.find((orig) => orig.id === task.id) ?? task;
+
+        return (
+          <div
+            key={task.id}
+            data-task-pill="true"
+            data-testid={`swimlane-task-${task.id}`}
+            data-task-status={effStatus}
+            data-tone={tone}
+            title={task.meta ? `${task.label} — ${task.meta}` : task.label}
+            role={interactive ? "button" : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            aria-label={interactive ? accessibleTaskName : undefined}
+            onClick={interactive ? () => onTaskClick?.(originalTask) : undefined}
+            onKeyDown={
+              interactive
+                ? (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onTaskClick?.(originalTask);
+                    }
+                  }
+                : undefined
+            }
+            onMouseEnter={onTaskHover ? () => onTaskHover(originalTask) : undefined}
+            onMouseLeave={onTaskHover ? () => onTaskHover(null) : undefined}
+            className={cn(
+              "ui-asc-focus absolute z-[6] rounded-[9px]",
+              interactive && "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
+              !interactive && canPanTimeline && "cursor-grab active:cursor-grabbing",
+            )}
+            style={{ left, top, width, height: PILL_HEIGHT }}
+          >
+            {!interactive && (
+              <span className="sr-only">
+                {`, ${statusWord}`}
+                {task.meta ? ` — ${task.meta}` : ""}
+              </span>
+            )}
+
+            <div
+              aria-hidden={interactive ? "true" : undefined}
+              className="absolute inset-0 rounded-[9px]"
+              style={{
+                backgroundColor: "var(--asc-pill-pending-bg)",
+                border: "1px solid var(--asc-pill-pending-border)",
+                color: "var(--asc-pill-pending-ink)",
+              }}
+            >
+              {renderPillInner(true)}
+            </div>
+
+            {fillRatio > 0 && (
+              <PillProgressFill
+                fillRatio={fillRatio}
+                clipRightPct={clipRightPct}
+                renderPillInner={renderPillInner}
+              />
+            )}
+
+            {isInProgress && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-[2px] top-[2px] z-[8] w-[2.5px] rounded-full"
+                style={{
+                  left: `calc(${(fillRatio * 100).toFixed(3)}% - 1.25px)`,
+                  backgroundColor:
+                    effStatus === "paused" ? "var(--asc-playhead-paused)" : "var(--asc-tone-pill-edge)",
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
+
+      {showPlayhead && <PlayheadLine status={status} playheadX={playheadX} />}
+    </div>
+  );
+}
+
+function renderJumpToLive(
+  reducedMotion: boolean,
+  labels: SwimlaneLabels,
+  jumpToPlayhead: () => void,
+  playheadDotColor: "var(--asc-playhead-error)" | "var(--asc-playhead-paused)" | "var(--asc-playhead)",
+) {
+  return (
+    <motion.button
+      type="button"
+      data-jump-live="true"
+      data-testid="swimlane-jump-live"
+      onClick={jumpToPlayhead}
+      initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.94 }}
+      transition={{ duration: 0.14 }}
+      className="ui-asc-focus absolute right-[6px] top-[2px] z-30 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--asc-ink)] shadow-sm cursor-pointer select-none"
+      style={{
+        backgroundColor: "var(--asc-jump-bg)",
+        border: "1px solid var(--asc-jump-border)",
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="h-[5px] w-[5px] rounded-full"
+        style={{ backgroundColor: playheadDotColor }}
+      />
+      <span>{labels.jumpToLive}</span>
+    </motion.button>
+  );
+}
+
+type RenderCompactRowOptions = {
+  status: SwimlaneCardStatus;
+  lanes: SwimlaneAgent[];
+  uid: string;
+  reducedMotion: boolean;
+  labels: SwimlaneLabels;
+  isMorphing: boolean;
+  activeLaneIndex: number;
+  activeLane: SwimlaneAgent;
+  runtimeLabel: string;
+  renderLaneGlyph: (
+    lane: SwimlaneAgent,
+    index: number,
+    options?: { size?: number; animate?: boolean },
+  ) => JSX.Element;
+  compactAvatars: SwimlaneAgent[];
+  overflowAvatarCount: number;
+  sharedTransition:
+    { type: "spring"; stiffness: number; damping: number; mass: number } | { duration: number };
+  layoutDep: string;
+};
+
+function renderCompactRow({
+  status,
+  lanes,
+  uid,
+  reducedMotion,
+  labels,
+  isMorphing,
+  activeLaneIndex,
+  activeLane,
+  runtimeLabel,
+  renderLaneGlyph,
+  compactAvatars,
+  overflowAvatarCount,
+  sharedTransition,
+  layoutDep,
+}: RenderCompactRowOptions) {
+  return (
+    <motion.div
+      key="compact-body"
+      data-testid="swimlane-compact-row"
+      initial={reducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+      className="flex items-center justify-between gap-3 pt-[13px]"
+    >
+      <div className="flex min-w-0 items-center gap-[10px]">
+        {activeLane && (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeLane.id}
+              initial={
+                reducedMotion ? false : isMorphing ? { opacity: 1 } : { opacity: 0, filter: "blur(4px)" }
+              }
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={
+                reducedMotion
+                  ? { opacity: 0 }
+                  : isMorphing
+                    ? { opacity: 0 }
+                    : { opacity: 0, filter: "blur(4px)" }
+              }
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-w-0 items-center gap-[10px]"
+            >
+              <span className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center">
+                <motion.span
+                  layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${activeLane.id}`}
+                  layoutDependency={layoutDep}
+                  transition={sharedTransition}
+                  className="inline-flex items-center justify-center"
+                >
+                  {renderLaneGlyph(activeLane, activeLaneIndex, {
+                    size: 16,
+                    animate: status === "running",
+                  })}
+                </motion.span>
+              </span>
+
+              <span
+                data-testid="swimlane-compact-active-agent"
+                className={cn(
+                  "truncate text-[14.5px] font-[480] leading-none tracking-[-0.01em]",
+                  status === "running" ? "ui-asc-shimmer" : "text-[var(--asc-ink)]",
+                )}
+              >
+                {activeLane.name}
+              </span>
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-[12px]">
+        <motion.span
+          layoutId={reducedMotion ? undefined : `${uid}-runtime`}
+          layoutDependency={layoutDep}
+          transition={sharedTransition}
+          data-testid="swimlane-compact-runtime"
+          className="inline-flex items-center gap-[6px] text-[14px] font-[480] tabular-nums text-[var(--asc-muted)]"
+        >
+          <RuntimeClockIcon size={16} />
+          <span>{runtimeLabel}</span>
+        </motion.span>
+
+        <div
+          role="group"
+          aria-label={labels.participantsGroup(lanes.length)}
+          className="flex items-center select-none"
+        >
+          {compactAvatars.map((lane, idx) => {
+            const isThisActive = activeLane?.id === lane.id;
+            return (
+              <div
+                key={lane.id}
+                className="relative"
+                style={{ marginLeft: idx === 0 ? 0 : -6, zIndex: idx + 1 }}
+              >
+                <div
+                  className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-full transition-transform duration-150 hover:-translate-y-[1.5px]"
+                  style={{
+                    backgroundColor: "var(--asc-avatar-bg)",
+                    border: "1.25px solid var(--asc-avatar-border)",
+                  }}
+                >
+                  <span className="sr-only">{lane.name}</span>
+                  {isThisActive ? (
+                    <motion.span
+                      initial={reducedMotion || !isMorphing ? false : { opacity: 0, scale: 0.72 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.2 }}
+                      className="inline-flex items-center justify-center"
+                    >
+                      {renderLaneGlyph(lane, idx, { size: 12, animate: false })}
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`}
+                      layoutDependency={layoutDep}
+                      transition={sharedTransition}
+                      className="inline-flex items-center justify-center"
+                    >
+                      {renderLaneGlyph(lane, idx, { size: 12, animate: false })}
+                    </motion.span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {overflowAvatarCount > 0 && (
+            <div
+              className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-full text-[11px] font-medium tabular-nums text-[var(--asc-muted)]"
+              style={{
+                marginLeft: -6,
+                zIndex: compactAvatars.length + 1,
+                backgroundColor: "var(--asc-avatar-bg)",
+                border: "1.25px solid var(--asc-avatar-border)",
+              }}
+            >
+              <span aria-hidden="true">+{overflowAvatarCount}</span>
+              <span className="sr-only">{overflowAvatarCount} additional lanes</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
 export function AgentSwimlaneCard({
   title,
   subtitle,
@@ -3299,82 +4038,30 @@ export function AgentSwimlaneCard({
   const maxScrollLeft = Math.max(0, canvasWidth - viewportWidth);
   const canPanTimeline = interactiveTimeline && !fitToWidth && maxScrollLeft > 0;
   const playheadX = timeToX(clampValue(currentTime, 0, totalDuration));
-  const targetFollowScroll = useMemo(() => {
-    if (fitToWidth || !autoFollowPlayhead) return 0;
-    const focalX = viewportWidth * 0.68;
-    return clampValue(playheadX - focalX, 0, maxScrollLeft);
-  }, [fitToWidth, autoFollowPlayhead, viewportWidth, playheadX, maxScrollLeft]);
-  const maxScrollLeftRef = useRef(maxScrollLeft);
-  maxScrollLeftRef.current = maxScrollLeft;
-  const targetFollowScrollRef = useRef(targetFollowScroll);
-  targetFollowScrollRef.current = targetFollowScroll;
-  const lastAxisSyncedRef = useRef<number | null>(null);
   const {
     axisScrollRef,
-    syncAxisScrollLeft,
-    windowDragCleanupRef,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
     userPanned,
     setUserPanned,
     isPanning,
-    setIsPanning,
-    dragRef,
-  } = useTimelineRefs(fitToWidth, isExpanded, lastAxisSyncedRef);
-  const {
     scrollLeft,
-    setScrollLeft,
-    dragScrollTargetRef,
     handleViewportScroll,
     handleAxisScroll,
     jumpToPlayhead,
-  } = useTimelineScroll({
-    fitToWidth,
-    autoFollowPlayhead,
-    isExpanded,
-    currentTime,
-    viewportRef,
-    targetFollowScroll,
-    lastAxisSyncedRef,
-    axisScrollRef,
-    syncAxisScrollLeft,
-    userPanned,
-    setUserPanned,
-    dragRef,
-  });
-  const { suppressPillClickRef, finishPanDrag, applyPanMove } = useTimelinePan({
-    fitToWidth,
-    autoFollowPlayhead,
-    viewportRef,
-    maxScrollLeftRef,
-    targetFollowScrollRef,
-    syncAxisScrollLeft,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
-    setUserPanned,
-    setIsPanning,
-    dragRef,
-    setScrollLeft,
-    dragScrollTargetRef,
-  });
-  const {
     verticalScrollRef,
     handleStagePointerDown,
     handleStagePointerMove,
     handleStagePointerEnd,
     handleStageClickCapture,
-  } = useStagePointer({
+  } = useTimelineNavigation({
+    fitToWidth,
+    autoFollowPlayhead,
+    isExpanded,
+    currentTime,
     viewportRef,
+    viewportWidth,
+    maxScrollLeft,
     canPanTimeline,
-    windowDragCleanupRef,
-    detachWindowDragListeners,
-    suppressClickTimerRef,
-    userPanned,
-    setIsPanning,
-    dragRef,
-    suppressPillClickRef,
-    finishPanDrag,
-    applyPanMove,
+    playheadX,
   });
   const isScrubActive = Boolean(scrubbable && onSeek);
   const { handleAxisPointerDown, handleAxisPointerMove, handleAxisPointerEnd, handleAxisKeyDown } =
@@ -3617,50 +4304,28 @@ export function AgentSwimlaneCard({
                         </>
                       )}
 
-                      <div className="flex items-stretch" style={{ height: AXIS_HEIGHT }}>
-                        <div className="w-[36px] shrink-0" aria-hidden="true" data-lane-rail="true" />
-                        <div
-                          ref={axisScrollRef}
-                          data-testid="swimlane-axis"
-                          data-scrub-axis={isScrubActive ? "true" : undefined}
-                          data-fade-left={fadeLeft ? "true" : "false"}
-                          data-fade-right={fadeRight ? "true" : "false"}
-                          role={isScrubActive ? "slider" : undefined}
-                          tabIndex={isScrubActive ? 0 : undefined}
-                          aria-label={isScrubActive ? labels.timelineScrubber : undefined}
-                          aria-valuemin={isScrubActive ? 0 : undefined}
-                          aria-valuemax={isScrubActive ? totalDuration : undefined}
-                          aria-valuenow={isScrubActive ? Math.round(currentTime * 10) / 10 : undefined}
-                          aria-valuetext={isScrubActive ? formatTick(currentTime) : undefined}
-                          onScroll={handleAxisScroll}
-                          onPointerDown={isScrubActive ? handleAxisPointerDown : undefined}
-                          onPointerMove={isScrubActive ? handleAxisPointerMove : undefined}
-                          onPointerUp={isScrubActive ? handleAxisPointerEnd : undefined}
-                          onPointerCancel={isScrubActive ? handleAxisPointerEnd : undefined}
-                          onLostPointerCapture={isScrubActive ? handleAxisPointerEnd : undefined}
-                          onKeyDown={isScrubActive ? handleAxisKeyDown : undefined}
-                          className={cn(
-                            "ui-asc-viewport ui-asc-scroll-x ui-asc-focus relative min-w-0 flex-1 select-none rounded-[6px]",
-                            isScrubActive
-                              ? "cursor-ew-resize"
-                              : canPanTimeline && "cursor-grab active:cursor-grabbing",
-                          )}
-                          style={{
-                            height: AXIS_HEIGHT,
-                            pointerEvents: isScrubActive || canPanTimeline ? "auto" : "none",
-                          }}
-                        >
-                          <TimeAxisTicks
-                            formatTick={formatTick}
-                            showPlayhead={showPlayhead}
-                            timeToX={timeToX}
-                            canvasWidth={canvasWidth}
-                            playheadX={playheadX}
-                            visibleTicks={visibleTicks}
-                            playheadDotColor={playheadDotColor}
-                          />
-                        </div>
-                      </div>
+                      <TimelineAxis
+                        formatTick={formatTick}
+                        showPlayhead={showPlayhead}
+                        labels={labels}
+                        totalDuration={totalDuration}
+                        currentTime={currentTime}
+                        timeToX={timeToX}
+                        canvasWidth={canvasWidth}
+                        canPanTimeline={canPanTimeline}
+                        playheadX={playheadX}
+                        axisScrollRef={axisScrollRef}
+                        handleAxisScroll={handleAxisScroll}
+                        isScrubActive={isScrubActive}
+                        handleAxisPointerDown={handleAxisPointerDown}
+                        handleAxisPointerMove={handleAxisPointerMove}
+                        handleAxisPointerEnd={handleAxisPointerEnd}
+                        handleAxisKeyDown={handleAxisKeyDown}
+                        fadeLeft={fadeLeft}
+                        fadeRight={fadeRight}
+                        visibleTicks={visibleTicks}
+                        playheadDotColor={playheadDotColor}
+                      />
 
                       <div
                         ref={verticalScrollRef}
@@ -3703,187 +4368,41 @@ export function AgentSwimlaneCard({
                           )}
                           style={{ height: lanesBodyHeight }}
                         >
-                          <div className="relative h-full" style={{ width: canvasWidth }}>
-                            {visibleTicks.map((t) => (
-                              <div
-                                key={`grid-${t}`}
-                                aria-hidden="true"
-                                className="pointer-events-none absolute bottom-[4px] top-0 w-px"
-                                style={{
-                                  left: timeToX(t),
-                                  backgroundColor: "var(--asc-gridline)",
-                                }}
-                              />
-                            ))}
-
-                            <HandoffConnectors
-                              clipId={clipId}
-                              canvasWidth={canvasWidth}
-                              playheadX={playheadX}
-                              connectors={connectors}
-                              lanesBodyHeight={lanesBodyHeight}
-                            />
-
-                            <ActiveConnectors
-                              clipId={clipId}
-                              canvasWidth={canvasWidth}
-                              playheadX={playheadX}
-                              connectors={connectors}
-                              lanesBodyHeight={lanesBodyHeight}
-                            />
-
-                            {normalizedTasks.map((task) => {
-                              const rowIdx = laneIndexMap.get(task.laneId);
-                              const centerY = packed.taskCenterY.get(task.id);
-                              if (rowIdx === undefined || centerY === undefined) return null;
-                              const lane = lanes[rowIdx]!;
-                              const fillRatio = computeTaskFillRatio(task, currentTime);
-                              const effStatus = resolveTaskEffectiveStatus(task, currentTime);
-                              const isError = effStatus === "error";
-                              const tone: SwimlaneTone = isError
-                                ? "rose"
-                                : (task.tone ?? resolveLaneTone(lane, rowIdx));
-
-                              const box = pillBoxes.get(task.id);
-                              const left = box?.left ?? timeToX(task.start);
-                              const width = box?.width ?? Math.max(MIN_TASK_WIDTH, timeToX(task.end) - left);
-                              const top = centerY - PILL_HEIGHT / 2;
-                              const hiddenLeft = fitToWidth ? 0 : scrollLeft + (fadeLeft ? 22 : 0) - left;
-                              const labelRoom =
-                                30 +
-                                (task.icon || task.source ? 21 : 0) +
-                                task.label.length * LABEL_CHAR_WIDTH;
-                              const labelShift = clampValue(hiddenLeft, 0, Math.max(0, width - labelRoom));
-                              const isInProgress = fillRatio > 0.005 && fillRatio < 0.995;
-                              const clipRightPct = (1 - fillRatio) * 100;
-                              const statusWord = labels.statusSuffix[effStatus];
-                              const accessibleTaskName = task.meta
-                                ? `${task.label}, ${statusWord} — ${task.meta}`
-                                : `${task.label}, ${statusWord}`;
-
-                              const hasMark = Boolean(task.icon || task.source);
-                              const showLabel = width - 20 - (hasMark ? 21 : 0) >= MIN_LABEL_ROOM;
-                              const showMark = hasMark && (showLabel || width >= MIN_TASK_WIDTH);
-                              const renderPillInner = (muted: boolean) => (
-                                <PillContent
-                                  renderSource={renderSource}
-                                  task={task}
-                                  labelShift={labelShift}
-                                  showLabel={showLabel}
-                                  showMark={showMark}
-                                  muted={muted}
-                                />
-                              );
-
-                              const interactive = Boolean(onTaskClick);
-                              const originalTask = tasks.find((orig) => orig.id === task.id) ?? task;
-
-                              return (
-                                <div
-                                  key={task.id}
-                                  data-task-pill="true"
-                                  data-testid={`swimlane-task-${task.id}`}
-                                  data-task-status={effStatus}
-                                  data-tone={tone}
-                                  title={task.meta ? `${task.label} — ${task.meta}` : task.label}
-                                  role={interactive ? "button" : undefined}
-                                  tabIndex={interactive ? 0 : undefined}
-                                  aria-label={interactive ? accessibleTaskName : undefined}
-                                  onClick={interactive ? () => onTaskClick?.(originalTask) : undefined}
-                                  onKeyDown={
-                                    interactive
-                                      ? (e) => {
-                                          if (e.key === "Enter" || e.key === " ") {
-                                            e.preventDefault();
-                                            onTaskClick?.(originalTask);
-                                          }
-                                        }
-                                      : undefined
-                                  }
-                                  onMouseEnter={onTaskHover ? () => onTaskHover(originalTask) : undefined}
-                                  onMouseLeave={onTaskHover ? () => onTaskHover(null) : undefined}
-                                  className={cn(
-                                    "ui-asc-focus absolute z-[6] rounded-[9px]",
-                                    interactive &&
-                                      "ui-asc-pill-btn cursor-pointer transition-[filter] duration-150",
-                                    !interactive && canPanTimeline && "cursor-grab active:cursor-grabbing",
-                                  )}
-                                  style={{ left, top, width, height: PILL_HEIGHT }}
-                                >
-                                  {!interactive && (
-                                    <span className="sr-only">
-                                      {`, ${statusWord}`}
-                                      {task.meta ? ` — ${task.meta}` : ""}
-                                    </span>
-                                  )}
-
-                                  <div
-                                    aria-hidden={interactive ? "true" : undefined}
-                                    className="absolute inset-0 rounded-[9px]"
-                                    style={{
-                                      backgroundColor: "var(--asc-pill-pending-bg)",
-                                      border: "1px solid var(--asc-pill-pending-border)",
-                                      color: "var(--asc-pill-pending-ink)",
-                                    }}
-                                  >
-                                    {renderPillInner(true)}
-                                  </div>
-
-                                  {fillRatio > 0 && (
-                                    <PillProgressFill
-                                      fillRatio={fillRatio}
-                                      clipRightPct={clipRightPct}
-                                      renderPillInner={renderPillInner}
-                                    />
-                                  )}
-
-                                  {isInProgress && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="pointer-events-none absolute bottom-[2px] top-[2px] z-[8] w-[2.5px] rounded-full"
-                                      style={{
-                                        left: `calc(${(fillRatio * 100).toFixed(3)}% - 1.25px)`,
-                                        backgroundColor:
-                                          effStatus === "paused"
-                                            ? "var(--asc-playhead-paused)"
-                                            : "var(--asc-tone-pill-edge)",
-                                      }}
-                                    />
-                                  )}
-                                </div>
-                              );
-                            })}
-
-                            {showPlayhead && <PlayheadLine status={status} playheadX={playheadX} />}
-                          </div>
+                          <TimelineStage
+                            status={status}
+                            lanes={lanes}
+                            tasks={tasks}
+                            fitToWidth={fitToWidth}
+                            showPlayhead={showPlayhead}
+                            renderSource={renderSource}
+                            onTaskClick={onTaskClick}
+                            onTaskHover={onTaskHover}
+                            clipId={clipId}
+                            labels={labels}
+                            currentTime={currentTime}
+                            normalizedTasks={normalizedTasks}
+                            timeToX={timeToX}
+                            canvasWidth={canvasWidth}
+                            canPanTimeline={canPanTimeline}
+                            playheadX={playheadX}
+                            scrollLeft={scrollLeft}
+                            fadeLeft={fadeLeft}
+                            packed={packed}
+                            laneIndexMap={laneIndexMap}
+                            pillBoxes={pillBoxes}
+                            connectors={connectors}
+                            visibleTicks={visibleTicks}
+                            lanesBodyHeight={lanesBodyHeight}
+                          />
                         </div>
                       </div>
 
                       <AnimatePresence>
-                        {autoFollowPlayhead && userPanned && showPlayhead && !fitToWidth && (
-                          <motion.button
-                            type="button"
-                            data-jump-live="true"
-                            data-testid="swimlane-jump-live"
-                            onClick={jumpToPlayhead}
-                            initial={reducedMotion ? false : { opacity: 0, scale: 0.92 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.94 }}
-                            transition={{ duration: 0.14 }}
-                            className="ui-asc-focus absolute right-[6px] top-[2px] z-30 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--asc-ink)] shadow-sm cursor-pointer select-none"
-                            style={{
-                              backgroundColor: "var(--asc-jump-bg)",
-                              border: "1px solid var(--asc-jump-border)",
-                            }}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="h-[5px] w-[5px] rounded-full"
-                              style={{ backgroundColor: playheadDotColor }}
-                            />
-                            <span>{labels.jumpToLive}</span>
-                          </motion.button>
-                        )}
+                        {autoFollowPlayhead &&
+                          userPanned &&
+                          showPlayhead &&
+                          !fitToWidth &&
+                          renderJumpToLive(reducedMotion, labels, jumpToPlayhead, playheadDotColor)}
                       </AnimatePresence>
 
                       <LaneTooltip
@@ -3907,142 +4426,22 @@ export function AgentSwimlaneCard({
                     )}
                   </motion.div>
                 ) : (
-                  <motion.div
-                    key="compact-body"
-                    data-testid="swimlane-compact-row"
-                    initial={reducedMotion ? false : { opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex items-center justify-between gap-3 pt-[13px]"
-                  >
-                    <div className="flex min-w-0 items-center gap-[10px]">
-                      {activeLane && (
-                        <AnimatePresence mode="wait" initial={false}>
-                          <motion.div
-                            key={activeLane.id}
-                            initial={
-                              reducedMotion
-                                ? false
-                                : isMorphing
-                                  ? { opacity: 1 }
-                                  : { opacity: 0, filter: "blur(4px)" }
-                            }
-                            animate={{ opacity: 1, filter: "blur(0px)" }}
-                            exit={
-                              reducedMotion
-                                ? { opacity: 0 }
-                                : isMorphing
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, filter: "blur(4px)" }
-                            }
-                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                            className="flex min-w-0 items-center gap-[10px]"
-                          >
-                            <span className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center">
-                              <motion.span
-                                layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${activeLane.id}`}
-                                layoutDependency={layoutDep}
-                                transition={sharedTransition}
-                                className="inline-flex items-center justify-center"
-                              >
-                                {renderLaneGlyph(activeLane, activeLaneIndex, {
-                                  size: 16,
-                                  animate: status === "running",
-                                })}
-                              </motion.span>
-                            </span>
-
-                            <span
-                              data-testid="swimlane-compact-active-agent"
-                              className={cn(
-                                "truncate text-[14.5px] font-[480] leading-none tracking-[-0.01em]",
-                                status === "running" ? "ui-asc-shimmer" : "text-[var(--asc-ink)]",
-                              )}
-                            >
-                              {activeLane.name}
-                            </span>
-                          </motion.div>
-                        </AnimatePresence>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-[12px]">
-                      <motion.span
-                        layoutId={reducedMotion ? undefined : `${uid}-runtime`}
-                        layoutDependency={layoutDep}
-                        transition={sharedTransition}
-                        data-testid="swimlane-compact-runtime"
-                        className="inline-flex items-center gap-[6px] text-[14px] font-[480] tabular-nums text-[var(--asc-muted)]"
-                      >
-                        <RuntimeClockIcon size={16} />
-                        <span>{runtimeLabel}</span>
-                      </motion.span>
-
-                      <div
-                        role="group"
-                        aria-label={labels.participantsGroup(lanes.length)}
-                        className="flex items-center select-none"
-                      >
-                        {compactAvatars.map((lane, idx) => {
-                          const isThisActive = activeLane?.id === lane.id;
-                          return (
-                            <div
-                              key={lane.id}
-                              className="relative"
-                              style={{ marginLeft: idx === 0 ? 0 : -6, zIndex: idx + 1 }}
-                            >
-                              <div
-                                className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-full transition-transform duration-150 hover:-translate-y-[1.5px]"
-                                style={{
-                                  backgroundColor: "var(--asc-avatar-bg)",
-                                  border: "1.25px solid var(--asc-avatar-border)",
-                                }}
-                              >
-                                <span className="sr-only">{lane.name}</span>
-                                {isThisActive ? (
-                                  <motion.span
-                                    initial={
-                                      reducedMotion || !isMorphing ? false : { opacity: 0, scale: 0.72 }
-                                    }
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    transition={{ duration: 0.2 }}
-                                    className="inline-flex items-center justify-center"
-                                  >
-                                    {renderLaneGlyph(lane, idx, { size: 12, animate: false })}
-                                  </motion.span>
-                                ) : (
-                                  <motion.span
-                                    layoutId={reducedMotion ? undefined : `${uid}-lane-icon-${lane.id}`}
-                                    layoutDependency={layoutDep}
-                                    transition={sharedTransition}
-                                    className="inline-flex items-center justify-center"
-                                  >
-                                    {renderLaneGlyph(lane, idx, { size: 12, animate: false })}
-                                  </motion.span>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {overflowAvatarCount > 0 && (
-                          <div
-                            className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-full text-[11px] font-medium tabular-nums text-[var(--asc-muted)]"
-                            style={{
-                              marginLeft: -6,
-                              zIndex: compactAvatars.length + 1,
-                              backgroundColor: "var(--asc-avatar-bg)",
-                              border: "1.25px solid var(--asc-avatar-border)",
-                            }}
-                          >
-                            <span aria-hidden="true">+{overflowAvatarCount}</span>
-                            <span className="sr-only">{overflowAvatarCount} additional lanes</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </motion.div>
+                  renderCompactRow({
+                    status,
+                    lanes,
+                    uid,
+                    reducedMotion,
+                    labels,
+                    isMorphing,
+                    activeLaneIndex,
+                    activeLane,
+                    runtimeLabel,
+                    renderLaneGlyph,
+                    compactAvatars,
+                    overflowAvatarCount,
+                    sharedTransition,
+                    layoutDep,
+                  })
                 )}
               </AnimatePresence>
             </div>

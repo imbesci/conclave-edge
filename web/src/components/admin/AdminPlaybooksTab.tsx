@@ -262,6 +262,106 @@ type PlaybookListProps = {
   toggleRuns: (pb: Playbook) => Promise<void>;
 };
 
+type PlaybookCardHeaderProps = {
+  openEdit: (pb: Playbook) => void;
+  runOp: (id: string, op: () => Promise<unknown>, okMsg: string, errMsg: string) => Promise<void>;
+  loadingRunsId: string | null;
+  toggleRuns: (pb: Playbook) => Promise<void>;
+  pb: Playbook;
+  paused: boolean;
+  runs: PlaybookRun[];
+  isBusy: boolean;
+};
+
+function PlaybookCardHeader({
+  openEdit,
+  runOp,
+  loadingRunsId,
+  toggleRuns,
+  pb,
+  paused,
+  runs,
+  isBusy,
+}: PlaybookCardHeaderProps) {
+  return (
+    <AdminCardHeader
+      title={pb.name}
+      badges={
+        <>
+          <span className={cn("state lbl", !paused && pb.schedule_cron && "is-ok")}>
+            {paused ? "Paused" : pb.schedule_cron ? "Scheduled" : "Manual"}
+          </span>
+          <span className="lbl">
+            {[PLAYBOOK_ACCESS[pb.role] ?? pb.role, pb.division_id].filter(Boolean).join(" · ")}
+          </span>
+        </>
+      }
+      subtitle={pb.description || undefined}
+      actions={
+        <>
+          <Button size="sm" variant="ghost" onClick={() => void toggleRuns(pb)}>
+            {runs ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {loadingRunsId === pb.playbook_id ? "Loading…" : "Runs"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={isBusy}
+            onClick={() =>
+              void runOp(
+                pb.playbook_id,
+                () => api.runPlaybook(pb.playbook_id, pb.space_id ?? undefined),
+                `Started "${pb.name}"`,
+                "Could not start playbook",
+              )
+            }
+          >
+            Run now
+          </Button>
+          {pb.schedule_cron && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={isBusy}
+                title="Trigger Temporal schedule immediately"
+                onClick={() =>
+                  void runOp(
+                    pb.playbook_id,
+                    () => api.triggerPlaybookSchedule(pb.playbook_id),
+                    `Triggered scheduled run for "${pb.name}"`,
+                    "Could not trigger schedule",
+                  )
+                }
+              >
+                Trigger
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isBusy}
+                onClick={() =>
+                  void runOp(
+                    pb.playbook_id,
+                    () => api.togglePlaybookSchedule(pb.playbook_id, !pb.schedule_enabled),
+                    pb.schedule_enabled ? `Paused "${pb.name}"` : `Enabled "${pb.name}"`,
+                    "Could not toggle schedule",
+                  )
+                }
+              >
+                {pb.schedule_enabled ? "Pause" : "Enable"}
+              </Button>
+            </>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => openEdit(pb)}>
+            Edit
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
 function PlaybookList({
   spaces,
   onOpenDiff,
@@ -287,80 +387,15 @@ function PlaybookList({
         const spaceName = spaces.find((s) => s.space_id === pb.space_id)?.name ?? pb.space_id;
         return (
           <AdminCard key={pb.playbook_id} paused={paused}>
-            <AdminCardHeader
-              title={pb.name}
-              badges={
-                <>
-                  <span className={cn("state lbl", !paused && pb.schedule_cron && "is-ok")}>
-                    {paused ? "Paused" : pb.schedule_cron ? "Scheduled" : "Manual"}
-                  </span>
-                  <span className="lbl">
-                    {[PLAYBOOK_ACCESS[pb.role] ?? pb.role, pb.division_id].filter(Boolean).join(" · ")}
-                  </span>
-                </>
-              }
-              subtitle={pb.description || undefined}
-              actions={
-                <>
-                  <Button size="sm" variant="ghost" onClick={() => void toggleRuns(pb)}>
-                    {runs ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                    {loadingRunsId === pb.playbook_id ? "Loading…" : "Runs"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isBusy}
-                    onClick={() =>
-                      void runOp(
-                        pb.playbook_id,
-                        () => api.runPlaybook(pb.playbook_id, pb.space_id ?? undefined),
-                        `Started "${pb.name}"`,
-                        "Could not start playbook",
-                      )
-                    }
-                  >
-                    Run now
-                  </Button>
-                  {pb.schedule_cron && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={isBusy}
-                        title="Trigger Temporal schedule immediately"
-                        onClick={() =>
-                          void runOp(
-                            pb.playbook_id,
-                            () => api.triggerPlaybookSchedule(pb.playbook_id),
-                            `Triggered scheduled run for "${pb.name}"`,
-                            "Could not trigger schedule",
-                          )
-                        }
-                      >
-                        Trigger
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void runOp(
-                            pb.playbook_id,
-                            () => api.togglePlaybookSchedule(pb.playbook_id, !pb.schedule_enabled),
-                            pb.schedule_enabled ? `Paused "${pb.name}"` : `Enabled "${pb.name}"`,
-                            "Could not toggle schedule",
-                          )
-                        }
-                      >
-                        {pb.schedule_enabled ? "Pause" : "Enable"}
-                      </Button>
-                    </>
-                  )}
-                  <Button size="sm" variant="ghost" onClick={() => openEdit(pb)}>
-                    Edit
-                  </Button>
-                </>
-              }
+            <PlaybookCardHeader
+              openEdit={openEdit}
+              runOp={runOp}
+              loadingRunsId={loadingRunsId}
+              toggleRuns={toggleRuns}
+              pb={pb}
+              paused={paused}
+              runs={runs}
+              isBusy={isBusy}
             />
             <AdminMetaGrid>
               {pb.schedule_cron && (
@@ -455,6 +490,77 @@ type PlaybookEditorModalProps = {
   savePlaybook: (e: React.FormEvent) => Promise<void>;
 };
 
+type PlaybookScopeFieldsProps = {
+  divisions: Division[];
+  isPlatform: boolean;
+  adminDivisions: string[];
+  matchingDivSpaces: (divId: string) => Space[];
+  form: typeof EMPTY_PLAYBOOK;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_PLAYBOOK>>;
+};
+
+function PlaybookScopeFields({
+  divisions,
+  isPlatform,
+  adminDivisions,
+  matchingDivSpaces,
+  form,
+  setForm,
+}: PlaybookScopeFieldsProps) {
+  return (
+    <div className="form-row-3">
+      <AdminField label="Division">
+        <select
+          value={form.division_id}
+          onChange={(e) => {
+            const nextDiv = e.target.value;
+            setForm((f) => {
+              const compatible = matchingDivSpaces(nextDiv);
+              const nextSp = compatible.some((s) => s.space_id === f.space_id)
+                ? f.space_id
+                : (compatible[0]?.space_id ?? "");
+              return {
+                ...f,
+                division_id: nextDiv,
+                space_id: nextSp,
+                schedule_cron: nextSp ? f.schedule_cron : "",
+                schedule_enabled: nextSp ? f.schedule_enabled : false,
+              };
+            });
+          }}
+        >
+          {isPlatform && <option value="">Firmwide</option>}
+          {divisions
+            .filter((d) => isPlatform || adminDivisions.includes(d.division_id))
+            .map((d) => (
+              <option key={d.division_id} value={d.division_id}>
+                {d.display_name}
+              </option>
+            ))}
+        </select>
+      </AdminField>
+      <AdminField label="Delivery space">
+        <select value={form.space_id} onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}>
+          <option value="">None / choose at run time</option>
+          {matchingDivSpaces(form.division_id).map((s) => (
+            <option key={s.space_id} value={s.space_id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </AdminField>
+      <AdminField label="What the agent may use">
+        <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+          <option value="researcher">Search and read</option>
+          <option value="analyst">Sandbox and this room's files</option>
+          <option value="lead">All tools</option>
+          <option value="reviewer">Read only, to check work</option>
+        </select>
+      </AdminField>
+    </div>
+  );
+}
+
 function PlaybookEditorModal({
   divisions,
   isPlatform,
@@ -512,59 +618,14 @@ function PlaybookEditorModal({
           onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
         />
       </AdminField>
-      <div className="form-row-3">
-        <AdminField label="Division">
-          <select
-            value={form.division_id}
-            onChange={(e) => {
-              const nextDiv = e.target.value;
-              setForm((f) => {
-                const compatible = matchingDivSpaces(nextDiv);
-                const nextSp = compatible.some((s) => s.space_id === f.space_id)
-                  ? f.space_id
-                  : (compatible[0]?.space_id ?? "");
-                return {
-                  ...f,
-                  division_id: nextDiv,
-                  space_id: nextSp,
-                  schedule_cron: nextSp ? f.schedule_cron : "",
-                  schedule_enabled: nextSp ? f.schedule_enabled : false,
-                };
-              });
-            }}
-          >
-            {isPlatform && <option value="">Firmwide</option>}
-            {divisions
-              .filter((d) => isPlatform || adminDivisions.includes(d.division_id))
-              .map((d) => (
-                <option key={d.division_id} value={d.division_id}>
-                  {d.display_name}
-                </option>
-              ))}
-          </select>
-        </AdminField>
-        <AdminField label="Delivery space">
-          <select
-            value={form.space_id}
-            onChange={(e) => setForm((f) => ({ ...f, space_id: e.target.value }))}
-          >
-            <option value="">None / choose at run time</option>
-            {matchingDivSpaces(form.division_id).map((s) => (
-              <option key={s.space_id} value={s.space_id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </AdminField>
-        <AdminField label="What the agent may use">
-          <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
-            <option value="researcher">Search and read</option>
-            <option value="analyst">Sandbox and this room's files</option>
-            <option value="lead">All tools</option>
-            <option value="reviewer">Read only, to check work</option>
-          </select>
-        </AdminField>
-      </div>
+      <PlaybookScopeFields
+        divisions={divisions}
+        isPlatform={isPlatform}
+        adminDivisions={adminDivisions}
+        matchingDivSpaces={matchingDivSpaces}
+        form={form}
+        setForm={setForm}
+      />
       <AdminFieldset title="Schedule & Diff Alerting">
         <div className="flex flex-wrap gap-[5px]">
           {CRON_PRESETS.map((pr) => (

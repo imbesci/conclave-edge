@@ -1041,6 +1041,156 @@ function WallsPanel({
   );
 }
 
+type ReleasesListProps = {
+  decidesReleases: boolean;
+  loaded: { crossings: boolean; releases: boolean; exports: boolean; walls: boolean };
+  failed: string[];
+  decideRelease: (id: string, allow: boolean) => Promise<void>;
+  visibleReleases: ReleaseRequest[];
+  blockedReleases: Record<string, boolean>;
+  setBlockedReleases: Dispatch<SetStateAction<Record<string, boolean>>>;
+  setLineageMsgId: Dispatch<SetStateAction<string | null>>;
+};
+
+function ReleasesList({
+  decidesReleases,
+  loaded,
+  failed,
+  decideRelease,
+  visibleReleases,
+  blockedReleases,
+  setBlockedReleases,
+  setLineageMsgId,
+}: ReleasesListProps) {
+  return (
+    <div className="inbox-stack">
+      {!loaded.releases ? (
+        <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
+      ) : visibleReleases.length === 0 ? (
+        <div className="page-empty">
+          <Shield size={22} />
+          <h2>No redacted release requests</h2>
+        </div>
+      ) : (
+        visibleReleases.map((r) => (
+          <ReleaseCard
+            key={r.release_id}
+            decidesReleases={decidesReleases}
+            decideRelease={decideRelease}
+            setLineageMsgId={setLineageMsgId}
+            blockedReleases={blockedReleases}
+            setBlockedReleases={setBlockedReleases}
+            r={r}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
+type AccessExplorerPanelProps = {
+  mintTool: string;
+  setMintTool: Dispatch<SetStateAction<string>>;
+  explorerSub: ExplorerSubTab;
+  setExplorerSub: Dispatch<SetStateAction<ExplorerSubTab>>;
+  explorerBusy: boolean;
+  auditEvents: AuditEventRow[];
+  auditStreams: string[];
+  evStream: string;
+  setEvStream: Dispatch<SetStateAction<string>>;
+  evOp: string;
+  setEvOp: Dispatch<SetStateAction<string>>;
+  evQuery: string;
+  setEvQuery: Dispatch<SetStateAction<string>>;
+  mints: TokenMintRow[];
+  mintSummary: { allowed: number; denied: number };
+  mintDecision: string;
+  setMintDecision: Dispatch<SetStateAction<string>>;
+  entitlements: EntitlementEventRow[];
+  entPrincipal: string;
+  setEntPrincipal: Dispatch<SetStateAction<string>>;
+  entGroup: string;
+  setEntGroup: Dispatch<SetStateAction<string>>;
+  loadExplorer: (sub?: ExplorerSubTab) => Promise<void>;
+};
+
+function AccessExplorerPanel({
+  mintTool,
+  setMintTool,
+  explorerSub,
+  setExplorerSub,
+  explorerBusy,
+  auditEvents,
+  auditStreams,
+  evStream,
+  setEvStream,
+  evOp,
+  setEvOp,
+  evQuery,
+  setEvQuery,
+  mints,
+  mintSummary,
+  mintDecision,
+  setMintDecision,
+  entitlements,
+  entPrincipal,
+  setEntPrincipal,
+  entGroup,
+  setEntGroup,
+  loadExplorer,
+}: AccessExplorerPanelProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <ExplorerTabs
+        explorerSub={explorerSub}
+        setExplorerSub={setExplorerSub}
+        explorerBusy={explorerBusy}
+        mintSummary={mintSummary}
+        loadExplorer={loadExplorer}
+      />
+
+      {explorerSub === "events" && (
+        <EventsExplorer
+          explorerBusy={explorerBusy}
+          auditEvents={auditEvents}
+          auditStreams={auditStreams}
+          evStream={evStream}
+          setEvStream={setEvStream}
+          evOp={evOp}
+          setEvOp={setEvOp}
+          evQuery={evQuery}
+          setEvQuery={setEvQuery}
+          loadExplorer={loadExplorer}
+        />
+      )}
+
+      {explorerSub === "mints" && (
+        <MintsExplorer
+          explorerBusy={explorerBusy}
+          mints={mints}
+          mintDecision={mintDecision}
+          setMintDecision={setMintDecision}
+          mintTool={mintTool}
+          setMintTool={setMintTool}
+          loadExplorer={loadExplorer}
+        />
+      )}
+
+      {explorerSub === "entitlements" && (
+        <EntitlementsExplorer
+          explorerBusy={explorerBusy}
+          entitlements={entitlements}
+          entPrincipal={entPrincipal}
+          setEntPrincipal={setEntPrincipal}
+          entGroup={entGroup}
+          setEntGroup={setEntGroup}
+          loadExplorer={loadExplorer}
+        />
+      )}
+    </div>
+  );
+}
+
 export function ComplianceView({ me }: { me: Person }) {
   const canRedactedReleases = useFeature("redacted_releases");
   const cached = getCachedCompliance();
@@ -1053,6 +1203,7 @@ export function ComplianceView({ me }: { me: Person }) {
     managesWalls,
     seesAudit,
   );
+  const [mintTool, setMintTool] = useState("");
   const [explorerSub, setExplorerSub] = useState<ExplorerSubTab>("events");
   const [explorerBusy, setExplorerBusy] = useState(false);
   const [auditEvents, setAuditEvents] = useState<AuditEventRow[]>([]);
@@ -1066,7 +1217,6 @@ export function ComplianceView({ me }: { me: Person }) {
     denied: 0,
   });
   const [mintDecision, setMintDecision] = useState("");
-  const [mintTool, setMintTool] = useState("");
   const { entitlements, entPrincipal, setEntPrincipal, entGroup, setEntGroup, loadExplorer } =
     useEntitlementExplorer({
       seesAudit,
@@ -1103,8 +1253,8 @@ export function ComplianceView({ me }: { me: Person }) {
     statusFilter === "all" ? crossings : crossings.filter((c) => c.status === statusFilter);
   const visibleReleases =
     statusFilter === "all" ? releases : releases.filter((r) => r.status === statusFilter);
-  const [lineageMsgId, setLineageMsgId] = useState<string | null>(null);
   const [blockedReleases, setBlockedReleases] = useState<Record<string, boolean>>({});
+  const [lineageMsgId, setLineageMsgId] = useState<string | null>(null);
   return (
     <Page
       title="Compliance"
@@ -1140,28 +1290,16 @@ export function ComplianceView({ me }: { me: Person }) {
       )}
 
       {tab === "releases" && canRedactedReleases && (
-        <div className="inbox-stack">
-          {!loaded.releases ? (
-            <div className="lbl">{failed.length > 0 ? "Not loaded." : "Loading…"}</div>
-          ) : visibleReleases.length === 0 ? (
-            <div className="page-empty">
-              <Shield size={22} />
-              <h2>No redacted release requests</h2>
-            </div>
-          ) : (
-            visibleReleases.map((r) => (
-              <ReleaseCard
-                key={r.release_id}
-                decidesReleases={decidesReleases}
-                decideRelease={decideRelease}
-                setLineageMsgId={setLineageMsgId}
-                blockedReleases={blockedReleases}
-                setBlockedReleases={setBlockedReleases}
-                r={r}
-              />
-            ))
-          )}
-        </div>
+        <ReleasesList
+          decidesReleases={decidesReleases}
+          loaded={loaded}
+          failed={failed}
+          decideRelease={decideRelease}
+          visibleReleases={visibleReleases}
+          blockedReleases={blockedReleases}
+          setBlockedReleases={setBlockedReleases}
+          setLineageMsgId={setLineageMsgId}
+        />
       )}
 
       {tab === "audit" && seesAudit && (
@@ -1175,54 +1313,31 @@ export function ComplianceView({ me }: { me: Person }) {
       )}
 
       {tab === "explorer" && seesAudit && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <ExplorerTabs
-            explorerSub={explorerSub}
-            setExplorerSub={setExplorerSub}
-            explorerBusy={explorerBusy}
-            mintSummary={mintSummary}
-            loadExplorer={loadExplorer}
-          />
-
-          {explorerSub === "events" && (
-            <EventsExplorer
-              explorerBusy={explorerBusy}
-              auditEvents={auditEvents}
-              auditStreams={auditStreams}
-              evStream={evStream}
-              setEvStream={setEvStream}
-              evOp={evOp}
-              setEvOp={setEvOp}
-              evQuery={evQuery}
-              setEvQuery={setEvQuery}
-              loadExplorer={loadExplorer}
-            />
-          )}
-
-          {explorerSub === "mints" && (
-            <MintsExplorer
-              explorerBusy={explorerBusy}
-              mints={mints}
-              mintDecision={mintDecision}
-              setMintDecision={setMintDecision}
-              mintTool={mintTool}
-              setMintTool={setMintTool}
-              loadExplorer={loadExplorer}
-            />
-          )}
-
-          {explorerSub === "entitlements" && (
-            <EntitlementsExplorer
-              explorerBusy={explorerBusy}
-              entitlements={entitlements}
-              entPrincipal={entPrincipal}
-              setEntPrincipal={setEntPrincipal}
-              entGroup={entGroup}
-              setEntGroup={setEntGroup}
-              loadExplorer={loadExplorer}
-            />
-          )}
-        </div>
+        <AccessExplorerPanel
+          mintTool={mintTool}
+          setMintTool={setMintTool}
+          explorerSub={explorerSub}
+          setExplorerSub={setExplorerSub}
+          explorerBusy={explorerBusy}
+          auditEvents={auditEvents}
+          auditStreams={auditStreams}
+          evStream={evStream}
+          setEvStream={setEvStream}
+          evOp={evOp}
+          setEvOp={setEvOp}
+          evQuery={evQuery}
+          setEvQuery={setEvQuery}
+          mints={mints}
+          mintSummary={mintSummary}
+          mintDecision={mintDecision}
+          setMintDecision={setMintDecision}
+          entitlements={entitlements}
+          entPrincipal={entPrincipal}
+          setEntPrincipal={setEntPrincipal}
+          entGroup={entGroup}
+          setEntGroup={setEntGroup}
+          loadExplorer={loadExplorer}
+        />
       )}
 
       {tab === "walls" && managesWalls && (

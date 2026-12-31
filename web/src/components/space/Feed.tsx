@@ -1802,6 +1802,72 @@ function ChatMessageBody({
   );
 }
 
+type ChatMessageProps = {
+  message: Message;
+  files: Artifact[];
+  pinnedMemory: RoomMemory | undefined;
+  focused: boolean | undefined;
+  inThread: boolean;
+  onOpenArtifact: ((artifactId: string) => void) | undefined;
+  onPin: ((message: Message) => void) | undefined;
+  onUnpin: ((memoryId: string) => void) | undefined;
+  onDiverge: ((message: Message) => void) | undefined;
+  isMe: boolean;
+  displayName: string;
+  replyBtn: JSX.Element | null;
+  threadBar: JSX.Element | null;
+  text: string;
+  attachedArtifactId: string | undefined;
+  attachedName: string | undefined;
+  showChatActions: boolean;
+};
+
+function ChatMessage({
+  message,
+  files,
+  pinnedMemory,
+  focused,
+  inThread,
+  onOpenArtifact,
+  onPin,
+  onUnpin,
+  onDiverge,
+  isMe,
+  displayName,
+  replyBtn,
+  threadBar,
+  text,
+  attachedArtifactId,
+  attachedName,
+  showChatActions,
+}: ChatMessageProps) {
+  return (
+    <div
+      id={inThread ? undefined : `msg-${message.message_id}`}
+      className={cn("msg-chat", isMe && "is-me", inThread && "in-thread", focused && "msg-focus-ring")}
+    >
+      <Avatar pid={message.author} name={displayName} />
+      <ChatMessageBody
+        message={message}
+        files={files}
+        pinnedMemory={pinnedMemory}
+        inThread={inThread}
+        onOpenArtifact={onOpenArtifact}
+        onPin={onPin}
+        onUnpin={onUnpin}
+        onDiverge={onDiverge}
+        displayName={displayName}
+        replyBtn={replyBtn}
+        threadBar={threadBar}
+        text={text}
+        attachedArtifactId={attachedArtifactId}
+        attachedName={attachedName}
+        showChatActions={showChatActions}
+      />
+    </div>
+  );
+}
+
 export function MessageRow({
   message,
   me,
@@ -1960,29 +2026,25 @@ export function MessageRow({
   const showChatActions = Boolean(replyBtn || onPin || (!inThread && onDiverge));
 
   return (
-    <div
-      id={inThread ? undefined : `msg-${message.message_id}`}
-      className={cn("msg-chat", isMe && "is-me", inThread && "in-thread", focused && "msg-focus-ring")}
-    >
-      <Avatar pid={message.author} name={displayName} />
-      <ChatMessageBody
-        message={message}
-        files={files}
-        pinnedMemory={pinnedMemory}
-        inThread={inThread}
-        onOpenArtifact={onOpenArtifact}
-        onPin={onPin}
-        onUnpin={onUnpin}
-        onDiverge={onDiverge}
-        displayName={displayName}
-        replyBtn={replyBtn}
-        threadBar={threadBar}
-        text={text}
-        attachedArtifactId={attachedArtifactId}
-        attachedName={attachedName}
-        showChatActions={showChatActions}
-      />
-    </div>
+    <ChatMessage
+      message={message}
+      files={files}
+      pinnedMemory={pinnedMemory}
+      focused={focused}
+      inThread={inThread}
+      onOpenArtifact={onOpenArtifact}
+      onPin={onPin}
+      onUnpin={onUnpin}
+      onDiverge={onDiverge}
+      isMe={isMe}
+      displayName={displayName}
+      replyBtn={replyBtn}
+      threadBar={threadBar}
+      text={text}
+      attachedArtifactId={attachedArtifactId}
+      attachedName={attachedName}
+      showChatActions={showChatActions}
+    />
   );
 }
 
@@ -2507,45 +2569,19 @@ function useFeedScrollTracking({
   }, [feedRef, setScrollTopProgrammatic, findVisibleAnchor, cancelPendingBottomScroll]);
 }
 
-export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProps>(function MessageFeedList(
-  {
-    spaceId,
-    feedRef,
-    messages,
-    highlightedMessageId,
-    firstUnreadMessageId,
-    isThreadUnread,
-    me,
-    people,
-    files,
-    approvals,
-    taskStatuses,
-    taskDurations,
-    drafts,
-    modelsCatalog,
-    pinnedByMessageId,
-    onNearTop,
-    onNearBottom,
-    onFollowChange,
-    onInspectCitation,
-    onOpenArtifact,
-    onOpenThread,
-    onOpenTask,
-    onCancelTask,
-    onPin,
-    onUnpin,
-    onShare,
-    onDiverge,
-    onLineage,
-    onApprovalDecided,
-    onQuestionAnswered,
-    onRerun,
-  },
-  ref,
-) {
-  const showAgentSteps = useShowAgentSteps();
-  const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
-  callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
+type UseFeedLayoutOptions = {
+  spaceId: string;
+  feedRef: RefObject<HTMLDivElement | null>;
+  messages: Message[];
+  ref: ForwardedRef<MessageFeedHandle>;
+  callbacksRef: RefObject<{
+    onNearTop: (() => void) | undefined;
+    onNearBottom: (() => void) | undefined;
+    onFollowChange: ((following: boolean) => void) | undefined;
+  }>;
+};
+
+function useFeedLayout({ spaceId, feedRef, messages, ref, callbacksRef }: UseFeedLayoutOptions) {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const virtualized = messages.length > VIRTUAL_THRESHOLD;
@@ -2722,6 +2758,55 @@ export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProp
       ? Math.max(0, virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1]!.end - scrollMargin))
       : 0;
   const renderIndices = virtualized ? virtualItems.map((vi) => vi.index) : messages.map((_, i) => i);
+  return { virtualized, stackRef, registerSlot, topSpacer, bottomSpacer, renderIndices };
+}
+
+export const MessageFeedList = forwardRef<MessageFeedHandle, MessageFeedListProps>(function MessageFeedList(
+  {
+    spaceId,
+    feedRef,
+    messages,
+    highlightedMessageId,
+    firstUnreadMessageId,
+    isThreadUnread,
+    me,
+    people,
+    files,
+    approvals,
+    taskStatuses,
+    taskDurations,
+    drafts,
+    modelsCatalog,
+    pinnedByMessageId,
+    onNearTop,
+    onNearBottom,
+    onFollowChange,
+    onInspectCitation,
+    onOpenArtifact,
+    onOpenThread,
+    onOpenTask,
+    onCancelTask,
+    onPin,
+    onUnpin,
+    onShare,
+    onDiverge,
+    onLineage,
+    onApprovalDecided,
+    onQuestionAnswered,
+    onRerun,
+  },
+  ref,
+) {
+  const showAgentSteps = useShowAgentSteps();
+  const callbacksRef = useRef({ onNearTop, onNearBottom, onFollowChange });
+  callbacksRef.current = { onNearTop, onNearBottom, onFollowChange };
+  const { virtualized, stackRef, registerSlot, topSpacer, bottomSpacer, renderIndices } = useFeedLayout({
+    spaceId,
+    feedRef,
+    messages,
+    ref,
+    callbacksRef,
+  });
   return (
     <div
       ref={stackRef}

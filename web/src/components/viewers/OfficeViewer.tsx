@@ -706,6 +706,121 @@ function OfficeStage({ kind, mountRef, initError, handleCanvasMouseUp, ready }: 
   );
 }
 
+type OfficeBarProps = {
+  kind: OfficeKind;
+  version: number;
+  onRequestComment: ((anchor: ReviewAnchor) => void) | undefined;
+  closed: boolean | undefined;
+  canInBrowserEditing: boolean;
+  canDocReview: boolean;
+  dirty: boolean;
+  handleRef: RefObject<MountedHandle | undefined>;
+  loading: boolean;
+  initError: string | null;
+  editMode: boolean;
+  zoom: number;
+  formulasShown: boolean;
+  setFormulasShown: Dispatch<SetStateAction<boolean>>;
+  toggleEditMode: () => void;
+  saving: boolean;
+  saveNote: string;
+  setSaveNote: Dispatch<SetStateAction<string>>;
+  saveNewVersion: (onlyIfLatest?: boolean) => Promise<void>;
+  effectiveCommentAnchor: ReviewAnchor | null;
+  ready: boolean;
+  anchorPillText: string;
+};
+
+function OfficeBar({
+  kind,
+  version,
+  onRequestComment,
+  closed,
+  canInBrowserEditing,
+  canDocReview,
+  dirty,
+  handleRef,
+  loading,
+  initError,
+  editMode,
+  zoom,
+  formulasShown,
+  setFormulasShown,
+  toggleEditMode,
+  saving,
+  saveNote,
+  setSaveNote,
+  saveNewVersion,
+  effectiveCommentAnchor,
+  ready,
+  anchorPillText,
+}: OfficeBarProps) {
+  return (
+    <div className="office-bar">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {canDocReview && onRequestComment && !loading && !initError && (
+          <CommentOnButton
+            kind={kind}
+            onRequestComment={onRequestComment}
+            effectiveCommentAnchor={effectiveCommentAnchor}
+            anchorPillText={anchorPillText}
+          />
+        )}
+        {!closed && canInBrowserEditing && ready && (kind === "docx" || kind === "xlsx") && (
+          <button
+            className="btn small"
+            type="button"
+            disabled={saving || Boolean(initError)}
+            onClick={toggleEditMode}
+          >
+            <Pencil size={13} />
+            {editMode ? "Stop editing" : "Edit"}
+          </button>
+        )}
+        {kind === "xlsx" && ready && !initError && (
+          <button
+            className="btn small"
+            type="button"
+            aria-pressed={formulasShown}
+            title="Show the formulas in the cells instead of their results"
+            onClick={() => {
+              handleRef.current?.showFormulas?.(!formulasShown);
+              setFormulasShown(!formulasShown);
+            }}
+          >
+            <SquareFunction size={13} />
+            Formulas
+          </button>
+        )}
+        {kind === "xlsx" && editMode && (
+          <button className="btn small" type="button" onClick={() => handleRef.current?.recalculate?.()}>
+            <RefreshCw size={13} />
+            Recalculate
+          </button>
+        )}
+        {dirty && (
+          <span className="lbl" style={{ color: "var(--warn-ink)", fontWeight: 600 }}>
+            Unsaved edits
+          </span>
+        )}
+      </div>
+      <OfficeSaveActions
+        kind={kind}
+        version={version}
+        handleRef={handleRef}
+        initError={initError}
+        editMode={editMode}
+        zoom={zoom}
+        saving={saving}
+        saveNote={saveNote}
+        setSaveNote={setSaveNote}
+        saveNewVersion={saveNewVersion}
+        ready={ready}
+      />
+    </div>
+  );
+}
+
 export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(function OfficeViewer(
   {
     spaceId,
@@ -730,6 +845,7 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const blocksRef = useRef<DocumentBlock[]>(blocks);
   blocksRef.current = blocks;
   const { openComments, dirtyRef, dirty, updateDirty } = useDirtyState(comments, ref);
+  const [cameFrom, setCameFrom] = useState<SheetCell | null>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<MountedHandle | undefined>(undefined);
   const unsubRef = useRef<(() => void) | undefined>(undefined);
@@ -755,7 +871,6 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   });
   const [zoom, setZoom] = useState(100);
   const [formulasShown, setFormulasShown] = useState(false);
-  const [cameFrom, setCameFrom] = useState<SheetCell | null>(null);
   useEffect(() => {
     const el = mountRef.current;
     if (!artifactId || !el) return;
@@ -1149,68 +1264,30 @@ export const OfficeViewer = forwardRef<OfficeViewerHandle, OfficeViewerProps>(fu
   const anchorPillText = kind === "xlsx" ? anchorLabel?.slice(anchorLabel.lastIndexOf("!") + 1) : anchorLabel;
   return (
     <div className="office-wrap">
-      <div className="office-bar">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          {canDocReview && onRequestComment && !loading && !initError && (
-            <CommentOnButton
-              kind={kind}
-              onRequestComment={onRequestComment}
-              effectiveCommentAnchor={effectiveCommentAnchor}
-              anchorPillText={anchorPillText}
-            />
-          )}
-          {!closed && canInBrowserEditing && ready && (kind === "docx" || kind === "xlsx") && (
-            <button
-              className="btn small"
-              type="button"
-              disabled={saving || Boolean(initError)}
-              onClick={toggleEditMode}
-            >
-              <Pencil size={13} />
-              {editMode ? "Stop editing" : "Edit"}
-            </button>
-          )}
-          {kind === "xlsx" && ready && !initError && (
-            <button
-              className="btn small"
-              type="button"
-              aria-pressed={formulasShown}
-              title="Show the formulas in the cells instead of their results"
-              onClick={() => {
-                handleRef.current?.showFormulas?.(!formulasShown);
-                setFormulasShown(!formulasShown);
-              }}
-            >
-              <SquareFunction size={13} />
-              Formulas
-            </button>
-          )}
-          {kind === "xlsx" && editMode && (
-            <button className="btn small" type="button" onClick={() => handleRef.current?.recalculate?.()}>
-              <RefreshCw size={13} />
-              Recalculate
-            </button>
-          )}
-          {dirty && (
-            <span className="lbl" style={{ color: "var(--warn-ink)", fontWeight: 600 }}>
-              Unsaved edits
-            </span>
-          )}
-        </div>
-        <OfficeSaveActions
-          kind={kind}
-          version={version}
-          handleRef={handleRef}
-          initError={initError}
-          editMode={editMode}
-          zoom={zoom}
-          saving={saving}
-          saveNote={saveNote}
-          setSaveNote={setSaveNote}
-          saveNewVersion={saveNewVersion}
-          ready={ready}
-        />
-      </div>
+      <OfficeBar
+        kind={kind}
+        version={version}
+        onRequestComment={onRequestComment}
+        closed={closed}
+        canInBrowserEditing={canInBrowserEditing}
+        canDocReview={canDocReview}
+        dirty={dirty}
+        handleRef={handleRef}
+        loading={loading}
+        initError={initError}
+        editMode={editMode}
+        zoom={zoom}
+        formulasShown={formulasShown}
+        setFormulasShown={setFormulasShown}
+        toggleEditMode={toggleEditMode}
+        saving={saving}
+        saveNote={saveNote}
+        setSaveNote={setSaveNote}
+        saveNewVersion={saveNewVersion}
+        effectiveCommentAnchor={effectiveCommentAnchor}
+        ready={ready}
+        anchorPillText={anchorPillText}
+      />
       {kind === "xlsx" && ready && !initError && (
         <OfficeFormulaBar
           handleRef={handleRef}

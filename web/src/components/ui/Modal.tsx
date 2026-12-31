@@ -57,7 +57,7 @@ export function hasOpenRadixDialog(): boolean {
   );
 }
 
-type RadixOutsideEvent = {
+export type RadixOutsideEvent = {
   target: EventTarget | null;
   detail?: { originalEvent?: { target?: EventTarget | null } };
   preventDefault: () => void;

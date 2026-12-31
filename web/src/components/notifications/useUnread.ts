@@ -1,4 +1,13 @@
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { api, type Person } from "@/lib/api";
@@ -22,28 +31,30 @@ type UseUnreadOptions = {
   onFeaturesChanged?: (features?: Record<string, boolean>) => void;
   navigate: (route: AppRoute, replace?: boolean) => void;
 };
+type UnreadCallbacks = {
+  onAuthExpired: () => void;
+  onRoomsChanged: () => void;
+  onPendingChanged: (() => void) | undefined;
+  onFeaturesChanged: ((features?: Record<string, boolean>) => void) | undefined;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+};
+type UseUnreadRefreshOptions = {
+  reauthOverlay: boolean;
+  callbacksRef: RefObject<UnreadCallbacks>;
+  principalId: string;
+  principalIdRef: RefObject<string>;
+  unreadSeqRef: RefObject<{ asked: number; shown: number }>;
+  setSummary: Dispatch<SetStateAction<UnreadSummary>>;
+};
 
-function useUnreadSummary(
-  me: Person | null,
-  reauthOverlay: boolean,
-  callbacksRef: RefObject<{
-    onAuthExpired: () => void;
-    onRoomsChanged: () => void;
-    onPendingChanged: (() => void) | undefined;
-    onFeaturesChanged: ((features?: Record<string, boolean>) => void) | undefined;
-    navigate: (route: AppRoute, replace?: boolean) => void;
-  }>,
-) {
-  const principalId = me?.principal_id ?? "";
-  const principalIdRef = useRef(principalId);
-  principalIdRef.current = principalId;
-  const [summary, setSummary] = useState<UnreadSummary>({
-    rooms: [],
-    notifications: 0,
-    approval_notifications: 0,
-    cap: 100,
-  });
-  const unreadSeqRef = useRef({ asked: 0, shown: 0 });
+function useUnreadRefresh({
+  reauthOverlay,
+  callbacksRef,
+  principalId,
+  principalIdRef,
+  unreadSeqRef,
+  setSummary,
+}: UseUnreadRefreshOptions) {
   const applySummary = useCallback((next: UnreadSummary) => {
     const seq = ++unreadSeqRef.current.asked;
     unreadSeqRef.current.shown = seq;
@@ -60,8 +71,8 @@ function useUnreadSummary(
       setSummary(data);
     } catch {}
   }, [principalId]);
-  const seenAlertsRef = useRef<Set<string>>(new Set());
   const hydratedAlertsRef = useRef(false);
+  const seenAlertsRef = useRef<Set<string>>(new Set());
   const checkUrgentToasts = useCallback(
     async (seedOnly: boolean) => {
       try {
@@ -95,10 +106,10 @@ function useUnreadSummary(
     },
     [refreshUnread],
   );
+  const probeTimesRef = useRef<number[]>([]);
   const [liveVersion, setLiveVersion] = useState(0);
   const liveRef = useRef<MeLiveHandle | null>(null);
   const liveConnectedRef = useRef(false);
-  const probeTimesRef = useRef<number[]>([]);
   useEffect(() => {
     if (!principalId || reauthOverlay) {
       liveRef.current?.close();
@@ -188,6 +199,32 @@ function useUnreadSummary(
       if (liveRef.current === handle) liveRef.current = null;
     };
   }, [principalId, reauthOverlay, applySummary, refreshUnread, checkUrgentToasts]);
+  return { refreshUnread, liveVersion, liveRef, liveConnectedRef };
+}
+
+function useUnreadSummary(
+  me: Person | null,
+  reauthOverlay: boolean,
+  callbacksRef: RefObject<UnreadCallbacks>,
+) {
+  const principalId = me?.principal_id ?? "";
+  const principalIdRef = useRef(principalId);
+  principalIdRef.current = principalId;
+  const unreadSeqRef = useRef({ asked: 0, shown: 0 });
+  const [summary, setSummary] = useState<UnreadSummary>({
+    rooms: [],
+    notifications: 0,
+    approval_notifications: 0,
+    cap: 100,
+  });
+  const { refreshUnread, liveVersion, liveRef, liveConnectedRef } = useUnreadRefresh({
+    reauthOverlay,
+    callbacksRef,
+    principalId,
+    principalIdRef,
+    unreadSeqRef,
+    setSummary,
+  });
   const unreadBySpace = useMemo(() => {
     const map: Record<string, RoomUnread> = {};
     for (const r of summary.rooms) map[r.space_id] = r;

@@ -694,6 +694,179 @@ function PdfFindBar({
   );
 }
 
+type PdfToolbarProps = {
+  tools: ReactNode;
+  current: number;
+  hits: { page: number; nth: number }[] | null;
+  count: number;
+  zoom: number | null;
+  setZoom: Dispatch<SetStateAction<number | null>>;
+  scale: number;
+  goToPage: (p: number) => void;
+  finding: boolean;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  showHit: (all: { page: number; nth: number }[], i: number) => void;
+  hit: number;
+  findRef: RefObject<HTMLInputElement | null>;
+  openFind: (words?: string) => void;
+  stopFinding: () => void;
+  zoomBy: (dir: 1 | -1) => void;
+  pageInput: string | null;
+  setPageInput: Dispatch<SetStateAction<string | null>>;
+};
+
+function PdfToolbar({
+  tools,
+  current,
+  hits,
+  count,
+  zoom,
+  setZoom,
+  scale,
+  goToPage,
+  finding,
+  query,
+  setQuery,
+  showHit,
+  hit,
+  findRef,
+  openFind,
+  stopFinding,
+  zoomBy,
+  pageInput,
+  setPageInput,
+}: PdfToolbarProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5 max-sm:gap-x-1.5 max-sm:px-2.5 max-sm:py-1">
+      <PdfPageControls
+        current={current}
+        count={count}
+        zoom={zoom}
+        setZoom={setZoom}
+        scale={scale}
+        goToPage={goToPage}
+        zoomBy={zoomBy}
+        pageInput={pageInput}
+        setPageInput={setPageInput}
+      />
+      <PdfFindBar
+        tools={tools}
+        hits={hits}
+        finding={finding}
+        query={query}
+        setQuery={setQuery}
+        hit={hit}
+        showHit={showHit}
+        findRef={findRef}
+        openFind={openFind}
+        stopFinding={stopFinding}
+      />
+    </div>
+  );
+}
+
+type PdfPagesProps = {
+  selectionAction: ((selection: PdfSelection, done: () => void) => ReactNode) | undefined;
+  overlay: ((page: number) => ReactNode) | undefined;
+  selection: (PdfSelection & { x: number; y: number }) | null;
+  opened: Opened | null;
+  error: string;
+  sizes: Record<number, Size>;
+  found: { quote: PdfQuote; page: number }[];
+  hits: { page: number; nth: number }[] | null;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  count: number;
+  first: Size;
+  scale: number;
+  tops: number[];
+  onScroll: () => void;
+  finding: boolean;
+  query: string;
+  hit: number;
+  onMarked: (p: number, kind: "quote" | "hit", top: number, height: number) => void;
+  onSize: (p: number, size: Size) => void;
+  readSelection: () => void;
+  endSelection: () => void;
+  shown: number[];
+  widest: number;
+};
+
+function PdfPages({
+  selectionAction,
+  overlay,
+  selection,
+  opened,
+  error,
+  sizes,
+  found,
+  hits,
+  scrollRef,
+  count,
+  first,
+  scale,
+  tops,
+  onScroll,
+  finding,
+  query,
+  hit,
+  onMarked,
+  onSize,
+  readSelection,
+  endSelection,
+  shown,
+  widest,
+}: PdfPagesProps) {
+  return (
+    <div
+      ref={scrollRef}
+      className="pdf-doc-scroll relative flex-1 min-h-0 overflow-auto bg-[var(--surface-subtle)] outline-none [overflow-anchor:none]"
+      tabIndex={-1}
+      onScroll={onScroll}
+      onMouseUp={() => window.setTimeout(readSelection, 0)}
+    >
+      {error ? (
+        <div className="alert-box m-4" role="alert">
+          {error}
+        </div>
+      ) : !opened || !scale ? (
+        <div className="lbl p-6" role="status">
+          Opening the document…
+        </div>
+      ) : (
+        <div style={{ position: "relative", height: tops[count], minWidth: widest + 2 * GAP }}>
+          {shown.map((p) => (
+            <PdfPageView
+              key={p}
+              opened={opened}
+              page={p}
+              top={tops[p - 1]!}
+              size={sizes[p] ?? first!}
+              scale={scale}
+              quotes={found.filter((f) => f.page === p).map((f) => f.quote)}
+              query={finding && hits ? query : ""}
+              nth={hits?.[hit]?.page === p ? hits[hit]!.nth : null}
+              onSize={onSize}
+              onMarked={onMarked}
+            >
+              {overlay?.(p)}
+            </PdfPageView>
+          ))}
+          {selection && selectionAction && (
+            <div
+              className="absolute z-12 flex gap-1 rounded-[10px] border border-[var(--line-strong)] bg-[var(--popover)] p-1 shadow-[var(--shadow-float)]"
+              style={{ left: selection.x, top: selection.y }}
+              onMouseUp={(e) => e.stopPropagation()}
+            >
+              {selectionAction({ text: selection.text, page: selection.page }, endSelection)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(function PdfDocument(
   {
     url,
@@ -714,6 +887,7 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
 ) {
   const callbacks = useRef({ onPageCount, onPageChange, onQuoteFound, onLoadError });
   callbacks.current = { onPageCount, onPageChange, onQuoteFound, onLoadError };
+  const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState("");
   const [sizes, setSizes] = useState<Record<number, Size>>({});
@@ -722,7 +896,6 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const textsRef = useRef(new Map<number, string[]>());
   const [found, setFound] = useState<{ quote: PdfQuote; page: number }[]>([]);
   const [hits, setHits] = useState<{ page: number; nth: number }[] | null>(null);
-  const [selection, setSelection] = useState<(PdfSelection & { x: number; y: number }) | null>(null);
   const { scrollRef, room } = usePdfRoom({
     url,
     spaceId,
@@ -796,78 +969,53 @@ export const PdfDocument = forwardRef<PdfDocumentHandle, PdfDocumentProps>(funct
   const [pageInput, setPageInput] = useState<string | null>(null);
   return (
     <div className="flex h-full min-w-0 min-h-0 flex-1 flex-col" data-testid="pdf-document">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--line)] bg-[var(--card)] px-3 py-1.5 max-sm:gap-x-1.5 max-sm:px-2.5 max-sm:py-1">
-        <PdfPageControls
-          current={current}
-          count={count}
-          zoom={zoom}
-          setZoom={setZoom}
-          scale={scale}
-          goToPage={goToPage}
-          zoomBy={zoomBy}
-          pageInput={pageInput}
-          setPageInput={setPageInput}
-        />
-        <PdfFindBar
-          tools={tools}
-          hits={hits}
-          finding={finding}
-          query={query}
-          setQuery={setQuery}
-          hit={hit}
-          showHit={showHit}
-          findRef={findRef}
-          openFind={openFind}
-          stopFinding={stopFinding}
-        />
-      </div>
+      <PdfToolbar
+        tools={tools}
+        current={current}
+        hits={hits}
+        count={count}
+        zoom={zoom}
+        setZoom={setZoom}
+        scale={scale}
+        goToPage={goToPage}
+        finding={finding}
+        query={query}
+        setQuery={setQuery}
+        showHit={showHit}
+        hit={hit}
+        findRef={findRef}
+        openFind={openFind}
+        stopFinding={stopFinding}
+        zoomBy={zoomBy}
+        pageInput={pageInput}
+        setPageInput={setPageInput}
+      />
 
-      <div
-        ref={scrollRef}
-        className="pdf-doc-scroll relative flex-1 min-h-0 overflow-auto bg-[var(--surface-subtle)] outline-none [overflow-anchor:none]"
-        tabIndex={-1}
+      <PdfPages
+        selectionAction={selectionAction}
+        overlay={overlay}
+        selection={selection}
+        opened={opened}
+        error={error}
+        sizes={sizes}
+        found={found}
+        hits={hits}
+        scrollRef={scrollRef}
+        count={count}
+        first={first}
+        scale={scale}
+        tops={tops}
         onScroll={onScroll}
-        onMouseUp={() => window.setTimeout(readSelection, 0)}
-      >
-        {error ? (
-          <div className="alert-box m-4" role="alert">
-            {error}
-          </div>
-        ) : !opened || !scale ? (
-          <div className="lbl p-6" role="status">
-            Opening the document…
-          </div>
-        ) : (
-          <div style={{ position: "relative", height: tops[count], minWidth: widest + 2 * GAP }}>
-            {shown.map((p) => (
-              <PdfPageView
-                key={p}
-                opened={opened}
-                page={p}
-                top={tops[p - 1]!}
-                size={sizes[p] ?? first!}
-                scale={scale}
-                quotes={found.filter((f) => f.page === p).map((f) => f.quote)}
-                query={finding && hits ? query : ""}
-                nth={hits?.[hit]?.page === p ? hits[hit]!.nth : null}
-                onSize={onSize}
-                onMarked={onMarked}
-              >
-                {overlay?.(p)}
-              </PdfPageView>
-            ))}
-            {selection && selectionAction && (
-              <div
-                className="absolute z-12 flex gap-1 rounded-[10px] border border-[var(--line-strong)] bg-[var(--popover)] p-1 shadow-[var(--shadow-float)]"
-                style={{ left: selection.x, top: selection.y }}
-                onMouseUp={(e) => e.stopPropagation()}
-              >
-                {selectionAction({ text: selection.text, page: selection.page }, endSelection)}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+        finding={finding}
+        query={query}
+        hit={hit}
+        onMarked={onMarked}
+        onSize={onSize}
+        readSelection={readSelection}
+        endSelection={endSelection}
+        shown={shown}
+        widest={widest}
+      />
     </div>
   );
 });

@@ -416,37 +416,21 @@ function PickerFooter({
   );
 }
 
-export function FileSourcePicker({
-  spaceId,
-  sources,
+type UseSourceSignInOptions = {
+  onSourcesChanged: () => Promise<void>;
+  source: FileSource;
+  setPath: Dispatch<SetStateAction<{ at: string; name: string }[]>>;
+  setItems: Dispatch<SetStateAction<SourceItem[]>>;
+  setSigningIn: Dispatch<SetStateAction<boolean>>;
+};
+
+function useSourceSignIn({
   onSourcesChanged,
-  many = false,
-  onBrought,
-  onClose,
-}: Props) {
-  const [sourceId, setSourceId] = useState(sources[0]?.source_id ?? "");
-  const source = sources.find((s) => s.source_id === sourceId) ?? sources[0];
-  const [path, setPath] = useState<{ at: string; name: string }[]>([]);
-  const at = path.at(-1)?.at ?? "";
-  const [bringing, setBringing] = useState<{ done: number; all: number } | null>(null);
-  const { modal, contentProps } = useDialogLayerProps({
-    dismissOnOutside: !bringing,
-    onEscapeKeyDown: (e) => {
-      if (bringing) e.preventDefault();
-    },
-  });
-  const [q, setQ] = useState("");
-  const [items, setItems] = useState<SourceItem[]>([]);
-  const { more, state, problem, load, open, signingIn, setSigningIn } = useFolderListing({
-    onSourcesChanged,
-    source,
-    at,
-    q,
-    setItems,
-  });
-  const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
-  const [failed, setFailed] = useState<Map<string, string>>(new Map());
-  if (!source) return null;
+  source,
+  setPath,
+  setItems,
+  setSigningIn,
+}: UseSourceSignInOptions) {
   const signIn = async () => {
     const win = window.open("", SIGN_IN_WINDOW, "popup,width=520,height=680");
     setSigningIn(true);
@@ -470,6 +454,116 @@ export function FileSourcePicker({
       toast.error((err as Error).message);
     }
   };
+  return { signIn, signOut };
+}
+
+type SourceFolderBrowserProps = {
+  source: FileSource;
+  path: { at: string; name: string }[];
+  bringing: { done: number; all: number } | null;
+  items: SourceItem[];
+  q: string;
+  setQ: Dispatch<SetStateAction<string>>;
+  more: string | null;
+  state: "ready" | "loading" | "more";
+  problem: string;
+  load: (next?: string) => Promise<void>;
+  failed: Map<string, string>;
+  picked: Map<string, SourceItem>;
+  signOut: () => Promise<void>;
+  goTo: (next: { at: string; name: string }[]) => void;
+  pick: (some: SourceItem[], on: boolean) => void;
+  bring: () => Promise<void>;
+  files: SourceItem[];
+  allPicked: boolean;
+  n: number;
+};
+
+function SourceFolderBrowser({
+  source,
+  path,
+  bringing,
+  items,
+  q,
+  setQ,
+  more,
+  state,
+  problem,
+  load,
+  failed,
+  picked,
+  signOut,
+  goTo,
+  pick,
+  bring,
+  files,
+  allPicked,
+  n,
+}: SourceFolderBrowserProps) {
+  return (
+    <>
+      <FolderPath source={source} path={path} q={q} setQ={setQ} goTo={goTo} />
+      <FolderItems
+        path={path}
+        bringing={bringing}
+        q={q}
+        items={items}
+        more={more}
+        state={state}
+        problem={problem}
+        load={load}
+        picked={picked}
+        failed={failed}
+        goTo={goTo}
+        pick={pick}
+      />
+      <PickerFooter
+        source={source}
+        bringing={bringing}
+        failed={failed}
+        signOut={signOut}
+        pick={pick}
+        bring={bring}
+        files={files}
+        allPicked={allPicked}
+        n={n}
+      />
+    </>
+  );
+}
+
+export function FileSourcePicker({
+  spaceId,
+  sources,
+  onSourcesChanged,
+  many = false,
+  onBrought,
+  onClose,
+}: Props) {
+  const [sourceId, setSourceId] = useState(sources[0]?.source_id ?? "");
+  const source = sources.find((s) => s.source_id === sourceId) ?? sources[0];
+  const [path, setPath] = useState<{ at: string; name: string }[]>([]);
+  const at = path.at(-1)?.at ?? "";
+  const [bringing, setBringing] = useState<{ done: number; all: number } | null>(null);
+  const { modal, contentProps } = useDialogLayerProps({
+    dismissOnOutside: !bringing,
+    onEscapeKeyDown: (e) => {
+      if (bringing) e.preventDefault();
+    },
+  });
+  const [items, setItems] = useState<SourceItem[]>([]);
+  const [q, setQ] = useState("");
+  const { more, state, problem, load, open, signingIn, setSigningIn } = useFolderListing({
+    onSourcesChanged,
+    source,
+    at,
+    q,
+    setItems,
+  });
+  const [failed, setFailed] = useState<Map<string, string>>(new Map());
+  const [picked, setPicked] = useState<Map<string, SourceItem>>(new Map());
+  if (!source) return null;
+  const { signIn, signOut } = useSourceSignIn({ onSourcesChanged, source, setPath, setItems, setSigningIn });
   const choose = (id: string) => {
     setSourceId(id);
     setPath([]);
@@ -550,34 +644,27 @@ export function FileSourcePicker({
                 </Button>
               </div>
             ) : (
-              <>
-                <FolderPath source={source} path={path} q={q} setQ={setQ} goTo={goTo} />
-                <FolderItems
-                  path={path}
-                  bringing={bringing}
-                  q={q}
-                  items={items}
-                  more={more}
-                  state={state}
-                  problem={problem}
-                  load={load}
-                  picked={picked}
-                  failed={failed}
-                  goTo={goTo}
-                  pick={pick}
-                />
-                <PickerFooter
-                  source={source}
-                  bringing={bringing}
-                  failed={failed}
-                  signOut={signOut}
-                  pick={pick}
-                  bring={bring}
-                  files={files}
-                  allPicked={allPicked}
-                  n={n}
-                />
-              </>
+              <SourceFolderBrowser
+                source={source}
+                path={path}
+                bringing={bringing}
+                items={items}
+                q={q}
+                setQ={setQ}
+                more={more}
+                state={state}
+                problem={problem}
+                load={load}
+                failed={failed}
+                picked={picked}
+                signOut={signOut}
+                goTo={goTo}
+                pick={pick}
+                bring={bring}
+                files={files}
+                allPicked={allPicked}
+                n={n}
+              />
             )}
           </Dialog.Content>
         </Dialog.Overlay>

@@ -1181,6 +1181,33 @@ function OpenrouterKeyModal({
   );
 }
 
+function useAvailableTools(
+  connectors: ConnectorConfig[],
+  form: PlatformForm,
+  setForm: Dispatch<SetStateAction<PlatformForm>>,
+  servers: CatalogServer[] | null,
+) {
+  const tools = useMemo(
+    () =>
+      servers &&
+      blockedLists(
+        servers,
+        { servers: form.disabled_servers, tools: form.disabled_tools },
+        (id) => KNOWN_SERVERS.includes(id) || connectors.some((c) => c.server_id === id),
+        (next) => setForm((f) => ({ ...f, disabled_servers: next.servers, disabled_tools: next.tools })),
+      ),
+    [servers, connectors, form.disabled_servers, form.disabled_tools],
+  );
+  const blockedCount = form.disabled_servers.length + form.disabled_tools.length;
+  const toolsOff =
+    blockedCount === 0
+      ? ""
+      : servers && tools
+        ? choiceInWords(servers, tools, "off")
+        : [...form.disabled_servers, ...form.disabled_tools].join(", ");
+  return { tools, toolsOff };
+}
+
 export function AdminPlatformTab({
   platform,
   platformHistory,
@@ -1209,24 +1236,7 @@ export function AdminPlatformTab({
   } = usePlatformForm({ platform, form, setForm, formRef, setBuiltInModes });
   const changedNames = [...new Set(changed.map((f) => FIELD_NAMES[f] ?? f))];
   const { servers, failed: noCatalog } = useToolCatalog(connectors);
-  const tools = useMemo(
-    () =>
-      servers &&
-      blockedLists(
-        servers,
-        { servers: form.disabled_servers, tools: form.disabled_tools },
-        (id) => KNOWN_SERVERS.includes(id) || connectors.some((c) => c.server_id === id),
-        (next) => setForm((f) => ({ ...f, disabled_servers: next.servers, disabled_tools: next.tools })),
-      ),
-    [servers, connectors, form.disabled_servers, form.disabled_tools],
-  );
-  const blockedCount = form.disabled_servers.length + form.disabled_tools.length;
-  const toolsOff =
-    blockedCount === 0
-      ? ""
-      : servers && tools
-        ? choiceInWords(servers, tools, "off")
-        : [...form.disabled_servers, ...form.disabled_tools].join(", ");
+  const { tools, toolsOff } = useAvailableTools(connectors, form, setForm, servers);
   const exportCheck = readExportPattern(form.export_deny_regex);
   const [sample, setSample] = useState("");
   const exportTrial = tryExportPattern(form.export_deny_regex, sample);

@@ -30,6 +30,7 @@ import { cn, dateTime } from "@/lib/utils";
 import {
   type AnswerVerification,
   type CitationReport,
+  type DeskApproval,
   useAnswerVerification,
   VERDICT_LABELS,
   type VerifiedClaim,
@@ -411,6 +412,125 @@ function VerificationPanel({
   );
 }
 
+type VerificationSummaryRowProps = {
+  inspector: ProofInspectorApi | null;
+  state: AnswerVerification;
+  panelOpen: boolean;
+  actions: ReturnType<typeof useVerificationActions>;
+  hasCheckedClaims: boolean;
+  isWorking: boolean;
+  isFailed: boolean;
+  isStale: boolean;
+  canManualCheck: boolean;
+  approvals: DeskApproval[];
+  reports: CitationReport[];
+  canSignOff: boolean;
+  nothingToCheck: boolean;
+  hasSources: boolean;
+  pendingCount: number;
+  openInspectorOrToggle: (focusClaimN?: number | null) => Promise<void>;
+  allPassed: boolean;
+  inspectorOpenForThis: boolean;
+};
+
+function VerificationSummaryRow({
+  inspector,
+  state,
+  panelOpen,
+  actions,
+  hasCheckedClaims,
+  isWorking,
+  isFailed,
+  isStale,
+  canManualCheck,
+  approvals,
+  reports,
+  canSignOff,
+  nothingToCheck,
+  hasSources,
+  pendingCount,
+  openInspectorOrToggle,
+  allPassed,
+  inspectorOpenForThis,
+}: VerificationSummaryRowProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-[var(--muted-text)]">
+      {hasCheckedClaims && (
+        <VerifiedSummaryButton
+          inspector={inspector}
+          state={state}
+          panelOpen={panelOpen}
+          openInspectorOrToggle={openInspectorOrToggle}
+          allPassed={allPassed}
+          inspectorOpenForThis={inspectorOpenForThis}
+        />
+      )}
+
+      {nothingToCheck && (
+        <span className="lbl" role="status">
+          No verifiable figures in this answer.
+        </span>
+      )}
+
+      {isWorking && (
+        <button
+          type="button"
+          className={cn(VERIF_TRIGGER_BASE, inspectorOpenForThis && TRIGGER_ACTIVE)}
+          aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
+          onClick={() => void openInspectorOrToggle()}
+        >
+          <MatrixLoader size={12} active />
+          <ShimmerText active>
+            {state.total > 0 && pendingCount > 0
+              ? `${state.passed} verified · checking ${pendingCount} more…`
+              : "Checking claims against sources…"}
+          </ShimmerText>
+        </button>
+      )}
+
+      {(isFailed || isStale) && <UncheckedNotice state={state} actions={actions} isFailed={isFailed} />}
+
+      {canManualCheck && <CheckAnswerButton actions={actions} hasSources={hasSources} />}
+
+      {approvals.length > 0 && (
+        <DeskSignoffPill
+          approvals={approvals}
+          expanded={inspector ? inspectorOpenForThis : actions.approvalsExpanded}
+          onClick={() => {
+            if (inspector) void openInspectorOrToggle();
+            else actions.setApprovalsExpanded((o) => !o);
+          }}
+        />
+      )}
+
+      {canSignOff && (
+        <InMenu>
+          <MenuItem
+            icon={<Stamp size={14} />}
+            onClick={() => {
+              if (inspector) void openInspectorOrToggle();
+              else actions.setApproveOpen((o) => !o);
+            }}
+          >
+            Desk-approve
+          </MenuItem>
+        </InMenu>
+      )}
+
+      {reports.length > 0 && (
+        <button
+          type="button"
+          className="verif-quiet-btn text-[var(--warn-ink)]"
+          onClick={() => void openInspectorOrToggle()}
+        >
+          <Flag size={11} />
+          {reports.length} citation{reports.length === 1 ? "" : "s"} reported
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function MessageVerification({ message }: { message: Message }) {
   const { spaceId, closed } = useSpace();
   const canVerification = useFeature("verification");
@@ -449,8 +569,8 @@ export function MessageVerification({ message }: { message: Message }) {
   const claims: VerifiedClaim[] = state?.claims ?? [];
   const flaggedInline = useMemo(() => claims.filter((c) => !c.passes && !c.waiting), [claims]);
   const passingInline = useMemo(() => claims.filter((c) => c.passes && !c.waiting), [claims]);
-  const [loadingClaims, setLoadingClaims] = useState(false);
   const [showInlineVerified, setShowInlineVerified] = useState(false);
+  const [loadingClaims, setLoadingClaims] = useState(false);
   if (!state) return null;
   const hasCheckedClaims = canVerification && state.status === "done" && state.total > 0;
   const isWorking = canVerification && (state.status === "queued" || state.status === "checking");
@@ -513,80 +633,26 @@ export function MessageVerification({ message }: { message: Message }) {
       className="flex flex-col gap-2 has-[>:only-child:empty]:hidden"
       data-testid="conclave-message-verification"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] text-[var(--muted-text)]">
-        {hasCheckedClaims && (
-          <VerifiedSummaryButton
-            inspector={inspector}
-            state={state}
-            panelOpen={panelOpen}
-            openInspectorOrToggle={openInspectorOrToggle}
-            allPassed={allPassed}
-            inspectorOpenForThis={inspectorOpenForThis}
-          />
-        )}
-
-        {nothingToCheck && (
-          <span className="lbl" role="status">
-            No verifiable figures in this answer.
-          </span>
-        )}
-
-        {isWorking && (
-          <button
-            type="button"
-            className={cn(VERIF_TRIGGER_BASE, inspectorOpenForThis && TRIGGER_ACTIVE)}
-            aria-expanded={inspector ? inspectorOpenForThis : panelOpen}
-            onClick={() => void openInspectorOrToggle()}
-          >
-            <MatrixLoader size={12} active />
-            <ShimmerText active>
-              {state.total > 0 && pendingCount > 0
-                ? `${state.passed} verified · checking ${pendingCount} more…`
-                : "Checking claims against sources…"}
-            </ShimmerText>
-          </button>
-        )}
-
-        {(isFailed || isStale) && <UncheckedNotice state={state} actions={actions} isFailed={isFailed} />}
-
-        {canManualCheck && <CheckAnswerButton actions={actions} hasSources={hasSources} />}
-
-        {approvals.length > 0 && (
-          <DeskSignoffPill
-            approvals={approvals}
-            expanded={inspector ? inspectorOpenForThis : actions.approvalsExpanded}
-            onClick={() => {
-              if (inspector) void openInspectorOrToggle();
-              else actions.setApprovalsExpanded((o) => !o);
-            }}
-          />
-        )}
-
-        {canSignOff && (
-          <InMenu>
-            <MenuItem
-              icon={<Stamp size={14} />}
-              onClick={() => {
-                if (inspector) void openInspectorOrToggle();
-                else actions.setApproveOpen((o) => !o);
-              }}
-            >
-              Desk-approve
-            </MenuItem>
-          </InMenu>
-        )}
-
-        {reports.length > 0 && (
-          <button
-            type="button"
-            className="verif-quiet-btn text-[var(--warn-ink)]"
-            onClick={() => void openInspectorOrToggle()}
-          >
-            <Flag size={11} />
-            {reports.length} citation{reports.length === 1 ? "" : "s"} reported
-          </button>
-        )}
-      </div>
+      <VerificationSummaryRow
+        inspector={inspector}
+        state={state}
+        panelOpen={panelOpen}
+        actions={actions}
+        hasCheckedClaims={hasCheckedClaims}
+        isWorking={isWorking}
+        isFailed={isFailed}
+        isStale={isStale}
+        canManualCheck={canManualCheck}
+        approvals={approvals}
+        reports={reports}
+        canSignOff={canSignOff}
+        nothingToCheck={nothingToCheck}
+        hasSources={hasSources}
+        pendingCount={pendingCount}
+        openInspectorOrToggle={openInspectorOrToggle}
+        allPassed={allPassed}
+        inspectorOpenForThis={inspectorOpenForThis}
+      />
 
       {!inspector && actions.approvalsExpanded && approvals.length > 0 && (
         <DeskApprovalsList

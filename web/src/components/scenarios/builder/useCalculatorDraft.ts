@@ -400,6 +400,90 @@ function useSavePersonal({
   return savePersonal;
 }
 
+type UseCalculatorSavesOptions = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  scenarioId: string | undefined;
+  calc: LibraryCalculatorDetail | null;
+  setCalc: Dispatch<SetStateAction<LibraryCalculatorDetail | null>>;
+  mode: BuilderMode;
+  work: Work;
+  doc: ScenarioDocument;
+  tests: CalculatorTestCase[];
+  setSavedSig: Dispatch<SetStateAction<string>>;
+  details: Details;
+  dirty: RefObject<boolean>;
+  saving: boolean;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  roomVersion: number | null;
+  savesRunning: RefObject<Map<string, Promise<unknown>>>;
+  opened: RefObject<number>;
+  stored: (saved: LibraryCalculatorDetail) => void;
+};
+
+function useCalculatorSaves({
+  navigate,
+  scenarioId,
+  calc,
+  setCalc,
+  mode,
+  work,
+  doc,
+  tests,
+  setSavedSig,
+  details,
+  dirty,
+  saving,
+  setSaving,
+  roomVersion,
+  savesRunning,
+  opened,
+  stored,
+}: UseCalculatorSavesOptions) {
+  const savePersonal = useSavePersonal({
+    navigate,
+    calc,
+    mode,
+    doc,
+    tests,
+    details,
+    saving,
+    setSaving,
+    dirty,
+    opened,
+    savesRunning,
+    stored,
+  });
+  const saveRoom = async (note: string) => {
+    if (!scenarioId || saving) return;
+    const here = opened.current;
+    setSaving(true);
+    try {
+      const saved = await scenariosApi.saveVersion(scenarioId, {
+        document: doc,
+        note: note.trim() || "Updated calculator model",
+        ...(roomVersion ? { base_version: roomVersion } : {}),
+      });
+      toast.success(`Saved version ${saved.version} to the room`);
+      if (opened.current !== here) return;
+      dirty.current = false;
+      setSavedSig(signature(work, details));
+      navigate({ view: "scenario", scenarioId: saved.scenario_id });
+    } catch (err) {
+      toast.error((err as Error).message || "Could not save this version.");
+    } finally {
+      if (opened.current === here) setSaving(false);
+    }
+  };
+  const refreshCalc = useCallback(() => {
+    if (!calc) return;
+    void calculatorLibraryApi
+      .get(calc.calc_id)
+      .then((fresh) => setCalc((shown) => (shown?.calc_id === fresh.calc_id ? fresh : shown)))
+      .catch(() => undefined);
+  }, [calc]);
+  return { savePersonal, saveRoom, refreshCalc };
+}
+
 export function useCalculatorDraft(
   source: BuilderSource,
   navigate: (route: AppRoute, replace?: boolean) => void,
@@ -415,15 +499,15 @@ export function useCalculatorDraft(
         : "new";
   const [work, setWork] = useState<Work>(() => ({ doc: starterDocument(), tests: [], following: new Set() }));
   const { doc, tests } = work;
-  const [details, setDetails] = useState<Details>(NO_DETAILS);
   const [savedSig, setSavedSig] = useState("");
+  const [details, setDetails] = useState<Details>(NO_DETAILS);
   const isDirty = Boolean(savedSig) && signature(work, details) !== savedSig;
-  const [saving, setSaving] = useState(false);
   const dirty = useRef(false);
+  const [saving, setSaving] = useState(false);
   dirty.current = isDirty && !saving;
+  const slugTouched = useRef(false);
   const [roomVersion, setRoomVersion] = useState<number | null>(null);
   const loadedCalc = useRef("");
-  const slugTouched = useRef(false);
   const adopt = useCallback((next: Loaded, fresh: boolean) => {
     setWork({ doc: next.doc, tests: next.tests, following: fresh ? followingNames(next.doc) : new Set() });
     loadedCalc.current = next.calc?.calc_id ?? "";
@@ -433,13 +517,13 @@ export function useCalculatorDraft(
     setSavedSig(signature(next, next.details));
     slugTouched.current = next.calc?.scope === "personal";
   }, []);
+  const savesRunning = useRef(new Map<string, Promise<unknown>>());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState("");
   const [validation, setValidation] = useState<CalculatorValidateResult | null>(null);
   const [lastValid, setLastValid] = useState<CalculatorValidateResult | null>(null);
   const [tryValues, setTryValues] = useState<Values>({});
   const opened = useRef(0);
-  const savesRunning = useRef(new Map<string, Promise<unknown>>());
   useEffect(() => {
     if (calcId && loadedCalc.current === calcId) return;
     let alive = true;
@@ -490,48 +574,25 @@ export function useCalculatorDraft(
   const change = useCallback((fn: (draft: Draft) => Draft) => setWork((w) => ({ ...w, ...fn(w) })), []);
   const { changeDoc, changeTests, replaceDoc, setTitle, patchDetails, add, settleName, rename, stored } =
     useCalculatorEdits({ setCalc, work, setWork, doc, setDetails, setSavedSig, loadedCalc, slugTouched });
-  const savePersonal = useSavePersonal({
+  const { savePersonal, saveRoom, refreshCalc } = useCalculatorSaves({
     navigate,
+    scenarioId,
     calc,
+    setCalc,
     mode,
+    work,
     doc,
     tests,
+    setSavedSig,
     details,
+    dirty,
     saving,
     setSaving,
-    dirty,
-    opened,
+    roomVersion,
     savesRunning,
+    opened,
     stored,
   });
-  const saveRoom = async (note: string) => {
-    if (!scenarioId || saving) return;
-    const here = opened.current;
-    setSaving(true);
-    try {
-      const saved = await scenariosApi.saveVersion(scenarioId, {
-        document: doc,
-        note: note.trim() || "Updated calculator model",
-        ...(roomVersion ? { base_version: roomVersion } : {}),
-      });
-      toast.success(`Saved version ${saved.version} to the room`);
-      if (opened.current !== here) return;
-      dirty.current = false;
-      setSavedSig(signature(work, details));
-      navigate({ view: "scenario", scenarioId: saved.scenario_id });
-    } catch (err) {
-      toast.error((err as Error).message || "Could not save this version.");
-    } finally {
-      if (opened.current === here) setSaving(false);
-    }
-  };
-  const refreshCalc = useCallback(() => {
-    if (!calc) return;
-    void calculatorLibraryApi
-      .get(calc.calc_id)
-      .then((fresh) => setCalc((shown) => (shown?.calc_id === fresh.calc_id ? fresh : shown)))
-      .catch(() => undefined);
-  }, [calc]);
   return {
     loading,
     failed,

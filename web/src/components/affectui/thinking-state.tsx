@@ -671,6 +671,135 @@ function ThinkingHeaderRow({
   );
 }
 
+type RenderThinkingCardOptions = {
+  steps: ThinkingStep[];
+  announce: boolean;
+  variant: ThinkingStateVariant;
+  onSourceClick: ((source: ThinkingSource, step: ThinkingStep) => void) | undefined;
+  actions: ReactNode;
+  children: ReactNode;
+  className: string | undefined;
+  bodyId: string;
+  reducedMotion: boolean;
+  status: ThinkingStateStatus;
+  maxVisibleSources: number;
+  hasSteps: boolean;
+  hasBody: boolean;
+  canToggle: boolean;
+  open: boolean;
+  toggleOpen: () => void;
+  resolvedTitle: string;
+  srAnnouncement: string;
+  headerContent: JSX.Element;
+  bodyAnimating: boolean;
+  setBodyAnimating: Dispatch<SetStateAction<boolean>>;
+};
+
+function renderThinkingCard({
+  steps,
+  announce,
+  variant,
+  onSourceClick,
+  actions,
+  children,
+  className,
+  bodyId,
+  reducedMotion,
+  status,
+  maxVisibleSources,
+  hasSteps,
+  hasBody,
+  canToggle,
+  open,
+  toggleOpen,
+  resolvedTitle,
+  srAnnouncement,
+  headerContent,
+  bodyAnimating,
+  setBodyAnimating,
+}: RenderThinkingCardOptions) {
+  return (
+    <div
+      role="group"
+      aria-label={resolvedTitle}
+      data-testid="thinking-state"
+      data-status={status}
+      data-variant={variant}
+      data-open={open || undefined}
+      className={cn(
+        "ui-thinking-state min-w-0 max-w-full font-sans",
+        variant === "panel" &&
+          "rounded-xl border border-border bg-card px-4 py-3.5 shadow-xs dark:border-white/[0.08]",
+        className,
+      )}
+    >
+      {announce && (
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {srAnnouncement}
+        </span>
+      )}
+
+      <ThinkingHeaderRow
+        actions={actions}
+        bodyId={bodyId}
+        canToggle={canToggle}
+        open={open}
+        toggleOpen={toggleOpen}
+        headerContent={headerContent}
+      />
+
+      <AnimatePresence initial={false}>
+        {open && hasBody && (
+          <motion.div
+            id={bodyId}
+            key="thinking-timeline"
+            initial={reducedMotion ? false : { height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            onAnimationStart={() => setBodyAnimating(true)}
+            onAnimationComplete={() => setBodyAnimating(false)}
+            style={{ overflow: bodyAnimating ? "hidden" : "visible" }}
+          >
+            <div
+              className={cn(
+                "pt-[16px] pb-1",
+                variant === "panel" && "mt-2.5 border-t border-border/70 pt-3.5 dark:border-white/[0.07]",
+              )}
+            >
+              {hasSteps && (
+                <ol className="m-0 list-none p-0">
+                  {steps.map((step, index) => {
+                    const next = steps[index + 1];
+                    const nextHasLargeMarker = Boolean(
+                      next &&
+                      (next.icon ||
+                        next.kind === "search" ||
+                        (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
+                    );
+                    return (
+                      <StepRow
+                        key={step.id}
+                        step={step}
+                        isLast={index === steps.length - 1}
+                        nextHasLargeMarker={nextHasLargeMarker}
+                        maxVisibleSources={maxVisibleSources}
+                        onSourceClick={onSourceClick}
+                        reducedMotion={reducedMotion}
+                      />
+                    );
+                  })}
+                </ol>
+              )}
+              {children && <div className={cn(hasSteps && "mt-3")}>{children}</div>}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 export function ThinkingState({
   status: statusProp,
   title = "Thinking",
@@ -756,84 +885,27 @@ export function ThinkingState({
     resolvedTitle,
     labelEmbedsDuration,
   });
-  return (
-    <div
-      role="group"
-      aria-label={resolvedTitle}
-      data-testid="thinking-state"
-      data-status={status}
-      data-variant={variant}
-      data-open={open || undefined}
-      className={cn(
-        "ui-thinking-state min-w-0 max-w-full font-sans",
-        variant === "panel" &&
-          "rounded-xl border border-border bg-card px-4 py-3.5 shadow-xs dark:border-white/[0.08]",
-        className,
-      )}
-    >
-      {announce && (
-        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {srAnnouncement}
-        </span>
-      )}
-
-      <ThinkingHeaderRow
-        actions={actions}
-        bodyId={bodyId}
-        canToggle={canToggle}
-        open={open}
-        toggleOpen={toggleOpen}
-        headerContent={headerContent}
-      />
-
-      <AnimatePresence initial={false}>
-        {open && hasBody && (
-          <motion.div
-            id={bodyId}
-            key="thinking-timeline"
-            initial={reducedMotion ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            onAnimationStart={() => setBodyAnimating(true)}
-            onAnimationComplete={() => setBodyAnimating(false)}
-            style={{ overflow: bodyAnimating ? "hidden" : "visible" }}
-          >
-            <div
-              className={cn(
-                "pt-[16px] pb-1",
-                variant === "panel" && "mt-2.5 border-t border-border/70 pt-3.5 dark:border-white/[0.07]",
-              )}
-            >
-              {hasSteps && (
-                <ol className="m-0 list-none p-0">
-                  {steps.map((step, index) => {
-                    const next = steps[index + 1];
-                    const nextHasLargeMarker = Boolean(
-                      next &&
-                      (next.icon ||
-                        next.kind === "search" ||
-                        (next.kind === undefined && (next.sources?.length ?? 0) > 0)),
-                    );
-                    return (
-                      <StepRow
-                        key={step.id}
-                        step={step}
-                        isLast={index === steps.length - 1}
-                        nextHasLargeMarker={nextHasLargeMarker}
-                        maxVisibleSources={maxVisibleSources}
-                        onSourceClick={onSourceClick}
-                        reducedMotion={reducedMotion}
-                      />
-                    );
-                  })}
-                </ol>
-              )}
-              {children && <div className={cn(hasSteps && "mt-3")}>{children}</div>}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+  return renderThinkingCard({
+    steps,
+    announce,
+    variant,
+    onSourceClick,
+    actions,
+    children,
+    className,
+    bodyId,
+    reducedMotion,
+    status,
+    maxVisibleSources,
+    hasSteps,
+    hasBody,
+    canToggle,
+    open,
+    toggleOpen,
+    resolvedTitle,
+    srAnnouncement,
+    headerContent,
+    bodyAnimating,
+    setBodyAnimating,
+  });
 }

@@ -974,13 +974,13 @@ function EditQuestionSetDialog({
 
 export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   const activeSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const [grids, setGrids] = useState<GridSummary[]>([]);
   const [sets, setSets] = useState<QuestionSet[]>([]);
+  const [grids, setGrids] = useState<GridSummary[]>([]);
   const { loading, error, loadAll } = useGridLibrary(setGrids, setSets);
+  const [peopleList, setPeopleList] = useState<Person[]>([]);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [roomMode, setRoomMode] = useState<"existing" | "new">("existing");
   const [memberSearch, setMemberSearch] = useState("");
-  const [peopleList, setPeopleList] = useState<Person[]>([]);
   useEffect(() => {
     if (!wizardOpen || roomMode !== "new") return;
     void api
@@ -988,11 +988,11 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
       .then((res) => setPeopleList(res.filter((p) => p.principal_id !== me.principal_id)))
       .catch(() => undefined);
   }, [wizardOpen, roomMode, memberSearch, me.principal_id]);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [chosenSpaceId, setChosenSpaceId] = useState("");
   const [newRoomName, setNewRoomName] = useState("");
   const [newRoomMembers, setNewRoomMembers] = useState<string[]>([]);
-  const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
   const {
     gridTitle,
     setGridTitle,
@@ -1037,8 +1037,8 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
     wizardQuestions,
     wizardSetIds,
   });
-  const [query, setQuery] = useState("");
   const [spaceFilter, setSpaceFilter] = useState("");
+  const [query, setQuery] = useState("");
   const filteredGrids = useMemo(() => {
     const q = query.trim().toLowerCase();
     return grids.filter(
@@ -1049,8 +1049,8 @@ export function GridsView({ me, spaces, navigate }: FeatureViewProps) {
   }, [grids, query, spaceFilter]);
   const starterSets = useMemo(() => sets.filter((s) => s.starter), [sets]);
   const savedSets = useMemo(() => sets.filter((s) => !s.starter), [sets]);
-  const [tab, setTab] = useState<"grids" | "sets">("grids");
   const [filesReload, setFilesReload] = useState(0);
+  const [tab, setTab] = useState<"grids" | "sets">("grids");
   return (
     <Page
       title="Data rooms"

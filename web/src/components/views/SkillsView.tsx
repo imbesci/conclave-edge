@@ -308,6 +308,166 @@ type SkillEditorPanelProps = {
   addParam: () => void;
 };
 
+type SkillNameFieldsProps = { form: typeof EMPTY_FORM; setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>> };
+
+function SkillNameFields({ form, setForm }: SkillNameFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Name *</span>
+        <input
+          required
+          value={form.name}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          placeholder="Credit Risk Teardown"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Slash slug *</span>
+        <input
+          required
+          value={form.slug}
+          onChange={(e) =>
+            setForm((f) => ({
+              ...f,
+              slug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""),
+            }))
+          }
+          placeholder="credit-teardown"
+        />
+      </label>
+    </div>
+  );
+}
+
+type SkillScopeFieldsProps = {
+  isPlatform: boolean;
+  adminDivisions: string[];
+  form: typeof EMPTY_FORM;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>>;
+};
+
+function SkillScopeFields({ isPlatform, adminDivisions, form, setForm }: SkillScopeFieldsProps) {
+  return (
+    <div className="form-row-3">
+      <label className="form-field">
+        <span className="lbl">Scope</span>
+        <select value={form.scope} onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as any }))}>
+          <option value="personal">Personal</option>
+          {(isPlatform || adminDivisions.length > 0) && <option value="division">Division</option>}
+          {isPlatform && <option value="global">Global</option>}
+        </select>
+      </label>
+      <label className="form-field">
+        <span className="lbl">Kind</span>
+        <select value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value as any }))}>
+          <option value="skill">Skill</option>
+          <option value="template">Template</option>
+        </select>
+      </label>
+      <label className="form-field">
+        <span className="lbl">Agent mode</span>
+        <ModeSelect
+          value={form.preferred_role}
+          onChange={(preferred_role) => setForm((f) => ({ ...f, preferred_role }))}
+        />
+      </label>
+    </div>
+  );
+}
+
+type SkillParametersEditorProps = {
+  form: typeof EMPTY_FORM;
+  setForm: Dispatch<SetStateAction<typeof EMPTY_FORM>>;
+  addParam: () => void;
+};
+
+function SkillParametersEditor({ form, setForm, addParam }: SkillParametersEditorProps) {
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 6,
+        }}
+      >
+        <span className="lbl">Typed parameters ({form.parameters.length})</span>
+        <Button size="sm" variant="outline" onClick={addParam}>
+          <Plus size={12} /> Add parameter
+        </Button>
+      </div>
+      {form.parameters.map((p, idx) => (
+        <div key={idx} className="param-builder-row">
+          <input
+            value={p.name}
+            placeholder="key (e.g. ticker)"
+            onChange={(e) =>
+              setForm((f) => ({
+                ...f,
+                parameters: f.parameters.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)),
+              }))
+            }
+          />
+          <input
+            value={p.label}
+            placeholder="Label"
+            onChange={(e) =>
+              setForm((f) => ({
+                ...f,
+                parameters: f.parameters.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)),
+              }))
+            }
+          />
+          <select
+            value={p.type}
+            onChange={(e) =>
+              setForm((f) => ({
+                ...f,
+                parameters: f.parameters.map((x, i) =>
+                  i === idx ? { ...x, type: e.target.value as any } : x,
+                ),
+              }))
+            }
+          >
+            <option value="text">text</option>
+            <option value="number">number</option>
+            <option value="select">select</option>
+          </select>
+          <label className="lbl" style={{ display: "inline-flex", gap: 4 }}>
+            <input
+              type="checkbox"
+              checked={Boolean(p.required)}
+              onChange={(e) =>
+                setForm((f) => ({
+                  ...f,
+                  parameters: f.parameters.map((x, i) =>
+                    i === idx ? { ...x, required: e.target.checked } : x,
+                  ),
+                }))
+              }
+            />
+            Req
+          </label>
+          <button
+            type="button"
+            className="icon-tiny"
+            onClick={() =>
+              setForm((f) => ({
+                ...f,
+                parameters: f.parameters.filter((_, i) => i !== idx),
+              }))
+            }
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SkillEditorPanel({
   isPlatform,
   adminDivisions,
@@ -345,31 +505,7 @@ function SkillEditorPanel({
           </Button>
         </div>
         <form onSubmit={(e) => void saveSkill(e)} className="modal-form">
-          <div className="form-row-2">
-            <label className="form-field">
-              <span className="lbl">Name *</span>
-              <input
-                required
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="Credit Risk Teardown"
-              />
-            </label>
-            <label className="form-field">
-              <span className="lbl">Slash slug *</span>
-              <input
-                required
-                value={form.slug}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    slug: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""),
-                  }))
-                }
-                placeholder="credit-teardown"
-              />
-            </label>
-          </div>
+          <SkillNameFields form={form} setForm={setForm} />
 
           <label className="form-field">
             <span className="lbl">Description</span>
@@ -380,36 +516,12 @@ function SkillEditorPanel({
             />
           </label>
 
-          <div className="form-row-3">
-            <label className="form-field">
-              <span className="lbl">Scope</span>
-              <select
-                value={form.scope}
-                onChange={(e) => setForm((f) => ({ ...f, scope: e.target.value as any }))}
-              >
-                <option value="personal">Personal</option>
-                {(isPlatform || adminDivisions.length > 0) && <option value="division">Division</option>}
-                {isPlatform && <option value="global">Global</option>}
-              </select>
-            </label>
-            <label className="form-field">
-              <span className="lbl">Kind</span>
-              <select
-                value={form.kind}
-                onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value as any }))}
-              >
-                <option value="skill">Skill</option>
-                <option value="template">Template</option>
-              </select>
-            </label>
-            <label className="form-field">
-              <span className="lbl">Agent mode</span>
-              <ModeSelect
-                value={form.preferred_role}
-                onChange={(preferred_role) => setForm((f) => ({ ...f, preferred_role }))}
-              />
-            </label>
-          </div>
+          <SkillScopeFields
+            isPlatform={isPlatform}
+            adminDivisions={adminDivisions}
+            form={form}
+            setForm={setForm}
+          />
 
           {form.scope === "division" && (
             <label className="form-field">
@@ -440,91 +552,7 @@ function SkillEditorPanel({
             />
           </label>
 
-          <div>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 6,
-              }}
-            >
-              <span className="lbl">Typed parameters ({form.parameters.length})</span>
-              <Button size="sm" variant="outline" onClick={addParam}>
-                <Plus size={12} /> Add parameter
-              </Button>
-            </div>
-            {form.parameters.map((p, idx) => (
-              <div key={idx} className="param-builder-row">
-                <input
-                  value={p.name}
-                  placeholder="key (e.g. ticker)"
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      parameters: f.parameters.map((x, i) =>
-                        i === idx ? { ...x, name: e.target.value } : x,
-                      ),
-                    }))
-                  }
-                />
-                <input
-                  value={p.label}
-                  placeholder="Label"
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      parameters: f.parameters.map((x, i) =>
-                        i === idx ? { ...x, label: e.target.value } : x,
-                      ),
-                    }))
-                  }
-                />
-                <select
-                  value={p.type}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      parameters: f.parameters.map((x, i) =>
-                        i === idx ? { ...x, type: e.target.value as any } : x,
-                      ),
-                    }))
-                  }
-                >
-                  <option value="text">text</option>
-                  <option value="number">number</option>
-                  <option value="select">select</option>
-                </select>
-                <label className="lbl" style={{ display: "inline-flex", gap: 4 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(p.required)}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        parameters: f.parameters.map((x, i) =>
-                          i === idx ? { ...x, required: e.target.checked } : x,
-                        ),
-                      }))
-                    }
-                  />
-                  Req
-                </label>
-                <button
-                  type="button"
-                  className="icon-tiny"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      parameters: f.parameters.filter((_, i) => i !== idx),
-                    }))
-                  }
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            ))}
-          </div>
+          <SkillParametersEditor form={form} setForm={setForm} addParam={addParam} />
 
           <div className="form-row-2">
             <label className="form-field">

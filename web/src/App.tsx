@@ -1283,34 +1283,23 @@ function ShortcutsDialog({ authMode, authError, bootstrapSession }: ShortcutsDia
   );
 }
 
-export function App() {
-  configureToastDefaults();
-  const {
-    isDark,
-    toggle: toggleTheme,
-    applyFromServer: applyThemeFromServer,
-    setPersistHandler: setThemePersistHandler,
-  } = useTheme();
-  const spaceViewRef = useRef<SpaceViewHandle>(null);
+type UseNavHistoryOptions = {
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  setViewportWidth: Dispatch<SetStateAction<number>>;
+  mobileNavOpen: boolean;
+  setMobileNavOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function useNavHistory({
+  setRoute,
+  routeRef,
+  setViewportWidth,
+  mobileNavOpen,
+  setMobileNavOpen,
+}: UseNavHistoryOptions) {
   const navRef = useRef<HTMLElement>(null);
-  const lastSpaceIdRef = useRef<string | null>(null);
   const lastWinWidthRef = useRef<number>(window.innerWidth);
-  const hoverTimerRef = useRef<number | undefined>(undefined);
-
-  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
-  const [authChecked, setAuthChecked] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
-  const [signInCount, setSignInCount] = useState(0);
-  const sessionRef = useRef(0);
-  const [me, setMe] = useState<Person | null>(null);
-  const [authError, setAuthError] = useState<string | undefined>(undefined);
-  const [reauthOverlay, setReauthOverlay] = useState(false);
-
-  const [route, setRoute] = useState<AppRoute>(() =>
-    parseRoute(window.location.pathname, window.location.search, window.location.hash),
-  );
-  const routeRef = useRef<AppRoute>(route);
-  routeRef.current = route;
   const historyIdxRef = useRef<number>(
     typeof (window.history.state as any)?.__conclaveIdx === "number"
       ? (window.history.state as any).__conclaveIdx
@@ -1318,70 +1307,6 @@ export function App() {
   );
   const revertingPopRef = useRef(false);
   const allowPopRef = useRef(false);
-  const [spaces, setSpaces] = useState<Space[]>([]);
-  const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
-  const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
-  const [pendingPrompt, setPendingPrompt] = useState<{
-    id: number;
-    text: string;
-    skill?: Skill;
-    send?: boolean;
-  } | null>(null);
-  const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
-  const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
-  const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
-  const prefWriteSeqRef = useRef(0);
-  const [pendingApprovals, setPendingApprovals] = useState(0);
-  const lastToolApprovalsRef = useRef(0);
-  const lastFeatRequestsRef = useRef(0);
-  const lastCalcPromoRef = useRef(0);
-  const lastPageSharesRef = useRef(0);
-  const lastWidgetSharesRef = useRef(0);
-  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
-  const [scopedPilots, setScopedPilots] = useState<string[]>([]);
-  const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
-  const calculatorsEnabledRef = useRef(true);
-  calculatorsEnabledRef.current = userFeatures.calculators !== false;
-  const pagesEnabledRef = useRef(true);
-  pagesEnabledRef.current = userFeatures.pages !== false;
-  const boardEnabledRef = useRef(true);
-  boardEnabledRef.current = userFeatures.board !== false;
-  const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
-  const [featuresVersion, setFeaturesVersion] = useState(0);
-  const [showArchived, setShowArchived] = useState(false);
-
-  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
-  const [navResizing, setNavResizing] = useState(false);
-  const {
-    navCollapsed,
-    setNavCollapsed,
-    setViewportWidth,
-    effectiveNavWidth,
-    mobileNavOpen,
-    setMobileNavOpen,
-    cmdOpen,
-    setCmdOpen,
-    openMobileNav,
-    closeMobileNav,
-  } = useNavLayout(navWidth);
-
-  const activeSpaceId = route.view === "space" ? route.spaceId : null;
-  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
-  useEffect(() => {
-    if (activeSpaceId) setLastSpaceId(activeSpaceId);
-  }, [activeSpaceId]);
-  const activeSpace = useMemo(
-    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
-    [activeSpaceId, spaces],
-  );
-  const myId = me?.principal_id ?? "";
-  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
-  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
-
-  const hasAdminRole = seesAdmin(me);
-  const canPlat = seesPlatform(me);
-  const mayManageKeys = can(me, "keys.manage");
-
   const navigate = useAppNavigation({
     navRef,
     lastWinWidthRef,
@@ -1394,118 +1319,76 @@ export function App() {
     mobileNavOpen,
     setMobileNavOpen,
   });
+  return { navRef, historyIdxRef, navigate };
+}
 
-  const spacesAskedAtRef = useRef(0);
-  const spacesAskRef = useRef({ asked: 0, shown: 0 });
-  const { pendingAskedAtRef, pendingAskRef, pendingFailedRef, refreshPending } = usePendingApprovals({
-    sessionRef,
-    setPendingApprovals,
-    lastToolApprovalsRef,
-    lastFeatRequestsRef,
-    lastCalcPromoRef,
-    lastPageSharesRef,
-    lastWidgetSharesRef,
-    calculatorsEnabledRef,
-    pagesEnabledRef,
-    boardEnabledRef,
-  });
+type UseSessionBootstrapOptions = {
+  applyThemeFromServer: (next: ThemePreference) => void;
+  setRoute: Dispatch<SetStateAction<AppRoute>>;
+  routeRef: RefObject<AppRoute>;
+  setUserFeatures: Dispatch<SetStateAction<FeatureFlagMap>>;
+  setSpaces: Dispatch<SetStateAction<Space[]>>;
+  me: Person | null;
+  setMe: Dispatch<SetStateAction<Person | null>>;
+  historyIdxRef: RefObject<number>;
+  sessionRef: RefObject<number>;
+  refreshPending: () => Promise<void>;
+  setReauthOverlay: Dispatch<SetStateAction<boolean>>;
+  showArchived: boolean;
+  spacesAskedAtRef: RefObject<number>;
+  setUserPrefs: Dispatch<SetStateAction<UserPreferences>>;
+  setUserPrefsLoaded: Dispatch<SetStateAction<boolean>>;
+  setScopedPilots: Dispatch<SetStateAction<string[]>>;
+  setScopedPilotsLoaded: Dispatch<SetStateAction<boolean>>;
+  updateUserPreferences: (patch: UserPreferencesPatch) => Promise<UserPreferences | null>;
+  unread: ReturnType<typeof useUnread>;
+  setSpaceFeatures: Dispatch<SetStateAction<{ spaceId: string; map: FeatureFlagMap } | null>>;
+  setRecentSpaceIds: Dispatch<SetStateAction<string[]>>;
+  setModelsCatalog: Dispatch<SetStateAction<ModelsCatalog | undefined>>;
+  forgetPerson: () => void;
+};
 
-  const {
-    refreshSpaces,
-    handleAuthExpired,
-    handleRoomsChanged,
-    handleToldRoomsChanged,
-    handleToldPendingChanged,
-    handleSelectSpace,
-  } = useSpaceList({
-    sessionRef,
-    me,
-    reauthOverlay,
-    setReauthOverlay,
-    setSpaces,
-    showArchived,
-    navigate,
-    spacesAskedAtRef,
-    spacesAskRef,
-    pendingAskedAtRef,
-    refreshPending,
-  });
-  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
-  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
-  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
-  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
-  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
-  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
-  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
-
-  const { updateUserPreferences, userPrefsValue, handleFeaturesChanged } = useUserPreferenceUpdates({
-    applyThemeFromServer,
-    setThemePersistHandler,
-    sessionRef,
-    me,
-    userPrefs,
-    setUserPrefs,
-    userPrefsLoaded,
-    setUserPrefsLoaded,
-    prefWriteSeqRef,
-    setUserFeatures,
-    setScopedPilots,
-    setScopedPilotsLoaded,
-    setFeaturesVersion,
-  });
-
-  const unread = useUnread({
-    me,
-    reauthOverlay,
-    onAuthExpired: handleAuthExpired,
-    onRoomsChanged: handleToldRoomsChanged,
-    onPendingChanged: handleToldPendingChanged,
-    onFeaturesChanged: handleFeaturesChanged,
-    navigate,
-  });
-
-  const { hasUnreadRooms, activeSpaceFeatures } = useActiveSpace({
-    me,
-    route,
-    spaces,
-    userFeatures,
-    scopedPilots,
-    scopedPilotsLoaded,
-    spaceFeatures,
-    setSpaceFeatures,
-    featuresVersion,
-    activeSpaceId,
-    navigate,
-    unread,
-  });
-
-  const forgetPerson = useCallback(() => {
-    sessionRef.current += 1;
-    spacesAskRef.current = { asked: 0, shown: 0 };
-    pendingAskRef.current = { asked: 0, shown: 0 };
-    clearClientCaches();
-    clearDrafts();
-    clearPendingSends();
-    setSpaces([]);
-    setPendingApprovals(0);
-    lastToolApprovalsRef.current = 0;
-    lastFeatRequestsRef.current = 0;
-    lastCalcPromoRef.current = 0;
-    setUserFeatures({});
-    setScopedPilots([]);
-    setScopedPilotsLoaded(false);
-    setSpaceFeatures(null);
-    setModelsCatalog(undefined);
-    setUserPrefs(DEFAULT_USER_PREFERENCES);
-    setUserPrefsLoaded(false);
-    setSearchDraft({ q: "", opened: 0 });
-    setPendingPrompt(null);
-    setShowArchived(false);
-    setRecentSpaceIds([]);
-    setCmdOpen(false);
-    lastSpaceIdRef.current = null;
-  }, []);
-
+function useSessionBootstrap({
+  applyThemeFromServer,
+  setRoute,
+  routeRef,
+  setUserFeatures,
+  setSpaces,
+  me,
+  setMe,
+  historyIdxRef,
+  sessionRef,
+  refreshPending,
+  setReauthOverlay,
+  showArchived,
+  spacesAskedAtRef,
+  setUserPrefs,
+  setUserPrefsLoaded,
+  setScopedPilots,
+  setScopedPilotsLoaded,
+  updateUserPreferences,
+  unread,
+  setSpaceFeatures,
+  setRecentSpaceIds,
+  setModelsCatalog,
+  forgetPerson,
+}: UseSessionBootstrapOptions): {
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  authMode: "dev" | "alb" | "entra";
+  authChecked: boolean;
+  setAuthChecked: Dispatch<SetStateAction<boolean>>;
+  unreachable: boolean;
+  signInCount: number;
+  authError: string | undefined;
+  setAuthError: Dispatch<SetStateAction<string | undefined>>;
+  bootstrapSession: (isReauthAttempt?: boolean) => Promise<void>;
+} {
+  const spaceViewRef = useRef<SpaceViewHandle>(null);
+  const [authMode, setAuthMode] = useState<"dev" | "alb" | "entra">("dev");
+  const [authChecked, setAuthChecked] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
+  const [signInCount, setSignInCount] = useState(0);
+  const [authError, setAuthError] = useState<string | undefined>(undefined);
   const bootstrapSession = useCallback(
     async (isReauthAttempt = false) => {
       let session = ++sessionRef.current;
@@ -1633,7 +1516,641 @@ export function App() {
     },
     [me?.principal_id, showArchived, forgetPerson, refreshPending],
   );
+  return {
+    spaceViewRef,
+    authMode,
+    authChecked,
+    setAuthChecked,
+    unreachable,
+    signInCount,
+    authError,
+    setAuthError,
+    bootstrapSession,
+  };
+}
 
+type SpaceRoute = Extract<AppRoute, { view: "space" }>;
+
+type SpaceScreenProps = {
+  route: SpaceRoute;
+  openMobileNav: () => void;
+  spaces: Space[];
+  me: Person;
+  spaceContext: { spaceId: string; me: string };
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  showArchived: boolean;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+  handleAuthExpired: () => void;
+  handleRoomsChanged: () => void;
+  handleSelectSpace: (sid: string) => void;
+  handleOpenTask: (tid: string) => void;
+  unread: ReturnType<typeof useUnread>;
+  hasUnreadRooms: boolean;
+  activeSpaceFeatures: FeatureFlagMap;
+  pendingPrompt: { id: number; text: string; skill?: Skill; send?: boolean } | null;
+  setPendingPrompt: Dispatch<
+    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
+  >;
+  modelsCatalog: ModelsCatalog | undefined;
+  spaceViewRef: RefObject<SpaceViewHandle | null>;
+  handleInboxApprovalsChanged: () => void;
+};
+
+function SpaceScreen({
+  route,
+  openMobileNav,
+  spaces,
+  me,
+  spaceContext,
+  navigate,
+  showArchived,
+  refreshSpaces,
+  handleAuthExpired,
+  handleRoomsChanged,
+  handleSelectSpace,
+  handleOpenTask,
+  unread,
+  hasUnreadRooms,
+  activeSpaceFeatures,
+  pendingPrompt,
+  setPendingPrompt,
+  modelsCatalog,
+  spaceViewRef,
+  handleInboxApprovalsChanged,
+}: SpaceScreenProps) {
+  return (
+    <FeaturesProvider features={activeSpaceFeatures}>
+      <SpaceContext value={spaceContext}>
+        <SpaceView
+          key={me.principal_id}
+          ref={spaceViewRef}
+          spaceId={route.spaceId}
+          initialArtifactId={route.artifactId}
+          initialArtifactPage={route.artifactPage}
+          initialArtifactHighlight={route.artifactHighlight}
+          initialArtifactCommentId={route.artifactCommentId}
+          initialArtifactReviewId={route.artifactReviewId}
+          focusMessageId={route.messageId}
+          focusNoteId={route.noteId}
+          pendingPrompt={pendingPrompt}
+          onConsumedPrompt={() => setPendingPrompt(null)}
+          me={me.principal_id}
+          allSpaces={spaces}
+          modelsCatalog={modelsCatalog}
+          roomUnread={unread.unreadBySpace[route.spaceId]}
+          hasUnreadOtherRooms={hasUnreadRooms}
+          notificationCount={unread.notificationCount}
+          unreadCap={unread.cap}
+          onOpenMobileNav={openMobileNav}
+          onOpenNotifications={() => navigate({ view: "notifications", tab: "list" })}
+          onMarkRoomRead={unread.markRoomRead}
+          onMarkRoomUnread={unread.markRoomUnread}
+          onToggleRoomMute={unread.toggleRoomMute}
+          onMarkThreadRead={unread.markThreadRead}
+          onRefreshSpaces={handleRoomsChanged}
+          onApprovalsChanged={handleInboxApprovalsChanged}
+          onSelectSpace={handleSelectSpace}
+          onArtifactRouteChange={(aid, page, highlight, opts) =>
+            navigate(
+              {
+                view: "space",
+                spaceId: route.spaceId,
+                artifactId: aid,
+                artifactPage: page ?? undefined,
+                artifactHighlight: highlight ?? undefined,
+              },
+              false,
+              opts,
+            )
+          }
+          onClearFocusMessage={() => {
+            if (route.view === "space" && route.messageId) {
+              navigate({ view: "space", spaceId: route.spaceId }, true);
+            }
+          }}
+          onOpenTask={handleOpenTask}
+          onLeftSpace={() => {
+            const fallback = spaces.find((s) => s.member && !s.archived_at && s.space_id !== route.spaceId);
+            if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
+            else navigate({ view: "inbox" });
+          }}
+          onAuthExpired={handleAuthExpired}
+          onSpaceMissing={() => {
+            const missingId = route.spaceId;
+            invalidateSpaceCache(missingId);
+            closeEvidencePanel();
+            void refreshSpaces(showArchived).then((updated) => {
+              const list = updated ?? spaces;
+              const stillMember = list.some((s) => s.space_id === missingId && s.member);
+              if (stillMember) return;
+              const fallback = list.find((s) => s.member && !s.archived_at && s.space_id !== missingId);
+              if (fallback) navigate({ view: "space", spaceId: fallback.space_id }, true);
+              else navigate({ view: "inbox" }, true);
+            });
+          }}
+        />
+      </SpaceContext>
+    </FeaturesProvider>
+  );
+}
+
+type AppScreensProps = {
+  route: AppRoute;
+  spaces: Space[];
+  me: Person;
+  spaceContext: { spaceId: string; me: string };
+  lastSpaceIdRef: RefObject<string | null>;
+  hasAdminRole: boolean;
+  navigate: (next: AppRoute, replace?: boolean, opts?: { confirmed?: boolean }) => void;
+  showArchived: boolean;
+  refreshSpaces: (archived?: boolean, withPending?: boolean) => Promise<Space[] | null>;
+  handleAuthExpired: () => void;
+  handleSelectSpace: (sid: string) => void;
+  handleOpenTask: (tid: string) => void;
+  unread: ReturnType<typeof useUnread>;
+  searchDraft: { q: string; opened: number };
+  setPendingPrompt: Dispatch<
+    SetStateAction<{ id: number; text: string; skill?: Skill; send?: boolean } | null>
+  >;
+  modelsCatalog: ModelsCatalog | undefined;
+  signInCount: number;
+  handleNotificationsChanged: () => void;
+  handleInboxApprovalsChanged: () => void;
+  handleAskAgent: (prompt: string) => void;
+  handleAskInNewChat: (text: string) => Promise<boolean>;
+};
+
+function AppScreens({
+  route,
+  spaces,
+  me,
+  spaceContext,
+  lastSpaceIdRef,
+  hasAdminRole,
+  navigate,
+  showArchived,
+  refreshSpaces,
+  handleAuthExpired,
+  handleSelectSpace,
+  handleOpenTask,
+  unread,
+  searchDraft,
+  setPendingPrompt,
+  modelsCatalog,
+  signInCount,
+  handleNotificationsChanged,
+  handleInboxApprovalsChanged,
+  handleAskAgent,
+  handleAskInNewChat,
+}: AppScreensProps) {
+  return (
+    <Suspense
+      fallback={
+        <div className="page-view">
+          <div className="page-inner">
+            <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Loader2 size={14} className="animate-spin" /> Loading view…
+            </div>
+          </div>
+        </div>
+      }
+    >
+      {route.view === "inbox" && (
+        <SpaceContext value={spaceContext}>
+          <InboxView
+            focusApprovalId={route.approvalId}
+            onOpenSpace={handleSelectSpace}
+            onOpenTask={handleOpenTask}
+            onApprovalsChanged={handleInboxApprovalsChanged}
+            onNotificationsChanged={handleNotificationsChanged}
+          />
+        </SpaceContext>
+      )}
+      {route.view === "search" && (
+        <AppSearchView
+          key={JSON.stringify([
+            me.principal_id,
+            searchDraft.opened,
+            route.initialQuery,
+            route.initialPersonId,
+            route.initialSpaceId,
+          ])}
+          me={me}
+          route={route}
+          spaces={spaces}
+          searchDraft={searchDraft}
+          navigate={navigate}
+          handleAuthExpired={handleAuthExpired}
+          handleAskAgent={handleAskAgent}
+        />
+      )}
+      {route.view === "memories" && (
+        <MemoriesView
+          me={me}
+          spaces={spaces}
+          initialTab={route.tab}
+          focusMemoryId={route.memoryId}
+          navigate={navigate}
+        />
+      )}
+      {route.view === "skills" && (
+        <SkillsView
+          me={me}
+          spaces={spaces}
+          focusSkillId={route.skillId}
+          onUseSkill={(skill, sid) => {
+            setPendingPrompt({ id: Date.now(), text: "", skill });
+            navigate({ view: "space", spaceId: sid });
+          }}
+        />
+      )}
+      {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
+      {route.view === "grid" && (
+        <GridView
+          key={route.gridId}
+          gridId={route.gridId}
+          reviewing={Boolean(route.review)}
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+          signInCount={signInCount}
+          onAuthExpired={handleAuthExpired}
+        />
+      )}
+      {route.view === "monitors" && (
+        <MonitorsView
+          monitorId={route.monitorId}
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+          onNotificationsChanged={handleNotificationsChanged}
+        />
+      )}
+      {route.view === "notifications" && (
+        <NotificationsView
+          tab={route.tab}
+          settings={route.settings}
+          liveVersion={unread.liveVersion}
+          unreadCount={unread.notificationCount}
+          cap={unread.cap}
+          onChanged={handleNotificationsChanged}
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+        />
+      )}
+      {route.view === "connect-chat" && (
+        <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
+      )}
+      {route.view === "connect-files" && (
+        <ConnectFilesView code={route.code} state={route.state} problem={route.problem} navigate={navigate} />
+      )}
+      {route.view === "scenarios" && (
+        <ScenariosView
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+          onApprovalsChanged={handleInboxApprovalsChanged}
+        />
+      )}
+      {route.view === "scenario" && (
+        <ScenarioView scenarioId={route.scenarioId} me={me} spaces={spaces} navigate={navigate} />
+      )}
+      {route.view === "calculator-builder" && (
+        <CalculatorBuilderView
+          calcId={route.calcId}
+          scenarioId={route.scenarioId}
+          fromCalcId={route.fromCalcId}
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+        />
+      )}
+      {route.view === "diagrams" && <DiagramsView me={me} spaces={spaces} navigate={navigate} />}
+      {route.view === "diagram" && (
+        <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
+      )}
+      {route.view === "board" && (
+        <BoardPage
+          me={me}
+          spaces={spaces}
+          navigate={navigate}
+          onAsk={handleAskInNewChat}
+          liveVersion={unread.liveVersion}
+          onNotificationsRead={handleNotificationsChanged}
+          widgetId={route.widgetId}
+          shareId={route.shareId}
+          boardId={route.boardId}
+        />
+      )}
+      {route.view === "pages" && <PagesView navigate={navigate} />}
+      {route.view === "page" && (
+        <PageView
+          key={`${me.principal_id}:${route.pageId}:${route.shareId ?? ""}`}
+          pageId={route.pageId}
+          shareId={route.shareId}
+          navigate={navigate}
+          onApprovalsChanged={handleInboxApprovalsChanged}
+        />
+      )}
+      {route.view === "digest" && (
+        <DigestView
+          me={me}
+          onAskAgent={handleAskAgent}
+          onOpenWorkflows={() => navigate({ view: "workflows" })}
+        />
+      )}
+      {route.view === "workflows" && (
+        <WorkflowsView
+          me={me}
+          spaces={spaces}
+          focusWorkflowId={route.workflowId}
+          onOpenSpace={(sid) => {
+            void refreshSpaces(showArchived);
+            navigate({ view: "space", spaceId: sid });
+          }}
+        />
+      )}
+      {route.view === "compliance" && <ComplianceView me={me} />}
+      {route.view === "preferences" && (
+        <PreferencesView
+          me={me}
+          modelsCatalog={modelsCatalog}
+          onOpenNotifications={() => navigate({ view: "notifications", tab: "settings", settings: true })}
+        />
+      )}
+      {route.view === "admin" && hasAdminRole && (
+        <AdminView
+          me={me}
+          spaces={spaces}
+          initialTab={route.tab}
+          onTabChange={(t: AdminTab) => navigate({ view: "admin", tab: t }, true, { confirmed: true })}
+          onSpacesChanged={() => void refreshSpaces(showArchived)}
+          onApprovalsChanged={handleInboxApprovalsChanged}
+          onOpenTask={handleOpenTask}
+        />
+      )}
+      {route.view === "admin" && !hasAdminRole && (
+        <div className="page-view">
+          <div className="page-inner">
+            <div className="alert-box">None of your roles include anything here.</div>
+          </div>
+        </div>
+      )}
+      {route.view === "new-room" && (
+        <NewRoomView
+          me={me.principal_id}
+          spaces={spaces}
+          onCreated={(sid) => {
+            void refreshSpaces(showArchived);
+            navigate({ view: "space", spaceId: sid });
+          }}
+          onJoined={(sid) => {
+            void refreshSpaces(showArchived);
+            navigate({ view: "space", spaceId: sid });
+          }}
+        />
+      )}
+      {route.view === "task" && (
+        <SpaceContext value={spaceContext}>
+          <TaskDetailView
+            taskId={route.taskId}
+            onBack={(sid) => {
+              const target = sid || lastSpaceIdRef.current;
+              if (target) navigate({ view: "space", spaceId: target });
+              else navigate({ view: "inbox" });
+            }}
+            onApprovalsChanged={handleInboxApprovalsChanged}
+          />
+        </SpaceContext>
+      )}
+    </Suspense>
+  );
+}
+
+export function App() {
+  configureToastDefaults();
+  const {
+    isDark,
+    toggle: toggleTheme,
+    applyFromServer: applyThemeFromServer,
+    setPersistHandler: setThemePersistHandler,
+  } = useTheme();
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
+  );
+  const routeRef = useRef<AppRoute>(route);
+  routeRef.current = route;
+  const calculatorsEnabledRef = useRef(true);
+  const [userFeatures, setUserFeatures] = useState<FeatureFlagMap>({});
+  calculatorsEnabledRef.current = userFeatures.calculators !== false;
+  const pagesEnabledRef = useRef(true);
+  pagesEnabledRef.current = userFeatures.pages !== false;
+  const boardEnabledRef = useRef(true);
+  boardEnabledRef.current = userFeatures.board !== false;
+  const [navWidth, setNavWidth] = useState<number>(readNavWidth);
+  const {
+    navCollapsed,
+    setNavCollapsed,
+    setViewportWidth,
+    effectiveNavWidth,
+    mobileNavOpen,
+    setMobileNavOpen,
+    cmdOpen,
+    setCmdOpen,
+    openMobileNav,
+    closeMobileNav,
+  } = useNavLayout(navWidth);
+  const activeSpaceId = route.view === "space" ? route.spaceId : null;
+  const [lastSpaceId, setLastSpaceId] = useState<string | null>(activeSpaceId);
+  useEffect(() => {
+    if (activeSpaceId) setLastSpaceId(activeSpaceId);
+  }, [activeSpaceId]);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const activeSpace = useMemo(
+    () => (activeSpaceId ? (spaces.find((s) => s.space_id === activeSpaceId) ?? null) : null),
+    [activeSpaceId, spaces],
+  );
+  const [me, setMe] = useState<Person | null>(null);
+  const myId = me?.principal_id ?? "";
+  const spaceContext = useMemo(() => ({ spaceId: activeSpaceId ?? "", me: myId }), [activeSpaceId, myId]);
+  const lastSpaceIdRef = useRef<string | null>(null);
+  if (activeSpaceId) lastSpaceIdRef.current = activeSpaceId;
+  const hasAdminRole = seesAdmin(me);
+  const canPlat = seesPlatform(me);
+  const mayManageKeys = can(me, "keys.manage");
+  const { navRef, historyIdxRef, navigate } = useNavHistory({
+    setRoute,
+    routeRef,
+    setViewportWidth,
+    mobileNavOpen,
+    setMobileNavOpen,
+  });
+  const sessionRef = useRef(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const lastToolApprovalsRef = useRef(0);
+  const lastFeatRequestsRef = useRef(0);
+  const lastCalcPromoRef = useRef(0);
+  const lastPageSharesRef = useRef(0);
+  const lastWidgetSharesRef = useRef(0);
+  const { pendingAskedAtRef, pendingAskRef, pendingFailedRef, refreshPending } = usePendingApprovals({
+    sessionRef,
+    setPendingApprovals,
+    lastToolApprovalsRef,
+    lastFeatRequestsRef,
+    lastCalcPromoRef,
+    lastPageSharesRef,
+    lastWidgetSharesRef,
+    calculatorsEnabledRef,
+    pagesEnabledRef,
+    boardEnabledRef,
+  });
+  const [reauthOverlay, setReauthOverlay] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const spacesAskedAtRef = useRef(0);
+  const spacesAskRef = useRef({ asked: 0, shown: 0 });
+  const {
+    refreshSpaces,
+    handleAuthExpired,
+    handleRoomsChanged,
+    handleToldRoomsChanged,
+    handleToldPendingChanged,
+    handleSelectSpace,
+  } = useSpaceList({
+    sessionRef,
+    me,
+    reauthOverlay,
+    setReauthOverlay,
+    setSpaces,
+    showArchived,
+    navigate,
+    spacesAskedAtRef,
+    spacesAskRef,
+    pendingAskedAtRef,
+    refreshPending,
+  });
+  const handleOpenTask = useCallback((tid: string) => navigate({ view: "task", taskId: tid }), [navigate]);
+  const handleOpenInbox = useCallback(() => navigate({ view: "inbox" }), [navigate]);
+  const handleOpenSkills = useCallback(() => navigate({ view: "skills" }), [navigate]);
+  const handleOpenCompliance = useCallback(() => navigate({ view: "compliance" }), [navigate]);
+  const handleOpenAdmin = useCallback(() => navigate({ view: "admin", tab: "roles" }), [navigate]);
+  const handleOpenPreferences = useCallback(() => navigate({ view: "preferences" }), [navigate]);
+  const handleOpenNewRoom = useCallback(() => navigate({ view: "new-room" }), [navigate]);
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const [userPrefsLoaded, setUserPrefsLoaded] = useState(false);
+  const prefWriteSeqRef = useRef(0);
+  const [scopedPilots, setScopedPilots] = useState<string[]>([]);
+  const [scopedPilotsLoaded, setScopedPilotsLoaded] = useState(false);
+  const [featuresVersion, setFeaturesVersion] = useState(0);
+  const { updateUserPreferences, userPrefsValue, handleFeaturesChanged } = useUserPreferenceUpdates({
+    applyThemeFromServer,
+    setThemePersistHandler,
+    sessionRef,
+    me,
+    userPrefs,
+    setUserPrefs,
+    userPrefsLoaded,
+    setUserPrefsLoaded,
+    prefWriteSeqRef,
+    setUserFeatures,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    setFeaturesVersion,
+  });
+  const unread = useUnread({
+    me,
+    reauthOverlay,
+    onAuthExpired: handleAuthExpired,
+    onRoomsChanged: handleToldRoomsChanged,
+    onPendingChanged: handleToldPendingChanged,
+    onFeaturesChanged: handleFeaturesChanged,
+    navigate,
+  });
+  const [spaceFeatures, setSpaceFeatures] = useState<{ spaceId: string; map: FeatureFlagMap } | null>(null);
+  const { hasUnreadRooms, activeSpaceFeatures } = useActiveSpace({
+    me,
+    route,
+    spaces,
+    userFeatures,
+    scopedPilots,
+    scopedPilotsLoaded,
+    spaceFeatures,
+    setSpaceFeatures,
+    featuresVersion,
+    activeSpaceId,
+    navigate,
+    unread,
+  });
+  const [recentSpaceIds, setRecentSpaceIds] = useState<string[]>([]);
+  const [searchDraft, setSearchDraft] = useState({ q: "", opened: 0 });
+  const [pendingPrompt, setPendingPrompt] = useState<{
+    id: number;
+    text: string;
+    skill?: Skill;
+    send?: boolean;
+  } | null>(null);
+  const [modelsCatalog, setModelsCatalog] = useState<ModelsCatalog | undefined>(undefined);
+  const forgetPerson = useCallback(() => {
+    sessionRef.current += 1;
+    spacesAskRef.current = { asked: 0, shown: 0 };
+    pendingAskRef.current = { asked: 0, shown: 0 };
+    clearClientCaches();
+    clearDrafts();
+    clearPendingSends();
+    setSpaces([]);
+    setPendingApprovals(0);
+    lastToolApprovalsRef.current = 0;
+    lastFeatRequestsRef.current = 0;
+    lastCalcPromoRef.current = 0;
+    setUserFeatures({});
+    setScopedPilots([]);
+    setScopedPilotsLoaded(false);
+    setSpaceFeatures(null);
+    setModelsCatalog(undefined);
+    setUserPrefs(DEFAULT_USER_PREFERENCES);
+    setUserPrefsLoaded(false);
+    setSearchDraft({ q: "", opened: 0 });
+    setPendingPrompt(null);
+    setShowArchived(false);
+    setRecentSpaceIds([]);
+    setCmdOpen(false);
+    lastSpaceIdRef.current = null;
+  }, []);
+  const {
+    spaceViewRef,
+    authMode,
+    authChecked,
+    setAuthChecked,
+    unreachable,
+    signInCount,
+    authError,
+    setAuthError,
+    bootstrapSession,
+  } = useSessionBootstrap({
+    applyThemeFromServer,
+    setRoute,
+    routeRef,
+    setUserFeatures,
+    setSpaces,
+    me,
+    setMe,
+    historyIdxRef,
+    sessionRef,
+    refreshPending,
+    setReauthOverlay,
+    showArchived,
+    spacesAskedAtRef,
+    setUserPrefs,
+    setUserPrefsLoaded,
+    setScopedPilots,
+    setScopedPilotsLoaded,
+    updateUserPreferences,
+    unread,
+    setSpaceFeatures,
+    setRecentSpaceIds,
+    setModelsCatalog,
+    forgetPerson,
+  });
   const handleNotificationsChanged = useNotificationUpdates({
     sessionRef,
     me,
@@ -1650,7 +2167,6 @@ export function App() {
     unread,
     bootstrapSession,
   });
-
   const {
     handleInboxApprovalsChanged,
     handleOpenSearchPage,
@@ -1672,7 +2188,8 @@ export function App() {
     refreshSpaces,
     unread,
   });
-
+  const hoverTimerRef = useRef<number | undefined>(undefined);
+  const [navResizing, setNavResizing] = useState(false);
   const { handleSignOut, startNavResize, scheduleHoverPrefetch } = useShellActions({
     hoverTimerRef,
     setMe,
@@ -1687,7 +2204,6 @@ export function App() {
     forgetPerson,
   });
   const cancelHoverPrefetch = () => window.clearTimeout(hoverTimerRef.current);
-
   if (!authChecked) {
     return (
       <div className="signin">
@@ -1697,11 +2213,9 @@ export function App() {
       </div>
     );
   }
-
   if (!me && unreachable) {
     return <ServerUnreachable setAuthChecked={setAuthChecked} bootstrapSession={bootstrapSession} />;
   }
-
   if (!me) {
     return (
       <>
@@ -1717,7 +2231,6 @@ export function App() {
       </>
     );
   }
-
   return (
     <FeaturesProvider features={userFeatures}>
       <UserPreferencesContext value={userPrefsValue}>
@@ -1794,320 +2307,52 @@ export function App() {
 
               <main className="main-stage" inert={mobileNavOpen || undefined}>
                 {route.view === "space" ? (
-                  <FeaturesProvider features={activeSpaceFeatures}>
-                    <SpaceContext value={spaceContext}>
-                      <SpaceView
-                        key={me.principal_id}
-                        ref={spaceViewRef}
-                        spaceId={route.spaceId}
-                        initialArtifactId={route.artifactId}
-                        initialArtifactPage={route.artifactPage}
-                        initialArtifactHighlight={route.artifactHighlight}
-                        initialArtifactCommentId={route.artifactCommentId}
-                        initialArtifactReviewId={route.artifactReviewId}
-                        focusMessageId={route.messageId}
-                        focusNoteId={route.noteId}
-                        pendingPrompt={pendingPrompt}
-                        onConsumedPrompt={() => setPendingPrompt(null)}
-                        me={me.principal_id}
-                        allSpaces={spaces}
-                        modelsCatalog={modelsCatalog}
-                        roomUnread={unread.unreadBySpace[route.spaceId]}
-                        hasUnreadOtherRooms={hasUnreadRooms}
-                        notificationCount={unread.notificationCount}
-                        unreadCap={unread.cap}
-                        onOpenMobileNav={openMobileNav}
-                        onOpenNotifications={() => navigate({ view: "notifications", tab: "list" })}
-                        onMarkRoomRead={unread.markRoomRead}
-                        onMarkRoomUnread={unread.markRoomUnread}
-                        onToggleRoomMute={unread.toggleRoomMute}
-                        onMarkThreadRead={unread.markThreadRead}
-                        onRefreshSpaces={handleRoomsChanged}
-                        onApprovalsChanged={handleInboxApprovalsChanged}
-                        onSelectSpace={handleSelectSpace}
-                        onArtifactRouteChange={(aid, page, highlight, opts) =>
-                          navigate(
-                            {
-                              view: "space",
-                              spaceId: route.spaceId,
-                              artifactId: aid,
-                              artifactPage: page ?? undefined,
-                              artifactHighlight: highlight ?? undefined,
-                            },
-                            false,
-                            opts,
-                          )
-                        }
-                        onClearFocusMessage={() => {
-                          if (route.view === "space" && route.messageId) {
-                            navigate({ view: "space", spaceId: route.spaceId }, true);
-                          }
-                        }}
-                        onOpenTask={handleOpenTask}
-                        onLeftSpace={() => {
-                          const fallback = spaces.find(
-                            (s) => s.member && !s.archived_at && s.space_id !== route.spaceId,
-                          );
-                          if (fallback) navigate({ view: "space", spaceId: fallback.space_id });
-                          else navigate({ view: "inbox" });
-                        }}
-                        onAuthExpired={handleAuthExpired}
-                        onSpaceMissing={() => {
-                          const missingId = route.spaceId;
-                          invalidateSpaceCache(missingId);
-                          closeEvidencePanel();
-                          void refreshSpaces(showArchived).then((updated) => {
-                            const list = updated ?? spaces;
-                            const stillMember = list.some((s) => s.space_id === missingId && s.member);
-                            if (stillMember) return;
-                            const fallback = list.find(
-                              (s) => s.member && !s.archived_at && s.space_id !== missingId,
-                            );
-                            if (fallback) navigate({ view: "space", spaceId: fallback.space_id }, true);
-                            else navigate({ view: "inbox" }, true);
-                          });
-                        }}
-                      />
-                    </SpaceContext>
-                  </FeaturesProvider>
+                  <SpaceScreen
+                    route={route}
+                    openMobileNav={openMobileNav}
+                    spaces={spaces}
+                    me={me}
+                    spaceContext={spaceContext}
+                    navigate={navigate}
+                    showArchived={showArchived}
+                    refreshSpaces={refreshSpaces}
+                    handleAuthExpired={handleAuthExpired}
+                    handleRoomsChanged={handleRoomsChanged}
+                    handleSelectSpace={handleSelectSpace}
+                    handleOpenTask={handleOpenTask}
+                    unread={unread}
+                    hasUnreadRooms={hasUnreadRooms}
+                    activeSpaceFeatures={activeSpaceFeatures}
+                    pendingPrompt={pendingPrompt}
+                    setPendingPrompt={setPendingPrompt}
+                    modelsCatalog={modelsCatalog}
+                    spaceViewRef={spaceViewRef}
+                    handleInboxApprovalsChanged={handleInboxApprovalsChanged}
+                  />
                 ) : (
-                  <Suspense
-                    fallback={
-                      <div className="page-view">
-                        <div className="page-inner">
-                          <div className="lbl" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <Loader2 size={14} className="animate-spin" /> Loading view…
-                          </div>
-                        </div>
-                      </div>
-                    }
-                  >
-                    {route.view === "inbox" && (
-                      <SpaceContext value={spaceContext}>
-                        <InboxView
-                          focusApprovalId={route.approvalId}
-                          onOpenSpace={handleSelectSpace}
-                          onOpenTask={handleOpenTask}
-                          onApprovalsChanged={handleInboxApprovalsChanged}
-                          onNotificationsChanged={handleNotificationsChanged}
-                        />
-                      </SpaceContext>
-                    )}
-                    {route.view === "search" && (
-                      <AppSearchView
-                        key={JSON.stringify([
-                          me.principal_id,
-                          searchDraft.opened,
-                          route.initialQuery,
-                          route.initialPersonId,
-                          route.initialSpaceId,
-                        ])}
-                        me={me}
-                        route={route}
-                        spaces={spaces}
-                        searchDraft={searchDraft}
-                        navigate={navigate}
-                        handleAuthExpired={handleAuthExpired}
-                        handleAskAgent={handleAskAgent}
-                      />
-                    )}
-                    {route.view === "memories" && (
-                      <MemoriesView
-                        me={me}
-                        spaces={spaces}
-                        initialTab={route.tab}
-                        focusMemoryId={route.memoryId}
-                        navigate={navigate}
-                      />
-                    )}
-                    {route.view === "skills" && (
-                      <SkillsView
-                        me={me}
-                        spaces={spaces}
-                        focusSkillId={route.skillId}
-                        onUseSkill={(skill, sid) => {
-                          setPendingPrompt({ id: Date.now(), text: "", skill });
-                          navigate({ view: "space", spaceId: sid });
-                        }}
-                      />
-                    )}
-                    {route.view === "grids" && <GridsView me={me} spaces={spaces} navigate={navigate} />}
-                    {route.view === "grid" && (
-                      <GridView
-                        key={route.gridId}
-                        gridId={route.gridId}
-                        reviewing={Boolean(route.review)}
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                        signInCount={signInCount}
-                        onAuthExpired={handleAuthExpired}
-                      />
-                    )}
-                    {route.view === "monitors" && (
-                      <MonitorsView
-                        monitorId={route.monitorId}
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                        onNotificationsChanged={handleNotificationsChanged}
-                      />
-                    )}
-                    {route.view === "notifications" && (
-                      <NotificationsView
-                        tab={route.tab}
-                        settings={route.settings}
-                        liveVersion={unread.liveVersion}
-                        unreadCount={unread.notificationCount}
-                        cap={unread.cap}
-                        onChanged={handleNotificationsChanged}
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                      />
-                    )}
-                    {route.view === "connect-chat" && (
-                      <ConnectChatView provider={route.provider} me={me} navigate={navigate} />
-                    )}
-                    {route.view === "connect-files" && (
-                      <ConnectFilesView
-                        code={route.code}
-                        state={route.state}
-                        problem={route.problem}
-                        navigate={navigate}
-                      />
-                    )}
-                    {route.view === "scenarios" && (
-                      <ScenariosView
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                        onApprovalsChanged={handleInboxApprovalsChanged}
-                      />
-                    )}
-                    {route.view === "scenario" && (
-                      <ScenarioView
-                        scenarioId={route.scenarioId}
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                      />
-                    )}
-                    {route.view === "calculator-builder" && (
-                      <CalculatorBuilderView
-                        calcId={route.calcId}
-                        scenarioId={route.scenarioId}
-                        fromCalcId={route.fromCalcId}
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                      />
-                    )}
-                    {route.view === "diagrams" && (
-                      <DiagramsView me={me} spaces={spaces} navigate={navigate} />
-                    )}
-                    {route.view === "diagram" && (
-                      <DiagramView diagramId={route.diagramId} me={me} spaces={spaces} navigate={navigate} />
-                    )}
-                    {route.view === "board" && (
-                      <BoardPage
-                        me={me}
-                        spaces={spaces}
-                        navigate={navigate}
-                        onAsk={handleAskInNewChat}
-                        liveVersion={unread.liveVersion}
-                        onNotificationsRead={handleNotificationsChanged}
-                        widgetId={route.widgetId}
-                        shareId={route.shareId}
-                        boardId={route.boardId}
-                      />
-                    )}
-                    {route.view === "pages" && <PagesView navigate={navigate} />}
-                    {route.view === "page" && (
-                      <PageView
-                        key={`${me.principal_id}:${route.pageId}:${route.shareId ?? ""}`}
-                        pageId={route.pageId}
-                        shareId={route.shareId}
-                        navigate={navigate}
-                        onApprovalsChanged={handleInboxApprovalsChanged}
-                      />
-                    )}
-                    {route.view === "digest" && (
-                      <DigestView
-                        me={me}
-                        onAskAgent={handleAskAgent}
-                        onOpenWorkflows={() => navigate({ view: "workflows" })}
-                      />
-                    )}
-                    {route.view === "workflows" && (
-                      <WorkflowsView
-                        me={me}
-                        spaces={spaces}
-                        focusWorkflowId={route.workflowId}
-                        onOpenSpace={(sid) => {
-                          void refreshSpaces(showArchived);
-                          navigate({ view: "space", spaceId: sid });
-                        }}
-                      />
-                    )}
-                    {route.view === "compliance" && <ComplianceView me={me} />}
-                    {route.view === "preferences" && (
-                      <PreferencesView
-                        me={me}
-                        modelsCatalog={modelsCatalog}
-                        onOpenNotifications={() =>
-                          navigate({ view: "notifications", tab: "settings", settings: true })
-                        }
-                      />
-                    )}
-                    {route.view === "admin" && hasAdminRole && (
-                      <AdminView
-                        me={me}
-                        spaces={spaces}
-                        initialTab={route.tab}
-                        onTabChange={(t: AdminTab) =>
-                          navigate({ view: "admin", tab: t }, true, { confirmed: true })
-                        }
-                        onSpacesChanged={() => void refreshSpaces(showArchived)}
-                        onApprovalsChanged={handleInboxApprovalsChanged}
-                        onOpenTask={handleOpenTask}
-                      />
-                    )}
-                    {route.view === "admin" && !hasAdminRole && (
-                      <div className="page-view">
-                        <div className="page-inner">
-                          <div className="alert-box">None of your roles include anything here.</div>
-                        </div>
-                      </div>
-                    )}
-                    {route.view === "new-room" && (
-                      <NewRoomView
-                        me={me.principal_id}
-                        spaces={spaces}
-                        onCreated={(sid) => {
-                          void refreshSpaces(showArchived);
-                          navigate({ view: "space", spaceId: sid });
-                        }}
-                        onJoined={(sid) => {
-                          void refreshSpaces(showArchived);
-                          navigate({ view: "space", spaceId: sid });
-                        }}
-                      />
-                    )}
-                    {route.view === "task" && (
-                      <SpaceContext value={spaceContext}>
-                        <TaskDetailView
-                          taskId={route.taskId}
-                          onBack={(sid) => {
-                            const target = sid || lastSpaceIdRef.current;
-                            if (target) navigate({ view: "space", spaceId: target });
-                            else navigate({ view: "inbox" });
-                          }}
-                          onApprovalsChanged={handleInboxApprovalsChanged}
-                        />
-                      </SpaceContext>
-                    )}
-                  </Suspense>
+                  <AppScreens
+                    route={route}
+                    spaces={spaces}
+                    me={me}
+                    spaceContext={spaceContext}
+                    lastSpaceIdRef={lastSpaceIdRef}
+                    hasAdminRole={hasAdminRole}
+                    navigate={navigate}
+                    showArchived={showArchived}
+                    refreshSpaces={refreshSpaces}
+                    handleAuthExpired={handleAuthExpired}
+                    handleSelectSpace={handleSelectSpace}
+                    handleOpenTask={handleOpenTask}
+                    unread={unread}
+                    searchDraft={searchDraft}
+                    setPendingPrompt={setPendingPrompt}
+                    modelsCatalog={modelsCatalog}
+                    signInCount={signInCount}
+                    handleNotificationsChanged={handleNotificationsChanged}
+                    handleInboxApprovalsChanged={handleInboxApprovalsChanged}
+                    handleAskAgent={handleAskAgent}
+                    handleAskInNewChat={handleAskInNewChat}
+                  />
                 )}
               </main>
 

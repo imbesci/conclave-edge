@@ -42,7 +42,7 @@ import {
 } from "react";
 
 import type { Space } from "@/lib/api";
-import { useFeatures } from "@/lib/feature-flags";
+import { type FeatureFlagMap, useFeatures } from "@/lib/feature-flags";
 import { FEATURE_NAV } from "@/lib/features";
 import { routePath, type AppRoute } from "@/lib/router";
 import {
@@ -62,7 +62,7 @@ import {
 } from "@/lib/search";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import { useDialogLayerProps } from "./Modal";
+import { useDialogLayerProps, type RadixOutsideEvent } from "./Modal";
 
 type CommandPaletteProps = {
   open: boolean;
@@ -788,20 +788,71 @@ function PaletteFooter({ currentSpace, cbRef, scopedSpace, trimmed, closeAnd }: 
   );
 }
 
-export function CommandPalette(props: CommandPaletteProps) {
-  const { open, onOpenChange, spaces, recentSpaceIds, currentSpace, hasAdminRole, pendingApprovals } = props;
-  const { isDark, toggle } = useTheme();
-  const features = useFeatures();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const searchSeqRef = useRef(0);
-  const peopleSeqRef = useRef(0);
-  const openInNewTabRef = useRef(false);
-  const cbRef = useRef(props);
-  cbRef.current = props;
+type UsePaletteControllerOptions = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  spaces: Space[];
+  recentSpaceIds: string[];
+  currentSpace: Space | null | undefined;
+  hasAdminRole: boolean;
+  pendingApprovals: number;
+  isDark: boolean;
+  toggle: () => void;
+  features: FeatureFlagMap;
+  cbRef: RefObject<CommandPaletteProps>;
+  selectedKey: string;
+  setSelectedKey: Dispatch<SetStateAction<string>>;
+  inputRef: RefObject<HTMLInputElement | null>;
+  searchSeqRef: RefObject<number>;
+  peopleSeqRef: RefObject<number>;
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  scopedSpace: Space | null;
+  setScopedSpace: Dispatch<SetStateAction<Space | null>>;
+};
 
-  const [query, setQuery] = useState("");
-  const [scopedSpace, setScopedSpace] = useState<Space | null>(null);
-  const [selectedKey, setSelectedKey] = useState("");
+function usePaletteController({
+  open,
+  onOpenChange,
+  spaces,
+  recentSpaceIds,
+  currentSpace,
+  hasAdminRole,
+  pendingApprovals,
+  isDark,
+  toggle,
+  features,
+  cbRef,
+  selectedKey,
+  setSelectedKey,
+  inputRef,
+  searchSeqRef,
+  peopleSeqRef,
+  query,
+  setQuery,
+  scopedSpace,
+  setScopedSpace,
+}: UsePaletteControllerOptions): {
+  searching: boolean;
+  searchError: string | null;
+  setRetryTick: Dispatch<SetStateAction<number>>;
+  trimmed: string;
+  closeAnd: (fn: () => void) => void;
+  activeKey: string;
+  grouped: { name: string; items: Entry[] }[];
+  openHrefInNewTab: (href: string) => void;
+  handleInputKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  modal: true;
+  contentProps: {
+    onPointerDownOutside: (e: RadixOutsideEvent) => void;
+    onInteractOutside: (e: RadixOutsideEvent) => void;
+    onFocusOutside: (e: RadixOutsideEvent) => void;
+    onEscapeKeyDown: (e: KeyboardEvent) => void;
+  };
+  noResults: boolean;
+  problemsBanner: string | null;
+  incompleteBanner: "Some sources took too long. Narrow your search for complete results." | null;
+} {
   const {
     response,
     searching,
@@ -828,10 +879,8 @@ export function CommandPalette(props: CommandPaletteProps) {
     setScopedSpace,
     setSelectedKey,
   });
-
   const plainQuery = useMemo(() => stripFilterTokens(trimmed), [trimmed]);
   const qLower = plainQuery.toLowerCase();
-
   const entries: Entry[] = useMemo(() => {
     const out: Entry[] = [];
 
@@ -1029,7 +1078,6 @@ export function CommandPalette(props: CommandPaletteProps) {
     features,
     closeAnd,
   ]);
-
   const { activeKey, grouped, openHrefInNewTab, handleInputKeyDown } = usePaletteKeyboard({
     onOpenChange,
     currentSpace,
@@ -1041,7 +1089,6 @@ export function CommandPalette(props: CommandPaletteProps) {
     filterSuggestions,
     entries,
   });
-
   const { modal, contentProps } = useDialogLayerProps({ aboveEvidence: true });
   const noResults =
     Boolean(trimmed) &&
@@ -1049,13 +1096,79 @@ export function CommandPalette(props: CommandPaletteProps) {
     !searchError &&
     (response?.groups.length ?? 0) === 0 &&
     entries.every((e) => e.group === "Actions");
-
   const problemsBanner = !searchError && response?.problems.length ? response.problems.join(" ") : null;
   const incompleteBanner =
     !searchError && response?.incomplete
       ? "Some sources took too long. Narrow your search for complete results."
       : null;
+  return {
+    searching,
+    searchError,
+    setRetryTick,
+    trimmed,
+    closeAnd,
+    activeKey,
+    grouped,
+    openHrefInNewTab,
+    handleInputKeyDown,
+    modal,
+    contentProps,
+    noResults,
+    problemsBanner,
+    incompleteBanner,
+  };
+}
 
+export function CommandPalette(props: CommandPaletteProps) {
+  const { open, onOpenChange, spaces, recentSpaceIds, currentSpace, hasAdminRole, pendingApprovals } = props;
+  const { isDark, toggle } = useTheme();
+  const features = useFeatures();
+  const cbRef = useRef(props);
+  cbRef.current = props;
+  const [selectedKey, setSelectedKey] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const searchSeqRef = useRef(0);
+  const peopleSeqRef = useRef(0);
+  const [query, setQuery] = useState("");
+  const [scopedSpace, setScopedSpace] = useState<Space | null>(null);
+  const {
+    searching,
+    searchError,
+    setRetryTick,
+    trimmed,
+    closeAnd,
+    activeKey,
+    grouped,
+    openHrefInNewTab,
+    handleInputKeyDown,
+    modal,
+    contentProps,
+    noResults,
+    problemsBanner,
+    incompleteBanner,
+  } = usePaletteController({
+    open,
+    onOpenChange,
+    spaces,
+    recentSpaceIds,
+    currentSpace,
+    hasAdminRole,
+    pendingApprovals,
+    isDark,
+    toggle,
+    features,
+    cbRef,
+    selectedKey,
+    setSelectedKey,
+    inputRef,
+    searchSeqRef,
+    peopleSeqRef,
+    query,
+    setQuery,
+    scopedSpace,
+    setScopedSpace,
+  });
+  const openInNewTabRef = useRef(false);
   return (
     <Dialog.Root open={open} modal={modal} onOpenChange={onOpenChange}>
       <Dialog.Portal>

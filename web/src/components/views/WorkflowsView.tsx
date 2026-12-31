@@ -218,8 +218,22 @@ type UseWorkflowActionsOptions = {
   setInspectWf: Dispatch<SetStateAction<WorkflowAgent | null>>;
 };
 
-function useWorkflowActions({
-  onOpenSpace,
+type UseWorkflowSavesOptions = {
+  isPlatformAdmin: boolean;
+  setWfModalOpen: Dispatch<SetStateAction<boolean>>;
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+  editing: WorkflowAgent | null;
+  defaultAdminDiv: string;
+  srcForm: typeof EMPTY_SOURCE;
+  setSrcModalOpen: Dispatch<SetStateAction<boolean>>;
+  divisionSpaces: Space[];
+  loadAll: () => Promise<void>;
+  wfSaving: boolean;
+  setWfSaving: Dispatch<SetStateAction<boolean>>;
+};
+
+function useWorkflowSaves({
   isPlatformAdmin,
   setWfModalOpen,
   wfForm,
@@ -230,73 +244,9 @@ function useWorkflowActions({
   setSrcModalOpen,
   divisionSpaces,
   loadAll,
-  setTab,
-  inspectWf,
-  setInspectWf,
-}: UseWorkflowActionsOptions) {
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const handleToggleEnabled = async (wf: WorkflowAgent) => {
-    setBusyId(wf.workflow_id);
-    try {
-      await api.patchWorkflow(wf.workflow_id, { enabled: !wf.enabled });
-      toast.success(wf.enabled ? `Paused ${wf.name}` : `Enabled ${wf.name}`);
-      await loadAll();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not update workflow");
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const handleRunNow = async (wf: WorkflowAgent) => {
-    setBusyId(wf.workflow_id);
-    try {
-      const run = await api.runWorkflow(wf.workflow_id);
-      toast.success(`Started ${wf.name}`);
-      if (run.space_id !== wf.space_id) return onOpenSpace(run.space_id);
-      await loadAll();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not start workflow run");
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const handleDeleteWorkflow = async (wf: WorkflowAgent) => {
-    const ok = await confirmDialog({
-      title: `Delete "${wf.name}"?`,
-      body: "Any queued or running executions will be cancelled and its triggers will stop firing.",
-      confirm: "Delete workflow",
-      danger: true,
-    });
-    if (!ok) return;
-    setBusyId(wf.workflow_id);
-    try {
-      await api.deleteWorkflow(wf.workflow_id);
-      toast.success(`Deleted ${wf.name}`);
-      if (inspectWf?.workflow_id === wf.workflow_id) setInspectWf(null);
-      await loadAll();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not delete workflow");
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const handleInstantiate = async (tpl: WorkflowAgent, scope: "user" | "space", spaceId?: string) => {
-    setBusyId(tpl.workflow_id);
-    try {
-      await api.instantiateWorkflow(tpl.workflow_id, {
-        scope,
-        ...(spaceId ? { space_id: spaceId } : {}),
-      });
-      toast.success(`Enabled "${tpl.name}"`);
-      setTab("agents");
-      await loadAll();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not enable template");
-    } finally {
-      setBusyId(null);
-    }
-  };
-  const [wfSaving, setWfSaving] = useState(false);
+  wfSaving,
+  setWfSaving,
+}: UseWorkflowSavesOptions) {
   const handleSaveWorkflow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wfForm.name.trim() || wfSaving) return;
@@ -387,6 +337,102 @@ function useWorkflowActions({
       setSrcSaving(false);
     }
   };
+  return { handleSaveWorkflow, srcSaving, handleCreateSource };
+}
+
+function useWorkflowActions({
+  onOpenSpace,
+  isPlatformAdmin,
+  setWfModalOpen,
+  wfForm,
+  setWfForm,
+  editing,
+  defaultAdminDiv,
+  srcForm,
+  setSrcModalOpen,
+  divisionSpaces,
+  loadAll,
+  setTab,
+  inspectWf,
+  setInspectWf,
+}: UseWorkflowActionsOptions) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const handleToggleEnabled = async (wf: WorkflowAgent) => {
+    setBusyId(wf.workflow_id);
+    try {
+      await api.patchWorkflow(wf.workflow_id, { enabled: !wf.enabled });
+      toast.success(wf.enabled ? `Paused ${wf.name}` : `Enabled ${wf.name}`);
+      await loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not update workflow");
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const handleRunNow = async (wf: WorkflowAgent) => {
+    setBusyId(wf.workflow_id);
+    try {
+      const run = await api.runWorkflow(wf.workflow_id);
+      toast.success(`Started ${wf.name}`);
+      if (run.space_id !== wf.space_id) return onOpenSpace(run.space_id);
+      await loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not start workflow run");
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const handleDeleteWorkflow = async (wf: WorkflowAgent) => {
+    const ok = await confirmDialog({
+      title: `Delete "${wf.name}"?`,
+      body: "Any queued or running executions will be cancelled and its triggers will stop firing.",
+      confirm: "Delete workflow",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyId(wf.workflow_id);
+    try {
+      await api.deleteWorkflow(wf.workflow_id);
+      toast.success(`Deleted ${wf.name}`);
+      if (inspectWf?.workflow_id === wf.workflow_id) setInspectWf(null);
+      await loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not delete workflow");
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const handleInstantiate = async (tpl: WorkflowAgent, scope: "user" | "space", spaceId?: string) => {
+    setBusyId(tpl.workflow_id);
+    try {
+      await api.instantiateWorkflow(tpl.workflow_id, {
+        scope,
+        ...(spaceId ? { space_id: spaceId } : {}),
+      });
+      toast.success(`Enabled "${tpl.name}"`);
+      setTab("agents");
+      await loadAll();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not enable template");
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const [wfSaving, setWfSaving] = useState(false);
+  const { handleSaveWorkflow, srcSaving, handleCreateSource } = useWorkflowSaves({
+    isPlatformAdmin,
+    setWfModalOpen,
+    wfForm,
+    setWfForm,
+    editing,
+    defaultAdminDiv,
+    srcForm,
+    setSrcModalOpen,
+    divisionSpaces,
+    loadAll,
+    wfSaving,
+    setWfSaving,
+  });
   const copyIngestUrl = (sourceId: string) => {
     const url = `${window.location.origin}/api/events/ingest/${encodeURIComponent(sourceId)}`;
     void navigator.clipboard.writeText(url).then(
@@ -499,6 +545,123 @@ type WorkflowListProps = {
   handleDeleteWorkflow: (wf: WorkflowAgent) => Promise<void>;
 };
 
+type WorkflowRowProps = {
+  openEditWorkflow: (wf: WorkflowAgent) => void;
+  openInspect: (wf: WorkflowAgent) => Promise<void>;
+  busyId: string | null;
+  handleToggleEnabled: (wf: WorkflowAgent) => Promise<void>;
+  handleRunNow: (wf: WorkflowAgent) => Promise<void>;
+  handleDeleteWorkflow: (wf: WorkflowAgent) => Promise<void>;
+  wf: WorkflowAgent;
+  draft: boolean;
+  sp: Space | undefined;
+};
+
+function WorkflowRow({
+  openEditWorkflow,
+  openInspect,
+  busyId,
+  handleToggleEnabled,
+  handleRunNow,
+  handleDeleteWorkflow,
+  wf,
+  draft,
+  sp,
+}: WorkflowRowProps) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: 12,
+        flexWrap: "wrap",
+      }}
+    >
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <strong style={{ fontSize: 15 }}>{wf.name}</strong>
+          <Badge variant={wf.enabled ? "success" : "default"}>
+            {wf.enabled ? "Active" : draft ? "Off" : "Paused"}
+          </Badge>
+          <Badge variant="default">
+            {wf.scope === "user" ? "Personal" : wf.scope === "space" ? "Room" : "Division"}
+          </Badge>
+          <Badge variant="default">
+            <Shield size={10} style={{ marginRight: 3 }} />
+            {WRITE_POLICY_LABELS[wf.write_policy]}
+          </Badge>
+          <Badge variant="default">Output: {wf.output_mode}</Badge>
+        </div>
+        {wf.description && (
+          <div className="lbl" style={{ marginTop: 4 }}>
+            {wf.description}
+          </div>
+        )}
+        {wf.agent_made_for && (
+          <div className="lbl" style={{ marginTop: 4 }}>
+            Written by an agent for {wf.agent_made_for}.{draft && " Read it before you turn it on."}
+          </div>
+        )}
+        <div className="lbl" style={{ marginTop: 4, fontSize: 12 }}>
+          Target:{" "}
+          <strong>
+            {wf.scope === "user" && wf.output_mode === "room"
+              ? "A new session each time"
+              : sp?.name || (wf.scope === "user" ? "My workspace" : wf.space_id)}
+          </strong>{" "}
+          · Runs as{" "}
+          <code>
+            {wf.run_as === "space_service"
+              ? "division service (human-approved writes)"
+              : wf.owner_principal_id}
+          </code>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <Button
+          size="sm"
+          variant="accent"
+          disabled={busyId === wf.workflow_id || !wf.enabled}
+          onClick={() => void handleRunNow(wf)}
+        >
+          <Play size={12} /> Run now
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void openInspect(wf)}>
+          <Activity size={12} /> Runs &amp; Memory
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busyId === wf.workflow_id}
+          onClick={() => void handleToggleEnabled(wf)}
+        >
+          {wf.enabled ? "Pause" : draft ? "Turn on" : "Resume"}
+        </Button>
+        {wf.can_manage && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId === wf.workflow_id}
+            onClick={() => openEditWorkflow(wf)}
+          >
+            Edit
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busyId === wf.workflow_id}
+          onClick={() => void handleDeleteWorkflow(wf)}
+          aria-label={`Delete ${wf.name}`}
+        >
+          <Trash2 size={12} />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function WorkflowList({
   spaces,
   focusWorkflowId,
@@ -536,96 +699,17 @@ function WorkflowList({
               data-highlighted={focusWorkflowId === wf.workflow_id || undefined}
               className="policy-card relative data-[highlighted]:border-[var(--line-strong)] flex flex-col gap-2.5 rounded-[10px] border border-[var(--line)] bg-[var(--card)] px-[15px] py-[13px] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--line-strong)]"
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 12,
-                  flexWrap: "wrap",
-                }}
-              >
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 15 }}>{wf.name}</strong>
-                    <Badge variant={wf.enabled ? "success" : "default"}>
-                      {wf.enabled ? "Active" : draft ? "Off" : "Paused"}
-                    </Badge>
-                    <Badge variant="default">
-                      {wf.scope === "user" ? "Personal" : wf.scope === "space" ? "Room" : "Division"}
-                    </Badge>
-                    <Badge variant="default">
-                      <Shield size={10} style={{ marginRight: 3 }} />
-                      {WRITE_POLICY_LABELS[wf.write_policy]}
-                    </Badge>
-                    <Badge variant="default">Output: {wf.output_mode}</Badge>
-                  </div>
-                  {wf.description && (
-                    <div className="lbl" style={{ marginTop: 4 }}>
-                      {wf.description}
-                    </div>
-                  )}
-                  {wf.agent_made_for && (
-                    <div className="lbl" style={{ marginTop: 4 }}>
-                      Written by an agent for {wf.agent_made_for}.{draft && " Read it before you turn it on."}
-                    </div>
-                  )}
-                  <div className="lbl" style={{ marginTop: 4, fontSize: 12 }}>
-                    Target:{" "}
-                    <strong>
-                      {wf.scope === "user" && wf.output_mode === "room"
-                        ? "A new session each time"
-                        : sp?.name || (wf.scope === "user" ? "My workspace" : wf.space_id)}
-                    </strong>{" "}
-                    · Runs as{" "}
-                    <code>
-                      {wf.run_as === "space_service"
-                        ? "division service (human-approved writes)"
-                        : wf.owner_principal_id}
-                    </code>
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <Button
-                    size="sm"
-                    variant="accent"
-                    disabled={busyId === wf.workflow_id || !wf.enabled}
-                    onClick={() => void handleRunNow(wf)}
-                  >
-                    <Play size={12} /> Run now
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void openInspect(wf)}>
-                    <Activity size={12} /> Runs &amp; Memory
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === wf.workflow_id}
-                    onClick={() => void handleToggleEnabled(wf)}
-                  >
-                    {wf.enabled ? "Pause" : draft ? "Turn on" : "Resume"}
-                  </Button>
-                  {wf.can_manage && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busyId === wf.workflow_id}
-                      onClick={() => openEditWorkflow(wf)}
-                    >
-                      Edit
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyId === wf.workflow_id}
-                    onClick={() => void handleDeleteWorkflow(wf)}
-                    aria-label={`Delete ${wf.name}`}
-                  >
-                    <Trash2 size={12} />
-                  </Button>
-                </div>
-              </div>
+              <WorkflowRow
+                openEditWorkflow={openEditWorkflow}
+                openInspect={openInspect}
+                busyId={busyId}
+                handleToggleEnabled={handleToggleEnabled}
+                handleRunNow={handleRunNow}
+                handleDeleteWorkflow={handleDeleteWorkflow}
+                wf={wf}
+                draft={draft}
+                sp={sp}
+              />
 
               {draft && (
                 <div className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2 text-[13px]">
@@ -1048,6 +1132,156 @@ type WorkflowEditorModalProps = {
   handleSaveWorkflow: (e: React.FormEvent) => Promise<void>;
 };
 
+type WorkflowNameFieldsProps = {
+  canManageAdmin: boolean;
+  spaceName: (id?: string | null) => string;
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+  editing: WorkflowAgent | null;
+};
+
+function WorkflowNameFields({
+  canManageAdmin,
+  spaceName,
+  wfForm,
+  setWfForm,
+  editing,
+}: WorkflowNameFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Name</span>
+        <input
+          required
+          value={wfForm.name}
+          onChange={(e) => setWfForm((f) => ({ ...f, name: e.target.value }))}
+          placeholder="Competitor watch"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Runs in</span>
+        <select
+          disabled={Boolean(editing)}
+          title={editing ? "To run it somewhere else, make a new workflow" : undefined}
+          value={wfForm.scope}
+          onChange={(e) => {
+            const sc = e.target.value as typeof wfForm.scope;
+            setWfForm((f) => ({
+              ...f,
+              scope: sc,
+              space_id: "",
+              approver_mode: sc === "division" ? "division_admin" : "owner",
+            }));
+          }}
+        >
+          <option value="user">A private session of mine</option>
+          <option value="space">
+            {editing?.scope === "space" ? spaceName(editing.space_id) : "A space I belong to"}
+          </option>
+          {canManageAdmin && <option value="division">A division, for everyone in it</option>}
+          {canManageAdmin && <option value="template">A template others can start from</option>}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+type WorkflowInstructionsFieldProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+};
+
+function WorkflowInstructionsField({ wfForm, setWfForm }: WorkflowInstructionsFieldProps) {
+  return (
+    <label className="form-field">
+      <span className="lbl">What it should do</span>
+      <textarea
+        rows={4}
+        value={wfForm.instructions}
+        onChange={(e) => setWfForm((f) => ({ ...f, instructions: e.target.value }))}
+        placeholder="Watch these three competitors and tell me about pricing changes"
+        style={{
+          width: "100%",
+          borderRadius: 6,
+          border: "1px solid var(--input)",
+          background: "var(--card)",
+          color: "var(--text)",
+          padding: "8px 10px",
+          fontSize: 12.5,
+        }}
+      />
+    </label>
+  );
+}
+
+type WorkflowPermissionFieldsProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+};
+
+function WorkflowPermissionFields({ wfForm, setWfForm }: WorkflowPermissionFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Changes outside Conclave</span>
+        <select
+          value={wfForm.write_policy}
+          onChange={(e) =>
+            setWfForm((f) => ({ ...f, write_policy: e.target.value as WorkflowAgent["write_policy"] }))
+          }
+        >
+          <option value="propose_writes">Ask me before each one</option>
+          <option value="read_only">Never make any</option>
+          <option value="auto_internal">Only internal ones, without asking</option>
+        </select>
+      </label>
+      <label className="form-field">
+        <span className="lbl">Results go to</span>
+        <select
+          value={wfForm.output_mode}
+          onChange={(e) =>
+            setWfForm((f) => ({ ...f, output_mode: e.target.value as WorkflowAgent["output_mode"] }))
+          }
+        >
+          <option value="room">The space it runs in</option>
+          <option value="digest">My digest</option>
+          <option value="inbox">My inbox</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
+type WorkflowEventFieldsProps = {
+  wfForm: typeof EMPTY_WORKFLOW;
+  setWfForm: Dispatch<SetStateAction<typeof EMPTY_WORKFLOW>>;
+};
+
+function WorkflowEventFields({ wfForm, setWfForm }: WorkflowEventFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Only from this source (optional)</span>
+        <input
+          value={wfForm.source_filter}
+          onChange={(e) => setWfForm((f) => ({ ...f, source_filter: e.target.value }))}
+          placeholder="internal or docusign_deals"
+        />
+      </label>
+      <label className="form-field">
+        <span className="lbl">Wait before running (seconds)</span>
+        <input
+          type="number"
+          min={0}
+          max={3600}
+          value={wfForm.debounce_seconds}
+          onChange={(e) => setWfForm((f) => ({ ...f, debounce_seconds: Number(e.target.value) || 0 }))}
+        />
+      </label>
+    </div>
+  );
+}
+
 function WorkflowEditorModal({
   canManageAdmin,
   spaceName,
@@ -1079,41 +1313,13 @@ function WorkflowEditorModal({
         </>
       }
     >
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Name</span>
-          <input
-            required
-            value={wfForm.name}
-            onChange={(e) => setWfForm((f) => ({ ...f, name: e.target.value }))}
-            placeholder="Competitor watch"
-          />
-        </label>
-        <label className="form-field">
-          <span className="lbl">Runs in</span>
-          <select
-            disabled={Boolean(editing)}
-            title={editing ? "To run it somewhere else, make a new workflow" : undefined}
-            value={wfForm.scope}
-            onChange={(e) => {
-              const sc = e.target.value as typeof wfForm.scope;
-              setWfForm((f) => ({
-                ...f,
-                scope: sc,
-                space_id: "",
-                approver_mode: sc === "division" ? "division_admin" : "owner",
-              }));
-            }}
-          >
-            <option value="user">A private session of mine</option>
-            <option value="space">
-              {editing?.scope === "space" ? spaceName(editing.space_id) : "A space I belong to"}
-            </option>
-            {canManageAdmin && <option value="division">A division, for everyone in it</option>}
-            {canManageAdmin && <option value="template">A template others can start from</option>}
-          </select>
-        </label>
-      </div>
+      <WorkflowNameFields
+        canManageAdmin={canManageAdmin}
+        spaceName={spaceName}
+        wfForm={wfForm}
+        setWfForm={setWfForm}
+        editing={editing}
+      />
 
       {!editing && wfForm.scope === "space" && (
         <label className="form-field">
@@ -1160,53 +1366,9 @@ function WorkflowEditorModal({
         />
       </label>
 
-      <label className="form-field">
-        <span className="lbl">What it should do</span>
-        <textarea
-          rows={4}
-          value={wfForm.instructions}
-          onChange={(e) => setWfForm((f) => ({ ...f, instructions: e.target.value }))}
-          placeholder="Watch these three competitors and tell me about pricing changes"
-          style={{
-            width: "100%",
-            borderRadius: 6,
-            border: "1px solid var(--input)",
-            background: "var(--card)",
-            color: "var(--text)",
-            padding: "8px 10px",
-            fontSize: 12.5,
-          }}
-        />
-      </label>
+      <WorkflowInstructionsField wfForm={wfForm} setWfForm={setWfForm} />
 
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Changes outside Conclave</span>
-          <select
-            value={wfForm.write_policy}
-            onChange={(e) =>
-              setWfForm((f) => ({ ...f, write_policy: e.target.value as WorkflowAgent["write_policy"] }))
-            }
-          >
-            <option value="propose_writes">Ask me before each one</option>
-            <option value="read_only">Never make any</option>
-            <option value="auto_internal">Only internal ones, without asking</option>
-          </select>
-        </label>
-        <label className="form-field">
-          <span className="lbl">Results go to</span>
-          <select
-            value={wfForm.output_mode}
-            onChange={(e) =>
-              setWfForm((f) => ({ ...f, output_mode: e.target.value as WorkflowAgent["output_mode"] }))
-            }
-          >
-            <option value="room">The space it runs in</option>
-            <option value="digest">My digest</option>
-            <option value="inbox">My inbox</option>
-          </select>
-        </label>
-      </div>
+      <WorkflowPermissionFields wfForm={wfForm} setWfForm={setWfForm} />
 
       {wfForm.scope === "division" && (
         <label className="form-field">
@@ -1246,28 +1408,7 @@ function WorkflowEditorModal({
         <p className="lbl">Its other schedules and events are not shown here and stay as they are.</p>
       )}
 
-      {wfForm.event_pattern.trim() && (
-        <div className="form-row-2">
-          <label className="form-field">
-            <span className="lbl">Only from this source (optional)</span>
-            <input
-              value={wfForm.source_filter}
-              onChange={(e) => setWfForm((f) => ({ ...f, source_filter: e.target.value }))}
-              placeholder="internal or docusign_deals"
-            />
-          </label>
-          <label className="form-field">
-            <span className="lbl">Wait before running (seconds)</span>
-            <input
-              type="number"
-              min={0}
-              max={3600}
-              value={wfForm.debounce_seconds}
-              onChange={(e) => setWfForm((f) => ({ ...f, debounce_seconds: Number(e.target.value) || 0 }))}
-            />
-          </label>
-        </div>
-      )}
+      {wfForm.event_pattern.trim() && <WorkflowEventFields wfForm={wfForm} setWfForm={setWfForm} />}
     </Modal>
   );
 }
@@ -1283,6 +1424,115 @@ type NewSourceModalProps = {
   srcSaving: boolean;
   handleCreateSource: (e: React.FormEvent) => Promise<void>;
 };
+
+type SourceAuthFieldsProps = {
+  srcForm: typeof EMPTY_SOURCE;
+  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
+};
+
+function SourceAuthFields({ srcForm, setSrcForm }: SourceAuthFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Webhook Authentication</span>
+        <select
+          value={srcForm.auth_mode}
+          onChange={(e) =>
+            setSrcForm((f) => ({ ...f, auth_mode: e.target.value as "hmac_sha256" | "bearer_secret" }))
+          }
+        >
+          <option value="hmac_sha256">HMAC-SHA256 Signature</option>
+          <option value="bearer_secret">Bearer Secret Header</option>
+        </select>
+      </label>
+      <label className="form-field">
+        <span className="lbl">Signature Header Name</span>
+        <input
+          value={srcForm.signature_header}
+          onChange={(e) => setSrcForm((f) => ({ ...f, signature_header: e.target.value }))}
+          placeholder="X-Conclave-Signature or Stripe-Signature"
+        />
+      </label>
+    </div>
+  );
+}
+
+type SourceScopeFieldsProps = {
+  isPlatformAdmin: boolean;
+  srcForm: typeof EMPTY_SOURCE;
+  setSrcForm: Dispatch<SetStateAction<typeof EMPTY_SOURCE>>;
+  selectableSourceDivisions: string[];
+  selectableSourceSpaces: Space[];
+};
+
+function SourceScopeFields({
+  isPlatformAdmin,
+  srcForm,
+  setSrcForm,
+  selectableSourceDivisions,
+  selectableSourceSpaces,
+}: SourceScopeFieldsProps) {
+  return (
+    <div className="form-row-2">
+      <label className="form-field">
+        <span className="lbl">Division Scope</span>
+        <select
+          value={srcForm.division_id}
+          onChange={(e) => setSrcForm((f) => ({ ...f, division_id: e.target.value, allowed_spaces: [] }))}
+        >
+          {isPlatformAdmin && <option value="">Firm-wide (all divisions)</option>}
+          {selectableSourceDivisions.map((d) => (
+            <option key={d} value={d}>
+              Division: {d}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="form-field">
+        <span className="lbl">Restrict to Rooms (optional)</span>
+        <div
+          style={{
+            maxHeight: 90,
+            overflowY: "auto",
+            border: "1px solid var(--line)",
+            borderRadius: 8,
+            padding: "6px 8px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          {selectableSourceSpaces.length === 0 ? (
+            <span className="lbl" style={{ fontSize: 11.5 }}>
+              All rooms in selected division
+            </span>
+          ) : (
+            selectableSourceSpaces.map((sp) => (
+              <label
+                key={sp.space_id}
+                style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}
+              >
+                <input
+                  type="checkbox"
+                  checked={srcForm.allowed_spaces.includes(sp.space_id)}
+                  onChange={(e) =>
+                    setSrcForm((f) => ({
+                      ...f,
+                      allowed_spaces: e.target.checked
+                        ? [...f.allowed_spaces, sp.space_id]
+                        : f.allowed_spaces.filter((id) => id !== sp.space_id),
+                    }))
+                  }
+                />
+                <span>{sp.name}</span>
+              </label>
+            ))
+          )}
+        </div>
+      </label>
+    </div>
+  );
+}
 
 function NewSourceModal({
   isPlatformAdmin,
@@ -1333,28 +1583,7 @@ function NewSourceModal({
         </label>
       </div>
 
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Webhook Authentication</span>
-          <select
-            value={srcForm.auth_mode}
-            onChange={(e) =>
-              setSrcForm((f) => ({ ...f, auth_mode: e.target.value as "hmac_sha256" | "bearer_secret" }))
-            }
-          >
-            <option value="hmac_sha256">HMAC-SHA256 Signature</option>
-            <option value="bearer_secret">Bearer Secret Header</option>
-          </select>
-        </label>
-        <label className="form-field">
-          <span className="lbl">Signature Header Name</span>
-          <input
-            value={srcForm.signature_header}
-            onChange={(e) => setSrcForm((f) => ({ ...f, signature_header: e.target.value }))}
-            placeholder="X-Conclave-Signature or Stripe-Signature"
-          />
-        </label>
-      </div>
+      <SourceAuthFields srcForm={srcForm} setSrcForm={setSrcForm} />
 
       <label className="form-field">
         <span className="lbl">Timestamp Header (optional, replay window)</span>
@@ -1365,64 +1594,13 @@ function NewSourceModal({
         />
       </label>
 
-      <div className="form-row-2">
-        <label className="form-field">
-          <span className="lbl">Division Scope</span>
-          <select
-            value={srcForm.division_id}
-            onChange={(e) => setSrcForm((f) => ({ ...f, division_id: e.target.value, allowed_spaces: [] }))}
-          >
-            {isPlatformAdmin && <option value="">Firm-wide (all divisions)</option>}
-            {selectableSourceDivisions.map((d) => (
-              <option key={d} value={d}>
-                Division: {d}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="form-field">
-          <span className="lbl">Restrict to Rooms (optional)</span>
-          <div
-            style={{
-              maxHeight: 90,
-              overflowY: "auto",
-              border: "1px solid var(--line)",
-              borderRadius: 8,
-              padding: "6px 8px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
-            {selectableSourceSpaces.length === 0 ? (
-              <span className="lbl" style={{ fontSize: 11.5 }}>
-                All rooms in selected division
-              </span>
-            ) : (
-              selectableSourceSpaces.map((sp) => (
-                <label
-                  key={sp.space_id}
-                  style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={srcForm.allowed_spaces.includes(sp.space_id)}
-                    onChange={(e) =>
-                      setSrcForm((f) => ({
-                        ...f,
-                        allowed_spaces: e.target.checked
-                          ? [...f.allowed_spaces, sp.space_id]
-                          : f.allowed_spaces.filter((id) => id !== sp.space_id),
-                      }))
-                    }
-                  />
-                  <span>{sp.name}</span>
-                </label>
-              ))
-            )}
-          </div>
-        </label>
-      </div>
+      <SourceScopeFields
+        isPlatformAdmin={isPlatformAdmin}
+        srcForm={srcForm}
+        setSrcForm={setSrcForm}
+        selectableSourceDivisions={selectableSourceDivisions}
+        selectableSourceSpaces={selectableSourceSpaces}
+      />
 
       <label className="form-field">
         <span className="lbl">Signing / Bearer Secret (AES-256-GCM write-only, min 8 chars) *</span>
@@ -1478,40 +1656,28 @@ function NewSourceModal({
   );
 }
 
-export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: WorkflowsViewProps) {
-  const isPlatformAdmin = can(me, "automations.manage");
-  const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
-  const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
-  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
-  const [wfModalOpen, setWfModalOpen] = useState(false);
-  const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
-  const [editing, setEditing] = useState<WorkflowAgent | null>(null);
-  const openNewWorkflow = () => {
-    if (editing) setWfForm(EMPTY_WORKFLOW);
-    setEditing(null);
-    setWfModalOpen(true);
-  };
-  const openEditWorkflow = (wf: WorkflowAgent) => {
-    setWfForm(formOf(wf));
-    setEditing(wf);
-    setWfModalOpen(true);
-  };
-  const {
-    defaultAdminDiv,
-    srcForm,
-    setSrcForm,
-    srcModalOpen,
-    setSrcModalOpen,
-    openNewSourceModal,
-    selectableSourceDivisions,
-    selectableSourceSpaces,
-    memberSpaces,
-    divisionSpaces,
-  } = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
+function useWorkflowData(
+  me: Person,
+  focusWorkflowId: string | undefined,
+): {
+  loading: boolean;
+  sources: EventSource[];
+  busEvents: BusEvent[];
+  loadAll: () => Promise<void>;
+  tab: WorkflowsTab;
+  setTab: Dispatch<SetStateAction<WorkflowsTab>>;
+  activeAgents: WorkflowAgent[];
+  templates: WorkflowAgent[];
+  inspectState: WorkflowStateEntry[];
+  inspectWf: WorkflowAgent | null;
+  setInspectWf: Dispatch<SetStateAction<WorkflowAgent | null>>;
+  inspectRuns: WorkflowRun[];
+  openInspect: (wf: WorkflowAgent) => Promise<void>;
+} {
+  const [loading, setLoading] = useState(true);
   const [workflows, setWorkflows] = useState<WorkflowAgent[]>([]);
   const [sources, setSources] = useState<EventSource[]>([]);
   const [busEvents, setBusEvents] = useState<BusEvent[]>([]);
-  const [loading, setLoading] = useState(true);
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -1543,9 +1709,9 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
   }, [found, focusWorkflowId]);
   const activeAgents = useMemo(() => workflows.filter((w) => w.scope !== "template"), [workflows]);
   const templates = useMemo(() => workflows.filter((w) => w.scope === "template"), [workflows]);
+  const [inspectState, setInspectState] = useState<WorkflowStateEntry[]>([]);
   const [inspectWf, setInspectWf] = useState<WorkflowAgent | null>(null);
   const [inspectRuns, setInspectRuns] = useState<WorkflowRun[]>([]);
-  const [inspectState, setInspectState] = useState<WorkflowStateEntry[]>([]);
   const openInspect = async (wf: WorkflowAgent) => {
     setInspectWf(wf);
     setInspectRuns([]);
@@ -1561,6 +1727,68 @@ export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: Work
       toast.error((err as Error).message || "Could not load workflow details");
     }
   };
+  return {
+    loading,
+    sources,
+    busEvents,
+    loadAll,
+    tab,
+    setTab,
+    activeAgents,
+    templates,
+    inspectState,
+    inspectWf,
+    setInspectWf,
+    inspectRuns,
+    openInspect,
+  };
+}
+
+export function WorkflowsView({ me, spaces, focusWorkflowId, onOpenSpace }: WorkflowsViewProps) {
+  const isPlatformAdmin = can(me, "automations.manage");
+  const adminDivisions = useMemo(() => new Set(divisionsWith(me, "automations.manage")), [me]);
+  const canManageAdmin = isPlatformAdmin || adminDivisions.size > 0;
+  const spaceName = (id?: string | null) => spaces.find((s) => s.space_id === id)?.name || id || "";
+  const [editing, setEditing] = useState<WorkflowAgent | null>(null);
+  const [wfModalOpen, setWfModalOpen] = useState(false);
+  const [wfForm, setWfForm] = useState(EMPTY_WORKFLOW);
+  const openNewWorkflow = () => {
+    if (editing) setWfForm(EMPTY_WORKFLOW);
+    setEditing(null);
+    setWfModalOpen(true);
+  };
+  const openEditWorkflow = (wf: WorkflowAgent) => {
+    setWfForm(formOf(wf));
+    setEditing(wf);
+    setWfModalOpen(true);
+  };
+  const {
+    defaultAdminDiv,
+    srcForm,
+    setSrcForm,
+    srcModalOpen,
+    setSrcModalOpen,
+    openNewSourceModal,
+    selectableSourceDivisions,
+    selectableSourceSpaces,
+    memberSpaces,
+    divisionSpaces,
+  } = useSourceForm(spaces, isPlatformAdmin, adminDivisions);
+  const {
+    loading,
+    sources,
+    busEvents,
+    loadAll,
+    tab,
+    setTab,
+    activeAgents,
+    templates,
+    inspectState,
+    inspectWf,
+    setInspectWf,
+    inspectRuns,
+    openInspect,
+  } = useWorkflowData(me, focusWorkflowId);
   const {
     busyId,
     handleToggleEnabled,

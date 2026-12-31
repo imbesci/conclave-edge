@@ -1762,6 +1762,54 @@ type ModelDetailsPanelProps = {
   perPeriodFormulas: ScenarioFormulaDoc[];
 };
 
+type ScenarioSourcesProps = { detail: ScenarioDetail; doc: ScenarioDocument };
+
+function ScenarioSources({ detail, doc }: ScenarioSourcesProps) {
+  return (
+    <div className={SC_TABLE_WRAP} data-testid="scenario-sources">
+      <table className={SC_TABLE}>
+        <thead>
+          <tr>
+            <th>Input</th>
+            <th className={SC_NUM_CELL}>Starting value</th>
+            <th>Basis</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {doc.inputs.map((inp) => (
+            <tr key={inp.name}>
+              <td className="font-[550]">{inp.label}</td>
+              <td className={SC_NUM_CELL}>{formatInput(inp, inp.default)}</td>
+              <td>
+                {inp.source ? (
+                  <div className="flex flex-col gap-1">
+                    <EvidenceLink evidence={inp.source} context={{ spaceId: detail.space_id }} />
+                    {inp.source.quote && <span className="lbl italic">“{inp.source.quote}”</span>}
+                  </div>
+                ) : (
+                  <AssumptionTag setByName={inp.set_by?.name} spaceId={detail.space_id} />
+                )}
+              </td>
+              <td className="lbl">{inp.note || "—"}</td>
+            </tr>
+          ))}
+          {(doc.tables ?? []).map((tbl) => (
+            <tr key={`tbl-${tbl.name}`}>
+              <td className="font-[550]">{tbl.label} (table)</td>
+              <td className={SC_NUM_CELL}>{tbl.keys.length} rows</td>
+              <td>
+                <AssumptionTag source={tbl.source} spaceId={detail.space_id} />
+              </td>
+              <td className="lbl">{tbl.note || "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function ModelDetailsPanel({
   detail,
   detailTab,
@@ -1842,49 +1890,7 @@ function ModelDetailsPanel({
         </div>
       )}
 
-      {detailTab === "sources" && (
-        <div className={SC_TABLE_WRAP} data-testid="scenario-sources">
-          <table className={SC_TABLE}>
-            <thead>
-              <tr>
-                <th>Input</th>
-                <th className={SC_NUM_CELL}>Starting value</th>
-                <th>Basis</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {doc.inputs.map((inp) => (
-                <tr key={inp.name}>
-                  <td className="font-[550]">{inp.label}</td>
-                  <td className={SC_NUM_CELL}>{formatInput(inp, inp.default)}</td>
-                  <td>
-                    {inp.source ? (
-                      <div className="flex flex-col gap-1">
-                        <EvidenceLink evidence={inp.source} context={{ spaceId: detail.space_id }} />
-                        {inp.source.quote && <span className="lbl italic">“{inp.source.quote}”</span>}
-                      </div>
-                    ) : (
-                      <AssumptionTag setByName={inp.set_by?.name} spaceId={detail.space_id} />
-                    )}
-                  </td>
-                  <td className="lbl">{inp.note || "—"}</td>
-                </tr>
-              ))}
-              {(doc.tables ?? []).map((tbl) => (
-                <tr key={`tbl-${tbl.name}`}>
-                  <td className="font-[550]">{tbl.label} (table)</td>
-                  <td className={SC_NUM_CELL}>{tbl.keys.length} rows</td>
-                  <td>
-                    <AssumptionTag source={tbl.source} spaceId={detail.space_id} />
-                  </td>
-                  <td className="lbl">{tbl.note || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {detailTab === "sources" && <ScenarioSources detail={detail} doc={doc} />}
 
       {detailTab === "periods" && perPeriodFormulas.length > 0 && (
         <div className={SC_TABLE_WRAP}>
@@ -2092,10 +2098,108 @@ function VersionConflictDialog({
   );
 }
 
+type ScenarioHeaderProps = {
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  canUserAuthor: boolean;
+  detail: ScenarioDetail;
+  copiedLink: boolean;
+  setTemplateModalOpen: Dispatch<SetStateAction<boolean>>;
+  hasChanges: boolean;
+  resetToBase: () => void;
+  openSaveModal: (mode: "case" | "base") => void;
+  saving: boolean;
+  removing: boolean;
+  handleRemoveFromRoom: () => Promise<void>;
+  handleCopyLink: () => Promise<void>;
+  exporting: boolean;
+  handleExportExcel: () => Promise<void>;
+  canEdit: boolean;
+  canRemove: boolean;
+  exportSaveReason: string;
+  canSaveExport: boolean;
+};
+
+function ScenarioHeader({
+  navigate,
+  canUserAuthor,
+  detail,
+  copiedLink,
+  setTemplateModalOpen,
+  hasChanges,
+  resetToBase,
+  openSaveModal,
+  saving,
+  removing,
+  handleRemoveFromRoom,
+  handleCopyLink,
+  exporting,
+  handleExportExcel,
+  canEdit,
+  canRemove,
+  exportSaveReason,
+  canSaveExport,
+}: ScenarioHeaderProps) {
+  return (
+    <header className="flex items-start justify-between gap-4 flex-wrap pb-3.5 border-b border-[var(--line)]">
+      <ScenarioTitle navigate={navigate} detail={detail} />
+
+      <div className="flex items-center gap-2 flex-wrap max-sm:w-full max-sm:flex-nowrap">
+        <Button
+          size="sm"
+          variant="outline"
+          className="max-sm:hidden"
+          disabled={!hasChanges}
+          onClick={resetToBase}
+          title="Restore all inputs to starting values"
+        >
+          <RotateCcw size={13} /> Reset
+        </Button>
+        {canEdit && (
+          <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
+            <BookmarkPlus size={13} /> Save case
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="max-sm:hidden"
+          onClick={() => void handleCopyLink()}
+          title="Copy link to share within this room"
+        >
+          {copiedLink ? <Check size={13} /> : <Copy size={13} />} {copiedLink ? "Copied" : "Share link"}
+        </Button>
+        <ExportExcelButton
+          exporting={exporting}
+          handleExportExcel={handleExportExcel}
+          exportSaveReason={exportSaveReason}
+          canSaveExport={canSaveExport}
+        />
+        <ScenarioOptionsMenu
+          navigate={navigate}
+          canUserAuthor={canUserAuthor}
+          detail={detail}
+          copiedLink={copiedLink}
+          setTemplateModalOpen={setTemplateModalOpen}
+          hasChanges={hasChanges}
+          resetToBase={resetToBase}
+          saving={saving}
+          removing={removing}
+          handleRemoveFromRoom={handleRemoveFromRoom}
+          handleCopyLink={handleCopyLink}
+          canEdit={canEdit}
+          canRemove={canRemove}
+        />
+      </div>
+
+      <ScenarioDescription detail={detail} />
+    </header>
+  );
+}
+
 export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps & { scenarioId: string }) {
   const canUserAuthor = useFeature("calculators");
-  const roomListSeq = useRef(0);
   const [roomScenarios, setRoomScenarios] = useState<ScenarioSummary[]>([]);
+  const roomListSeq = useRef(0);
   const refreshRoomList = useCallback((spaceId: string) => {
     const seq = ++roomListSeq.current;
     void scenariosApi
@@ -2103,6 +2207,7 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       .then((list) => roomListSeq.current === seq && setRoomScenarios(list))
       .catch(() => roomListSeq.current === seq && setRoomScenarios([]));
   }, []);
+  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorKind, setErrorKind] = useState<"none" | "access" | "error">("none");
@@ -2110,7 +2215,6 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
   const [values, setValues] = useState<Values>({});
   const [activeCaseName, setActiveCaseName] = useState("Base case");
   const [detailTab, setDetailTab] = useState<"working" | "sources" | "periods">("working");
-  const [saveModalMode, setSaveModalMode] = useState<"closed" | "case" | "base">("closed");
   const {
     versionConflict,
     setVersionConflict,
@@ -2148,9 +2252,9 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
     setActiveCaseName,
   );
   const resetToBase = () => applyCase("Base case", {});
+  const [postToRoom, setPostToRoom] = useState(false);
   const [caseName, setCaseName] = useState("");
   const [saveNote, setSaveNote] = useState("");
-  const [postToRoom, setPostToRoom] = useState(false);
   const openSaveModal = (mode: "case" | "base") => {
     setVersionConflict(null);
     setSaveModalMode(mode);
@@ -2255,59 +2359,26 @@ export function ScenarioView({ scenarioId, spaces, navigate }: FeatureViewProps 
       <div className={SC_INNER}>
         <ScenarioBreadcrumb navigate={navigate} roomScenarios={roomScenarios} detail={detail} />
 
-        <header className="flex items-start justify-between gap-4 flex-wrap pb-3.5 border-b border-[var(--line)]">
-          <ScenarioTitle navigate={navigate} detail={detail} />
-
-          <div className="flex items-center gap-2 flex-wrap max-sm:w-full max-sm:flex-nowrap">
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:hidden"
-              disabled={!hasChanges}
-              onClick={resetToBase}
-              title="Restore all inputs to starting values"
-            >
-              <RotateCcw size={13} /> Reset
-            </Button>
-            {canEdit && (
-              <Button size="sm" variant="outline" onClick={() => openSaveModal("case")}>
-                <BookmarkPlus size={13} /> Save case
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:hidden"
-              onClick={() => void handleCopyLink()}
-              title="Copy link to share within this room"
-            >
-              {copiedLink ? <Check size={13} /> : <Copy size={13} />} {copiedLink ? "Copied" : "Share link"}
-            </Button>
-            <ExportExcelButton
-              exporting={exporting}
-              handleExportExcel={handleExportExcel}
-              exportSaveReason={exportSaveReason}
-              canSaveExport={canSaveExport}
-            />
-            <ScenarioOptionsMenu
-              navigate={navigate}
-              canUserAuthor={canUserAuthor}
-              detail={detail}
-              copiedLink={copiedLink}
-              setTemplateModalOpen={setTemplateModalOpen}
-              hasChanges={hasChanges}
-              resetToBase={resetToBase}
-              saving={saving}
-              removing={removing}
-              handleRemoveFromRoom={handleRemoveFromRoom}
-              handleCopyLink={handleCopyLink}
-              canEdit={canEdit}
-              canRemove={canRemove}
-            />
-          </div>
-
-          <ScenarioDescription detail={detail} />
-        </header>
+        <ScenarioHeader
+          navigate={navigate}
+          canUserAuthor={canUserAuthor}
+          detail={detail}
+          copiedLink={copiedLink}
+          setTemplateModalOpen={setTemplateModalOpen}
+          hasChanges={hasChanges}
+          resetToBase={resetToBase}
+          openSaveModal={openSaveModal}
+          saving={saving}
+          removing={removing}
+          handleRemoveFromRoom={handleRemoveFromRoom}
+          handleCopyLink={handleCopyLink}
+          exporting={exporting}
+          handleExportExcel={handleExportExcel}
+          canEdit={canEdit}
+          canRemove={canRemove}
+          exportSaveReason={exportSaveReason}
+          canSaveExport={canSaveExport}
+        />
 
         {exportSaveReason && (
           <ScBanner tone="warn" testId="scenario-export-notice">

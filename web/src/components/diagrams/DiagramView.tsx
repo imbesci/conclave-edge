@@ -885,15 +885,176 @@ function SaveDiagramDialog({
   );
 }
 
+type DiagramHeaderProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  dirty: boolean;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  selectedElements: SelectedDiagramElement[];
+  detail: DiagramDetail;
+  titleDraft: string;
+  setTitleDraft: Dispatch<SetStateAction<string>>;
+  isOldVersion: boolean;
+  connStatus: DiagramLiveStatus;
+  canEditLive: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  setSaveOpen: Dispatch<SetStateAction<boolean>>;
+  saving: boolean;
+  handleRestoreVersion: () => Promise<void>;
+  agentOpen: boolean;
+  setAgentOpen: Dispatch<SetStateAction<boolean>>;
+  handleExport: (fmt: "png" | "jpeg" | "svg" | "json") => Promise<void>;
+  uniquePeopleOnline: DiagramCollaboratorWire[];
+  openCommentsCount: number;
+  commentsOpen: boolean;
+  setCommentsOpen: Dispatch<SetStateAction<boolean>>;
+};
+
+function DiagramHeader({
+  me,
+  navigate,
+  dirty,
+  setDirty,
+  selectedElements,
+  detail,
+  titleDraft,
+  setTitleDraft,
+  isOldVersion,
+  connStatus,
+  canEditLive,
+  canvasRef,
+  setSaveOpen,
+  saving,
+  handleRestoreVersion,
+  agentOpen,
+  setAgentOpen,
+  handleExport,
+  uniquePeopleOnline,
+  openCommentsCount,
+  commentsOpen,
+  setCommentsOpen,
+}: DiagramHeaderProps) {
+  return (
+    <header className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2 max-[740px]:gap-1.5 max-[740px]:px-2.5 max-[740px]:py-1.5">
+      <DiagramTitleBar
+        me={me}
+        navigate={navigate}
+        setDirty={setDirty}
+        detail={detail}
+        titleDraft={titleDraft}
+        setTitleDraft={setTitleDraft}
+        isOldVersion={isOldVersion}
+        connStatus={connStatus}
+        canEditLive={canEditLive}
+        uniquePeopleOnline={uniquePeopleOnline}
+      />
+
+      <DiagramActions
+        dirty={dirty}
+        detail={detail}
+        selectedElements={selectedElements}
+        isOldVersion={isOldVersion}
+        canEditLive={canEditLive}
+        canvasRef={canvasRef}
+        setSaveOpen={setSaveOpen}
+        saving={saving}
+        handleRestoreVersion={handleRestoreVersion}
+        agentOpen={agentOpen}
+        setAgentOpen={setAgentOpen}
+        handleExport={handleExport}
+        openCommentsCount={openCommentsCount}
+        commentsOpen={commentsOpen}
+        setCommentsOpen={setCommentsOpen}
+      />
+    </header>
+  );
+}
+
+type DiagramWorkspaceProps = {
+  me: Person;
+  navigate: (route: AppRoute, replace?: boolean) => void;
+  setDirty: Dispatch<SetStateAction<boolean>>;
+  setSelectedElements: Dispatch<SetStateAction<SelectedDiagramElement[]>>;
+  detail: DiagramDetail;
+  artifactDetail: ArtifactDetail | null;
+  comments: ArtifactComment[];
+  people: Person[];
+  refreshComments: () => Promise<void>;
+  isOldVersion: boolean;
+  setConnStatus: Dispatch<SetStateAction<DiagramLiveStatus>>;
+  canEditLive: boolean;
+  canvasRef: RefObject<DiagramCanvasHandle | null>;
+  handleRemoteVersion: (ev: RemoteVersionEvent) => void;
+  setScopeToSelection: Dispatch<SetStateAction<boolean>>;
+  setCollaborators: Dispatch<SetStateAction<DiagramCollaboratorWire[]>>;
+  commentsOpen: boolean;
+  setCommentsOpen: Dispatch<SetStateAction<boolean>>;
+  reconnectKey: number;
+};
+
+function DiagramWorkspace({
+  me,
+  navigate,
+  setDirty,
+  setSelectedElements,
+  detail,
+  artifactDetail,
+  comments,
+  people,
+  refreshComments,
+  isOldVersion,
+  setConnStatus,
+  canEditLive,
+  canvasRef,
+  handleRemoteVersion,
+  setScopeToSelection,
+  setCollaborators,
+  commentsOpen,
+  setCommentsOpen,
+  reconnectKey,
+}: DiagramWorkspaceProps) {
+  return (
+    <div className="relative flex flex-1 min-h-0 overflow-hidden">
+      <DiagramCanvasPane
+        setDirty={setDirty}
+        detail={detail}
+        setSelectedElements={setSelectedElements}
+        isOldVersion={isOldVersion}
+        setConnStatus={setConnStatus}
+        canEditLive={canEditLive}
+        canvasRef={canvasRef}
+        handleRemoteVersion={handleRemoteVersion}
+        setScopeToSelection={setScopeToSelection}
+        setCollaborators={setCollaborators}
+        reconnectKey={reconnectKey}
+      />
+
+      {commentsOpen && artifactDetail && (
+        <DiagramComments
+          me={me}
+          navigate={navigate}
+          detail={detail}
+          artifactDetail={artifactDetail}
+          comments={comments}
+          people={people}
+          refreshComments={refreshComments}
+          setCommentsOpen={setCommentsOpen}
+        />
+      )}
+    </div>
+  );
+}
+
 export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { diagramId: string }) {
-  const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
+  const [dirty, setDirty] = useState(false);
   dirtyRef.current = dirty;
   useEffect(() => {
     return registerUnsavedSource(() =>
       dirtyRef.current ? "You have unsaved diagram changes. Save a new version or discard them?" : null,
     );
   }, []);
+  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
   const shownIdRef = useRef<string | null>(null);
   const loadSeqRef = useRef(0);
   const [detail, setDetail] = useState<DiagramDetail | null>(null);
@@ -901,7 +1062,6 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   const [error, setError] = useState<string | null>(null);
   const [titleDraft, setTitleDraft] = useState("");
   const [conflict, setConflict] = useState<DiagramVersionConflict | null>(null);
-  const [selectedElements, setSelectedElements] = useState<SelectedDiagramElement[]>([]);
   const { artifactDetail, comments, people, loadDiagram, refreshComments } = useDiagramDetail({
     diagramId,
     setDirty,
@@ -919,10 +1079,10 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   const [connStatus, setConnStatus] = useState<DiagramConnectionStatus>("connecting");
   const livePaused = connStatus === "paused" || connStatus === "expired" || connStatus === "revoked";
   const canEditLive = Boolean(detail?.can_edit && !isOldVersion && !livePaused);
+  const [postToRoom, setPostToRoom] = useState(true);
   const canvasRef = useRef<DiagramCanvasHandle>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveNote, setSaveNote] = useState("");
-  const [postToRoom, setPostToRoom] = useState(true);
   const { saving, handleSaveVersion, handleRestoreVersion } = useDiagramVersions({
     navigate,
     setDirty,
@@ -975,8 +1135,8 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
     () => comments.filter((c) => c.status === "open" && !c.deleted_at).length,
     [comments],
   );
-  const [reconnectKey, setReconnectKey] = useState(0);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [reconnectKey, setReconnectKey] = useState(0);
   if (loading && !detail) {
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center bg-[var(--bg)]">
@@ -1005,38 +1165,30 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
   const latestVersionObj = detail.versions[0];
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg)]" data-testid="diagram-workspace">
-      <header className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--card)] px-3.5 py-2 max-[740px]:gap-1.5 max-[740px]:px-2.5 max-[740px]:py-1.5">
-        <DiagramTitleBar
-          me={me}
-          navigate={navigate}
-          setDirty={setDirty}
-          detail={detail}
-          titleDraft={titleDraft}
-          setTitleDraft={setTitleDraft}
-          isOldVersion={isOldVersion}
-          connStatus={connStatus}
-          canEditLive={canEditLive}
-          uniquePeopleOnline={uniquePeopleOnline}
-        />
-
-        <DiagramActions
-          dirty={dirty}
-          detail={detail}
-          selectedElements={selectedElements}
-          isOldVersion={isOldVersion}
-          canEditLive={canEditLive}
-          canvasRef={canvasRef}
-          setSaveOpen={setSaveOpen}
-          saving={saving}
-          handleRestoreVersion={handleRestoreVersion}
-          agentOpen={agentOpen}
-          setAgentOpen={setAgentOpen}
-          handleExport={handleExport}
-          openCommentsCount={openCommentsCount}
-          commentsOpen={commentsOpen}
-          setCommentsOpen={setCommentsOpen}
-        />
-      </header>
+      <DiagramHeader
+        me={me}
+        navigate={navigate}
+        dirty={dirty}
+        setDirty={setDirty}
+        selectedElements={selectedElements}
+        detail={detail}
+        titleDraft={titleDraft}
+        setTitleDraft={setTitleDraft}
+        isOldVersion={isOldVersion}
+        connStatus={connStatus}
+        canEditLive={canEditLive}
+        canvasRef={canvasRef}
+        setSaveOpen={setSaveOpen}
+        saving={saving}
+        handleRestoreVersion={handleRestoreVersion}
+        agentOpen={agentOpen}
+        setAgentOpen={setAgentOpen}
+        handleExport={handleExport}
+        uniquePeopleOnline={uniquePeopleOnline}
+        openCommentsCount={openCommentsCount}
+        commentsOpen={commentsOpen}
+        setCommentsOpen={setCommentsOpen}
+      />
 
       {isOldVersion && (
         <OldVersionBanner
@@ -1086,34 +1238,27 @@ export function DiagramView({ diagramId, me, navigate }: FeatureViewProps & { di
         />
       )}
 
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        <DiagramCanvasPane
-          setDirty={setDirty}
-          detail={detail}
-          setSelectedElements={setSelectedElements}
-          isOldVersion={isOldVersion}
-          setConnStatus={setConnStatus}
-          canEditLive={canEditLive}
-          canvasRef={canvasRef}
-          handleRemoteVersion={handleRemoteVersion}
-          setScopeToSelection={setScopeToSelection}
-          setCollaborators={setCollaborators}
-          reconnectKey={reconnectKey}
-        />
-
-        {commentsOpen && artifactDetail && (
-          <DiagramComments
-            me={me}
-            navigate={navigate}
-            detail={detail}
-            artifactDetail={artifactDetail}
-            comments={comments}
-            people={people}
-            refreshComments={refreshComments}
-            setCommentsOpen={setCommentsOpen}
-          />
-        )}
-      </div>
+      <DiagramWorkspace
+        me={me}
+        navigate={navigate}
+        setDirty={setDirty}
+        setSelectedElements={setSelectedElements}
+        detail={detail}
+        artifactDetail={artifactDetail}
+        comments={comments}
+        people={people}
+        refreshComments={refreshComments}
+        isOldVersion={isOldVersion}
+        setConnStatus={setConnStatus}
+        canEditLive={canEditLive}
+        canvasRef={canvasRef}
+        handleRemoteVersion={handleRemoteVersion}
+        setScopeToSelection={setScopeToSelection}
+        setCollaborators={setCollaborators}
+        commentsOpen={commentsOpen}
+        setCommentsOpen={setCommentsOpen}
+        reconnectKey={reconnectKey}
+      />
 
       {saveOpen && (
         <SaveDiagramDialog

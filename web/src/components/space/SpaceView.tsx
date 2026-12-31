@@ -1954,6 +1954,148 @@ type UseSteeringOptions = {
   runOptimisticSend: (entry: PendingRoomSend) => Promise<void>;
 };
 
+type CreateSteerEntryOptions = {
+  me: string;
+  messagesRef: RefObject<Message[]>;
+  lastSpaceIdRef: RefObject<string>;
+  targetSpaceId: string;
+  text: string;
+  fallback: SteerFallbackPayload;
+  retryEntry: PendingRoomSend | undefined;
+};
+
+function createSteerEntry({
+  me,
+  messagesRef,
+  lastSpaceIdRef,
+  targetSpaceId,
+  text,
+  fallback,
+  retryEntry,
+}: CreateSteerEntryOptions) {
+  if (retryEntry) {
+    removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
+  }
+  if (fallback.stagedArtifacts.length > 0) {
+    removeSent(roomDraftKey(me, targetSpaceId), {
+      text: "",
+      files: [],
+      artifacts: fallback.stagedArtifacts,
+    });
+  }
+  const entry: PendingRoomSend = {
+    clientId: nextClientId("opt"),
+    me,
+    spaceId: targetSpaceId,
+    kind: "send",
+    text,
+    to: fallback.to,
+    asAgent: true,
+    role: fallback.role,
+    files: [],
+    stagedArtifacts: fallback.stagedArtifacts,
+    existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
+    attachmentLabels: fallback.stagedArtifacts.map((a) => a.title || a.name),
+    checkAnswer: fallback.checkAnswer,
+    skillMatch: fallback.skillMatch,
+    createdAt: new Date().toISOString(),
+    preExistingIds: new Set(
+      lastSpaceIdRef.current === targetSpaceId ? messagesRef.current.map((m) => m.message_id) : [],
+    ),
+    status: "sending",
+  };
+  addRoomPendingSend(entry);
+  return entry;
+}
+
+type SendSteerOptions = {
+  me: string;
+  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
+  lastSpaceIdRef: RefObject<string>;
+  targetSpaceId: string;
+  targetTaskId: string;
+  text: string;
+  mode: "steer" | "follow_up";
+  retryEntry: PendingRoomSend | undefined;
+  tempSteerId: string;
+};
+
+async function sendSteer({
+  me,
+  setStreams,
+  lastSpaceIdRef,
+  targetSpaceId,
+  targetTaskId,
+  text,
+  mode,
+  retryEntry,
+  tempSteerId,
+}: SendSteerOptions) {
+  const res = await api.steerRun(targetTaskId, text, mode === "follow_up" ? "follow_up" : undefined);
+  if (retryEntry) {
+    removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
+  }
+  const steerObj = res.steer;
+  if (lastSpaceIdRef.current === targetSpaceId) {
+    setStreams((prev) => {
+      const cur = prev[targetTaskId];
+      const realId = steerObj?.steerId;
+      const realItem = {
+        steer_id: realId || tempSteerId,
+        author: steerObj?.author || me,
+        text: steerObj?.text || text,
+        mode: steerObj?.mode || mode,
+        applied: Boolean(steerObj?.applied),
+      };
+      if (!cur) {
+        return reduceStreamEvent(prev, {
+          type: "stream",
+          kind: "steer",
+          task_id: targetTaskId,
+          space_id: targetSpaceId,
+          steer_id: realItem.steer_id,
+          author: realItem.author,
+          text: realItem.text,
+          mode: realItem.mode,
+          applied: realItem.applied,
+        });
+      }
+      const withoutTemp = cur.steers.filter((s) => s.steer_id !== tempSteerId);
+      const existingIdx = realId ? withoutTemp.findIndex((s) => s.steer_id === realId) : -1;
+      const nextSteers =
+        existingIdx >= 0
+          ? withoutTemp.map((s, i) => (i === existingIdx ? { ...s, ...realItem } : s))
+          : [...withoutTemp, realItem];
+      return { ...prev, [targetTaskId]: { ...cur, steers: nextSteers } };
+    });
+  }
+}
+
+function dropFailedSteer(
+  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>,
+  targetTaskId: string,
+  tempSteerId: string,
+  hadStreamBefore: boolean,
+) {
+  setStreams((prev) => {
+    const cur = prev[targetTaskId];
+    if (!cur) return prev;
+    const remainingSteers = cur.steers.filter((s) => s.steer_id !== tempSteerId);
+    const isEmptyDraft =
+      !hadStreamBefore &&
+      !cur.text &&
+      !cur.thinking &&
+      cur.activities.length === 0 &&
+      remainingSteers.length === 0;
+    if (isEmptyDraft) {
+      const next = { ...prev };
+      delete next[targetTaskId];
+      return next;
+    }
+    return { ...prev, [targetTaskId]: { ...cur, steers: remainingSteers } };
+  });
+}
+
 function useSteering({
   spaceId,
   me,
@@ -1980,38 +2122,15 @@ function useSteering({
       retryEntry?: PendingRoomSend,
     ) => {
       const sendFallbackToTargetSpace = () => {
-        if (retryEntry) {
-          removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
-        }
-        if (fallback.stagedArtifacts.length > 0) {
-          removeSent(roomDraftKey(me, targetSpaceId), {
-            text: "",
-            files: [],
-            artifacts: fallback.stagedArtifacts,
-          });
-        }
-        const entry: PendingRoomSend = {
-          clientId: nextClientId("opt"),
+        const entry = createSteerEntry({
           me,
-          spaceId: targetSpaceId,
-          kind: "send",
+          messagesRef,
+          lastSpaceIdRef,
+          targetSpaceId,
           text,
-          to: fallback.to,
-          asAgent: true,
-          role: fallback.role,
-          files: [],
-          stagedArtifacts: fallback.stagedArtifacts,
-          existingArtifactIds: fallback.stagedArtifacts.map((a) => a.artifact_id),
-          attachmentLabels: fallback.stagedArtifacts.map((a) => a.title || a.name),
-          checkAnswer: fallback.checkAnswer,
-          skillMatch: fallback.skillMatch,
-          createdAt: new Date().toISOString(),
-          preExistingIds: new Set(
-            lastSpaceIdRef.current === targetSpaceId ? messagesRef.current.map((m) => m.message_id) : [],
-          ),
-          status: "sending",
-        };
-        addRoomPendingSend(entry);
+          fallback,
+          retryEntry,
+        });
         if (lastSpaceIdRef.current === targetSpaceId) {
           if (newerCursorRef.current !== null) void jumpToLatest();
           else scrollToBottom(true);
@@ -2044,63 +2163,20 @@ function useSteering({
       }
 
       try {
-        const res = await api.steerRun(targetTaskId, text, mode === "follow_up" ? "follow_up" : undefined);
-        if (retryEntry) {
-          removeRoomPendingSend(retryEntry.me, targetSpaceId, retryEntry.clientId);
-        }
-        const steerObj = res.steer;
-        if (lastSpaceIdRef.current === targetSpaceId) {
-          setStreams((prev) => {
-            const cur = prev[targetTaskId];
-            const realId = steerObj?.steerId;
-            const realItem = {
-              steer_id: realId || tempSteerId,
-              author: steerObj?.author || me,
-              text: steerObj?.text || text,
-              mode: steerObj?.mode || mode,
-              applied: Boolean(steerObj?.applied),
-            };
-            if (!cur) {
-              return reduceStreamEvent(prev, {
-                type: "stream",
-                kind: "steer",
-                task_id: targetTaskId,
-                space_id: targetSpaceId,
-                steer_id: realItem.steer_id,
-                author: realItem.author,
-                text: realItem.text,
-                mode: realItem.mode,
-                applied: realItem.applied,
-              });
-            }
-            const withoutTemp = cur.steers.filter((s) => s.steer_id !== tempSteerId);
-            const existingIdx = realId ? withoutTemp.findIndex((s) => s.steer_id === realId) : -1;
-            const nextSteers =
-              existingIdx >= 0
-                ? withoutTemp.map((s, i) => (i === existingIdx ? { ...s, ...realItem } : s))
-                : [...withoutTemp, realItem];
-            return { ...prev, [targetTaskId]: { ...cur, steers: nextSteers } };
-          });
-        }
+        await sendSteer({
+          me,
+          setStreams,
+          lastSpaceIdRef,
+          targetSpaceId,
+          targetTaskId,
+          text,
+          mode,
+          retryEntry,
+          tempSteerId,
+        });
       } catch (err) {
         if (lastSpaceIdRef.current === targetSpaceId) {
-          setStreams((prev) => {
-            const cur = prev[targetTaskId];
-            if (!cur) return prev;
-            const remainingSteers = cur.steers.filter((s) => s.steer_id !== tempSteerId);
-            const isEmptyDraft =
-              !hadStreamBefore &&
-              !cur.text &&
-              !cur.thinking &&
-              cur.activities.length === 0 &&
-              remainingSteers.length === 0;
-            if (isEmptyDraft) {
-              const next = { ...prev };
-              delete next[targetTaskId];
-              return next;
-            }
-            return { ...prev, [targetTaskId]: { ...cur, steers: remainingSteers } };
-          });
+          dropFailedSteer(setStreams, targetTaskId, tempSteerId, hadStreamBefore);
         }
         if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
           clearRecentRoomTask(me, targetSpaceId, targetTaskId);
@@ -3273,159 +3349,77 @@ function RoomDiffDrawer({ diffReq, setDiffReq, openArtifact, openCitation }: Roo
   );
 }
 
-export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function SpaceView(
-  {
-    spaceId,
-    initialArtifactId,
-    initialArtifactPage,
-    initialArtifactHighlight,
-    initialArtifactCommentId,
-    initialArtifactReviewId,
-    focusMessageId,
-    focusNoteId,
-    pendingPrompt,
-    onConsumedPrompt,
-    me,
-    allSpaces,
-    modelsCatalog,
-    roomUnread,
-    hasUnreadOtherRooms = false,
-    notificationCount = 0,
-    unreadCap = 100,
-    onOpenMobileNav,
-    onOpenNotifications,
-    onMarkRoomRead,
-    onMarkRoomUnread,
-    onToggleRoomMute,
-    onMarkThreadRead,
-    onRefreshSpaces,
-    onApprovalsChanged,
-    onSelectSpace,
-    onArtifactRouteChange,
-    onClearFocusMessage,
-    onOpenTask,
-    onLeftSpace,
-    onAuthExpired,
-    onSpaceMissing,
-  },
-  ref,
-) {
-  const canModelPicker = useFeature("model_picker");
-  const canSandboxPython = useFeature("sandbox_python");
-  const canVerification = useFeature("verification");
-  const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
-  focusMessageIdRef.current = focusMessageId;
-  const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
-  roomUnreadRef.current = roomUnread;
-  const { tabVisible, callbacksRef } = useTabVisible({
-    onConsumedPrompt,
-    onRefreshSpaces,
-    onClearFocusMessage,
-    onAuthExpired,
-    onSpaceMissing,
-  });
-  const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
-  const messagesRef = useRef<Message[]>([]);
-  const [messages, setMessages] = useState<Message[]>(initialCache?.messages ?? []);
-  messagesRef.current = messages;
-  const olderCursorRef = useRef<string | null>(null);
-  const [olderCursor, setOlderCursor] = useState<string | null>(initialCache?.olderCursor ?? null);
-  olderCursorRef.current = olderCursor;
-  const newerCursorRef = useRef<string | null>(null);
-  const [newerCursor, setNewerCursor] = useState<string | null>(null);
-  newerCursorRef.current = newerCursor;
-  const loadingOlderRef = useRef(false);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  loadingOlderRef.current = loadingOlder;
-  const loadingNewerRef = useRef(false);
-  const [loadingNewer, setLoadingNewer] = useState(false);
-  loadingNewerRef.current = loadingNewer;
-  const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
-  const filesRef = useRef<Artifact[]>(files);
-  filesRef.current = files;
-  const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
-  const memoriesRef = useRef<RoomMemory[]>(memories);
-  memoriesRef.current = memories;
-  const [approvals, setApprovals] = useState<Approval[]>([]);
-  const approvalsRef = useRef<Approval[]>(approvals);
-  approvalsRef.current = approvals;
-  const sendFallbackTimersRef = useRef<Map<string, number>>(new Map());
-  const cancelPendingSendRefresh = useCallback((taskId: string) => {
-    const t = sendFallbackTimersRef.current.get(taskId);
-    if (t !== undefined) {
-      window.clearTimeout(t);
-      sendFallbackTimersRef.current.delete(taskId);
-    }
-  }, []);
-  const clearAllPendingSendRefreshes = useCallback(() => {
-    for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
-    sendFallbackTimersRef.current.clear();
-  }, []);
-  const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
-  const streamsRef = useRef<Record<string, StreamDraft>>(streams);
-  streamsRef.current = streams;
-  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
-  const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
-  tasksRef.current = tasks;
-  const [asideTab, setAsideTab] = useState<AsideTab>("overview");
-  useEffect(() => {
-    setAsideTab("overview");
-  }, [spaceId]);
-  const spaceEpochRef = useRef<number | null>(null);
-  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
-  useEffect(() => {
-    spaceEpochRef.current = space?.current_epoch ?? null;
-  }, [space?.current_epoch]);
-  const {
-    modelPref,
-    handleModelPrefChange,
-    composerRef,
-    liveRef,
-    highlightedMessageId,
-    setHighlightedMessageId,
-    flashHighlight,
-    feedListRef,
-    scrollToBottom,
-  } = useModelPreference({ spaceId, pendingPrompt, me, modelsCatalog, ref, callbacksRef });
-  const lastSpaceIdRef = useRef<string>("");
-  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
-  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
-  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
-  const [freshTasksOf, setFreshTasksOf] = useState<string>();
-  const { loadSecondaryData, refreshTasks } = useSecondaryData({
-    setFiles,
-    filesRef,
-    setMemories,
-    memoriesRef,
-    setApprovals,
-    approvalsRef,
-    setTasks,
-    lastSpaceIdRef,
-    setMemoriesLoaded,
-    setBindings,
-    setSkills,
-    setFreshTasksOf,
-  });
-  const pageSeqRef = useRef(0);
-  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
-  const [pagingError, setPagingError] = useState<string | null>(null);
-  const [focusNotice, setFocusNotice] = useState<string | null>(null);
-  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
-  const [pendingLiveCount, setPendingLiveCount] = useState(0);
-  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
-  const [loadError, setLoadError] = useState<string | undefined>(undefined);
-  const spaceFetchSeqRef = useRef(0);
-  const { activeArtifact, setActiveArtifact } = useActiveArtifact({
-    initialArtifactId,
-    initialArtifactPage,
-    initialArtifactHighlight,
-    initialArtifactCommentId,
-    initialArtifactReviewId,
-  });
-  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
-  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
+type UseInitialLoadOptions = {
+  callbacksRef: RefObject<{
+    onRefreshSpaces: () => void;
+    onAuthExpired: () => void;
+    onSpaceMissing: (() => void) | undefined;
+    onClearFocusMessage: (() => void) | undefined;
+    onConsumedPrompt: (() => void) | undefined;
+  }>;
+  setMessages: Dispatch<SetStateAction<Message[]>>;
+  setOlderCursor: Dispatch<SetStateAction<string | null>>;
+  setNewerCursor: Dispatch<SetStateAction<string | null>>;
+  setTasks: Dispatch<SetStateAction<SpaceTaskSummary[]>>;
+  setSpace: Dispatch<SetStateAction<SpaceDetail | undefined>>;
+  flashHighlight: (messageId: string) => void;
+  feedListRef: RefObject<MessageFeedHandle | null>;
+  setFreshTasksOf: Dispatch<SetStateAction<string | undefined>>;
+  lastSpaceIdRef: RefObject<string>;
+  loadSecondaryData: (sid: string, ep: number, opts?: { skipTasks?: boolean }) => void;
+  setActiveArtifact: Dispatch<
+    SetStateAction<{
+      id: string;
+      page?: number | null;
+      ord?: number | null;
+      highlight?: string | null;
+      anchor?: ReviewAnchor | null;
+      jump?: number;
+      commentId?: string | null;
+      reviewId?: string | null;
+    } | null>
+  >;
+  setThreadRoot: Dispatch<SetStateAction<Message | null>>;
+  pageSeqRef: RefObject<number>;
+  setLoadingPage: Dispatch<SetStateAction<boolean>>;
+  setPagingError: Dispatch<SetStateAction<string | null>>;
+  setFocusNotice: Dispatch<SetStateAction<string | null>>;
+  setFocusThreadReplyId: Dispatch<SetStateAction<string | null>>;
+  setPendingLiveCount: Dispatch<SetStateAction<number>>;
+  setLoadingSpace: Dispatch<SetStateAction<boolean>>;
+  setLoadError: Dispatch<SetStateAction<string | undefined>>;
+  spaceFetchSeqRef: RefObject<number>;
+  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
+  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
+};
+
+function useInitialLoad({
+  callbacksRef,
+  setMessages,
+  setOlderCursor,
+  setNewerCursor,
+  setTasks,
+  setSpace,
+  flashHighlight,
+  feedListRef,
+  setFreshTasksOf,
+  lastSpaceIdRef,
+  loadSecondaryData,
+  setActiveArtifact,
+  setThreadRoot,
+  pageSeqRef,
+  setLoadingPage,
+  setPagingError,
+  setFocusNotice,
+  setFocusThreadReplyId,
+  setPendingLiveCount,
+  setLoadingSpace,
+  setLoadError,
+  spaceFetchSeqRef,
+  setCitationTarget,
+  setProofTarget,
+}: UseInitialLoadOptions) {
   const [shareMessage, setShareMessage] = useState<Message | null>(null);
-  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
   const loadSpaceInitial = useCallback(
     async (sid: string, aroundId?: string | null) => {
       const ep = getCacheEpoch();
@@ -3555,6 +3549,623 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     },
     [flashHighlight, loadSecondaryData],
   );
+  return { shareMessage, setShareMessage, loadSpaceInitial };
+}
+
+type UseRoomFocusOptions = {
+  spaceId: string;
+  focusMessageId: string | undefined;
+  focusNoteId: string | undefined;
+  callbacksRef: RefObject<{
+    onRefreshSpaces: () => void;
+    onAuthExpired: () => void;
+    onSpaceMissing: (() => void) | undefined;
+    onClearFocusMessage: (() => void) | undefined;
+    onConsumedPrompt: (() => void) | undefined;
+  }>;
+  setMessages: Dispatch<SetStateAction<Message[]>>;
+  messagesRef: RefObject<Message[]>;
+  setOlderCursor: Dispatch<SetStateAction<string | null>>;
+  setNewerCursor: Dispatch<SetStateAction<string | null>>;
+  flashHighlight: (messageId: string) => void;
+  feedListRef: RefObject<MessageFeedHandle | null>;
+  lastSpaceIdRef: RefObject<string>;
+  setActiveArtifact: Dispatch<
+    SetStateAction<{
+      id: string;
+      page?: number | null;
+      ord?: number | null;
+      highlight?: string | null;
+      anchor?: ReviewAnchor | null;
+      jump?: number;
+      commentId?: string | null;
+      reviewId?: string | null;
+    } | null>
+  >;
+  setThreadRoot: Dispatch<SetStateAction<Message | null>>;
+  pageSeqRef: RefObject<number>;
+  setLoadingPage: Dispatch<SetStateAction<boolean>>;
+  setPagingError: Dispatch<SetStateAction<string | null>>;
+  setFocusNotice: Dispatch<SetStateAction<string | null>>;
+  setFocusThreadReplyId: Dispatch<SetStateAction<string | null>>;
+  setPendingLiveCount: Dispatch<SetStateAction<number>>;
+  setCitationTarget: Dispatch<SetStateAction<CitationTarget | null>>;
+  setProofTarget: Dispatch<SetStateAction<ProofTarget | null>>;
+  setShareMessage: Dispatch<SetStateAction<Message | null>>;
+  handledFocusRef: RefObject<string | null>;
+  markThreadSeen: (rootId: string, stamp?: string | null) => void;
+};
+
+function useRoomFocus({
+  spaceId,
+  focusMessageId,
+  focusNoteId,
+  callbacksRef,
+  setMessages,
+  messagesRef,
+  setOlderCursor,
+  setNewerCursor,
+  flashHighlight,
+  feedListRef,
+  lastSpaceIdRef,
+  setActiveArtifact,
+  setThreadRoot,
+  pageSeqRef,
+  setLoadingPage,
+  setPagingError,
+  setFocusNotice,
+  setFocusThreadReplyId,
+  setPendingLiveCount,
+  setCitationTarget,
+  setProofTarget,
+  setShareMessage,
+  handledFocusRef,
+  markThreadSeen,
+}: UseRoomFocusOptions) {
+  useEffect(() => {
+    if (!focusMessageId) {
+      handledFocusRef.current = null;
+      return;
+    }
+    if (handledFocusRef.current === focusMessageId) return;
+    handledFocusRef.current = focusMessageId;
+    if (messagesRef.current.some((m) => m.message_id === focusMessageId)) {
+      setFocusNotice(null);
+      flashHighlight(focusMessageId);
+      feedListRef.current?.scrollToMessage(focusMessageId);
+      const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
+      if (wantThread) {
+        const targetMsg = messagesRef.current.find((m) => m.message_id === focusMessageId);
+        if (targetMsg) {
+          setActiveArtifact(null);
+          setCitationTarget(null);
+          setProofTarget(null);
+          setShareMessage(null);
+          setThreadRoot(targetMsg);
+          setFocusThreadReplyId(null);
+          markThreadSeen(targetMsg.message_id, targetMsg.last_reply_at);
+        }
+      }
+      return;
+    }
+    const sid = spaceId;
+    const seq = ++pageSeqRef.current;
+    setLoadingPage(true);
+    setFocusNotice(null);
+    setPagingError(null);
+    void searchApi
+      .messagesPage(sid, { around: focusMessageId, limit: 60 })
+      .then((page) => {
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        setMessages(page.messages);
+        setOlderCursor(page.older);
+        setNewerCursor(page.newer);
+        setPendingLiveCount(0);
+        setLoadingPage(false);
+        const feedTarget = page.thread_root_id ?? page.focus_id ?? focusMessageId;
+        flashHighlight(feedTarget);
+        feedListRef.current?.scrollToMessage(feedTarget);
+        const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
+        if (page.thread_root_id) {
+          const rootMsg = page.messages.find((m) => m.message_id === page.thread_root_id);
+          if (rootMsg) {
+            setActiveArtifact(null);
+            setCitationTarget(null);
+            setProofTarget(null);
+            setShareMessage(null);
+            setThreadRoot(rootMsg);
+            setFocusThreadReplyId(page.focus_id ?? focusMessageId);
+            markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
+          }
+        } else if (wantThread) {
+          const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
+          if (rootMsg) {
+            setActiveArtifact(null);
+            setCitationTarget(null);
+            setProofTarget(null);
+            setShareMessage(null);
+            setThreadRoot(rootMsg);
+            setFocusThreadReplyId(null);
+            markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
+          }
+        }
+      })
+      .catch((err: any) => {
+        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
+        setLoadingPage(false);
+        if (err?.status === 401) callbacksRef.current.onAuthExpired();
+        else if (err?.status === 404) setFocusNotice("That message is not available.");
+        else setPagingError((err as Error).message || "Could not jump to that message.");
+      });
+  }, [spaceId, focusMessageId, flashHighlight]);
+  const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
+  const [asideOpen, setAsideOpen] = useState(true);
+  useEffect(() => {
+    if (!focusNoteId) return;
+    setActiveArtifact(null);
+    setCitationTarget(null);
+    setProofTarget(null);
+    setShareMessage(null);
+    setThreadRoot(null);
+    setAsideOpen(true);
+    if (window.innerWidth <= 960) setMobileAsideOpen(true);
+  }, [spaceId, focusNoteId]);
+  return { mobileAsideOpen, setMobileAsideOpen, asideOpen, setAsideOpen };
+}
+
+type UseOptimisticSendOptions = {
+  onRefreshSpaces: () => void;
+  canModelPicker: boolean;
+  canSandboxPython: boolean;
+  canVerification: boolean;
+  setMessages: Dispatch<SetStateAction<Message[]>>;
+  newerCursorRef: RefObject<string | null>;
+  setStreams: Dispatch<SetStateAction<Record<string, StreamDraft>>>;
+  tasksRef: RefObject<SpaceTaskSummary[]>;
+  modelPref: ThreadModelPref;
+  liveRef: RefObject<LiveHandle | null>;
+  scrollToBottom: (force?: boolean) => void;
+  lastSpaceIdRef: RefObject<string>;
+  refreshSpaceData: (sid: string) => Promise<void>;
+  scheduleSendFallbackRefresh: (sid: string, taskId: string) => void;
+  jumpToLatest: () => Promise<void>;
+};
+
+function useOptimisticSend({
+  onRefreshSpaces,
+  canModelPicker,
+  canSandboxPython,
+  canVerification,
+  setMessages,
+  newerCursorRef,
+  setStreams,
+  tasksRef,
+  modelPref,
+  liveRef,
+  scrollToBottom,
+  lastSpaceIdRef,
+  refreshSpaceData,
+  scheduleSendFallbackRefresh,
+  jumpToLatest,
+}: UseOptimisticSendOptions) {
+  const dispatchSteerRef = useRef<
+    (
+      targetSpaceId: string,
+      targetTaskId: string | undefined,
+      text: string,
+      mode: "steer" | "follow_up",
+      fallback: SteerFallbackPayload,
+      retryEntry?: PendingRoomSend,
+    ) => Promise<void>
+  >(async () => {});
+  const runOptimisticSend = useCallback(
+    (entry: PendingRoomSend): Promise<void> => {
+      const targetSpaceId = entry.spaceId;
+      updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+        status: entry.files.length > 0 ? "uploading" : "sending",
+        error: undefined,
+      });
+
+      return enqueueRoomOp(entry.me, targetSpaceId, async () => {
+        if (entry.kind === "steer") {
+          await resendQueuedSteer(dispatchSteerRef, entry, targetSpaceId);
+          return;
+        }
+
+        try {
+          if (entry.skillMatch) {
+            await api.runSkill(entry.skillMatch.skill.skill_id, {
+              space_id: targetSpaceId,
+              values: {},
+              extra_note: entry.skillMatch.extraNote || undefined,
+              artifact_ids: entry.existingArtifactIds.length ? entry.existingArtifactIds : undefined,
+              model_id: canModelPicker ? modelPref.modelId : undefined,
+              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+            });
+            removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+            if (lastSpaceIdRef.current === targetSpaceId) {
+              if (newerCursorRef.current !== null) {
+                await jumpToLatest();
+              } else {
+                void refreshSpaceData(targetSpaceId);
+                scrollToBottom(true);
+              }
+            }
+            onRefreshSpaces();
+            return;
+          }
+
+          const deliverQueuedSendResult = await deliverQueuedSend({
+            setStreams,
+            tasksRef,
+            scrollToBottom,
+            lastSpaceIdRef,
+            entry,
+            targetSpaceId,
+          });
+          if (!deliverQueuedSendResult) return;
+          const { allArtifactIds } = deliverQueuedSendResult;
+
+          const wsLive = Boolean(liveRef.current?.isConnected?.());
+          if (entry.text) {
+            const res = await reviewApi.sendMessage(targetSpaceId, {
+              text: entry.text,
+              to: entry.to,
+              role: entry.role === "analyst" && !canSandboxPython ? "lead" : entry.role,
+              artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
+              model_id: canModelPicker ? modelPref.modelId : undefined,
+              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
+              check_answer: canVerification ? entry.checkAnswer : undefined,
+            });
+            if (res.to === "people" && res.message) {
+              const created = res.message;
+              updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+                status: "sent",
+                resolvedMessageId: created.message_id,
+                files: [],
+                stagedArtifacts: [],
+              });
+              if (lastSpaceIdRef.current === targetSpaceId && newerCursorRef.current === null) {
+                setMessages((prev) => mergeIncrementalMessages(prev, [created]));
+                scrollToBottom(true);
+              }
+              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+              if (!wsLive) onRefreshSpaces();
+            } else if (res.to === "agent" && res.run?.task_id) {
+              const taskId = res.run.task_id;
+              recordRecentRoomTask(entry.me, targetSpaceId, taskId);
+              if (lastSpaceIdRef.current === targetSpaceId) {
+                updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
+                  status: "sent",
+                  resolvedTaskId: taskId,
+                  files: [],
+                  stagedArtifacts: [],
+                });
+                if (newerCursorRef.current !== null) {
+                  await jumpToLatest();
+                } else if (wsLive) {
+                  scheduleSendFallbackRefresh(targetSpaceId, taskId);
+                  scrollToBottom(true);
+                } else {
+                  void refreshSpaceData(targetSpaceId);
+                  scrollToBottom(true);
+                }
+              } else {
+                removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+              }
+              if (!wsLive) onRefreshSpaces();
+            } else {
+              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+              if (lastSpaceIdRef.current === targetSpaceId) {
+                void refreshSpaceData(targetSpaceId);
+              }
+              onRefreshSpaces();
+            }
+          } else {
+            if (lastSpaceIdRef.current === targetSpaceId) {
+              if (newerCursorRef.current !== null) {
+                await jumpToLatest();
+              } else {
+                await refreshSpaceData(targetSpaceId);
+                scrollToBottom(true);
+              }
+            }
+            removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
+            onRefreshSpaces();
+          }
+
+          for (const f of entry.files) sentFilesCache.delete(f);
+        } catch (err) {
+          const msg = (err as Error).message || "Could not send message";
+          failRoomPendingSend(entry, msg);
+        }
+      });
+    },
+    [
+      canSandboxPython,
+      canModelPicker,
+      canVerification,
+      jumpToLatest,
+      modelPref.modelId,
+      modelPref.thinkingLevel,
+      onRefreshSpaces,
+      refreshSpaceData,
+      scheduleSendFallbackRefresh,
+      scrollToBottom,
+    ],
+  );
+  return { dispatchSteerRef, runOptimisticSend };
+}
+
+type RoomComposerProps = {
+  spaceId: string;
+  me: string;
+  modelsCatalog: ModelsCatalog | undefined;
+  files: Artifact[];
+  setFiles: Dispatch<SetStateAction<Artifact[]>>;
+  space: SpaceDetail | undefined;
+  modelPref: ThreadModelPref;
+  handleModelPrefChange: (next: ThreadModelPref) => void;
+  composerRef: RefObject<SpaceComposerHandle | null>;
+  liveRef: RefObject<LiveHandle | null>;
+  lastSpaceIdRef: RefObject<string>;
+  skills: Skill[];
+  activeTaskId: string | null;
+  handleSend: (payload: {
+    text: string;
+    to: AudienceMode;
+    asAgent: boolean;
+    role: AgentRole;
+    files: File[];
+    stagedArtifacts: Artifact[];
+    existingArtifactIds: string[];
+    checkAnswer?: boolean;
+  }) => Promise<boolean>;
+  sending: boolean;
+  handleRunSkill: (payload: {
+    skill: Skill;
+    values: Record<string, string>;
+    extraNote: string;
+    files: File[];
+    existingArtifactIds: string[];
+  }) => Promise<boolean>;
+  handleSteer: (
+    text: string,
+    mode: "steer" | "follow_up" | undefined,
+    fallback: SteerFallbackPayload,
+  ) => Promise<boolean | "ended">;
+  handleCancelTask: (taskId: string) => Promise<void>;
+  uploading: boolean;
+};
+
+function RoomComposer({
+  spaceId,
+  me,
+  modelsCatalog,
+  files,
+  setFiles,
+  space,
+  modelPref,
+  handleModelPrefChange,
+  composerRef,
+  liveRef,
+  lastSpaceIdRef,
+  skills,
+  activeTaskId,
+  handleSend,
+  sending,
+  handleRunSkill,
+  handleSteer,
+  handleCancelTask,
+  uploading,
+}: RoomComposerProps) {
+  return (
+    <SpaceComposer
+      ref={composerRef}
+      me={me}
+      roomId={spaceId}
+      space={space}
+      skills={skills}
+      files={files}
+      activeTaskId={activeTaskId}
+      sending={sending}
+      uploading={uploading}
+      modelsCatalog={modelsCatalog}
+      modelPref={modelPref}
+      onModelPrefChange={handleModelPrefChange}
+      onTypingChange={(t) => liveRef.current?.sendTyping(t)}
+      onSend={handleSend}
+      onSteer={handleSteer}
+      onCancelActive={activeTaskId ? () => void handleCancelTask(activeTaskId) : undefined}
+      onFilesBrought={() => {
+        const sid = spaceId;
+        void api.artifacts(sid).then((arts) => {
+          if (lastSpaceIdRef.current === sid) setFiles(arts);
+        });
+      }}
+      onRunSkill={handleRunSkill}
+    />
+  );
+}
+
+export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function SpaceView(
+  {
+    spaceId,
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+    focusMessageId,
+    focusNoteId,
+    pendingPrompt,
+    onConsumedPrompt,
+    me,
+    allSpaces,
+    modelsCatalog,
+    roomUnread,
+    hasUnreadOtherRooms = false,
+    notificationCount = 0,
+    unreadCap = 100,
+    onOpenMobileNav,
+    onOpenNotifications,
+    onMarkRoomRead,
+    onMarkRoomUnread,
+    onToggleRoomMute,
+    onMarkThreadRead,
+    onRefreshSpaces,
+    onApprovalsChanged,
+    onSelectSpace,
+    onArtifactRouteChange,
+    onClearFocusMessage,
+    onOpenTask,
+    onLeftSpace,
+    onAuthExpired,
+    onSpaceMissing,
+  },
+  ref,
+) {
+  const canModelPicker = useFeature("model_picker");
+  const canSandboxPython = useFeature("sandbox_python");
+  const canVerification = useFeature("verification");
+  const focusMessageIdRef = useRef<string | undefined>(focusMessageId);
+  focusMessageIdRef.current = focusMessageId;
+  const roomUnreadRef = useRef<RoomUnread | undefined>(roomUnread);
+  roomUnreadRef.current = roomUnread;
+  const { tabVisible, callbacksRef } = useTabVisible({
+    onConsumedPrompt,
+    onRefreshSpaces,
+    onClearFocusMessage,
+    onAuthExpired,
+    onSpaceMissing,
+  });
+  const initialCache = focusMessageId ? undefined : getCachedSpace(spaceId);
+  const [messages, setMessages] = useState<Message[]>(initialCache?.messages ?? []);
+  const messagesRef = useRef<Message[]>([]);
+  messagesRef.current = messages;
+  const [olderCursor, setOlderCursor] = useState<string | null>(initialCache?.olderCursor ?? null);
+  const olderCursorRef = useRef<string | null>(null);
+  olderCursorRef.current = olderCursor;
+  const [newerCursor, setNewerCursor] = useState<string | null>(null);
+  const newerCursorRef = useRef<string | null>(null);
+  newerCursorRef.current = newerCursor;
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadingOlderRef = useRef(false);
+  loadingOlderRef.current = loadingOlder;
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const loadingNewerRef = useRef(false);
+  loadingNewerRef.current = loadingNewer;
+  const [files, setFiles] = useState<Artifact[]>(initialCache?.files ?? []);
+  const filesRef = useRef<Artifact[]>(files);
+  filesRef.current = files;
+  const [memories, setMemories] = useState<RoomMemory[]>(initialCache?.memories ?? []);
+  const memoriesRef = useRef<RoomMemory[]>(memories);
+  memoriesRef.current = memories;
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const approvalsRef = useRef<Approval[]>(approvals);
+  approvalsRef.current = approvals;
+  const sendFallbackTimersRef = useRef<Map<string, number>>(new Map());
+  const cancelPendingSendRefresh = useCallback((taskId: string) => {
+    const t = sendFallbackTimersRef.current.get(taskId);
+    if (t !== undefined) {
+      window.clearTimeout(t);
+      sendFallbackTimersRef.current.delete(taskId);
+    }
+  }, []);
+  const clearAllPendingSendRefreshes = useCallback(() => {
+    for (const t of sendFallbackTimersRef.current.values()) window.clearTimeout(t);
+    sendFallbackTimersRef.current.clear();
+  }, []);
+  const [streams, setStreams] = useState<Record<string, StreamDraft>>({});
+  const streamsRef = useRef<Record<string, StreamDraft>>(streams);
+  streamsRef.current = streams;
+  const [tasks, setTasks] = useState<SpaceTaskSummary[]>(initialCache?.tasks ?? []);
+  const tasksRef = useRef<SpaceTaskSummary[]>(tasks);
+  tasksRef.current = tasks;
+  const [asideTab, setAsideTab] = useState<AsideTab>("overview");
+  useEffect(() => {
+    setAsideTab("overview");
+  }, [spaceId]);
+  const [space, setSpace] = useState<SpaceDetail | undefined>(initialCache?.space);
+  const spaceEpochRef = useRef<number | null>(null);
+  useEffect(() => {
+    spaceEpochRef.current = space?.current_epoch ?? null;
+  }, [space?.current_epoch]);
+  const {
+    modelPref,
+    handleModelPrefChange,
+    composerRef,
+    liveRef,
+    highlightedMessageId,
+    setHighlightedMessageId,
+    flashHighlight,
+    feedListRef,
+    scrollToBottom,
+  } = useModelPreference({ spaceId, pendingPrompt, me, modelsCatalog, ref, callbacksRef });
+  const [freshTasksOf, setFreshTasksOf] = useState<string>();
+  const lastSpaceIdRef = useRef<string>("");
+  const [memoriesLoaded, setMemoriesLoaded] = useState(Boolean(initialCache?.memories));
+  const [bindings, setBindings] = useState<ChannelBinding[]>(initialCache?.bindings ?? []);
+  const [skills, setSkills] = useState<Skill[]>(initialCache?.skills ?? []);
+  const { loadSecondaryData, refreshTasks } = useSecondaryData({
+    setFiles,
+    filesRef,
+    setMemories,
+    memoriesRef,
+    setApprovals,
+    approvalsRef,
+    setTasks,
+    lastSpaceIdRef,
+    setMemoriesLoaded,
+    setBindings,
+    setSkills,
+    setFreshTasksOf,
+  });
+  const { activeArtifact, setActiveArtifact } = useActiveArtifact({
+    initialArtifactId,
+    initialArtifactPage,
+    initialArtifactHighlight,
+    initialArtifactCommentId,
+    initialArtifactReviewId,
+  });
+  const [threadRoot, setThreadRoot] = useState<Message | null>(null);
+  const pageSeqRef = useRef(0);
+  const [loadingPage, setLoadingPage] = useState(!initialCache?.messages);
+  const [pagingError, setPagingError] = useState<string | null>(null);
+  const [focusNotice, setFocusNotice] = useState<string | null>(null);
+  const [focusThreadReplyId, setFocusThreadReplyId] = useState<string | null>(null);
+  const [pendingLiveCount, setPendingLiveCount] = useState(0);
+  const [loadingSpace, setLoadingSpace] = useState(!initialCache?.space);
+  const [loadError, setLoadError] = useState<string | undefined>(undefined);
+  const spaceFetchSeqRef = useRef(0);
+  const [citationTarget, setCitationTarget] = useState<CitationTarget | null>(null);
+  const [proofTarget, setProofTarget] = useState<ProofTarget | null>(null);
+  const { shareMessage, setShareMessage, loadSpaceInitial } = useInitialLoad({
+    callbacksRef,
+    setMessages,
+    setOlderCursor,
+    setNewerCursor,
+    setTasks,
+    setSpace,
+    flashHighlight,
+    feedListRef,
+    setFreshTasksOf,
+    lastSpaceIdRef,
+    loadSecondaryData,
+    setActiveArtifact,
+    setThreadRoot,
+    pageSeqRef,
+    setLoadingPage,
+    setPagingError,
+    setFocusNotice,
+    setFocusThreadReplyId,
+    setPendingLiveCount,
+    setLoadingSpace,
+    setLoadError,
+    spaceFetchSeqRef,
+    setCitationTarget,
+    setProofTarget,
+  });
   const { refreshSpaceData, scheduleSendFallbackRefresh } = useSpaceRefresh({
     callbacksRef,
     messagesRef,
@@ -3600,6 +4211,11 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     setPendingLiveCount,
   });
   const { markThreadSeen, isThreadUnread } = useThreadReadMarks(spaceId, me, onMarkThreadRead, threadRoot);
+  const [lineageReq, setLineageReq] = useState<{
+    messageId?: string;
+    artifactId?: string;
+    taskId?: string;
+  } | null>(null);
   const probeTimesRef = useRef<number[]>([]);
   const manualUnreadRef = useRef<boolean>(false);
   const lastMarkedMsgRef = useRef<string>("");
@@ -3615,11 +4231,6 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const [divergeName, setDivergeName] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [diffReq, setDiffReq] = useState<DiffRequest | null>(null);
-  const [lineageReq, setLineageReq] = useState<{
-    messageId?: string;
-    artifactId?: string;
-    taskId?: string;
-  } | null>(null);
   useEffect(() => {
     lastSpaceIdRef.current = spaceId;
     returnThreadRef.current = null;
@@ -3970,94 +4581,32 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
     newSinceAt,
     setNewSinceAt,
   });
-  useEffect(() => {
-    if (!focusMessageId) {
-      handledFocusRef.current = null;
-      return;
-    }
-    if (handledFocusRef.current === focusMessageId) return;
-    handledFocusRef.current = focusMessageId;
-    if (messagesRef.current.some((m) => m.message_id === focusMessageId)) {
-      setFocusNotice(null);
-      flashHighlight(focusMessageId);
-      feedListRef.current?.scrollToMessage(focusMessageId);
-      const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
-      if (wantThread) {
-        const targetMsg = messagesRef.current.find((m) => m.message_id === focusMessageId);
-        if (targetMsg) {
-          setActiveArtifact(null);
-          setCitationTarget(null);
-          setProofTarget(null);
-          setShareMessage(null);
-          setThreadRoot(targetMsg);
-          setFocusThreadReplyId(null);
-          markThreadSeen(targetMsg.message_id, targetMsg.last_reply_at);
-        }
-      }
-      return;
-    }
-    const sid = spaceId;
-    const seq = ++pageSeqRef.current;
-    setLoadingPage(true);
-    setFocusNotice(null);
-    setPagingError(null);
-    void searchApi
-      .messagesPage(sid, { around: focusMessageId, limit: 60 })
-      .then((page) => {
-        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-        setMessages(page.messages);
-        setOlderCursor(page.older);
-        setNewerCursor(page.newer);
-        setPendingLiveCount(0);
-        setLoadingPage(false);
-        const feedTarget = page.thread_root_id ?? page.focus_id ?? focusMessageId;
-        flashHighlight(feedTarget);
-        feedListRef.current?.scrollToMessage(feedTarget);
-        const wantThread = Boolean(new URLSearchParams(window.location.search).get("thread"));
-        if (page.thread_root_id) {
-          const rootMsg = page.messages.find((m) => m.message_id === page.thread_root_id);
-          if (rootMsg) {
-            setActiveArtifact(null);
-            setCitationTarget(null);
-            setProofTarget(null);
-            setShareMessage(null);
-            setThreadRoot(rootMsg);
-            setFocusThreadReplyId(page.focus_id ?? focusMessageId);
-            markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
-          }
-        } else if (wantThread) {
-          const rootMsg = page.messages.find((m) => m.message_id === feedTarget);
-          if (rootMsg) {
-            setActiveArtifact(null);
-            setCitationTarget(null);
-            setProofTarget(null);
-            setShareMessage(null);
-            setThreadRoot(rootMsg);
-            setFocusThreadReplyId(null);
-            markThreadSeen(rootMsg.message_id, rootMsg.last_reply_at);
-          }
-        }
-      })
-      .catch((err: any) => {
-        if (lastSpaceIdRef.current !== sid || pageSeqRef.current !== seq) return;
-        setLoadingPage(false);
-        if (err?.status === 401) callbacksRef.current.onAuthExpired();
-        else if (err?.status === 404) setFocusNotice("That message is not available.");
-        else setPagingError((err as Error).message || "Could not jump to that message.");
-      });
-  }, [spaceId, focusMessageId, flashHighlight]);
-  const [asideOpen, setAsideOpen] = useState(true);
-  const [mobileAsideOpen, setMobileAsideOpen] = useState(false);
-  useEffect(() => {
-    if (!focusNoteId) return;
-    setActiveArtifact(null);
-    setCitationTarget(null);
-    setProofTarget(null);
-    setShareMessage(null);
-    setThreadRoot(null);
-    setAsideOpen(true);
-    if (window.innerWidth <= 960) setMobileAsideOpen(true);
-  }, [spaceId, focusNoteId]);
+  const { mobileAsideOpen, setMobileAsideOpen, asideOpen, setAsideOpen } = useRoomFocus({
+    spaceId,
+    focusMessageId,
+    focusNoteId,
+    callbacksRef,
+    setMessages,
+    messagesRef,
+    setOlderCursor,
+    setNewerCursor,
+    flashHighlight,
+    feedListRef,
+    lastSpaceIdRef,
+    setActiveArtifact,
+    setThreadRoot,
+    pageSeqRef,
+    setLoadingPage,
+    setPagingError,
+    setFocusNotice,
+    setFocusThreadReplyId,
+    setPendingLiveCount,
+    setCitationTarget,
+    setProofTarget,
+    setShareMessage,
+    handledFocusRef,
+    markThreadSeen,
+  });
   const focusNoteMissing =
     Boolean(focusNoteId) && memoriesLoaded && !memories.some((m) => m.memory_id === focusNoteId);
   useEffect(() => {
@@ -4181,152 +4730,23 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   }, [activeArtifact]);
   const optimisticSends = useRoomPendingSends(me, spaceId);
   useEffect(() => mountRoomOwner(me, spaceId), [me, spaceId]);
-  const dispatchSteerRef = useRef<
-    (
-      targetSpaceId: string,
-      targetTaskId: string | undefined,
-      text: string,
-      mode: "steer" | "follow_up",
-      fallback: SteerFallbackPayload,
-      retryEntry?: PendingRoomSend,
-    ) => Promise<void>
-  >(async () => {});
-  const runOptimisticSend = useCallback(
-    (entry: PendingRoomSend): Promise<void> => {
-      const targetSpaceId = entry.spaceId;
-      updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
-        status: entry.files.length > 0 ? "uploading" : "sending",
-        error: undefined,
-      });
-
-      return enqueueRoomOp(entry.me, targetSpaceId, async () => {
-        if (entry.kind === "steer") {
-          await resendQueuedSteer(dispatchSteerRef, entry, targetSpaceId);
-          return;
-        }
-
-        try {
-          if (entry.skillMatch) {
-            await api.runSkill(entry.skillMatch.skill.skill_id, {
-              space_id: targetSpaceId,
-              values: {},
-              extra_note: entry.skillMatch.extraNote || undefined,
-              artifact_ids: entry.existingArtifactIds.length ? entry.existingArtifactIds : undefined,
-              model_id: canModelPicker ? modelPref.modelId : undefined,
-              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
-            });
-            removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
-            if (lastSpaceIdRef.current === targetSpaceId) {
-              if (newerCursorRef.current !== null) {
-                await jumpToLatest();
-              } else {
-                void refreshSpaceData(targetSpaceId);
-                scrollToBottom(true);
-              }
-            }
-            onRefreshSpaces();
-            return;
-          }
-
-          const deliverQueuedSendResult = await deliverQueuedSend({
-            setStreams,
-            tasksRef,
-            scrollToBottom,
-            lastSpaceIdRef,
-            entry,
-            targetSpaceId,
-          });
-          if (!deliverQueuedSendResult) return;
-          const { allArtifactIds } = deliverQueuedSendResult;
-
-          const wsLive = Boolean(liveRef.current?.isConnected?.());
-          if (entry.text) {
-            const res = await reviewApi.sendMessage(targetSpaceId, {
-              text: entry.text,
-              to: entry.to,
-              role: entry.role === "analyst" && !canSandboxPython ? "lead" : entry.role,
-              artifact_ids: allArtifactIds.length ? allArtifactIds : undefined,
-              model_id: canModelPicker ? modelPref.modelId : undefined,
-              thinking_level: canModelPicker ? modelPref.thinkingLevel : undefined,
-              check_answer: canVerification ? entry.checkAnswer : undefined,
-            });
-            if (res.to === "people" && res.message) {
-              const created = res.message;
-              updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
-                status: "sent",
-                resolvedMessageId: created.message_id,
-                files: [],
-                stagedArtifacts: [],
-              });
-              if (lastSpaceIdRef.current === targetSpaceId && newerCursorRef.current === null) {
-                setMessages((prev) => mergeIncrementalMessages(prev, [created]));
-                scrollToBottom(true);
-              }
-              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
-              if (!wsLive) onRefreshSpaces();
-            } else if (res.to === "agent" && res.run?.task_id) {
-              const taskId = res.run.task_id;
-              recordRecentRoomTask(entry.me, targetSpaceId, taskId);
-              if (lastSpaceIdRef.current === targetSpaceId) {
-                updateRoomPendingSend(entry.me, targetSpaceId, entry.clientId, {
-                  status: "sent",
-                  resolvedTaskId: taskId,
-                  files: [],
-                  stagedArtifacts: [],
-                });
-                if (newerCursorRef.current !== null) {
-                  await jumpToLatest();
-                } else if (wsLive) {
-                  scheduleSendFallbackRefresh(targetSpaceId, taskId);
-                  scrollToBottom(true);
-                } else {
-                  void refreshSpaceData(targetSpaceId);
-                  scrollToBottom(true);
-                }
-              } else {
-                removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
-              }
-              if (!wsLive) onRefreshSpaces();
-            } else {
-              removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
-              if (lastSpaceIdRef.current === targetSpaceId) {
-                void refreshSpaceData(targetSpaceId);
-              }
-              onRefreshSpaces();
-            }
-          } else {
-            if (lastSpaceIdRef.current === targetSpaceId) {
-              if (newerCursorRef.current !== null) {
-                await jumpToLatest();
-              } else {
-                await refreshSpaceData(targetSpaceId);
-                scrollToBottom(true);
-              }
-            }
-            removeRoomPendingSend(entry.me, targetSpaceId, entry.clientId);
-            onRefreshSpaces();
-          }
-
-          for (const f of entry.files) sentFilesCache.delete(f);
-        } catch (err) {
-          const msg = (err as Error).message || "Could not send message";
-          failRoomPendingSend(entry, msg);
-        }
-      });
-    },
-    [
-      canSandboxPython,
-      canModelPicker,
-      canVerification,
-      jumpToLatest,
-      modelPref.modelId,
-      modelPref.thinkingLevel,
-      onRefreshSpaces,
-      refreshSpaceData,
-      scheduleSendFallbackRefresh,
-      scrollToBottom,
-    ],
-  );
+  const { dispatchSteerRef, runOptimisticSend } = useOptimisticSend({
+    onRefreshSpaces,
+    canModelPicker,
+    canSandboxPython,
+    canVerification,
+    setMessages,
+    newerCursorRef,
+    setStreams,
+    tasksRef,
+    modelPref,
+    liveRef,
+    scrollToBottom,
+    lastSpaceIdRef,
+    refreshSpaceData,
+    scheduleSendFallbackRefresh,
+    jumpToLatest,
+  });
   const handleSend = useSendMessage({
     spaceId,
     pendingPrompt,
@@ -4724,10 +5144,10 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
   const hasCustomRightDrawer = Boolean(
     proofTarget || citationTarget || activeArtifact || shareMessage || threadRoot,
   );
+  const [dragOver, setDragOver] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
   const [following, setFollowing] = useState(true);
   const artifactDrawerRef = useRef<ArtifactDrawerHandle>(null);
-  const [dragOver, setDragOver] = useState(false);
   return (
     <SpaceContext value={roomContext}>
       <ProofActionsContext value={proofActionsApi}>
@@ -5033,30 +5453,26 @@ export const SpaceView = forwardRef<SpaceViewHandle, SpaceViewProps>(function Sp
               {space && closed ? (
                 <ClosedBar space={space} busy={closing} onReopen={() => void reopenRoom()} />
               ) : (
-                <SpaceComposer
-                  ref={composerRef}
+                <RoomComposer
+                  spaceId={spaceId}
                   me={me}
-                  roomId={spaceId}
-                  space={space}
-                  skills={skills}
-                  files={files}
-                  activeTaskId={activeTaskId}
-                  sending={sending}
-                  uploading={uploading}
                   modelsCatalog={modelsCatalog}
+                  files={files}
+                  setFiles={setFiles}
+                  space={space}
                   modelPref={modelPref}
-                  onModelPrefChange={handleModelPrefChange}
-                  onTypingChange={(t) => liveRef.current?.sendTyping(t)}
-                  onSend={handleSend}
-                  onSteer={handleSteer}
-                  onCancelActive={activeTaskId ? () => void handleCancelTask(activeTaskId) : undefined}
-                  onFilesBrought={() => {
-                    const sid = spaceId;
-                    void api.artifacts(sid).then((arts) => {
-                      if (lastSpaceIdRef.current === sid) setFiles(arts);
-                    });
-                  }}
-                  onRunSkill={handleRunSkill}
+                  handleModelPrefChange={handleModelPrefChange}
+                  composerRef={composerRef}
+                  liveRef={liveRef}
+                  lastSpaceIdRef={lastSpaceIdRef}
+                  skills={skills}
+                  activeTaskId={activeTaskId}
+                  handleSend={handleSend}
+                  sending={sending}
+                  handleRunSkill={handleRunSkill}
+                  handleSteer={handleSteer}
+                  handleCancelTask={handleCancelTask}
+                  uploading={uploading}
                 />
               )}
             </main>

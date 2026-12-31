@@ -407,6 +407,143 @@ type SlidePackListProps = {
   handleArchive: (pack: SlidePack) => Promise<void>;
 };
 
+type SlidePackCardHeaderProps = {
+  toggleExpand: (packId: string) => Promise<void>;
+  busyId: string | null;
+  handleSetDefault: (pack: SlidePack, nextDefault: boolean) => Promise<void>;
+  handleToggleEnabled: (pack: SlidePack) => Promise<void>;
+  handleArchive: (pack: SlidePack) => Promise<void>;
+  pack: SlidePack;
+  expanded: boolean;
+  swatches: [string, string][];
+};
+
+function SlidePackCardHeader({
+  toggleExpand,
+  busyId,
+  handleSetDefault,
+  handleToggleEnabled,
+  handleArchive,
+  pack,
+  expanded,
+  swatches,
+}: SlidePackCardHeaderProps) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-[14px] font-semibold text-[var(--text)] hover:underline"
+            onClick={() => void toggleExpand(pack.pack_id)}
+          >
+            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <span>{pack.name}</span>
+          </button>
+          <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--muted-text)]">
+            {pack.slug}
+          </code>
+          <Badge variant="secondary">{pack.scope_label}</Badge>
+          {pack.is_default && pack.enabled && !pack.epoch_restricted && (
+            <Badge variant="accent">
+              <Star size={11} className="mr-1 inline" />
+              Default
+            </Badge>
+          )}
+          {pack.epoch_restricted && (
+            <Badge
+              variant="warning"
+              title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks"
+            >
+              Epoch-restricted
+            </Badge>
+          )}
+          {!pack.enabled && <Badge variant="warning">Disabled</Badge>}
+        </div>
+
+        {(pack.when_to_use || pack.description) && (
+          <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
+            {pack.when_to_use || pack.description}
+          </p>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[var(--muted-text)]">
+          <span>
+            {pack.template_filename} ({formatBytes(pack.template_size_bytes)})
+          </span>
+          <span>· {pack.layout_count} layouts</span>
+          <span>· {pack.sample_slide_count} sample slides</span>
+          <span className="inline-flex items-center gap-1 text-[var(--text)]">
+            <Sparkles size={12} />
+            {pack.icon_count} corporate icons
+          </span>
+          {pack.theme_summary?.heading_font && (
+            <span>
+              · {pack.theme_summary.heading_font}
+              {pack.theme_summary.body_font &&
+              pack.theme_summary.body_font !== pack.theme_summary.heading_font
+                ? ` / ${pack.theme_summary.body_font}`
+                : ""}
+            </span>
+          )}
+          {swatches.length > 0 && (
+            <span className="inline-flex items-center gap-1" title="Extracted corporate theme palette">
+              {swatches.map(([slot, hex]) => (
+                <span
+                  key={slot}
+                  title={`${slot}: #${hex}`}
+                  className="inline-block h-3.5 w-3.5 rounded-full border border-[var(--line-strong)]"
+                  style={{ backgroundColor: `#${hex}` }}
+                />
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {pack.can_edit && (
+          <Button
+            size="sm"
+            variant={pack.is_default ? "outline" : "ghost"}
+            disabled={busyId === pack.pack_id}
+            onClick={() => void handleSetDefault(pack, !pack.is_default)}
+          >
+            <Star size={13} />
+            {pack.is_default ? "Default" : "Set default"}
+          </Button>
+        )}
+        {pack.can_edit && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busyId === pack.pack_id}
+            onClick={() => void handleToggleEnabled(pack)}
+          >
+            {pack.enabled ? "Disable" : "Enable"}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Download original template"
+          onClick={() => void slidePacksApi.download(pack.pack_id, pack.template_filename)}
+        >
+          <Download size={13} />
+        </Button>
+        {pack.can_edit && (
+          <ConfirmDeleteAction
+            busy={busyId === pack.pack_id}
+            ariaLabel={`Archive ${pack.name}`}
+            confirmLabel="Archive"
+            onConfirm={() => handleArchive(pack)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SlidePackList({
   filtered,
   expandedId,
@@ -446,121 +583,16 @@ function SlidePackList({
               !pack.enabled && "opacity-70",
             )}
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-[14px] font-semibold text-[var(--text)] hover:underline"
-                    onClick={() => void toggleExpand(pack.pack_id)}
-                  >
-                    {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span>{pack.name}</span>
-                  </button>
-                  <code className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--muted-text)]">
-                    {pack.slug}
-                  </code>
-                  <Badge variant="secondary">{pack.scope_label}</Badge>
-                  {pack.is_default && pack.enabled && !pack.epoch_restricted && (
-                    <Badge variant="accent">
-                      <Star size={11} className="mr-1 inline" />
-                      Default
-                    </Badge>
-                  )}
-                  {pack.epoch_restricted && (
-                    <Badge
-                      variant="warning"
-                      title="A new member joined after this room pack was uploaded; re-upload or re-confirm Default to restore it for room tasks"
-                    >
-                      Epoch-restricted
-                    </Badge>
-                  )}
-                  {!pack.enabled && <Badge variant="warning">Disabled</Badge>}
-                </div>
-
-                {(pack.when_to_use || pack.description) && (
-                  <p className="mt-1 mb-0 text-[13px] text-[var(--muted-text)]">
-                    {pack.when_to_use || pack.description}
-                  </p>
-                )}
-
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[var(--muted-text)]">
-                  <span>
-                    {pack.template_filename} ({formatBytes(pack.template_size_bytes)})
-                  </span>
-                  <span>· {pack.layout_count} layouts</span>
-                  <span>· {pack.sample_slide_count} sample slides</span>
-                  <span className="inline-flex items-center gap-1 text-[var(--text)]">
-                    <Sparkles size={12} />
-                    {pack.icon_count} corporate icons
-                  </span>
-                  {pack.theme_summary?.heading_font && (
-                    <span>
-                      · {pack.theme_summary.heading_font}
-                      {pack.theme_summary.body_font &&
-                      pack.theme_summary.body_font !== pack.theme_summary.heading_font
-                        ? ` / ${pack.theme_summary.body_font}`
-                        : ""}
-                    </span>
-                  )}
-                  {swatches.length > 0 && (
-                    <span
-                      className="inline-flex items-center gap-1"
-                      title="Extracted corporate theme palette"
-                    >
-                      {swatches.map(([slot, hex]) => (
-                        <span
-                          key={slot}
-                          title={`${slot}: #${hex}`}
-                          className="inline-block h-3.5 w-3.5 rounded-full border border-[var(--line-strong)]"
-                          style={{ backgroundColor: `#${hex}` }}
-                        />
-                      ))}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                {pack.can_edit && (
-                  <Button
-                    size="sm"
-                    variant={pack.is_default ? "outline" : "ghost"}
-                    disabled={busyId === pack.pack_id}
-                    onClick={() => void handleSetDefault(pack, !pack.is_default)}
-                  >
-                    <Star size={13} />
-                    {pack.is_default ? "Default" : "Set default"}
-                  </Button>
-                )}
-                {pack.can_edit && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyId === pack.pack_id}
-                    onClick={() => void handleToggleEnabled(pack)}
-                  >
-                    {pack.enabled ? "Disable" : "Enable"}
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title="Download original template"
-                  onClick={() => void slidePacksApi.download(pack.pack_id, pack.template_filename)}
-                >
-                  <Download size={13} />
-                </Button>
-                {pack.can_edit && (
-                  <ConfirmDeleteAction
-                    busy={busyId === pack.pack_id}
-                    ariaLabel={`Archive ${pack.name}`}
-                    confirmLabel="Archive"
-                    onConfirm={() => handleArchive(pack)}
-                  />
-                )}
-              </div>
-            </div>
+            <SlidePackCardHeader
+              toggleExpand={toggleExpand}
+              busyId={busyId}
+              handleSetDefault={handleSetDefault}
+              handleToggleEnabled={handleToggleEnabled}
+              handleArchive={handleArchive}
+              pack={pack}
+              expanded={expanded}
+              swatches={swatches}
+            />
 
             {expanded && (
               <div className="mt-3 flex flex-col gap-3 border-t border-[var(--line)] pt-3">
@@ -632,26 +664,61 @@ function SlidePackList({
   );
 }
 
-export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
-  const [res, setRes] = useState<SlidePacksListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [scope, setScope] = useState<SlidePackScope>("global");
-  const [divisionId, setDivisionId] = useState("");
-  const [groupId, setGroupId] = useState("");
-  const { load, packs, scopeFilter, setScopeFilter, query, setQuery, filtered, counts, canCreate } =
-    useSlidePacks({ spaces, res, setRes, setLoading, setError, setScope, setDivisionId, setGroupId });
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
-  const [iconQuery, setIconQuery] = useState("");
-  const { toggleExpand, notice, setNotice, busyId, handleSetDefault, handleToggleEnabled, handleArchive } =
-    useSlidePackActions({ setError, load, expandedId, setExpandedId, details, setDetails, setIconQuery });
-  const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [spaceId, setSpaceId] = useState("");
-  const [whenToUse, setWhenToUse] = useState("");
+type UseNewSlidePackOptions = {
+  groupId: string;
+  setError: Dispatch<SetStateAction<string | null>>;
+  scope: SlidePackScope;
+  divisionId: string;
+  load: () => Promise<void>;
+  setExpandedId: Dispatch<SetStateAction<string | null>>;
+  setDetails: Dispatch<SetStateAction<Record<string, SlidePackDetail>>>;
+  setNotice: Dispatch<SetStateAction<string | null>>;
+  setSubmitting: Dispatch<SetStateAction<boolean>>;
+  setShowCreate: Dispatch<SetStateAction<boolean>>;
+  name: string;
+  setName: Dispatch<SetStateAction<string>>;
+  slug: string;
+  setSlug: Dispatch<SetStateAction<string>>;
+  setSlugEdited: Dispatch<SetStateAction<boolean>>;
+  spaceId: string;
+  whenToUse: string;
+  setWhenToUse: Dispatch<SetStateAction<string>>;
+};
+
+function useNewSlidePack({
+  groupId,
+  setError,
+  scope,
+  divisionId,
+  load,
+  setExpandedId,
+  setDetails,
+  setNotice,
+  setSubmitting,
+  setShowCreate,
+  name,
+  setName,
+  slug,
+  setSlug,
+  setSlugEdited,
+  spaceId,
+  whenToUse,
+  setWhenToUse,
+}: UseNewSlidePackOptions): {
+  brandName: string;
+  setBrandName: Dispatch<SetStateAction<string>>;
+  footerText: string;
+  setFooterText: Dispatch<SetStateAction<string>>;
+  logoPosition: LogoPosition;
+  setLogoPosition: Dispatch<SetStateAction<LogoPosition>>;
+  isDefault: boolean;
+  setIsDefault: Dispatch<SetStateAction<boolean>>;
+  setTemplateFile: Dispatch<SetStateAction<File | null>>;
+  setLogoLightFile: Dispatch<SetStateAction<File | null>>;
+  setLogoDarkFile: Dispatch<SetStateAction<File | null>>;
+  setFontFiles: Dispatch<SetStateAction<File[]>>;
+  handleCreate: (e: FormEvent) => Promise<void>;
+} {
   const [description, setDescription] = useState("");
   const [brandName, setBrandName] = useState("");
   const [footerText, setFooterText] = useState("");
@@ -661,7 +728,6 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
   const [logoLightFile, setLogoLightFile] = useState<File | null>(null);
   const [logoDarkFile, setLogoDarkFile] = useState<File | null>(null);
   const [fontFiles, setFontFiles] = useState<File[]>([]);
-  const [submitting, setSubmitting] = useState(false);
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!templateFile) {
@@ -722,6 +788,78 @@ export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
       setSubmitting(false);
     }
   }
+  return {
+    brandName,
+    setBrandName,
+    footerText,
+    setFooterText,
+    logoPosition,
+    setLogoPosition,
+    isDefault,
+    setIsDefault,
+    setTemplateFile,
+    setLogoLightFile,
+    setLogoDarkFile,
+    setFontFiles,
+    handleCreate,
+  };
+}
+
+export function AdminSlidePacksTab({ spaces }: { spaces: Space[] }) {
+  const [groupId, setGroupId] = useState("");
+  const [res, setRes] = useState<SlidePacksListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState<SlidePackScope>("global");
+  const [divisionId, setDivisionId] = useState("");
+  const { load, packs, scopeFilter, setScopeFilter, query, setQuery, filtered, counts, canCreate } =
+    useSlidePacks({ spaces, res, setRes, setLoading, setError, setScope, setDivisionId, setGroupId });
+  const [iconQuery, setIconQuery] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, SlidePackDetail>>({});
+  const { toggleExpand, notice, setNotice, busyId, handleSetDefault, handleToggleEnabled, handleArchive } =
+    useSlidePackActions({ setError, load, expandedId, setExpandedId, details, setDetails, setIconQuery });
+  const [submitting, setSubmitting] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [spaceId, setSpaceId] = useState("");
+  const [whenToUse, setWhenToUse] = useState("");
+  const {
+    brandName,
+    setBrandName,
+    footerText,
+    setFooterText,
+    logoPosition,
+    setLogoPosition,
+    isDefault,
+    setIsDefault,
+    setTemplateFile,
+    setLogoLightFile,
+    setLogoDarkFile,
+    setFontFiles,
+    handleCreate,
+  } = useNewSlidePack({
+    groupId,
+    setError,
+    scope,
+    divisionId,
+    load,
+    setExpandedId,
+    setDetails,
+    setNotice,
+    setSubmitting,
+    setShowCreate,
+    name,
+    setName,
+    slug,
+    setSlug,
+    setSlugEdited,
+    spaceId,
+    whenToUse,
+    setWhenToUse,
+  });
   return (
     <div className="flex flex-col gap-4" data-testid="admin-slide-packs-tab">
       <SlidePacksHeader canCreate={canCreate} showCreate={showCreate} setShowCreate={setShowCreate} />

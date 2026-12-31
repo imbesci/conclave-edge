@@ -747,6 +747,93 @@ type MonitorConditionsFieldProps = {
   missingName: (c: ConditionDraftRow, field: "subject" | "figure") => string;
 };
 
+type MonitorConditionRowProps = {
+  form: FormState;
+  touch: (updater: Partial<FormState> | ((prev: FormState) => FormState)) => void;
+  cleanSubjects: string[];
+  cleanFigures: { name: string; note: string }[];
+  c: ConditionDraftRow;
+  idx: number;
+  updateCond: (patch: Partial<ConditionDraftRow>) => void;
+  missSub: string;
+  missFig: string;
+};
+
+function MonitorConditionRow({
+  form,
+  touch,
+  cleanSubjects,
+  cleanFigures,
+  c,
+  idx,
+  updateCond,
+  missSub,
+  missFig,
+}: MonitorConditionRowProps) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <select
+        aria-label={`Condition ${idx + 1} rule`}
+        className="mon-select"
+        value={c.type}
+        onChange={(e) => updateCond({ type: e.target.value as ConditionType })}
+      >
+        {CONDITION_LABELS.map(([v, lbl]) => (
+          <option key={v} value={v}>
+            {lbl}
+          </option>
+        ))}
+      </select>
+
+      {(cleanSubjects.length > 1 || missSub) && (
+        <select
+          aria-label={`Condition ${idx + 1} subject`}
+          className="mon-select"
+          value={c.subject}
+          onChange={(e) => updateCond({ subject: e.target.value })}
+        >
+          <option value="">All subjects</option>
+          {missSub && <option value={c.subject}>{c.subject} (no longer listed)</option>}
+          {cleanSubjects.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {c.type !== "new_document" && (cleanFigures.length > 1 || missFig) && (
+        <select
+          aria-label={`Condition ${idx + 1} figure`}
+          className="mon-select"
+          value={c.figure}
+          onChange={(e) => updateCond({ figure: e.target.value })}
+        >
+          <option value="">All figures</option>
+          {missFig && <option value={c.figure}>{c.figure} (no longer listed)</option>}
+          {cleanFigures.map((f) => (
+            <option key={f.name} value={f.name}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {form.conditions.length > 1 && (
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label={`Remove condition ${idx + 1}`}
+          className="ml-auto"
+          onClick={() => touch((p) => ({ ...p, conditions: p.conditions.filter((x) => x.key !== c.key) }))}
+        >
+          <Trash2 size={13} />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function MonitorConditionsField({
   form,
   touch,
@@ -783,68 +870,17 @@ function MonitorConditionsField({
               key={c.key}
               className="flex flex-col gap-2 rounded-[9px] border border-[var(--line)] bg-[var(--surface-subtle)] px-3 py-2.5"
             >
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  aria-label={`Condition ${idx + 1} rule`}
-                  className="mon-select"
-                  value={c.type}
-                  onChange={(e) => updateCond({ type: e.target.value as ConditionType })}
-                >
-                  {CONDITION_LABELS.map(([v, lbl]) => (
-                    <option key={v} value={v}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
-
-                {(cleanSubjects.length > 1 || missSub) && (
-                  <select
-                    aria-label={`Condition ${idx + 1} subject`}
-                    className="mon-select"
-                    value={c.subject}
-                    onChange={(e) => updateCond({ subject: e.target.value })}
-                  >
-                    <option value="">All subjects</option>
-                    {missSub && <option value={c.subject}>{c.subject} (no longer listed)</option>}
-                    {cleanSubjects.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {c.type !== "new_document" && (cleanFigures.length > 1 || missFig) && (
-                  <select
-                    aria-label={`Condition ${idx + 1} figure`}
-                    className="mon-select"
-                    value={c.figure}
-                    onChange={(e) => updateCond({ figure: e.target.value })}
-                  >
-                    <option value="">All figures</option>
-                    {missFig && <option value={c.figure}>{c.figure} (no longer listed)</option>}
-                    {cleanFigures.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {form.conditions.length > 1 && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Remove condition ${idx + 1}`}
-                    className="ml-auto"
-                    onClick={() =>
-                      touch((p) => ({ ...p, conditions: p.conditions.filter((x) => x.key !== c.key) }))
-                    }
-                  >
-                    <Trash2 size={13} />
-                  </Button>
-                )}
-              </div>
+              <MonitorConditionRow
+                form={form}
+                touch={touch}
+                cleanSubjects={cleanSubjects}
+                cleanFigures={cleanFigures}
+                c={c}
+                idx={idx}
+                updateCond={updateCond}
+                missSub={missSub}
+                missFig={missFig}
+              />
 
               {(c.type === "below" || c.type === "above" || c.type === "crosses") && (
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1128,39 +1164,46 @@ function MonitorFormActions({ mode, onClose, form, saving, estimatedMonthly }: M
   );
 }
 
-export function MonitorFormModal({
+type UseMonitorDraftingOptions = {
+  open: boolean;
+  mode: "create" | "edit";
+  me: string;
+  fixedSpaceId: string | undefined;
+  initialSpaceId: string | undefined;
+  initialRequest: string;
+  sourceMessageId: string | null;
+  autoDraft: boolean;
+  existing: MonitorSummary | null;
+  memberSpaces: Space[];
+  setForm: Dispatch<SetStateAction<FormState>>;
+  userTouchedRef: RefObject<boolean>;
+  setError: Dispatch<SetStateAction<string>>;
+  spaceId: string;
+  setSpaceId: Dispatch<SetStateAction<string>>;
+  setRequestText: Dispatch<SetStateAction<string>>;
+};
+
+function useMonitorDrafting({
   open,
   mode,
   me,
-  spaces = [],
   fixedSpaceId,
   initialSpaceId,
-  initialRequest = "",
-  sourceMessageId = null,
-  autoDraft = false,
-  existing = null,
-  onClose,
-  onSaved,
-}: MonitorFormModalProps) {
-  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
-  const resolveSpaceId = () =>
-    fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
-  const [form, setForm] = useState<FormState>(() => buildInitialForm(mode, existing, me));
-  const tzChoices = useMemo(
-    () => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]),
-    [form.timezone],
-  );
-  const userTouchedRef = useRef(false);
-  const touch = (updater: Partial<FormState> | ((prev: FormState) => FormState)) => {
-    userTouchedRef.current = true;
-    setForm((prev) => (typeof updater === "function" ? updater(prev) : { ...prev, ...updater }));
-  };
-  const [spaceId, setSpaceId] = useState(resolveSpaceId);
-  const [requestText, setRequestText] = useState(initialRequest);
+  initialRequest,
+  sourceMessageId,
+  autoDraft,
+  existing,
+  memberSpaces,
+  setForm,
+  userTouchedRef,
+  setError,
+  spaceId,
+  setSpaceId,
+  setRequestText,
+}: UseMonitorDraftingOptions) {
   const [draft, setDraft] = useState<MonitorDraft | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftError, setDraftError] = useState("");
-  const [error, setError] = useState("");
   useEffect(() => {
     if (!open) return;
     userTouchedRef.current = false;
@@ -1212,6 +1255,77 @@ export function MonitorFormModal({
       conditions: prev.conditions.map((c) => (c[field] === from ? { ...c, [field]: to } : c)),
     }));
   };
+  return {
+    draft,
+    draftBusy,
+    draftError,
+    spacePeople,
+    applyProposal,
+    runDraft,
+    changeSpace,
+    renamingRef,
+    followRename,
+  };
+}
+
+export function MonitorFormModal({
+  open,
+  mode,
+  me,
+  spaces = [],
+  fixedSpaceId,
+  initialSpaceId,
+  initialRequest = "",
+  sourceMessageId = null,
+  autoDraft = false,
+  existing = null,
+  onClose,
+  onSaved,
+}: MonitorFormModalProps) {
+  const memberSpaces = useMemo(() => spaces.filter((s) => s.member && !s.archived_at), [spaces]);
+  const resolveSpaceId = () =>
+    fixedSpaceId || existing?.space_id || initialSpaceId || pickDefaultSpace(memberSpaces);
+  const [form, setForm] = useState<FormState>(() => buildInitialForm(mode, existing, me));
+  const tzChoices = useMemo(
+    () => (TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES]),
+    [form.timezone],
+  );
+  const userTouchedRef = useRef(false);
+  const touch = (updater: Partial<FormState> | ((prev: FormState) => FormState)) => {
+    userTouchedRef.current = true;
+    setForm((prev) => (typeof updater === "function" ? updater(prev) : { ...prev, ...updater }));
+  };
+  const [error, setError] = useState("");
+  const [spaceId, setSpaceId] = useState(resolveSpaceId);
+  const [requestText, setRequestText] = useState(initialRequest);
+  const {
+    draft,
+    draftBusy,
+    draftError,
+    spacePeople,
+    applyProposal,
+    runDraft,
+    changeSpace,
+    renamingRef,
+    followRename,
+  } = useMonitorDrafting({
+    open,
+    mode,
+    me,
+    fixedSpaceId,
+    initialSpaceId,
+    initialRequest,
+    sourceMessageId,
+    autoDraft,
+    existing,
+    memberSpaces,
+    setForm,
+    userTouchedRef,
+    setError,
+    spaceId,
+    setSpaceId,
+    setRequestText,
+  });
   const [saving, setSaving] = useState(false);
   if (!open) return null;
   const cleanSubjects = form.subjects.map((s) => s.trim()).filter(Boolean);

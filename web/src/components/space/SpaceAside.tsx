@@ -1084,6 +1084,124 @@ function RecentRunsSection({ onOpenTask, activeTasks, allRecentTasks }: RecentRu
   );
 }
 
+function useNewPin(
+  space: SpaceDetail,
+  onMemoriesChanged: () => void,
+  setPinFormOpen: Dispatch<SetStateAction<boolean>>,
+) {
+  const [pinTitle, setPinTitle] = useState("");
+  const [pinBody, setPinBody] = useState("");
+  const [pinning, setPinning] = useState(false);
+  const createPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pinBody.trim() || pinning) return;
+    setPinning(true);
+    try {
+      await api.createMemory(space.space_id, {
+        title: pinTitle.trim() || "Pinned note",
+        body: pinBody.trim(),
+      });
+      setPinTitle("");
+      setPinBody("");
+      setPinFormOpen(false);
+      toast.success("Pinned to room context");
+      onMemoriesChanged();
+    } catch (err) {
+      toast.error((err as Error).message || "Could not pin note");
+    } finally {
+      setPinning(false);
+    }
+  };
+  return { pinTitle, setPinTitle, pinBody, setPinBody, pinning, createPin };
+}
+
+type FilesSectionProps = {
+  onCompareFiles: (leftId: string, rightId: string) => void;
+  onUploadFiles: (files: FileList) => void;
+  closed: boolean;
+  canDiff: true;
+  setTab: (next: AsideTab) => void;
+  tabRefs: RefObject<Record<AsideTab, HTMLButtonElement | null>>;
+  nonScenarioFiles: Artifact[];
+  latestFiles: Artifact[];
+  renderFileRow: (f: Artifact) => JSX.Element;
+  compareMode: boolean;
+  setCompareMode: Dispatch<SetStateAction<boolean>>;
+  compareLeft: string;
+  setCompareLeft: Dispatch<SetStateAction<string>>;
+  compareRight: string;
+  setCompareRight: Dispatch<SetStateAction<string>>;
+  limit: number | undefined;
+  shownFiles: Artifact[];
+  moreCount: number;
+};
+
+function FilesSection({
+  onCompareFiles,
+  onUploadFiles,
+  closed,
+  canDiff,
+  setTab,
+  tabRefs,
+  nonScenarioFiles,
+  latestFiles,
+  renderFileRow,
+  compareMode,
+  setCompareMode,
+  compareLeft,
+  setCompareLeft,
+  compareRight,
+  setCompareRight,
+  limit,
+  shownFiles,
+  moreCount,
+}: FilesSectionProps) {
+  return (
+    <section className="sidecard-sec" data-testid="conclave-aside-files" aria-label="Files">
+      <FilesHeader
+        onUploadFiles={onUploadFiles}
+        closed={closed}
+        canDiff={canDiff}
+        compareMode={compareMode}
+        setCompareMode={setCompareMode}
+        compareLeft={compareLeft}
+        setCompareLeft={setCompareLeft}
+        compareRight={compareRight}
+        setCompareRight={setCompareRight}
+        nonScenarioFiles={nonScenarioFiles}
+        limit={limit}
+      />
+
+      {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
+        <CompareFilesForm
+          onCompareFiles={onCompareFiles}
+          setCompareMode={setCompareMode}
+          compareLeft={compareLeft}
+          setCompareLeft={setCompareLeft}
+          compareRight={compareRight}
+          setCompareRight={setCompareRight}
+          nonScenarioFiles={nonScenarioFiles}
+        />
+      )}
+
+      {shownFiles.length > 0 ? (
+        <FilesList
+          setTab={setTab}
+          tabRefs={tabRefs}
+          latestFiles={latestFiles}
+          renderFileRow={renderFileRow}
+          shownFiles={shownFiles}
+          moreCount={moreCount}
+        />
+      ) : (
+        <div className="sidecard-empty">
+          {closed ? "No files in this room." : "Drop files here or tap + to add sources."}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function SpaceAside({
   space,
   files,
@@ -1118,8 +1236,6 @@ export function SpaceAside({
   const canPinnedMemory = useFeature("memory");
   const canChatBridges = useFeature("microsoft_teams");
   const canVerification = useFeature("verification");
-  const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
-  const [resizing, setResizing] = useState(false);
   const [internalTab, setInternalTab] = useState<AsideTab>("overview");
   const tab = controlledTab ?? internalTab;
   const setTab = useCallback(
@@ -1129,15 +1245,6 @@ export function SpaceAside({
     },
     [onTabChange],
   );
-  const tabRefs = useRef<Record<AsideTab, HTMLButtonElement | null>>({
-    overview: null,
-    files: null,
-    runs: null,
-  });
-  const asideScrollRef = useRef<HTMLDivElement>(null);
-  const calcHeadingRef = useRef<HTMLSpanElement>(null);
-  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
-
   useEffect(() => {
     if (!onTabChange) setInternalTab("overview");
     setCompareMode(false);
@@ -1145,7 +1252,13 @@ export function SpaceAside({
     setCompareRight("");
     setPinFormOpen(false);
   }, [space.space_id, onTabChange]);
-
+  const tabRefs = useRef<Record<AsideTab, HTMLButtonElement | null>>({
+    overview: null,
+    files: null,
+    runs: null,
+  });
+  const asideScrollRef = useRef<HTMLDivElement>(null);
+  const [highlightedNoteId, setHighlightedNoteId] = useState<string | null>(null);
   const handleTabKeyDown = useAsideTabKeys({
     memories,
     focusNoteId,
@@ -1154,18 +1267,8 @@ export function SpaceAside({
     asideScrollRef,
     setHighlightedNoteId,
   });
-
-  const [pinFormOpen, setPinFormOpen] = useState(false);
-  const [pinTitle, setPinTitle] = useState("");
-  const [pinBody, setPinBody] = useState("");
-  const [pinning, setPinning] = useState(false);
-
-  const [compareMode, setCompareMode] = useState(false);
-  const [compareLeft, setCompareLeft] = useState("");
-  const [compareRight, setCompareRight] = useState("");
-  const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
-  const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
-
+  const [asideWidth, setAsideWidth] = useState<number>(readAsideWidth);
+  const [resizing, setResizing] = useState(false);
   const {
     roomScenarios,
     nonScenarioFiles,
@@ -1180,28 +1283,14 @@ export function SpaceAside({
     (t) => !["done", "completed", "failed", "cancelled", "canceled"].includes(t.status),
   );
   const allRecentTasks = tasks.slice(0, 30);
-
-  const createPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pinBody.trim() || pinning) return;
-    setPinning(true);
-    try {
-      await api.createMemory(space.space_id, {
-        title: pinTitle.trim() || "Pinned note",
-        body: pinBody.trim(),
-      });
-      setPinTitle("");
-      setPinBody("");
-      setPinFormOpen(false);
-      toast.success("Pinned to room context");
-      onMemoriesChanged();
-    } catch (err) {
-      toast.error((err as Error).message || "Could not pin note");
-    } finally {
-      setPinning(false);
-    }
-  };
-
+  const [pinFormOpen, setPinFormOpen] = useState(false);
+  const { pinTitle, setPinTitle, pinBody, setPinBody, pinning, createPin } = useNewPin(
+    space,
+    onMemoriesChanged,
+    setPinFormOpen,
+  );
+  const calcHeadingRef = useRef<HTMLSpanElement>(null);
+  const [removingScenarioId, setRemovingScenarioId] = useState<string | null>(null);
   const { deletePin, removeScenario, confirmLink, renderFileRow } = useAsideActions({
     space,
     onOpenArtifact,
@@ -1218,56 +1307,36 @@ export function SpaceAside({
     setRemovingScenarioId,
     fileTextStates,
   });
-
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareLeft, setCompareLeft] = useState("");
+  const [compareRight, setCompareRight] = useState("");
   const renderFilesSection = (limit?: number) => {
     const shownFiles = limit ? latestFiles.slice(0, limit) : latestFiles;
     const moreCount = limit ? Math.max(0, latestFiles.length - limit) : 0;
     return (
-      <section className="sidecard-sec" data-testid="conclave-aside-files" aria-label="Files">
-        <FilesHeader
-          onUploadFiles={onUploadFiles}
-          closed={closed}
-          canDiff={canDiff}
-          compareMode={compareMode}
-          setCompareMode={setCompareMode}
-          compareLeft={compareLeft}
-          setCompareLeft={setCompareLeft}
-          compareRight={compareRight}
-          setCompareRight={setCompareRight}
-          nonScenarioFiles={nonScenarioFiles}
-          limit={limit}
-        />
-
-        {canDiff && compareMode && nonScenarioFiles.length >= 2 && (
-          <CompareFilesForm
-            onCompareFiles={onCompareFiles}
-            setCompareMode={setCompareMode}
-            compareLeft={compareLeft}
-            setCompareLeft={setCompareLeft}
-            compareRight={compareRight}
-            setCompareRight={setCompareRight}
-            nonScenarioFiles={nonScenarioFiles}
-          />
-        )}
-
-        {shownFiles.length > 0 ? (
-          <FilesList
-            setTab={setTab}
-            tabRefs={tabRefs}
-            latestFiles={latestFiles}
-            renderFileRow={renderFileRow}
-            shownFiles={shownFiles}
-            moreCount={moreCount}
-          />
-        ) : (
-          <div className="sidecard-empty">
-            {closed ? "No files in this room." : "Drop files here or tap + to add sources."}
-          </div>
-        )}
-      </section>
+      <FilesSection
+        onCompareFiles={onCompareFiles}
+        onUploadFiles={onUploadFiles}
+        closed={closed}
+        canDiff={canDiff}
+        setTab={setTab}
+        tabRefs={tabRefs}
+        nonScenarioFiles={nonScenarioFiles}
+        latestFiles={latestFiles}
+        renderFileRow={renderFileRow}
+        compareMode={compareMode}
+        setCompareMode={setCompareMode}
+        compareLeft={compareLeft}
+        setCompareLeft={setCompareLeft}
+        compareRight={compareRight}
+        setCompareRight={setCompareRight}
+        limit={limit}
+        shownFiles={shownFiles}
+        moreCount={moreCount}
+      />
     );
   };
-
+  const [scenarioPickerOpen, setScenarioPickerOpen] = useState(false);
   return (
     <aside
       className={cn("aside is-sidecard", resizing && "sidebar-resizing", mobileOpen && "mobile-open")}
